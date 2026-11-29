@@ -473,6 +473,7 @@ public class LootChest : MonoBehaviour
         if (Event.current.type != EventType.Repaint) return;
 
         var player = PlayerCombat.Local;
+        if (ExtendedHUDController.Instance == null && !IsOpened && player != null && player.IsSpawned && !player.IsDead && IsPlayerInRange(player))
         if (!IsOpened && player != null && player.IsSpawned && !player.IsDead && IsPlayerInRange(player))
         {
             bool eligible = IsLocalPlayerEligible(out ParticipantContribution contrib);

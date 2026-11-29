@@ -247,9 +247,8 @@ public class InventoryUI : MonoBehaviour
         MakeTabButton(navBg.transform, "TabWorldMap", "[ World Map (M) ]", 14f, 166f, false, SwitchToWorldMapTab, out _, out _);
         MakeTabButton(navBg.transform, "TabCharacter", "[ Character & Bag ]", 188f, 188f, true,
             () => SetActiveTab(HubTab.Character), out _tabCharacterBg, out _tabCharacterText);
-        MakeTabButton(navBg.transform, "TabBlacksmith", "[ Blacksmith (+Gear) ]", 384f, 196f, false,
-            () => SetActiveTab(HubTab.Blacksmith), out _tabBlacksmithBg, out _tabBlacksmithText);
-        MakeTabButton(navBg.transform, "TabCompendium", "[ Item Guide ]", 588f, 164f, false,
+        // ย้ายระบบตีบวก (Blacksmith) ไปไว้ที่ร้านค้าประจำเมืองแล้ว จึงนำปุ่มแท็บออกจากหน้าต่างตัวละคร
+        MakeTabButton(navBg.transform, "TabCompendium", "[ Item Guide ]", 384f, 164f, false,
             () => SetActiveTab(HubTab.Compendium), out _tabCompendiumBg, out _tabCompendiumText);
         MakeTabButton(navBg.transform, "CloseBtn", "Close [I / Esc]", 1122f, 138f, false, () => SetOpen(false), out _, out _);
 
@@ -894,11 +893,12 @@ public class InventoryUI : MonoBehaviour
 
     public void OpenToEnhancementTab()
     {
+        Debug.Log("[InventoryUI] ระบบตีบวกย้ายไปอยู่ที่ร้านค้าประจำเมืองแล้ว");
         if (!_open && MapManager.Instance != null && MapManager.Instance.IsWorldMapOpen)
             MapManager.Instance.SetWorldMapOpen(false);
 
         if (!_open) SetOpen(true);
-        SetActiveTab(HubTab.Blacksmith);
+        SetActiveTab(HubTab.Character);
     }
 
     public void OpenToCompendiumTab()
@@ -912,6 +912,9 @@ public class InventoryUI : MonoBehaviour
 
     public void SetActiveTab(HubTab tab)
     {
+        if (tab == HubTab.Blacksmith)
+            tab = HubTab.Character;
+
         _activeTab = tab;
         ApplyActiveTabVisuals();
         Refresh();

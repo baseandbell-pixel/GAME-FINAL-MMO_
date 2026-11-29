@@ -297,6 +297,8 @@ public class MMOStaminaPotionVFX : MonoBehaviour
     // ================================================================================================
     private static bool ReadUniversalStaminaTrigger()
     {
+        if (GameplayInput.IsBlocked || ExtendedHUDController.IsChatTyping) return false;
+
         bool pressedNew = false;
         if (Keyboard.current != null)
         {

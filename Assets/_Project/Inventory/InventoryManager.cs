@@ -524,22 +524,22 @@ public class InventoryManager : MonoBehaviour
     // ------------------------------------------------------------------ Equipment Enhancement (+0 to +10)
 
     /// <summary>
-    /// Enhances a target gear slot (+0 -> +10) by consuming Gold and explicitly chosen Fodder inventory slot indices.
+    /// ตีบวกอุปกรณ์เป้าหมาย (+0 -> +10) ด้วยระบบวัตถุดิบ 1-5 ชิ้นและหลอด Boost 5 ขีดสไตล์ FC Online
     /// </summary>
     public EnhanceResult TryEnhanceItem(int targetInventorySlotIndex, List<int> fodderSlotIndices, float? forcedRoll01 = null)
     {
         var targetSlot = GetSlot(targetInventorySlotIndex);
         if (targetSlot == null || targetSlot.IsEmpty || targetSlot.item == null || !targetSlot.item.IsEquippable)
         {
-            return new EnhanceResult { attempted = false, message = "Select valid equipment to enhance." };
+            return new EnhanceResult { attempted = false, message = "กรุณาเลือกอุปกรณ์ที่ต้องการตีบวก" };
         }
         if (targetSlot.enhancementLevel >= EnhancementSystem.MaxEnhancementLevel)
         {
-            return new EnhanceResult { attempted = false, message = $"Already at maximum +{EnhancementSystem.MaxEnhancementLevel}." };
+            return new EnhanceResult { attempted = false, message = $"ตีบวกถึงระดับสูงสุด +{EnhancementSystem.MaxEnhancementLevel} แล้ว" };
         }
         if (_combat == null || !_combat.IsSpawned)
         {
-            return new EnhanceResult { attempted = false, message = "Player not ready." };
+            return new EnhanceResult { attempted = false, message = "ตัวละครยังไม่พร้อมใช้งาน" };
         }
 
         targetSlot.EnsureInstanceId();
@@ -547,54 +547,51 @@ public class InventoryManager : MonoBehaviour
 
         if (_combat.NetworkGold < spec.goldCost)
         {
-            return new EnhanceResult { attempted = false, message = $"Need {spec.goldCost} Gold (have {_combat.NetworkGold})." };
+            return new EnhanceResult { attempted = false, message = $"Gold ไม่พอ (ต้องการ {spec.goldCost:N0} G แต่มี {_combat.NetworkGold:N0} G)" };
         }
 
-        // Validate distinct fodder slots
-        var uniqueFodder = new List<int>();
+        // คัดกรองช่องวัตถุดิบที่ไม่ซ้ำกัน ไม่ใช่ชิ้นเป้าหมาย และไม่ได้สวมใส่อยู่ (1 ถึง 5 ชิ้น)
+        var uniqueFodder = new List<int>(EnhancementSystem.MaxFodderSlots);
+        var fodderSlotObjects = new List<InventorySlot>(EnhancementSystem.MaxFodderSlots);
         if (fodderSlotIndices != null)
         {
-            for (int i = 0; i < fodderSlotIndices.Count; i++)
+            for (int i = 0; i < fodderSlotIndices.Count && uniqueFodder.Count < EnhancementSystem.MaxFodderSlots; i++)
             {
                 int idx = fodderSlotIndices[i];
-                if (idx == targetInventorySlotIndex || uniqueFodder.Contains(idx)) continue;
+                if (idx == targetInventorySlotIndex || uniqueFodder.Contains(idx) || IsSlotEquipped(idx)) continue;
                 var fs = GetSlot(idx);
                 if (EnhancementSystem.IsEligibleFodder(targetSlot.item, targetSlot.instanceId, fs, spec.minFodderTier))
+                {
                     uniqueFodder.Add(idx);
+                    fodderSlotObjects.Add(fs);
+                }
             }
         }
 
-        if (uniqueFodder.Count < spec.requiredFodderCount)
+        if (uniqueFodder.Count == 0)
         {
             return new EnhanceResult
             {
                 attempted = false,
-                message = $"Select {spec.requiredFodderCount} eligible [{ItemData.GetTierDisplayName(spec.minFodderTier)}+] fodder gear item(s)."
+                message = "กรุณาเลือกอุปกรณ์วัตถุดิบอย่างน้อย 1 ชิ้น (สูงสุด 5 ชิ้น)"
             };
         }
 
-        // รวบรวมข้อมูลวัตถุดิบก่อนหักออกจากช่อง เพื่อใช้คำนวณโอกาสตีบวกสำเร็จแบบไดนามิก (Normal..Legendary)
-        var fodderItems = new List<ItemData>(spec.requiredFodderCount);
-        for (int i = 0; i < spec.requiredFodderCount; i++)
-        {
-            var fs = GetSlot(uniqueFodder[i]);
-            if (fs != null && fs.item != null)
-                fodderItems.Add(fs.item);
-        }
-        float dynamicSuccessRate = EnhancementSystem.CalculateDynamicSuccessRate(targetSlot.item, targetSlot.enhancementLevel, fodderItems);
+        // คำนวณหลอด Boost (0..5 ขีด) และอัตราสำเร็จจริงจากวัตถุดิบทั้งหมดที่ใส่เข้ามา
+        float dynamicSuccessRate = EnhancementSystem.CalculateBoostAndRate(
+            targetSlot.item, targetSlot.enhancementLevel, fodderSlotObjects, out float totalBoostBars);
 
-        // Spend Gold & Consume Exact Fodder Slots
         if (!_combat.TrySpendGold(spec.goldCost))
         {
-            return new EnhanceResult { attempted = false, message = "Failed to spend Gold." };
+            return new EnhanceResult { attempted = false, message = "ไม่สามารถหัก Gold ได้" };
         }
 
-        for (int i = 0; i < spec.requiredFodderCount; i++)
+        // หักวัตถุดิบทุกชิ้นที่เลือกใส่เข้ามา (1 ถึง 5 ชิ้น)
+        for (int i = 0; i < uniqueFodder.Count; i++)
         {
             ConsumeSlotAtExactIndex(uniqueFodder[i], 1);
         }
 
-        // Re-locate target slot in case anything changed (index stays identical because slots are fixed array)
         int prevLvl = targetSlot.enhancementLevel;
         float roll = forcedRoll01.HasValue ? Mathf.Clamp01(forcedRoll01.Value) : UnityEngine.Random.value;
         bool success = roll <= dynamicSuccessRate;
@@ -614,8 +611,8 @@ public class InventoryManager : MonoBehaviour
         PlayerSaveManager.RequestAutoSave(success ? "EnhanceSuccess" : "EnhanceFail");
 
         string msg = success
-            ? $"SUCCESS! {targetSlot.item.displayName} enhanced +{prevLvl} -> +{targetSlot.enhancementLevel}!"
-            : $"FAILED! Fodder & {spec.goldCost} Gold consumed ({targetSlot.item.displayName} stays +{prevLvl}).";
+            ? $"ตีบวกสำเร็จ! {targetSlot.item.displayName} +{prevLvl} -> +{targetSlot.enhancementLevel} (Boost {totalBoostBars:0.0}/5 | {dynamicSuccessRate * 100f:0}%)"
+            : $"ตีบวกล้มเหลว! เสียวัตถุดิบ {uniqueFodder.Count} ชิ้นและ {spec.goldCost:N0} G ({targetSlot.item.displayName} คงเดิม +{prevLvl})";
         Debug.Log($"[Enhancement] {msg} (rate={dynamicSuccessRate * 100f:0}%, roll={roll:0.00})");
 
         return new EnhanceResult
