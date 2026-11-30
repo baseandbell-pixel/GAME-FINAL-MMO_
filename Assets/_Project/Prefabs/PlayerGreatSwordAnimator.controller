@@ -2573,7 +2573,7 @@ AnimatorStateMachine:
     m_Position: {x: 580, y: 360, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -8864770561825383101}
-    m_Position: {x: 590, y: 470, z: 0}
+    m_Position: {x: 590, y: 430, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -2061192130293852832}
     m_Position: {x: 610, y: 550, z: 0}
@@ -2594,13 +2594,13 @@ AnimatorStateMachine:
     m_Position: {x: -680, y: 710, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -6027643760472020523}
-    m_Position: {x: 580, y: 240, z: 0}
+    m_Position: {x: 300, y: 310, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 6879415158443334871}
     m_Position: {x: 300, y: 410, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -4835595626858741519}
-    m_Position: {x: 80, y: 410, z: 0}
+    m_Position: {x: 100, y: 460, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 4215160568312911845}
     m_Position: {x: 820, y: 340, z: 0}
@@ -2615,19 +2615,19 @@ AnimatorStateMachine:
     m_Position: {x: 580, y: 500, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -345058687731501958}
-    m_Position: {x: 40, y: 260, z: 0}
+    m_Position: {x: 90, y: 270, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 4077577736228225007}
-    m_Position: {x: 40, y: 340, z: 0}
+    m_Position: {x: -110, y: 210, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 5924363241848017118}
-    m_Position: {x: 120, y: 200, z: 0}
+    m_Position: {x: 50, y: 190, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -6841710995365491768}
-    m_Position: {x: 560, y: -140, z: 0}
+    m_Position: {x: 400, y: 120, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -3707730437817667359}
-    m_Position: {x: 780, y: -140, z: 0}
+    m_Position: {x: 700, y: 140, z: 0}
   m_ChildStateMachines: []
   m_AnyStateTransitions:
   - {fileID: -168917451169627121}
