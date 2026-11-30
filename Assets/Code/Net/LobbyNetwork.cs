@@ -10,7 +10,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
 {
     public enum State { Idle, Connecting, ConnectedToPhoton, Joining, InLobby, Starting, InGame, Failed }
 
-    public const int AvatarCount = 4;
+    public const int AvatarCount = 10;
     public const int MaxPlayers = 4;
 
     public static LobbyNetwork Instance { get; private set; }

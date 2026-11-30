@@ -47,9 +47,19 @@ public class HotbarUI : MonoBehaviour
     private readonly Image[] _slotBgs = new Image[InventoryManager.HotbarCapacity];
     private readonly Image[] _slotIcons = new Image[InventoryManager.HotbarCapacity];
     private readonly Image[] _slotFlashes = new Image[InventoryManager.HotbarCapacity];
+    private readonly Image[] _slotCooldownOverlays = new Image[InventoryManager.HotbarCapacity];
     private readonly Text[] _slotKeyLabels = new Text[InventoryManager.HotbarCapacity];
     private readonly Text[] _slotQtyLabels = new Text[InventoryManager.HotbarCapacity];
     private readonly float[] _flashTimers = new float[InventoryManager.HotbarCapacity];
+    private readonly float[] _cooldownTimers = new float[InventoryManager.HotbarCapacity];
+    private const float ItemUseVisualCooldown = 0.55f;
+
+    // Hover Tooltip เหนือช่อง Hotbar [2-7]
+    private GameObject _tooltipObj;
+    private RectTransform _tooltipRect;
+    private Text _tooltipTitle;
+    private Text _tooltipBody;
+    private int _hoveredHotbarIndex = -1;
 
     // สถานะการลากสลับช่องภายใน Hotbar
     private int _draggingHotbarIndex = -1;
@@ -224,6 +234,23 @@ public class HotbarUI : MonoBehaviour
             frt.offsetMin = Vector2.zero;
             frt.offsetMax = Vector2.zero;
 
+            // เงาคูลดาวน์เมื่อกดใช้งานไอเทม (ลดระดับจากบนลงล่าง)
+            var cdGo = new GameObject("CooldownOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            cdGo.transform.SetParent(bgrt, false);
+            var cdImg = cdGo.GetComponent<Image>();
+            cdImg.sprite = UITheme.GetFillSprite();
+            cdImg.type = Image.Type.Filled;
+            cdImg.fillMethod = Image.FillMethod.Vertical;
+            cdImg.fillOrigin = (int)Image.OriginVertical.Bottom;
+            cdImg.fillAmount = 0f;
+            cdImg.color = new Color(0.03f, 0.02f, 0.02f, 0.68f);
+            cdImg.raycastTarget = false;
+            var cdrt = (RectTransform)cdGo.transform;
+            cdrt.anchorMin = Vector2.zero;
+            cdrt.anchorMax = Vector2.one;
+            cdrt.offsetMin = Vector2.zero;
+            cdrt.offsetMax = Vector2.zero;
+
             // ตัวเลขปุ่มลัด 2..7 มุมซ้ายบน (ใช้กรอบสี Tier บาง 2.5px ไม่วาง RarityFrame หนาบังตัวเลข/ไอคอน)
             var keyLbl = MakeLabel(brt, "Key", (i + 2).ToString(), 12, FontStyle.Bold, TextAnchor.UpperLeft,
                 UITheme.BrushedGoldBright, new Vector2(6f, -5f), new Vector2(22f, 20f), new Vector2(0f, 1f));
@@ -238,9 +265,13 @@ public class HotbarUI : MonoBehaviour
             _slotBgs[i] = bgImg;
             _slotIcons[i] = iconImg;
             _slotFlashes[i] = flashImg;
+            _slotCooldownOverlays[i] = cdImg;
             _slotKeyLabels[i] = keyLbl;
             _slotQtyLabels[i] = qtyLbl;
         }
+
+        // สร้าง Hover Tooltip เหนือแถบ Hotbar (สไตล์ TooltipDark ของสมุด Grimoire)
+        BuildHotbarTooltip(canvasGo.transform);
 
         // สร้างไอคอน Ghost สำหรับแสดงระหว่างลากย้ายช่อง Hotbar
         var ghostGo = new GameObject("HotbarDragGhost", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -392,7 +423,7 @@ public class HotbarUI : MonoBehaviour
             if (_weaponSlotKeyLabel != null) _weaponSlotKeyLabel.color = UITheme.BrushedGoldBright;
             if (_weaponSlotStateLabel != null)
             {
-                _weaponSlotStateLabel.text = "DRAWN";
+                _weaponSlotStateLabel.text = GameLocalization.T("DRAWN", "ชักดาบ");
                 _weaponSlotStateLabel.color = UITheme.JadeAccent;
             }
         }
@@ -408,7 +439,9 @@ public class HotbarUI : MonoBehaviour
             if (_weaponSlotKeyLabel != null) _weaponSlotKeyLabel.color = UITheme.TextMuted;
             if (_weaponSlotStateLabel != null)
             {
-                _weaponSlotStateLabel.text = inSafeZone ? "SAFE" : "SHEATH";
+                _weaponSlotStateLabel.text = inSafeZone
+                    ? GameLocalization.T("SAFE", "ปลอดภัย")
+                    : GameLocalization.T("SHEATH", "เก็บดาบ");
                 _weaponSlotStateLabel.color = inSafeZone ? new Color(0.32f, 0.88f, 0.64f, 0.9f) : UITheme.TextMuted;
             }
         }
@@ -418,18 +451,28 @@ public class HotbarUI : MonoBehaviour
     {
         UpdateWeaponSlotVisual();
 
-        // อัปเดตเอฟเฟกต์แสงแฟลชเมื่อกดใช้งานช่อง Hotbar [2-7]
+        float udt = Time.unscaledDeltaTime;
+        // อัปเดตเอฟเฟกต์แสงแฟลช + เงาคูลดาวน์เมื่อกดใช้งานช่อง Hotbar [2-7]
         for (int i = 0; i < InventoryManager.HotbarCapacity; i++)
         {
             if (_flashTimers[i] > 0f)
             {
-                _flashTimers[i] = Mathf.Max(0f, _flashTimers[i] - Time.unscaledDeltaTime * 3.5f);
+                _flashTimers[i] = Mathf.Max(0f, _flashTimers[i] - udt * 3.5f);
                 if (_slotFlashes[i] != null)
                 {
                     _slotFlashes[i].color = new Color(UITheme.JadeAccent.r, UITheme.JadeAccent.g, UITheme.JadeAccent.b, _flashTimers[i] * 0.45f);
                 }
             }
+            if (_cooldownTimers[i] > 0f)
+            {
+                _cooldownTimers[i] = Mathf.Max(0f, _cooldownTimers[i] - udt);
+                if (_slotCooldownOverlays[i] != null)
+                    _slotCooldownOverlays[i].fillAmount = Mathf.Clamp01(_cooldownTimers[i] / ItemUseVisualCooldown);
+            }
         }
+
+        if (_draggingHotbarIndex >= 0 && _tooltipObj != null && _tooltipObj.activeSelf)
+            _tooltipObj.SetActive(false);
 
         HandleHotbarKeybinds();
     }
@@ -488,6 +531,7 @@ public class HotbarUI : MonoBehaviour
         if (used)
         {
             _flashTimers[hotbarIndex] = 1f;
+            _cooldownTimers[hotbarIndex] = ItemUseVisualCooldown;
             Refresh();
         }
         return used;
@@ -616,7 +660,87 @@ public class HotbarUI : MonoBehaviour
         {
             // คลิกขวาเพื่อล้างปุ่มลัดออกโดยไม่ลบไอเทม
             _inv.ClearHotbarSlot(hotbarIndex);
+            HideHotbarTooltip();
         }
+    }
+
+    internal void HandleHotbarHoverEnter(int hotbarIndex)
+    {
+        if (_inv == null || _tooltipObj == null || _draggingHotbarIndex >= 0) return;
+        var slot = _inv.GetHotbarBoundSlot(hotbarIndex);
+        if (slot == null || slot.IsEmpty || slot.item == null)
+        {
+            HideHotbarTooltip();
+            return;
+        }
+
+        _hoveredHotbarIndex = hotbarIndex;
+        ItemData item = slot.item;
+        string enh = slot.enhancementLevel > 0 ? $" +{slot.enhancementLevel}" : "";
+        string qty = slot.quantity > 1 ? $"  x{slot.quantity}" : "";
+        _tooltipTitle.text = $"{item.displayName}{enh}{qty}";
+        _tooltipTitle.color = ItemData.GetTierColor(item.tier);
+
+        string stats = item.GetFormattedStatsSummary(slot.enhancementLevel);
+        string hint = GameLocalization.Tf(
+            "[{0}] Use   •   Right-Click to Clear",
+            "กด [{0}] เพื่อใช้   •   คลิกขวาเพื่อล้างช่อง",
+            hotbarIndex + 2);
+        _tooltipBody.text = string.IsNullOrEmpty(stats)
+            ? $"[{GameLocalization.TierName(item.tier)}]\n<color=#C8B89A>{hint}</color>"
+            : $"[{GameLocalization.TierName(item.tier)}]  {stats}\n<color=#C8B89A>{hint}</color>";
+
+        if (_slotBorders[hotbarIndex] != null)
+        {
+            Vector3 topCenter = _slotBorders[hotbarIndex].rectTransform.TransformPoint(new Vector3(SlotSize * 0.5f, SlotSize * 0.5f + 12f, 0f));
+            _tooltipRect.position = topCenter;
+        }
+        _tooltipObj.SetActive(true);
+    }
+
+    internal void HandleHotbarHoverExit(int hotbarIndex)
+    {
+        if (_hoveredHotbarIndex == hotbarIndex)
+            HideHotbarTooltip();
+    }
+
+    private void HideHotbarTooltip()
+    {
+        _hoveredHotbarIndex = -1;
+        if (_tooltipObj != null && _tooltipObj.activeSelf)
+            _tooltipObj.SetActive(false);
+    }
+
+    private void BuildHotbarTooltip(Transform canvasParent)
+    {
+        var tipGo = new GameObject("HotbarHoverTooltip", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        tipGo.transform.SetParent(canvasParent, false);
+        var tipImg = tipGo.GetComponent<Image>();
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (plaque != null)
+            GrimoireTheme.ApplySliced(tipImg, plaque, new Color(0.96f, 0.92f, 0.86f, 0.96f));
+        else
+            UITheme.ApplySlicedStyle(tipImg, UITheme.ObsidianPanel);
+        tipImg.raycastTarget = false;
+        UITheme.AddShadow(tipGo, 3f);
+
+        _tooltipObj = tipGo;
+        _tooltipRect = (RectTransform)tipGo.transform;
+        _tooltipRect.anchorMin = _tooltipRect.anchorMax = new Vector2(0.5f, 0f);
+        _tooltipRect.pivot = new Vector2(0.5f, 0f);
+        _tooltipRect.sizeDelta = new Vector2(296f, 76f);
+
+        _tooltipTitle = MakeLabel(_tooltipRect, "TipTitle", "", 13, FontStyle.Bold, TextAnchor.UpperLeft,
+            GrimoireTheme.BrassGoldBright, new Vector2(14f, -10f), new Vector2(268f, 22f), new Vector2(0f, 1f));
+        GameLocalization.EnsureThaiVerticalSafe(_tooltipTitle);
+        UITheme.AddOutline(_tooltipTitle.gameObject);
+
+        _tooltipBody = MakeLabel(_tooltipRect, "TipBody", "", 11, FontStyle.Normal, TextAnchor.UpperLeft,
+            GrimoireTheme.ParchmentLight, new Vector2(14f, -34f), new Vector2(268f, 36f), new Vector2(0f, 1f));
+        _tooltipBody.supportRichText = true;
+        _tooltipBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+
+        tipGo.SetActive(false);
     }
 
     private Text MakeLabel(Transform parent, string name, string text, int size, FontStyle style, TextAnchor align,
@@ -641,9 +765,9 @@ public class HotbarUI : MonoBehaviour
 }
 
 /// <summary>
-/// ตัวส่งต่อเหตุการณ์ Drag &amp; Drop และคลิกสำหรับแต่ละช่องของ HotbarUI
+/// ตัวส่งต่อเหตุการณ์ Drag &amp; Drop, Hover Tooltip และคลิกสำหรับแต่ละช่องของ HotbarUI
 /// </summary>
-public class HotbarSlotRelay : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IDropHandler, IPointerClickHandler
+public class HotbarSlotRelay : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IDropHandler, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
 {
     public HotbarUI owner;
     public int hotbarIndex;
@@ -653,4 +777,6 @@ public class HotbarSlotRelay : MonoBehaviour, IBeginDragHandler, IDragHandler, I
     public void OnEndDrag(PointerEventData eventData) => owner?.EndHotbarDrag();
     public void OnDrop(PointerEventData eventData) => owner?.HandleDropOnHotbarSlot(hotbarIndex);
     public void OnPointerClick(PointerEventData eventData) => owner?.HandleHotbarSlotClick(hotbarIndex, eventData);
+    public void OnPointerEnter(PointerEventData eventData) => owner?.HandleHotbarHoverEnter(hotbarIndex);
+    public void OnPointerExit(PointerEventData eventData) => owner?.HandleHotbarHoverExit(hotbarIndex);
 }

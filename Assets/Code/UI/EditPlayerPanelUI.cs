@@ -149,8 +149,11 @@ public class EditPlayerPanelUI : MonoBehaviour
     {
         get
         {
-            if (avatarSprites != null && avatarSprites.Length > 0) return avatarSprites;
-            return lobbyPanel != null ? lobbyPanel.avatarSprites : null;
+            if (avatarSprites != null && avatarSprites.Length >= LobbyNetwork.AvatarCount)
+                return avatarSprites;
+            if (lobbyPanel != null)
+                return lobbyPanel.GetResolvedAvatarSprites();
+            return HudIcons.GetAllLobbyAvatarSprites();
         }
     }
 
@@ -162,7 +165,8 @@ public class EditPlayerPanelUI : MonoBehaviour
             heroImage.sprite = sprites[Mathf.Clamp(_avatarIndex, 0, sprites.Length - 1)];
             heroImage.color = Color.white;
         }
-        if (heroLabel) heroLabel.text = $"Hero {_avatarIndex + 1} / {AvatarCount}";
+        if (heroLabel)
+            heroLabel.text = $"{AvatarPalette.GetHeroName(_avatarIndex)}  ({_avatarIndex + 1} / {AvatarCount})";
     }
 
     void SetInteractable(bool value)

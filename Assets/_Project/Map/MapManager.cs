@@ -8,6 +8,7 @@ public enum MarkerKind
 {
     LocalPlayer,
     RemotePlayer,
+    DownedAlly,
     Enemy,
     Loot,
     Boss,
@@ -474,12 +475,25 @@ public class MapManager : MonoBehaviour
         for (int i = 0; i < PlayerCombat.All.Count; i++)
         {
             var p = PlayerCombat.All[i];
-            if (p == null || !p.IsSpawned || p.IsDead) continue;
+            if (p == null || !p.IsSpawned) continue;
+            bool isLocal = p == PlayerCombat.Local;
+            if (p.IsDead)
+            {
+                if (isLocal) continue;
+                string allyNick = PartyManager.GetDisplayName(p);
+                into.Add(new MapMarker
+                {
+                    position = p.transform.position,
+                    kind = MarkerKind.DownedAlly,
+                    label = $"DOWNED! ({allyNick})"
+                });
+                continue;
+            }
             into.Add(new MapMarker
             {
                 position = p.transform.position,
-                kind = p == PlayerCombat.Local ? MarkerKind.LocalPlayer : MarkerKind.RemotePlayer,
-                label = p == PlayerCombat.Local ? "You" : "Player"
+                kind = isLocal ? MarkerKind.LocalPlayer : MarkerKind.RemotePlayer,
+                label = isLocal ? "You" : PartyManager.GetDisplayName(p)
             });
         }
 

@@ -19,7 +19,7 @@ public class PlayerStatusHud : MonoBehaviour
     public string LevelBadgeText => _levelBadgeText != null ? _levelBadgeText.text : string.Empty;
     public string GoldBadgeText => _goldText != null ? _goldText.text : string.Empty;
     public bool IsToastVisible => _toastBanner != null && _toastBanner.activeSelf;
-    public string ToastText => _toastText != null ? _toastText.text : string.Empty;
+    public string ToastText => _latestToastText;
     public Sprite CurrentAvatarSprite => _avatarSilhouette != null ? _avatarSilhouette.sprite : null;
     public bool IsAvatarPreserveAspect => _avatarSilhouette != null && _avatarSilhouette.preserveAspect;
 
@@ -55,15 +55,26 @@ public class PlayerStatusHud : MonoBehaviour
     private float _staTrailFrac = 1f;
     private bool _trailsInitialized;
 
-    // แบนเนอร์แจ้งเตือนเขตปลอดภัย (Safe Zone) และข้อความแจ้งเตือนชั่วคราว (Toast)
+    // แบนเนอร์แจ้งเตือนเขตปลอดภัย (Safe Zone) และฟีดเก็บของ/แจ้งเตือนแบบซ้อน 4 แถว (Cascading Loot & Toast Feed)
+    private const int MaxFeedRows = 4;
+    private struct FeedRowUI
+    {
+        public GameObject root;
+        public CanvasGroup group;
+        public Image accentBar;
+        public Image icon;
+        public Text label;
+        public RectTransform labelRt;
+        public float timer;
+        public float duration;
+    }
+
     private GameObject _safeZoneBanner;
     private Text _safeZoneBannerText;
     private GameObject _toastBanner;
     private RectTransform _toastRect;
-    private CanvasGroup _toastGroup;
-    private Image _toastBorder;
-    private Text _toastText;
-    private float _toastTimer;
+    private readonly FeedRowUI[] _feedRows = new FeedRowUI[MaxFeedRows];
+    private string _latestToastText = string.Empty;
 
     // แบนเนอร์นับถอยหลังบอสเกิดใหม่ตรงกลางด้านบน
     private GameObject _bossBanner;
@@ -106,6 +117,7 @@ public class PlayerStatusHud : MonoBehaviour
     private int _lastNoticeState = -1;
     private int _lastNoticeArg1 = int.MinValue;
     private int _lastNoticeArg2 = int.MinValue;
+    private GameLanguage _lastLanguage = (GameLanguage)(-1);
     private string _lastBossBannerText;
 
     public static PlayerStatusHud EnsureFor(PlayerCombat combat)
@@ -151,22 +163,26 @@ public class PlayerStatusHud : MonoBehaviour
         FillParentWithPadding((RectTransform)_hudRoot.transform, 0f);
 
         // ============================================================
-        // 1. การ์ดสถานะผู้เล่นมุมขวาบนสไตล์ AAA Dark Obsidian + Brushed Gold (416 x 162)
+        // 1. การ์ดสถานะผู้เล่นมุมขวาบนสไตล์ Grimoire Leather & Wood Frame (416 x 162)
         // ============================================================
-        var outer = MakeImage(_hudRoot.transform, "TopRightStatusCard", UITheme.BrushedGoldDark);
-        UITheme.ApplySlicedStyle(outer, UITheme.BrushedGoldDark);
-        UITheme.AddShadow(outer.gameObject, 3f);
+        Sprite cardFrame = GrimoireTheme.GetTooltipDarkSprite();
+        var outer = MakeImage(_hudRoot.transform, "TopRightStatusCard", cardFrame != null ? Color.white : GrimoireTheme.BrassGoldDark);
+        if (cardFrame != null)
+            GrimoireTheme.ApplySliced(outer, cardFrame, new Color(0.96f, 0.91f, 0.84f, 0.98f));
+        else
+            UITheme.ApplySlicedStyle(outer, GrimoireTheme.BrassGoldDark);
+        UITheme.AddShadow(outer.gameObject, 3.5f);
         _statusCard = outer.rectTransform;
         _statusCard.anchorMin = _statusCard.anchorMax = _statusCard.pivot = new Vector2(1f, 1f);
         _statusCard.anchoredPosition = new Vector2(-18f, -18f);
         _statusCard.sizeDelta = new Vector2(416f, 162f);
 
-        var inner = MakeImage(_statusCard, "InnerPanel", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
-        FillParentWithPadding(inner.rectTransform, 2f);
+        var inner = MakeImage(_statusCard, "InnerPanel", new Color(0.11f, 0.075f, 0.055f, cardFrame != null ? 0.86f : 0.96f));
+        UITheme.ApplySlicedStyle(inner, inner.color);
+        FillParentWithPadding(inner.rectTransform, cardFrame != null ? 6f : 2f);
 
-        // ไล่แสงอ่อนด้านบนการ์ด + กรอบเส้นคู่สีทอง
-        var topGlow = MakeImage(inner.transform, "HeaderGlow", new Color(UITheme.BrushedGold.r, UITheme.BrushedGold.g, UITheme.BrushedGold.b, 0.14f));
+        // ไล่แสงทองอุ่นด้านบนการ์ดเข้ากับธีมสมุด Grimoire
+        var topGlow = MakeImage(inner.transform, "HeaderGlow", new Color(GrimoireTheme.BrassGold.r, GrimoireTheme.BrassGold.g, GrimoireTheme.BrassGold.b, 0.16f));
         topGlow.sprite = UITheme.GetHeaderGradientSprite();
         var glowRt = topGlow.rectTransform;
         glowRt.anchorMin = new Vector2(0f, 1f);
@@ -175,9 +191,12 @@ public class PlayerStatusHud : MonoBehaviour
         glowRt.anchoredPosition = Vector2.zero;
         glowRt.sizeDelta = new Vector2(0f, 38f);
 
-        var goldOverlay = MakeImage(_statusCard, "DoubleGoldBorder", UITheme.BrushedGold);
-        UITheme.ApplyDoubleGoldBorder(goldOverlay, new Color(UITheme.BrushedGold.r, UITheme.BrushedGold.g, UITheme.BrushedGold.b, 0.85f));
-        FillParentWithPadding(goldOverlay.rectTransform, 0f);
+        if (cardFrame == null)
+        {
+            var goldOverlay = MakeImage(_statusCard, "DoubleGoldBorder", UITheme.BrushedGold);
+            UITheme.ApplyDoubleGoldBorder(goldOverlay, new Color(UITheme.BrushedGold.r, UITheme.BrushedGold.g, UITheme.BrushedGold.b, 0.85f));
+            FillParentWithPadding(goldOverlay.rectTransform, 0f);
+        }
 
         // กรอบรูปโปรไฟล์ตัวละครจากฉาก Lobby สวมด้วยกรอบวงกลมทองเหลือง+หน้ากากวงกลมเนียน+ช่องเลเวลข้าวหลามตัด (ชุดที่ 3)
         Sprite avatarRing = GrimoireTheme.GetAvatarRingSprite();
@@ -243,43 +262,44 @@ public class PlayerStatusHud : MonoBehaviour
             UITheme.TextPrimary, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(106f, -10f), new Vector2(142f, 24f));
         UITheme.AddShadow(_playerNameText.gameObject, 1.2f);
 
-        var readyBg = MakeImage(inner.transform, "ReadinessPill", new Color(0.08f, 0.11f, 0.15f, 0.95f));
-        UITheme.ApplySlicedStyle(readyBg, new Color(0.08f, 0.11f, 0.15f, 0.95f));
-        PlaceTopLeft(readyBg.rectTransform, 252f, 10f, 148f, 22f);
+        var readyBg = MakeImage(inner.transform, "ReadinessPill", new Color(0.16f, 0.11f, 0.08f, 0.94f));
+        UITheme.ApplySlicedStyle(readyBg, new Color(0.16f, 0.11f, 0.08f, 0.94f));
+        PlaceTopLeft(readyBg.rectTransform, 246f, 10f, 146f, 22f);
 
         _readinessDot = MakeImage(readyBg.transform, "Dot", new Color(0.20f, 0.90f, 0.45f, 1f));
         _readinessDot.sprite = HudIcons.GetSprite("circle");
         PlaceTopLeft(_readinessDot.rectTransform, 8f, 7f, 8f, 8f);
 
         _readinessText = MakeText(readyBg.transform, "ReadinessText", "COMBAT READY", 11, FontStyle.Bold, TextAnchor.MiddleLeft,
-            new Color(0.40f, 0.95f, 0.65f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(22f, 0f), new Vector2(122f, 22f));
+            new Color(0.40f, 0.95f, 0.65f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(22f, 0f), new Vector2(120f, 22f));
 
         // หลอด HP พร้อม Damage Trail และกรอบเตือน Low-HP
-        CreateBarWithTrail(inner.transform, "HPBar", 106f, 41f, 294f, 24f,
-            new Color(0.16f, 0.05f, 0.07f, 1f),
+        CreateBarWithTrail(inner.transform, "HPBar", 104f, 41f, 288f, 23f,
+            new Color(0.20f, 0.09f, 0.08f, 1f),
             new Color(1.00f, 0.88f, 0.70f, 0.82f),
             new Color(0.22f, 0.85f, 0.36f, 1f),
             13, out _hpBorder, out _hpTrailFill, out _hpFill, out _hpText);
 
         // หลอด Stamina พร้อม Trail
-        CreateBarWithTrail(inner.transform, "StaminaBar", 106f, 71f, 294f, 21f,
-            new Color(0.06f, 0.12f, 0.16f, 1f),
+        CreateBarWithTrail(inner.transform, "StaminaBar", 104f, 69f, 288f, 20f,
+            new Color(0.12f, 0.14f, 0.16f, 1f),
             new Color(0.95f, 0.84f, 0.46f, 0.65f),
             UITheme.StaminaCyan,
             12, out _, out _staTrailFill, out _staFill, out _staText);
 
-        // เส้นคั่นสีทองหัวท้ายจาง
-        var divider = MakeImage(inner.transform, "SectionDivider", UITheme.DividerGold);
-        divider.sprite = UITheme.GetHorizontalDividerSprite();
-        PlaceTopLeft(divider.rectTransform, 12f, 102f, 388f, 2f);
+        // เส้นคั่นสีทองสไตล์ Grimoire
+        var divider = MakeImage(inner.transform, "SectionDivider", GrimoireTheme.BrassGold);
+        Sprite goldDiv = GrimoireTheme.GetDividerGoldSprite();
+        divider.sprite = goldDiv != null ? goldDiv : UITheme.GetHorizontalDividerSprite();
+        PlaceTopLeft(divider.rectTransform, 10f, goldDiv != null ? 93f : 98f, 384f, goldDiv != null ? 10f : 2f);
 
         // หลอด EXP และจำนวน Gold
-        CreateBar(inner.transform, "ExpBar", 12f, 109f, 268f, 19f, new Color(0.10f, 0.08f, 0.16f, 1f),
+        CreateBar(inner.transform, "ExpBar", 10f, 105f, 264f, 19f, GrimoireTheme.BarTrackBrown,
             UITheme.ExpAmber, 11, out _expFill, out _expText);
 
-        var goldPill = MakeImage(inner.transform, "GoldPill", new Color(0.18f, 0.14f, 0.04f, 0.98f));
-        UITheme.ApplySlicedStyle(goldPill, new Color(0.18f, 0.14f, 0.04f, 0.98f));
-        PlaceTopLeft(goldPill.rectTransform, 286f, 109f, 114f, 19f);
+        var goldPill = MakeImage(inner.transform, "GoldPill", new Color(0.20f, 0.14f, 0.05f, 0.98f));
+        UITheme.ApplySlicedStyle(goldPill, new Color(0.20f, 0.14f, 0.05f, 0.98f));
+        PlaceTopLeft(goldPill.rectTransform, 280f, 105f, 112f, 19f);
         var coinDot = MakeImage(goldPill.transform, "CoinIcon", Color.white);
         Sprite coinSp = GrimoireTheme.GetIconCoinGold();
         coinDot.sprite = coinSp != null ? coinSp : HudIcons.GetSprite("circle");
@@ -296,7 +316,7 @@ public class PlayerStatusHud : MonoBehaviour
             new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(12f, -133f), new Vector2(388f, 20f));
 
         // ============================================================
-        // 1B. แบนเนอร์แจ้งเตือนเมื่ออยู่ในเขตปลอดภัย (Safe Zone Ribbon Banner สัดส่วน 4.75:1 พอดีตัวอักษรกลางโค้งริบบิ้น)
+        // 1B. แบนเนอร์แจ้งเตือนเมื่ออยู่ในเขตปลอดภัย (Safe Zone Ribbon Banner สัดส่วนแท้ 4.75:1, Pivot กลางบนเพื่อไม่ให้ข้อความเบี้ยว)
         // ============================================================
         Sprite goldBanner = GrimoireTheme.GetBannerGoldSprite();
         _hasGoldSafeBanner = goldBanner != null;
@@ -305,7 +325,7 @@ public class PlayerStatusHud : MonoBehaviour
         {
             szOuter.sprite = goldBanner;
             szOuter.type = Image.Type.Simple;
-            szOuter.preserveAspect = true;
+            szOuter.preserveAspect = false;
         }
         else
         {
@@ -314,18 +334,26 @@ public class PlayerStatusHud : MonoBehaviour
         UITheme.AddShadow(szOuter.gameObject, 2f);
         _safeZoneBanner = szOuter.gameObject;
         var szrt = szOuter.rectTransform;
-        szrt.anchorMin = szrt.anchorMax = szrt.pivot = new Vector2(1f, 1f);
-        szrt.anchoredPosition = new Vector2(_hasGoldSafeBanner ? -36f : -18f, -184f);
-        szrt.sizeDelta = new Vector2(_hasGoldSafeBanner ? 380f : 416f, _hasGoldSafeBanner ? 80f : 32f);
-
         if (_hasGoldSafeBanner)
         {
-            _safeZoneBannerText = MakeText(szrt, "SafeZoneText", "Safe Zone - Combat Disabled", 13, FontStyle.Bold,
+            // จัดกึ่งกลางใต้การ์ดสถานะมุมขวาบนพอดี (การ์ดอยู่ที่ x = -18..-434 -> กึ่งกลาง = -226, ขนาด 396x83 สัดส่วน 4.75:1 เป๊ะ)
+            szrt.anchorMin = szrt.anchorMax = new Vector2(1f, 1f);
+            szrt.pivot = new Vector2(0.5f, 1f);
+            szrt.anchoredPosition = new Vector2(-226f, -184f);
+            szrt.sizeDelta = new Vector2(396f, 83f);
+
+            _safeZoneBannerText = MakeText(szrt, "SafeZoneText", GameLocalization.T("Safe Zone — Combat Disabled", "เขตปลอดภัย — งดการต่อสู้"), 12, FontStyle.Bold,
                 TextAnchor.MiddleCenter, new Color(0.06f, 0.30f, 0.17f, 1f),
-                Vector2.zero, Vector2.one, new Vector2(82f, 34f), new Vector2(-82f, -10f));
+                Vector2.zero, Vector2.one, new Vector2(88f, 36f), new Vector2(-88f, -8f));
+            _safeZoneBannerText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            GameLocalization.EnsureThaiVerticalSafe(_safeZoneBannerText);
         }
         else
         {
+            szrt.anchorMin = szrt.anchorMax = szrt.pivot = new Vector2(1f, 1f);
+            szrt.anchoredPosition = new Vector2(-18f, -184f);
+            szrt.sizeDelta = new Vector2(416f, 32f);
+
             var szInner = MakeImage(szrt, "Inner", new Color(0.04f, 0.12f, 0.09f, 0.96f));
             UITheme.ApplySlicedStyle(szInner, new Color(0.04f, 0.12f, 0.09f, 0.96f));
             FillParentWithPadding(szInner.rectTransform, 2f);
@@ -334,38 +362,73 @@ public class PlayerStatusHud : MonoBehaviour
             szIcon.sprite = HudIcons.GetSprite("shield");
             PlaceTopLeft(szIcon.rectTransform, 10f, 5f, 18f, 18f);
 
-            _safeZoneBannerText = MakeText(szInner.transform, "SafeZoneText", "Safe Zone - Combat Disabled", 13, FontStyle.Bold,
+            _safeZoneBannerText = MakeText(szInner.transform, "SafeZoneText", GameLocalization.T("Safe Zone — Combat Disabled", "เขตปลอดภัย — งดการต่อสู้"), 13, FontStyle.Bold,
                 TextAnchor.MiddleLeft, new Color(0.32f, 0.98f, 0.70f, 1f),
                 Vector2.zero, Vector2.one, new Vector2(34f, 0f), new Vector2(-10f, 0f));
+            GameLocalization.EnsureThaiVerticalSafe(_safeZoneBannerText);
         }
         _safeZoneBanner.SetActive(false);
 
         // ============================================================
-        // 1C. แบนเนอร์แจ้งเตือนการได้รับ Gold / ไอเทม (Toast Notification พร้อม Fade-Out)
+        // 1C. ฟีดเก็บของและแจ้งเตือนแบบซ้อน 4 แถว (Cascading Grimoire Loot & Toast Feed — ไม่ทับของเก่าหาย!)
         // ============================================================
-        var toastOuter = MakeImage(_hudRoot.transform, "HudToastBanner", UITheme.BrushedGoldBright);
-        UITheme.ApplySlicedStyle(toastOuter, UITheme.BrushedGoldBright);
-        UITheme.AddShadow(toastOuter.gameObject, 2f);
-        _toastBorder = toastOuter;
-        _toastBanner = toastOuter.gameObject;
-        _toastGroup = _toastBanner.AddComponent<CanvasGroup>();
-        _toastRect = toastOuter.rectTransform;
+        var feedRootGo = new GameObject("HudLootToastFeed", typeof(RectTransform));
+        feedRootGo.transform.SetParent(_hudRoot.transform, false);
+        _toastBanner = feedRootGo;
+        _toastRect = (RectTransform)feedRootGo.transform;
         _toastRect.anchorMin = _toastRect.anchorMax = _toastRect.pivot = new Vector2(1f, 1f);
         _toastRect.anchoredPosition = new Vector2(-18f, -186f);
-        _toastRect.sizeDelta = new Vector2(416f, 34f);
+        _toastRect.sizeDelta = new Vector2(416f, MaxFeedRows * 38f);
 
-        var toastInner = MakeImage(_toastRect, "Inner", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(toastInner, UITheme.ObsidianDeep);
-        FillParentWithPadding(toastInner.rectTransform, 2f);
+        Sprite feedPlaque = GrimoireTheme.GetTooltipDarkSprite();
+        for (int i = 0; i < MaxFeedRows; i++)
+        {
+            var rowBg = MakeImage(_toastRect, $"FeedRow_{i}", feedPlaque != null ? Color.white : new Color(0.11f, 0.08f, 0.06f, 0.94f));
+            if (feedPlaque != null)
+                GrimoireTheme.ApplySliced(rowBg, feedPlaque, new Color(0.95f, 0.90f, 0.84f, 0.94f));
+            else
+                UITheme.ApplySlicedStyle(rowBg, new Color(0.11f, 0.08f, 0.06f, 0.94f));
+            UITheme.AddShadow(rowBg.gameObject, 2f);
+            var rrt = rowBg.rectTransform;
+            rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(1f, 1f);
+            rrt.anchoredPosition = new Vector2(0f, -i * 38f);
+            rrt.sizeDelta = new Vector2(416f, 34f);
 
-        _toastText = MakeText(toastInner.transform, "ToastText", "", 13, FontStyle.Bold,
-            TextAnchor.MiddleCenter, new Color(1f, 0.90f, 0.35f, 1f),
-            Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
-        UITheme.AddShadow(_toastText.gameObject, 1f);
+            var cg = rowBg.gameObject.AddComponent<CanvasGroup>();
+            cg.blocksRaycasts = false;
+            cg.interactable = false;
+
+            var accent = MakeImage(rrt, "AccentStripe", GrimoireTheme.BrassGoldBright);
+            PlaceTopLeft(accent.rectTransform, 4f, 4f, 4f, 26f);
+
+            var iconImg = MakeImage(rrt, "ItemIcon", Color.white);
+            iconImg.preserveAspect = true;
+            PlaceTopLeft(iconImg.rectTransform, 13f, 5f, 24f, 24f);
+            iconImg.gameObject.SetActive(false);
+
+            var lbl = MakeText(rrt, "FeedText", "", 13, FontStyle.Bold,
+                TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.45f, 1f),
+                Vector2.zero, Vector2.one, new Vector2(16f, 0f), new Vector2(-10f, 0f));
+            lbl.horizontalOverflow = HorizontalWrapMode.Wrap;
+            UITheme.AddOutline(lbl.gameObject);
+
+            rowBg.gameObject.SetActive(false);
+            _feedRows[i] = new FeedRowUI
+            {
+                root = rowBg.gameObject,
+                group = cg,
+                accentBar = accent,
+                icon = iconImg,
+                label = lbl,
+                labelRt = lbl.rectTransform,
+                timer = 0f,
+                duration = 2.8f
+            };
+        }
         _toastBanner.SetActive(false);
 
         // ============================================================
-        // 2. แบนเนอร์นับถอยหลังเวลาบอสเกิดใหม่ตรงกลางด้านบน (Crimson Ribbon สัดส่วน 3.70:1)
+        // 2. แบนเนอร์นับถอยหลังเวลาบอสเกิดใหม่ตรงกลางด้านบน (Crimson Ribbon สัดส่วนแท้ 3.70:1)
         // ============================================================
         Sprite crimsonBanner = GrimoireTheme.GetBannerCrimsonSprite();
         var bannerOuter = MakeImage(_hudRoot.transform, "BossRespawnBanner", crimsonBanner != null ? Color.white : UITheme.CrimsonDanger);
@@ -373,7 +436,7 @@ public class PlayerStatusHud : MonoBehaviour
         {
             bannerOuter.sprite = crimsonBanner;
             bannerOuter.type = Image.Type.Simple;
-            bannerOuter.preserveAspect = true;
+            bannerOuter.preserveAspect = false;
         }
         else
         {
@@ -388,9 +451,12 @@ public class PlayerStatusHud : MonoBehaviour
 
         if (crimsonBanner != null)
         {
-            _bossBannerText = MakeText(brt, "CountdownText", "Boss respawns in 04:00", 15, FontStyle.Bold,
+            // แบนเนอร์ริบบิ้นแดง 400x108: แถบโค้งสีแดงด้านบนอยู่ที่ 0..47px จากบน (61..108px จากล่าง) -> จัดกึ่งกลางเป๊ะที่ 64..102px จากล่าง!
+            _bossBannerText = MakeText(brt, "CountdownText", GameLocalization.T("Boss respawns in 04:00", "บอสจะเกิดใหม่ใน 04:00"), 14, FontStyle.Bold,
                 TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright,
-                Vector2.zero, Vector2.one, new Vector2(92f, 54f), new Vector2(-92f, -12f));
+                Vector2.zero, Vector2.one, new Vector2(88f, 64f), new Vector2(-88f, -6f));
+            _bossBannerText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            GameLocalization.EnsureThaiVerticalSafe(_bossBannerText);
             UITheme.AddOutline(_bossBannerText.gameObject, new Color(0.05f, 0.02f, 0.01f, 0.96f), 1.2f);
         }
         else
@@ -421,8 +487,8 @@ public class PlayerStatusHud : MonoBehaviour
         _buffBarRoot.anchoredPosition = new Vector2(-18f, -186f);
         _buffBarRoot.sizeDelta = new Vector2(416f, 44f);
 
-        const float pillW = 132f;
-        const float pillH = 42f;
+        const float pillW = 148f;
+        const float pillH = 44f;
         const float pillGap = 8f;
         for (int i = 0; i < _buffSlots.Length; i++)
         {
@@ -440,16 +506,18 @@ public class PlayerStatusHud : MonoBehaviour
 
             var iconImg = MakeImage(bg.transform, "Icon", Color.white);
             iconImg.preserveAspect = true;
-            PlaceTopLeft(iconImg.rectTransform, 5f, 4f, 30f, 30f);
+            PlaceTopLeft(iconImg.rectTransform, 6f, 5f, 30f, 30f);
 
             var titleTxt = MakeText(bg.transform, "Title", "", 11, FontStyle.Bold, TextAnchor.UpperLeft,
-                GrimoireTheme.BrassGoldBright, Vector2.zero, Vector2.one, new Vector2(39f, 16f), new Vector2(-6f, -3f));
+                GrimoireTheme.BrassGoldBright, Vector2.zero, Vector2.one, new Vector2(40f, 18f), new Vector2(-6f, -3f));
             titleTxt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            GameLocalization.EnsureThaiVerticalSafe(titleTxt);
             UITheme.AddShadow(titleTxt.gameObject, 1f);
 
             var timerTxt = MakeText(bg.transform, "Timer", "", 11, FontStyle.Bold, TextAnchor.LowerLeft,
-                new Color(0.45f, 0.96f, 0.72f, 1f), Vector2.zero, Vector2.one, new Vector2(39f, 3f), new Vector2(-6f, -18f));
+                new Color(0.45f, 0.96f, 0.72f, 1f), Vector2.zero, Vector2.one, new Vector2(40f, 3f), new Vector2(-6f, -19f));
             timerTxt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            GameLocalization.EnsureThaiVerticalSafe(timerTxt);
             UITheme.AddShadow(timerTxt.gameObject, 1f);
 
             border.gameObject.SetActive(false);
@@ -482,27 +550,125 @@ public class PlayerStatusHud : MonoBehaviour
     }
 
     /// <summary>
-    /// แสดงข้อความแจ้งเตือนชั่วคราวใต้การ์ดสถานะมุมขวาบน
+    /// แสดงข้อความแจ้งเตือนชั่วคราวแบบซ้อนสูงสุด 4 แถวใต้การ์ดสถานะมุมขวาบน (ข้อความใหม่ไม่ทับของเก่าหาย)
     /// </summary>
     public void ShowToast(string text, Color color, float duration = 2.8f)
     {
-        if (_toastBanner == null || _toastText == null) return;
-        _toastText.text = text;
-        _toastText.color = color;
-        if (_toastBorder != null) _toastBorder.color = color;
-        if (_toastGroup != null) _toastGroup.alpha = 1f;
-        _toastTimer = Mathf.Max(0.5f, duration);
+        PushFeedEntry(text, color, icon: null, iconTint: Color.white, duration: duration);
+    }
+
+    /// <summary>
+    /// แสดงรายการเก็บไอเทม/รางวัลพร้อมไอคอนวาดมือสีแท้และสีระดับ Tier ในฟีดเก็บของ 4 แถว
+    /// </summary>
+    public void ShowLootFeed(ItemData item, int quantity, int enhancementLevel = 0)
+    {
+        if (item == null || quantity <= 0) return;
+        Color tierCol = ItemData.GetTierColor(item.tier);
+        string enhTag = enhancementLevel > 0 ? $" +{enhancementLevel}" : string.Empty;
+        string tierTag = item.tier != ItemTier.Normal ? $"  [{ItemData.GetTierDisplayName(item.tier)}]" : string.Empty;
+        string text = $"+{quantity}x  {item.displayName}{enhTag}{tierTag}";
+        Sprite sp = HudIcons.GetForItem(item);
+        Color tint = HudIcons.GetIconTintColor(item);
+        PushFeedEntry(text, tierCol, sp, tint, duration: 3.4f);
+    }
+
+    private void PushFeedEntry(string text, Color color, Sprite icon, Color iconTint, float duration)
+    {
+        if (_toastBanner == null || string.IsNullOrEmpty(text)) return;
+        _latestToastText = text;
+
+        // เลื่อนรายการเดิมลงไป 1 แถว (0 -> 1 -> 2 -> 3) เพื่อแสดงรายการใหม่สุดไว้บนสุดโดยไม่ลบของเดิมทันที
+        for (int i = MaxFeedRows - 1; i >= 1; i--)
+        {
+            CopyFeedRow(_feedRows[i - 1], ref _feedRows[i]);
+        }
+
+        ref FeedRowUI top = ref _feedRows[0];
+        if (top.root != null)
+        {
+            top.root.SetActive(true);
+            top.timer = Mathf.Max(0.8f, duration);
+            top.duration = top.timer;
+            if (top.group != null) top.group.alpha = 1f;
+            if (top.accentBar != null) top.accentBar.color = color;
+            if (top.label != null)
+            {
+                top.label.text = text;
+                top.label.color = color;
+                top.label.alignment = icon != null ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
+            }
+            if (top.icon != null)
+            {
+                bool hasIcon = icon != null;
+                top.icon.gameObject.SetActive(hasIcon);
+                if (hasIcon)
+                {
+                    top.icon.sprite = icon;
+                    top.icon.color = iconTint;
+                }
+            }
+            if (top.labelRt != null)
+                top.labelRt.offsetMin = new Vector2(icon != null ? 44f : 14f, 0f);
+        }
+
         _toastBanner.SetActive(true);
+    }
+
+    private static void CopyFeedRow(in FeedRowUI src, ref FeedRowUI dst)
+    {
+        if (dst.root == null || src.root == null) return;
+        bool active = src.root.activeSelf && src.timer > 0f;
+        dst.root.SetActive(active);
+        dst.timer = active ? src.timer : 0f;
+        dst.duration = src.duration;
+        if (!active) return;
+
+        if (dst.group != null && src.group != null) dst.group.alpha = src.group.alpha;
+        if (dst.accentBar != null && src.accentBar != null) dst.accentBar.color = src.accentBar.color;
+        if (dst.label != null && src.label != null)
+        {
+            dst.label.text = src.label.text;
+            dst.label.color = src.label.color;
+            dst.label.alignment = src.label.alignment;
+        }
+        if (dst.icon != null && src.icon != null)
+        {
+            bool hasIcon = src.icon.gameObject.activeSelf;
+            dst.icon.gameObject.SetActive(hasIcon);
+            if (hasIcon)
+            {
+                dst.icon.sprite = src.icon.sprite;
+                dst.icon.color = src.icon.color;
+            }
+            if (dst.labelRt != null)
+                dst.labelRt.offsetMin = new Vector2(hasIcon ? 44f : 14f, 0f);
+        }
     }
 
     private void Update()
     {
-        if (_toastTimer > 0f)
+        if (_toastBanner != null && _toastBanner.activeSelf)
         {
-            _toastTimer -= Time.unscaledDeltaTime;
-            if (_toastGroup != null)
-                _toastGroup.alpha = _toastTimer < 0.45f ? Mathf.Clamp01(_toastTimer / 0.45f) : 1f;
-            if (_toastTimer <= 0f && _toastBanner != null)
+            float udt = Time.unscaledDeltaTime;
+            bool anyActive = false;
+            for (int i = 0; i < MaxFeedRows; i++)
+            {
+                ref FeedRowUI row = ref _feedRows[i];
+                if (row.root == null || !row.root.activeSelf) continue;
+                row.timer -= udt;
+                if (row.timer <= 0f)
+                {
+                    row.timer = 0f;
+                    row.root.SetActive(false);
+                }
+                else
+                {
+                    anyActive = true;
+                    if (row.group != null)
+                        row.group.alpha = row.timer < 0.45f ? Mathf.Clamp01(row.timer / 0.45f) : 1f;
+                }
+            }
+            if (!anyActive)
                 _toastBanner.SetActive(false);
         }
 
@@ -551,7 +717,7 @@ public class PlayerStatusHud : MonoBehaviour
         // ซิงก์รูปโปรไฟล์ Avatar จาก Lobby/PlayerCapsule และปรับสีกรอบให้ตรงกับสีประจำตัว
         if (_avatarSilhouette != null && _capsule != null)
         {
-            int avatarIdx = Mathf.Clamp(_capsule.AvatarIndex, 0, 3);
+            int avatarIdx = Mathf.Clamp(_capsule.AvatarIndex, 0, LobbyNetwork.AvatarCount - 1);
             if (_displayedAvatarIndex != avatarIdx || _avatarSilhouette.sprite == null)
             {
                 _displayedAvatarIndex = avatarIdx;
@@ -607,27 +773,33 @@ public class PlayerStatusHud : MonoBehaviour
                     case 0:
                         _readinessDot.color = new Color(0.55f, 0.55f, 0.6f, 1f);
                         _readinessText.color = new Color(0.75f, 0.75f, 0.8f, 1f);
-                        _readinessText.text = "DEFEATED";
+                        _readinessText.text = GameLocalization.T("DEFEATED", "พ่ายแพ้");
                         break;
                     case 1:
                         _readinessText.color = new Color(0.32f, 0.98f, 0.72f, 1f);
-                        _readinessText.text = "SAFE ZONE";
+                        _readinessText.text = GameLocalization.T("SAFE ZONE", "เขตปลอดภัย");
                         break;
                     case 2:
                         _readinessDot.color = new Color(0.35f, 0.76f, 0.98f, 1f);
                         _readinessText.color = new Color(0.58f, 0.88f, 1f, 1f);
-                        _readinessText.text = "EXPLORATION";
+                        _readinessText.text = GameLocalization.T("EXPLORATION", "กำลังสำรวจ");
                         break;
                     case 3:
                         _readinessText.color = new Color(1f, 0.45f, 0.25f, 1f);
-                        _readinessText.text = "IN COMBAT";
+                        _readinessText.text = GameLocalization.T("IN COMBAT", "กำลังต่อสู้");
                         break;
                     default:
                         _readinessDot.color = new Color(0.22f, 0.92f, 0.48f, 1f);
                         _readinessText.color = new Color(0.42f, 0.96f, 0.68f, 1f);
-                        _readinessText.text = "COMBAT READY";
+                        _readinessText.text = GameLocalization.T("COMBAT READY", "พร้อมต่อสู้");
                         break;
                 }
+            }
+            if (_safeZoneBannerText != null)
+            {
+                string wantSafe = GameLocalization.T("Safe Zone — Combat Disabled", "เขตปลอดภัย — งดการต่อสู้");
+                if (!string.Equals(_safeZoneBannerText.text, wantSafe, System.StringComparison.Ordinal))
+                    _safeZoneBannerText.text = wantSafe;
             }
         }
 
@@ -762,39 +934,41 @@ public class PlayerStatusHud : MonoBehaviour
             else if (!_combat.IsWeaponDrawn) noticeState = 5;
             else noticeState = 6;
 
-            if (noticeState != _lastNoticeState || arg1 != _lastNoticeArg1 || arg2 != _lastNoticeArg2)
+            if (noticeState != _lastNoticeState || arg1 != _lastNoticeArg1 || arg2 != _lastNoticeArg2 || _lastLanguage != GameLocalization.Current)
             {
+                _lastLanguage = GameLocalization.Current;
+                _lastReadinessState = -1;
                 _lastNoticeState = noticeState;
                 _lastNoticeArg1 = arg1;
                 _lastNoticeArg2 = arg2;
                 switch (noticeState)
                 {
                     case 0:
-                        _pointsNoticeText.text = "★ PARRY COUNTER READY!  Next Slash = Guaranteed CRIT!";
+                        _pointsNoticeText.text = GameLocalization.T("★ PARRY COUNTER READY!  Next Slash = Guaranteed CRIT!", "★ พร้อมสวนกลับปัดป้อง!  ฟันครั้งถัดไปติดคริติคอลแน่นอน!");
                         _pointsNoticeText.color = new Color(1f, 0.90f, 0.28f, 1f);
                         break;
                     case 1:
-                        _pointsNoticeText.text = $"★ {arg1} Stat Point(s) Available!  Press [I] to Upgrade";
+                        _pointsNoticeText.text = GameLocalization.Tf("★ {0} Stat Point(s) Available!  Press [I] to Upgrade", "★ มีแต้มสเตตัส {0} แต้ม!  กด [I] เพื่ออัปเกรด", arg1);
                         _pointsNoticeText.color = new Color(1f, 0.84f, 0.22f, 1f);
                         break;
                     case 2:
-                        _pointsNoticeText.text = "Sanctuary Active • HP/STA safe & Combat Locked";
+                        _pointsNoticeText.text = GameLocalization.T("Sanctuary Active • HP/STA safe & Combat Locked", "เขตปลอดภัย • ฟื้นฟูปลอดภัย งดการต่อสู้");
                         _pointsNoticeText.color = new Color(0.32f, 0.96f, 0.68f, 1f);
                         break;
                     case 3:
-                        _pointsNoticeText.text = "GUARD ACTIVE [F] (75% Damage Reduction / Parry)";
+                        _pointsNoticeText.text = GameLocalization.T("GUARD ACTIVE [F] (75% Damage Reduction / Parry)", "กำลังตั้งการ์ด [F] (ลดดาเมจ 75% / ปัดป้อง)");
                         _pointsNoticeText.color = new Color(0.32f, 0.88f, 1f, 1f);
                         break;
                     case 4:
-                        _pointsNoticeText.text = $"BLADE BUFF: +{arg1} ATK ({arg2}s)";
+                        _pointsNoticeText.text = GameLocalization.Tf("BLADE BUFF: +{0} ATK ({1}s)", "บัฟคมดาบ: โจมตี +{0} ({1}วิ)", arg1, arg2);
                         _pointsNoticeText.color = new Color(0.35f, 0.95f, 0.72f, 1f);
                         break;
                     case 5:
-                        _pointsNoticeText.text = "Explore • [Space] Jump | [1] Draw Sword | [M] Map";
+                        _pointsNoticeText.text = GameLocalization.T("Explore • [Space] Jump | [1] Draw Sword | [M] Map", "สำรวจ • [Space] กระโดด | [1] ชักดาบ | [M] แผนที่");
                         _pointsNoticeText.color = new Color(0.62f, 0.88f, 1f, 0.98f);
                         break;
                     default:
-                        _pointsNoticeText.text = "[Space] Jump | [F] Block | [MMB] Lock | [1] Sheathe";
+                        _pointsNoticeText.text = GameLocalization.T("[Space] Jump | [F] Block | [MMB] Lock | [1] Sheathe", "[Space] กระโดด | [F] ป้องกัน | [คลิกกลาง] ล็อกเป้า | [1] เก็บดาบ");
                         _pointsNoticeText.color = new Color(0.76f, 0.80f, 0.88f, 0.95f);
                         break;
                 }
@@ -822,11 +996,16 @@ public class PlayerStatusHud : MonoBehaviour
             if (_bossBanner.activeSelf != showBoss)
                 _bossBanner.SetActive(showBoss);
 
-            if (showBoss && _bossBannerText != null && !string.IsNullOrEmpty(bossBannerText)
-                && !string.Equals(bossBannerText, _lastBossBannerText, System.StringComparison.Ordinal))
+            if (showBoss && _bossBannerText != null && !string.IsNullOrEmpty(bossBannerText))
             {
-                _lastBossBannerText = bossBannerText;
-                _bossBannerText.text = bossBannerText;
+                string localizedBossBanner = GameLocalization.IsThai
+                    ? bossBannerText.Replace("respawns in", "จะเกิดใหม่ใน").Replace("Boss ", "บอส ")
+                    : bossBannerText;
+                if (!string.Equals(localizedBossBanner, _lastBossBannerText, System.StringComparison.Ordinal))
+                {
+                    _lastBossBannerText = localizedBossBanner;
+                    _bossBannerText.text = localizedBossBanner;
+                }
             }
         }
     }
@@ -838,38 +1017,40 @@ public class PlayerStatusHud : MonoBehaviour
         int slot = 0;
         if (!_combat.IsDead)
         {
+            int langMask = GameLocalization.IsThai ? (1 << 30) : 0;
+
             // 1. บัฟน้ำมันดาบ (Blade Oil +ATK พร้อมเวลานับถอยหลังแยกชัดเจน ไม่โดน Stat Point ทับ)
             int atkBonus = _combat.ActiveBuffDamageBonus;
             if (atkBonus > 0 && slot < _buffSlots.Length)
             {
                 int sec = Mathf.CeilToInt(_combat.ActiveBuffRemainingSeconds);
-                SetBuffSlot(slot++, key: 1, value: (atkBonus << 16) | sec,
+                SetBuffSlot(slot++, key: 1, value: langMask | (atkBonus << 16) | sec,
                     icon: GrimoireTheme.GetIconBuffAtk(),
                     borderColor: new Color(0.95f, 0.36f, 0.24f, 1f),
-                    title: $"+{atkBonus} ATK",
-                    timer: $"{sec}s",
+                    title: GameLocalization.Tf("+{0} ATK", "โจมตี +{0}", atkBonus),
+                    timer: GameLocalization.Tf("{0}s", "{0}วิ", sec),
                     timerColor: new Color(1f, 0.84f, 0.34f, 1f));
             }
 
             // 2. สถานะ Counter Crit พร้อมฟันสวน (หลัง Perfect Parry)
             if (_combat.IsParryCounterReady && slot < _buffSlots.Length)
             {
-                SetBuffSlot(slot++, key: 2, value: 1,
+                SetBuffSlot(slot++, key: 2, value: langMask | 1,
                     icon: GrimoireTheme.GetIconBuffAtk(),
                     borderColor: GrimoireTheme.BrassGoldBright,
-                    title: "PARRY CRIT",
-                    timer: "NEXT HIT",
+                    title: GameLocalization.T("PARRY CRIT", "สวนคริติคอล"),
+                    timer: GameLocalization.T("NEXT HIT", "ฟันครั้งถัดไป"),
                     timerColor: new Color(1f, 0.92f, 0.35f, 1f));
             }
 
             // 3. สถานะตั้งการ์ดบล็อก ([F])
             if (_combat.IsBlocking && slot < _buffSlots.Length)
             {
-                SetBuffSlot(slot++, key: 3, value: 1,
+                SetBuffSlot(slot++, key: 3, value: langMask | 1,
                     icon: GrimoireTheme.GetIconBuffDef(),
                     borderColor: new Color(0.32f, 0.86f, 1f, 1f),
-                    title: "GUARD",
-                    timer: "-75% DMG",
+                    title: GameLocalization.T("GUARD", "ตั้งการ์ด"),
+                    timer: GameLocalization.T("-75% DMG", "ลดดาเมจ 75%"),
                     timerColor: new Color(0.45f, 0.92f, 1f, 1f));
             }
         }
@@ -922,6 +1103,16 @@ public class PlayerStatusHud : MonoBehaviour
     private void UpdateDamageVignette(int curHp, int maxHp, float hpFrac)
     {
         if (_vignetteImage == null || _combat == null) return;
+
+        GameUserSettings.EnsureLoaded();
+        if (!GameUserSettings.ShowLowHpVignette)
+        {
+            _lastVignetteHp = curHp;
+            _hitFlashAlpha = 0f;
+            if (_vignetteImage.gameObject.activeSelf)
+                _vignetteImage.gameObject.SetActive(false);
+            return;
+        }
 
         // ตรวจจับการเสียเลือดเพื่อยิง Hit Flash ขอบจอแดงสั้นๆ (ไม่บังกลางจอ)
         if (_lastVignetteHp != int.MinValue && curHp < _lastVignetteHp && !_combat.IsDead)

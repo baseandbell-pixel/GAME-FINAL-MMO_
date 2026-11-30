@@ -30,6 +30,10 @@ public sealed class FloatingDamagePopup : MonoBehaviour
     /// </summary>
     public static FloatingDamagePopup Spawn(Vector3 worldPos, int amount, bool isCrit, int comboStep = 1, bool isBoss = false, PlayerRef attacker = default)
     {
+        GameUserSettings.EnsureLoaded();
+        if (!GameUserSettings.ShowDamageNumbers)
+            return null;
+
         if (!CombatHud.IsWithinCombatVisualRange(worldPos, isBoss, attacker))
             return null;
 
@@ -257,8 +261,8 @@ public sealed class CombatHud : MonoBehaviour
         if (_localHud == null || amount <= 0) return;
         var local = PlayerCombat.Local;
         if (local != null)
-            _localHud.SpawnPooledPopup(local.transform, $"+{amount} GOLD", new Color(1f, 0.86f, 0.18f), isCrit: true);
-        PlayerStatusHud.Instance?.ShowToast($"+{amount} Gold ({source})", new Color(1f, 0.86f, 0.22f));
+            _localHud.SpawnPooledPopup(local.transform, GameLocalization.Tf("+{0} GOLD", "+{0} ทอง", amount), new Color(1f, 0.86f, 0.18f), isCrit: true);
+        PlayerStatusHud.Instance?.ShowToast(GameLocalization.Tf("+{0} Gold ({1})", "+{0} ทอง ({1})", amount, source), new Color(1f, 0.86f, 0.22f));
     }
 
     /// <summary>
@@ -267,7 +271,7 @@ public sealed class CombatHud : MonoBehaviour
     public static void NotifyParrySuccess(Transform playerTransform)
     {
         if (_localHud == null || playerTransform == null) return;
-        _localHud.SpawnPooledPopup(playerTransform, "PERFECT PARRY!", new Color(0.28f, 0.96f, 1.0f), isCrit: true);
+        _localHud.SpawnPooledPopup(playerTransform, GameLocalization.T("PERFECT PARRY!", "ปัดป้องสมบูรณ์!"), new Color(0.28f, 0.96f, 1.0f), isCrit: true);
     }
 
     /// <summary>
@@ -281,12 +285,17 @@ public sealed class CombatHud : MonoBehaviour
         if (!IsWithinCombatVisualRange(anchor.position, enemy.IsBoss, attacker))
             return;
 
-        Color c = isCrit
-            ? (comboStep >= 3 ? new Color(1f, 0.42f, 0.10f) : new Color(1f, 0.82f, 0.12f))
-            : new Color(1f, 0.94f, 0.72f);
+        GameUserSettings.EnsureLoaded();
+        if (GameUserSettings.ShowDamageNumbers)
+        {
+            Color c = isCrit
+                ? (comboStep >= 3 ? new Color(1f, 0.42f, 0.10f) : new Color(1f, 0.82f, 0.12f))
+                : new Color(1f, 0.94f, 0.72f);
 
-        float maxVis = enemy.IsBoss ? BossDamageVisualRange : NormalDamageVisualRange;
-        _localHud.SpawnPooledPopup(anchor, isCrit ? $"CRIT! -{amount}" : $"-{amount}", c, isCrit, maxVis);
+            float maxVis = enemy.IsBoss ? BossDamageVisualRange : NormalDamageVisualRange;
+            string critPrefix = GameLocalization.T("CRIT! ", "คริ! ");
+            _localHud.SpawnPooledPopup(anchor, isCrit ? $"{critPrefix}-{amount}" : $"-{amount}", c, isCrit, maxVis);
+        }
 
         var local = PlayerCombat.Local;
         if (local != null && local.Runner != null && local.Runner.LocalPlayer == attacker)
@@ -369,14 +378,14 @@ public sealed class CombatHud : MonoBehaviour
 
     private void OnParrySucceeded(EnemyNPC attacker)
     {
-        SpawnPooledPopup(transform, "PERFECT PARRY!", new Color(0.28f, 0.96f, 1.0f), isCrit: true);
+        SpawnPooledPopup(transform, GameLocalization.T("PERFECT PARRY!", "ปัดป้องสมบูรณ์!"), new Color(0.28f, 0.96f, 1.0f), isCrit: true);
         _hitMarkerTimer = HitMarkerDuration;
         _hitMarkerWasCrit = true;
     }
 
     private void OnGuardBroken()
     {
-        SpawnPooledPopup(transform, "GUARD BROKEN!", new Color(1f, 0.28f, 0.14f), isCrit: true);
+        SpawnPooledPopup(transform, GameLocalization.T("GUARD BROKEN!", "เกราะป้องกันแตก!"), new Color(1f, 0.28f, 0.14f), isCrit: true);
     }
 
     private void SpawnPooledPopup(Transform target, string label, Color color, bool isCrit, float maxVisibleDistance = NormalDamageVisualRange)
@@ -420,34 +429,39 @@ public sealed class CombatHud : MonoBehaviour
     private void UpdateCrosshair(float dt)
     {
         if (_crosshairRoot == null) return;
-        bool visible = IsCrosshairVisible;
-        if (_crosshairRoot.activeSelf != visible)
-            _crosshairRoot.SetActive(visible);
-        if (!visible) return;
-
+        bool hudVisible = IsCrosshairVisible;
         bool locked = _lock != null && _lock.IsLocked;
-        float targetRadius = locked ? 15f : 10f;
-        float thickness = locked ? 3f : 2f;
-        float armLen = locked ? 9f : 7f;
-        _currentCrosshairRadius = Mathf.Lerp(_currentCrosshairRadius, targetRadius, Mathf.Clamp01(dt * 18f));
 
-        Color color = locked ? UITheme.BrushedGoldBright : new Color(0.92f, 0.96f, 1.0f, 0.90f);
-        for (int i = 0; i < _crosshairImages.Length; i++)
-            _crosshairImages[i].color = color;
+        // ซ่อนเป้าเล็งกึ่งกลางจออัตโนมัติขณะล็อกเป้าหมาย เพื่อให้เหลือเพียงเป้าเพชรสีทองของ TargetLockSystem ชั้นเดียวไม่ซ้อนกัน
+        bool showCrosshairArms = hudVisible && !locked;
+        if (_crosshairRoot.activeSelf != showCrosshairArms)
+            _crosshairRoot.SetActive(showCrosshairArms);
 
-        float offset = _currentCrosshairRadius + armLen * 0.5f;
-        _armLeft.anchoredPosition = new Vector2(-offset, 0f);
-        _armLeft.sizeDelta = new Vector2(armLen, thickness);
-        _armRight.anchoredPosition = new Vector2(offset, 0f);
-        _armRight.sizeDelta = new Vector2(armLen, thickness);
-        _armTop.anchoredPosition = new Vector2(0f, offset);
-        _armTop.sizeDelta = new Vector2(thickness, armLen);
-        _armBottom.anchoredPosition = new Vector2(0f, -offset);
-        _armBottom.sizeDelta = new Vector2(thickness, armLen);
+        if (showCrosshairArms)
+        {
+            const float targetRadius = 10f;
+            const float thickness = 2f;
+            const float armLen = 7f;
+            _currentCrosshairRadius = Mathf.Lerp(_currentCrosshairRadius, targetRadius, Mathf.Clamp01(dt * 18f));
+
+            Color color = new Color(0.92f, 0.96f, 1.0f, 0.90f);
+            for (int i = 0; i < _crosshairImages.Length; i++)
+                _crosshairImages[i].color = color;
+
+            float offset = _currentCrosshairRadius + armLen * 0.5f;
+            _armLeft.anchoredPosition = new Vector2(-offset, 0f);
+            _armLeft.sizeDelta = new Vector2(armLen, thickness);
+            _armRight.anchoredPosition = new Vector2(offset, 0f);
+            _armRight.sizeDelta = new Vector2(armLen, thickness);
+            _armTop.anchoredPosition = new Vector2(0f, offset);
+            _armTop.sizeDelta = new Vector2(thickness, armLen);
+            _armBottom.anchoredPosition = new Vector2(0f, -offset);
+            _armBottom.sizeDelta = new Vector2(thickness, armLen);
+        }
 
         if (_hitMarkerGroup != null)
         {
-            if (_hitMarkerTimer > 0f)
+            if (hudVisible && _hitMarkerTimer > 0f)
             {
                 _hitMarkerTimer = Mathf.Max(0f, _hitMarkerTimer - dt);
                 float alpha = Mathf.Clamp01(_hitMarkerTimer / HitMarkerDuration);
@@ -595,9 +609,9 @@ public sealed class CombatHud : MonoBehaviour
         for (int i = 0; i < _crosshairImages.Length; i++)
             UITheme.AddShadow(_crosshairImages[i].gameObject, 1f);
 
-        // Hit-Marker X-flash (เอียง 45 องศา แสดงวาบ 0.16s เมื่อตีโดนศัตรู)
+        // Hit-Marker X-flash (วางบน parent โดยตรงเพื่อให้วาบแจ้งเตือนตอนตีโดนได้แม้ซ่อนกากบาทกลางจอตอนล็อกเป้า)
         var hmGo = new GameObject("HitMarker", typeof(RectTransform), typeof(CanvasGroup));
-        hmGo.transform.SetParent(crt, false);
+        hmGo.transform.SetParent(parent, false);
         var hmRt = (RectTransform)hmGo.transform;
         hmRt.anchorMin = hmRt.anchorMax = hmRt.pivot = new Vector2(0.5f, 0.5f);
         hmRt.anchoredPosition = Vector2.zero;

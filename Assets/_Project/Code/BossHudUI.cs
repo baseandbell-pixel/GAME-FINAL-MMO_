@@ -75,6 +75,11 @@ public class BossHudUI : MonoBehaviour
     private Image _castFill;
     private Text _castLabelText;
 
+    // ป้ายดีบัฟเกราะแตก Sundered (+15% DMG จากสกิล [X] Aurelia) ใต้ปลายซ้ายของหลอดเลือดบอส
+    private GameObject _sunderedRoot;
+    private Text _sunderedText;
+    private int _lastSunderSec = -1;
+
     // ตารางอันดับผู้ทำดาเมจด้านขวาล่างใต้หลอดเลือดบอส
     private GameObject _damagePanel;
     private readonly DamageRowUI[] _damageRows = new DamageRowUI[MaxDamageRows];
@@ -122,6 +127,7 @@ public class BossHudUI : MonoBehaviour
 
     private void OnDestroy()
     {
+        GameLocalization.LanguageChanged -= OnLanguageChanged;
         if (Instance == this) Instance = null;
     }
 
@@ -151,7 +157,7 @@ public class BossHudUI : MonoBehaviour
         rootRt.sizeDelta = new Vector2(BarWidth, 260f);
 
         // ============================================================
-        // 1. ป้ายหัวเรื่องบอสตรงกลางด้านบน (Grimoire Forged Plaque + Boss Emblem + Subtitle + Name)
+        // 1. ป้ายหัวเรื่องบอสตรงกลางด้านบน (กระชับสมส่วน 324x52 ไม่เหลือที่ว่างด้านขวาโล่งเกิน และพ้นปลายปีกโล่ด้านล่าง 12px)
         // ============================================================
         Sprite headerPlaque = GrimoireTheme.GetTooltipDarkSprite();
         var headerBorder = MakeImage(rootRt, "BossHeaderBorder", headerPlaque != null ? Color.white : GrimoireTheme.BrassGold);
@@ -163,7 +169,7 @@ public class BossHudUI : MonoBehaviour
         var hbrt = headerBorder.rectTransform;
         hbrt.anchorMin = hbrt.anchorMax = hbrt.pivot = new Vector2(0.5f, 1f);
         hbrt.anchoredPosition = new Vector2(0f, 0f);
-        hbrt.sizeDelta = new Vector2(376f, 54f);
+        hbrt.sizeDelta = new Vector2(324f, 52f);
 
         var headerInner = MakeImage(hbrt, "BossHeaderBg", headerPlaque != null ? new Color(0.10f, 0.06f, 0.05f, 0.45f) : new Color(0.09f, 0.06f, 0.05f, 0.94f));
         UITheme.ApplySlicedStyle(headerInner, headerInner.color);
@@ -172,7 +178,7 @@ public class BossHudUI : MonoBehaviour
         // วงกลมไอคอนบอสด้านซ้ายของป้ายหัวเรื่อง
         var badgeRing = MakeImage(headerInner.transform, "BossBadgeRing", new Color(0.86f, 0.24f, 0.18f, 1f));
         badgeRing.sprite = HudIcons.GetSprite("circle");
-        PlaceTopLeft(badgeRing.rectTransform, 10f, 2f, 40f, 40f);
+        PlaceTopLeft(badgeRing.rectTransform, 12f, 2f, 38f, 38f);
 
         var badgeInner = MakeImage(badgeRing.transform, "BossBadgeInner", new Color(0.10f, 0.05f, 0.07f, 1f));
         badgeInner.sprite = HudIcons.GetSprite("circle");
@@ -187,20 +193,21 @@ public class BossHudUI : MonoBehaviour
 
         // คำโปรยด้านบน (เช่น "Lv.5 World Boss  •  2x Co-op")
         _bossSubtitleText = MakeText(headerInner.transform, "BossSubtitle", "Lv.5 World Boss", 12, FontStyle.Bold,
-            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright);
-        PlaceTopLeft(_bossSubtitleText.rectTransform, 58f, 2f, 296f, 18f);
+            TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright);
+        PlaceTopLeft(_bossSubtitleText.rectTransform, 54f, 1f, 246f, 17f);
         _bossSubtitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
         UITheme.AddShadow(_bossSubtitleText.gameObject, 1.2f);
 
-        // ชื่อบอสหลักขนาดใหญ่ คมชัด ไม่ตัดคำ
-        _bossNameText = MakeText(headerInner.transform, "BossName", "Sovereign Golem", 21, FontStyle.Bold,
-            TextAnchor.MiddleLeft, GrimoireTheme.WaxSealText);
-        PlaceTopLeft(_bossNameText.rectTransform, 58f, 19f, 296f, 26f);
+        // ชื่อบอสหลักจัดกึ่งกลางสมดุลในกรอบ
+        _bossNameText = MakeText(headerInner.transform, "BossName", "Sovereign Golem", 20, FontStyle.Bold,
+            TextAnchor.MiddleCenter, GrimoireTheme.WaxSealText);
+        PlaceTopLeft(_bossNameText.rectTransform, 54f, 17f, 246f, 25f);
         _bossNameText.horizontalOverflow = HorizontalWrapMode.Overflow;
         UITheme.AddShadow(_bossNameText.gameObject, 1.5f);
 
         // ============================================================
-        // 2. แถวข้อมูลเหนือหลอดเลือด: [ซ้าย: CurrentHP / MaxHP] (เว้นตรงกลางให้โล่ติดปีกของกรอบบอส) [ขวา: Boss Chest / Co-op Badge]
+        // 2. แถวข้อมูลเหนือหลอดเลือด: [ซ้าย: HP Pill] (เว้นตรงกลางให้โล่ติดปีก) [ขวา: Boss Chest Badge]
+        // วางที่ y=-66..-90 พ้นขอบเหล็กบนของหลอดบอส (y=-94) ไม่จมซ้อนขอบกรอบอีกต่อไป
         // ============================================================
         Sprite woodBarSp = GrimoireTheme.GetBtnWoodNormal();
         var hpPill = MakeImage(rootRt, "HpReadoutPill", woodBarSp != null ? Color.white : new Color(0.12f, 0.08f, 0.06f, 0.88f));
@@ -208,9 +215,9 @@ public class BossHudUI : MonoBehaviour
             GrimoireTheme.ApplySliced(hpPill, woodBarSp, new Color(0.92f, 0.88f, 0.84f, 0.96f));
         else
             UITheme.ApplySlicedStyle(hpPill, new Color(0.12f, 0.08f, 0.06f, 0.88f));
-        PlaceTopLeft(hpPill.rectTransform, 48f, 62f, 196f, 26f);
+        PlaceTopLeft(hpPill.rectTransform, 58f, 66f, 188f, 24f);
 
-        _hpValueText = MakeText(hpPill.transform, "HpValueText", "1,630 / 1,630", 14, FontStyle.Bold,
+        _hpValueText = MakeText(hpPill.transform, "HpValueText", "1,630 / 1,630", 13, FontStyle.Bold,
             TextAnchor.MiddleCenter, GrimoireTheme.WaxSealText);
         FillWithPadding(_hpValueText.rectTransform, 4f);
         _hpValueText.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -224,33 +231,33 @@ public class BossHudUI : MonoBehaviour
             UITheme.ApplySlicedStyle(rightBadge, new Color(0.12f, 0.08f, 0.06f, 0.88f));
         var rbrt = rightBadge.rectTransform;
         rbrt.anchorMin = rbrt.anchorMax = rbrt.pivot = new Vector2(1f, 1f);
-        rbrt.anchoredPosition = new Vector2(-48f, -62f);
-        rbrt.sizeDelta = new Vector2(218f, 26f);
+        rbrt.anchoredPosition = new Vector2(-58f, -66f);
+        rbrt.sizeDelta = new Vector2(214f, 24f);
 
         var chestIcon = MakeImage(rbrt, "ChestIcon", Color.white);
         Sprite chestSp = GrimoireTheme.GetRpgIcon("Icon_TreasureChest");
         chestIcon.sprite = chestSp != null ? chestSp : HudIcons.GetSprite("chest");
         if (chestSp == null) chestIcon.color = new Color(1f, 0.84f, 0.30f, 1f);
         chestIcon.preserveAspect = true;
-        PlaceTopRight(chestIcon.rectTransform, 8f, 3f, 20f, 20f);
+        PlaceTopRight(chestIcon.rectTransform, 10f, 3f, 18f, 18f);
 
         _rightBadgeText = MakeText(rbrt, "RightBadgeText", "Boss Reward Chest", 12, FontStyle.Bold,
             TextAnchor.MiddleRight, GrimoireTheme.BrassGoldBright);
         _rightBadgeText.rectTransform.anchorMin = Vector2.zero;
         _rightBadgeText.rectTransform.anchorMax = Vector2.one;
         _rightBadgeText.rectTransform.offsetMin = new Vector2(8f, 0f);
-        _rightBadgeText.rectTransform.offsetMax = new Vector2(-32f, 0f);
+        _rightBadgeText.rectTransform.offsetMax = new Vector2(-34f, 0f);
         _rightBadgeText.horizontalOverflow = HorizontalWrapMode.Overflow;
         UITheme.AddOutline(_rightBadgeText.gameObject);
 
         // ============================================================
-        // 3. หลอดเลือดบอสสีแดงเข้มสวมกรอบเหล็กติดปีก (Grimoire_BossBarFrame 840x112 โปร่งกลาง)
+        // 3. หลอดเลือดบอสสีแดงเข้มสวมกรอบเหล็กติดปีก (Grimoire_BossBarFrame 840x112 วางที่ y=-64 พ้นกล่องชื่อ 12px!)
         // ============================================================
         Sprite bossFrameSp = GrimoireTheme.GetBossBarFrameSprite();
         bool hasBossFrame = bossFrameSp != null;
         float trackW = hasBossFrame ? 740f : 760f;
         float trackH = hasBossFrame ? 29f : 20f;
-        float trackY = hasBossFrame ? 100f : 92f;
+        float trackY = hasBossFrame ? 116f : 104f;
 
         var barTrack = MakeImage(rootRt, "BossHpTrack", new Color(0.11f, 0.03f, 0.04f, 0.96f));
         var trackRt = barTrack.rectTransform;
@@ -290,19 +297,19 @@ public class BossHudUI : MonoBehaviour
 
         if (hasBossFrame)
         {
-            // กรอบเหล็กทองเหลืองพร้อมโล่ติดปีกสวมทับพอดีรอบช่องหลอดเลือด (745x99 -> 840x112 สัดส่วนเป๊ะ)
+            // กรอบเหล็กทองเหลืองพร้อมโล่ติดปีกสวมทับพอดีรอบช่องหลอดเลือด (745x99 -> 840x112, พ้นกล่องชื่อ 12px)
             var frameOverlay = MakeImage(rootRt, "BossBarFrameOverlay", Color.white);
             frameOverlay.sprite = bossFrameSp;
             frameOverlay.type = Image.Type.Simple;
-            frameOverlay.preserveAspect = true;
+            frameOverlay.preserveAspect = false;
             UITheme.AddShadow(frameOverlay.gameObject, 2.5f);
             var frt = frameOverlay.rectTransform;
             frt.anchorMin = frt.anchorMax = frt.pivot = new Vector2(0.5f, 1f);
-            frt.anchoredPosition = new Vector2(0f, -48f);
+            frt.anchoredPosition = new Vector2(0f, -64f);
             frt.sizeDelta = new Vector2(840f, 112f);
         }
 
-        // แถบ Cast Skill / Telegraph และสถานะ STAGGERED ตรงกลางใต้หลอดเลือดบอส (เว้นระยะชัด ไม่ทับโล่ปีกและไม่ชน Damage Panel ขวา)
+        // แถบ Cast Skill / Telegraph และสถานะ STAGGERED ตรงกลางใต้หลอดเลือดบอส
         Sprite castFrameSp = GrimoireTheme.GetCastBarFrameSprite();
         var castBg = MakeImage(rootRt, "BossCastBarBg", castFrameSp != null ? Color.white : new Color(0.10f, 0.04f, 0.04f, 0.90f));
         if (castFrameSp != null)
@@ -312,7 +319,7 @@ public class BossHudUI : MonoBehaviour
         _castRoot = castBg.gameObject;
         var castRt = castBg.rectTransform;
         castRt.anchorMin = castRt.anchorMax = castRt.pivot = new Vector2(0.5f, 1f);
-        castRt.anchoredPosition = new Vector2(0f, -138f);
+        castRt.anchoredPosition = new Vector2(0f, -156f);
         castRt.sizeDelta = new Vector2(290f, 26f);
 
         _castFill = MakeImage(castRt, "CastFill", new Color(0.95f, 0.28f, 0.16f, 0.95f));
@@ -328,6 +335,33 @@ public class BossHudUI : MonoBehaviour
         UITheme.AddOutline(_castLabelText.gameObject);
         _castRoot.SetActive(false);
 
+        // ป้ายดีบัฟเกราะแตก Sundered (+15% DMG) ใต้ปลายซ้ายของหลอดเลือดบอส (ไม่ชน Cast Bar ตรงกลาง)
+        var sundBg = MakeImage(rootRt, "BossSunderedPill", new Color(0.95f, 0.36f, 0.18f, 0.96f));
+        UITheme.ApplySlicedStyle(sundBg, new Color(0.95f, 0.36f, 0.18f, 0.96f));
+        UITheme.AddShadow(sundBg.gameObject, 2f);
+        _sunderedRoot = sundBg.gameObject;
+        PlaceTopLeft(sundBg.rectTransform, 58f, 156f, 226f, 26f);
+
+        var sundInner = MakeImage(sundBg.transform, "Inner", new Color(0.16f, 0.05f, 0.04f, 0.95f));
+        UITheme.ApplySlicedStyle(sundInner, new Color(0.16f, 0.05f, 0.04f, 0.95f));
+        FillWithPadding(sundInner.rectTransform, 1.5f);
+
+        var sundIcon = MakeImage(sundInner.transform, "Icon", new Color(1f, 0.45f, 0.25f, 1f));
+        Sprite defIcon = GrimoireTheme.GetIconBuffDef();
+        sundIcon.sprite = defIcon != null ? defIcon : HudIcons.GetSprite("shield");
+        sundIcon.preserveAspect = true;
+        PlaceTopLeft(sundIcon.rectTransform, 5f, 2f, 18f, 18f);
+
+        _sunderedText = MakeText(sundInner.transform, "SunderText", "SUNDERED +15% DMG (6s)", 11, FontStyle.Bold,
+            TextAnchor.MiddleLeft, new Color(1f, 0.78f, 0.38f, 1f));
+        _sunderedText.rectTransform.anchorMin = Vector2.zero;
+        _sunderedText.rectTransform.anchorMax = Vector2.one;
+        _sunderedText.rectTransform.offsetMin = new Vector2(27f, 0f);
+        _sunderedText.rectTransform.offsetMax = new Vector2(-6f, 0f);
+        _sunderedText.horizontalOverflow = HorizontalWrapMode.Overflow;
+        UITheme.AddOutline(_sunderedText.gameObject);
+        _sunderedRoot.SetActive(false);
+
         // ============================================================
         // 4. ตารางอันดับดาเมจผู้มีส่วนร่วม (Bottom-Right ใต้ปลายขวาของหลอดเลือดบอส — ธีมไม้/หนังเข้ม)
         // ============================================================
@@ -336,7 +370,7 @@ public class BossHudUI : MonoBehaviour
         _damagePanel = dmgPanelGo;
         var dprt = (RectTransform)dmgPanelGo.transform;
         dprt.anchorMin = dprt.anchorMax = dprt.pivot = new Vector2(1f, 1f);
-        dprt.anchoredPosition = new Vector2(0f, -142f);
+        dprt.anchoredPosition = new Vector2(-12f, -158f);
         dprt.sizeDelta = new Vector2(262f, MaxDamageRows * 28f);
 
         for (int i = 0; i < MaxDamageRows; i++)
@@ -475,6 +509,9 @@ public class BossHudUI : MonoBehaviour
         _lastMaxHp = -1;
         _lastCastName = null;
         _lastCastTenths = -1;
+        _lastSunderSec = -1;
+        GameLocalization.LanguageChanged -= OnLanguageChanged;
+        GameLocalization.LanguageChanged += OnLanguageChanged;
         for (int i = 0; i < _damageRows.Length; i++)
         {
             _damageRows[i].initialized = false;
@@ -482,6 +519,13 @@ public class BossHudUI : MonoBehaviour
             _damageRows[i].lastDamage = -1;
             _damageRows[i].lastPct = -1;
         }
+    }
+
+    private void OnLanguageChanged()
+    {
+        _lastScaledLevel = -1;
+        _lastSunderSec = -1;
+        _lastCastName = null;
     }
 
     private void RefreshBossHeaderAndHp(EnemyNPC boss)
@@ -510,13 +554,13 @@ public class BossHudUI : MonoBehaviour
             _lastRegen = isRegen;
             _lastResetSec = resetSec;
 
-            string staggerSuffix = isStaggered ? "  •  STAGGERED!" : string.Empty;
-            string coopSuffix = coopMult > 1 ? $"  •  Co-op {coopMult}x" : string.Empty;
+            string staggerSuffix = isStaggered ? GameLocalization.T("  •  STAGGERED!", "  •  เสียหลัก!") : string.Empty;
+            string coopSuffix = coopMult > 1 ? GameLocalization.Tf("  •  Co-op {0}x", "  •  ร่วมสู้ {0}x", coopMult) : string.Empty;
             string regenSuffix = isRegen
-                ? "  •  REGEN +25%"
-                : (resetSec > 0 ? $"  •  Reset {resetSec}s" : string.Empty);
+                ? GameLocalization.T("  •  REGEN +25%", "  •  ฟื้นฟู +25%")
+                : (resetSec > 0 ? GameLocalization.Tf("  •  Reset {0}s", "  •  รีเซ็ต {0}วิ", resetSec) : string.Empty);
 
-            _bossSubtitleText.text = $"Lv.{scaledLevel} World Boss{coopSuffix}{staggerSuffix}{regenSuffix}";
+            _bossSubtitleText.text = GameLocalization.Tf("Lv.{0} World Boss{1}{2}{3}", "เลเวล {0} บอสโลก{1}{2}{3}", scaledLevel, coopSuffix, staggerSuffix, regenSuffix);
             _bossSubtitleText.color = isStaggered
                 ? new Color(1f, 0.90f, 0.25f, 1f)
                 : (isRegen
@@ -524,8 +568,10 @@ public class BossHudUI : MonoBehaviour
                     : (coopMult > 1 ? new Color(1f, 0.58f, 0.30f, 1f) : new Color(0.95f, 0.78f, 0.42f, 1f)));
 
             _rightBadgeText.text = isRegen
-                ? "Regenerating (+25%/3s)"
-                : (coopMult > 1 ? $"Co-op {coopMult}x  •  Boss Chest" : "Boss Reward Chest");
+                ? GameLocalization.T("Regenerating (+25%/3s)", "กำลังฟื้นฟูเลือด (+25%/3วิ)")
+                : (coopMult > 1
+                    ? GameLocalization.Tf("Co-op {0}x  •  Boss Chest", "ร่วมสู้ {0}x  •  หีบบอส", coopMult)
+                    : GameLocalization.T("Boss Reward Chest", "หีบรางวัลบอส"));
         }
 
         if (_lastBossName == null)
@@ -547,6 +593,27 @@ public class BossHudUI : MonoBehaviour
 
     private void RefreshBossCastBar(EnemyNPC boss)
     {
+        // อัปเดตป้ายดีบัฟเกราะแตก Sundered (+15% DMG จากสกิล [X] Aurelia) ใต้ปลายซ้ายของหลอดบอส
+        if (_sunderedRoot != null)
+        {
+            bool sundered = boss.IsSundered;
+            if (_sunderedRoot.activeSelf != sundered)
+                _sunderedRoot.SetActive(sundered);
+            if (sundered && _sunderedText != null)
+            {
+                int sec = Mathf.CeilToInt(boss.SunderedRemainingSeconds);
+                if (sec != _lastSunderSec)
+                {
+                    _lastSunderSec = sec;
+                    _sunderedText.text = GameLocalization.Tf("▼ SUNDERED +15% DMG ({0}s)", "▼ เกราะแตก ดาเมจ +15% ({0}วิ)", sec);
+                }
+            }
+            else if (!sundered)
+            {
+                _lastSunderSec = -1;
+            }
+        }
+
         // แสดงป้าย STAGGERED กลางใต้หลอดบอสเมื่อถูก Perfect Parry (แทนกล่อง OnGUI เก่าใน EnemyNPC)
         if (boss.IsStaggered)
         {
@@ -557,7 +624,7 @@ public class BossHudUI : MonoBehaviour
             {
                 _lastCastName = "__STAGGERED__";
                 _lastCastTenths = -1;
-                _castLabelText.text = "★ STAGGERED • COUNTER CRIT 1.75x";
+                _castLabelText.text = GameLocalization.T("★ STAGGERED • COUNTER CRIT 1.75x", "★ เสียหลัก • สวนกลับคริติคอล 1.75x");
                 _castLabelText.color = new Color(1f, 0.96f, 0.72f, 1f);
             }
             return;

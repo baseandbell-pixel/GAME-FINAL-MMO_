@@ -35,6 +35,8 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
     private Image _fanfareBannerImg;
     private Image _fanfareEmblemImg;
     private Text _fanfareTitleText;
+    private Image _fanfareRewardIcon;
+    private RectTransform _fanfareSubTextRt;
     private Text _fanfareSubText;
     private float _fanfareTimer;
     private float _fanfareTotalDur;
@@ -109,14 +111,14 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         brt.anchoredPosition = new Vector2(0f, 12f);
         brt.sizeDelta = new Vector2(0f, 196f);
 
-        // ริบบิ้นแดง DEFEATED สัดส่วน 3.70:1 (520 x 140)
+        // ริบบิ้นแดง DEFEATED สัดส่วนแท้ 3.70:1 (518 x 140)
         Sprite crimsonBanner = GrimoireTheme.GetBannerCrimsonSprite();
         var ribbon = MakeImage(band.transform, "DefeatedRibbon", crimsonBanner != null ? Color.white : UITheme.CrimsonDanger);
         if (crimsonBanner != null)
         {
             ribbon.sprite = crimsonBanner;
             ribbon.type = Image.Type.Simple;
-            ribbon.preserveAspect = true;
+            ribbon.preserveAspect = false;
         }
         else
         {
@@ -128,9 +130,11 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         rrt.anchoredPosition = new Vector2(0f, 22f);
         rrt.sizeDelta = new Vector2(518f, 140f);
 
-        _deathTitleText = MakeText(ribbon.transform, "DefeatedTitle", "YOU WERE DEFEATED", 26, FontStyle.Bold,
+        _deathTitleText = MakeText(ribbon.transform, "DefeatedTitle", GameLocalization.T("YOU WERE DEFEATED", "คุณพ่ายแพ้ในการต่อสู้"), 24, FontStyle.Bold,
             TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright,
-            Vector2.zero, Vector2.one, new Vector2(110f, 68f), new Vector2(-110f, -14f));
+            Vector2.zero, Vector2.one, new Vector2(112f, 80f), new Vector2(-112f, -8f));
+        _deathTitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
+        GameLocalization.EnsureThaiVerticalSafe(_deathTitleText);
         UITheme.AddOutline(_deathTitleText.gameObject, new Color(0.05f, 0.01f, 0.01f, 0.96f), 1.5f);
 
         _deathSubText = MakeText(band.transform, "RespawnCountdown", "Respawning in 4s...", 16, FontStyle.Bold,
@@ -165,14 +169,14 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         ert.anchoredPosition = new Vector2(0f, 10f);
         ert.sizeDelta = new Vector2(54f, 54f);
 
-        // ริบบิ้นทองสัดส่วน 4.75:1 (520 x 110)
+        // ริบบิ้นทองสัดส่วนแท้ 4.75:1 (520 x 110)
         Sprite goldBanner = GrimoireTheme.GetBannerGoldSprite();
         _fanfareBannerImg = MakeImage(_fanfareRect, "FanfareRibbon", goldBanner != null ? Color.white : UITheme.BrushedGold);
         if (goldBanner != null)
         {
             _fanfareBannerImg.sprite = goldBanner;
             _fanfareBannerImg.type = Image.Type.Simple;
-            _fanfareBannerImg.preserveAspect = true;
+            _fanfareBannerImg.preserveAspect = false;
         }
         else
         {
@@ -184,21 +188,36 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         brt.anchoredPosition = new Vector2(0f, -34f);
         brt.sizeDelta = new Vector2(520f, 110f);
 
-        _fanfareTitleText = MakeText(_fanfareBannerImg.transform, "FanfareTitle", "LEVEL UP!", 21, FontStyle.Bold,
+        _fanfareTitleText = MakeText(_fanfareBannerImg.transform, "FanfareTitle", "LEVEL UP!", 20, FontStyle.Bold,
             TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson,
-            Vector2.zero, Vector2.one, new Vector2(108f, 46f), new Vector2(-108f, -12f));
+            Vector2.zero, Vector2.one, new Vector2(112f, 46f), new Vector2(-112f, -14f));
+        _fanfareTitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
 
-        // ข้อความรองใต้ริบบิ้น (ป้ายสีเข้มขอบทองบางให้อ่านชัดบนทุกพื้นหลังฉาก)
-        var subPill = MakeImage(_fanfareRect, "SubPill", new Color(0.08f, 0.06f, 0.04f, 0.84f));
-        UITheme.ApplySlicedStyle(subPill, new Color(0.08f, 0.06f, 0.04f, 0.84f));
+        // ข้อความรองใต้ริบบิ้น (ป้ายสีเข้มขอบทองพร้อมช่องไอคอนรางวัลสำหรับหน้าแสดงความยินดีตอนส่งเควสต์)
+        var subPill = MakeImage(_fanfareRect, "SubPill", new Color(0.11f, 0.08f, 0.05f, 0.92f));
+        Sprite subPlaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (subPlaque != null)
+            GrimoireTheme.ApplySliced(subPill, subPlaque, new Color(0.96f, 0.92f, 0.86f, 0.95f));
+        else
+            UITheme.ApplySlicedStyle(subPill, new Color(0.11f, 0.08f, 0.05f, 0.92f));
+        UITheme.AddShadow(subPill.gameObject, 2.5f);
         var sprt = subPill.rectTransform;
         sprt.anchorMin = sprt.anchorMax = sprt.pivot = new Vector2(0.5f, 0f);
-        sprt.anchoredPosition = new Vector2(0f, 0f);
-        sprt.sizeDelta = new Vector2(420f, 28f);
+        sprt.anchoredPosition = new Vector2(0f, -6f);
+        sprt.sizeDelta = new Vector2(500f, 38f);
+
+        _fanfareRewardIcon = MakeImage(subPill.transform, "RewardIcon", Color.white);
+        _fanfareRewardIcon.preserveAspect = true;
+        var rirt = _fanfareRewardIcon.rectTransform;
+        rirt.anchorMin = rirt.anchorMax = rirt.pivot = new Vector2(0f, 0.5f);
+        rirt.anchoredPosition = new Vector2(14f, 0f);
+        rirt.sizeDelta = new Vector2(26f, 26f);
+        _fanfareRewardIcon.gameObject.SetActive(false);
 
         _fanfareSubText = MakeText(subPill.transform, "FanfareSub", "+1 Stat Point Available  •  Press [I]", 13, FontStyle.Bold,
             TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright,
-            Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
+            Vector2.zero, Vector2.one, new Vector2(14f, 0f), new Vector2(-14f, 0f));
+        _fanfareSubTextRt = _fanfareSubText.rectTransform;
         UITheme.AddOutline(_fanfareSubText.gameObject);
 
         _fanfareRoot.SetActive(false);
@@ -213,6 +232,7 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
             _fanfareEmblemImg.color = Color.white;
             _fanfareEmblemImg.gameObject.SetActive(true);
         }
+        SetFanfareRewardIcon(null, Color.white);
         if (_fanfareTitleText != null)
         {
             _fanfareTitleText.text = newLevel >= PlayerCombat.MaxLevel
@@ -222,14 +242,15 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         }
         if (_fanfareSubText != null)
         {
+            _fanfareSubText.color = GrimoireTheme.BrassGoldBright;
             _fanfareSubText.text = unspentPoints > 0
-                ? $"★ {unspentPoints} Stat Point(s) Available  •  Press [I] to Upgrade"
-                : "Max HP, Stamina & Combat Power Increased!";
+                ? GameLocalization.Tf("★ {0} Stat Point(s) Available  •  Press [I] to Upgrade", "★ มีแต้มสเตตัส {0} แต้ม  •  กด [I] เพื่ออัปเกรด", unspentPoints)
+                : GameLocalization.T("Max HP, Stamina & Combat Power Increased!", "พลังชีวิต สตามิน่า และพลังโจมตีเพิ่มขึ้นแล้ว!");
         }
         TriggerFanfare(3.4f);
     }
 
-    public void ShowBossDefeated(string bossDisplayName)
+    public void ShowBossDefeated(string bossDisplayName, float damageShare01 = -1f, int damageDealt = 0)
     {
         Sprite crown = GrimoireTheme.GetRpgIcon("Icon_Crown");
         if (crown == null) crown = GrimoireTheme.GetPinBoss();
@@ -239,17 +260,88 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
             _fanfareEmblemImg.color = Color.white;
             _fanfareEmblemImg.gameObject.SetActive(true);
         }
+        SetFanfareRewardIcon(null, Color.white);
         if (_fanfareTitleText != null)
         {
-            _fanfareTitleText.text = "WORLD BOSS DEFEATED!";
+            _fanfareTitleText.text = GameLocalization.T("WORLD BOSS DEFEATED!", "พิชิตบอสโลกสำเร็จ!");
             _fanfareTitleText.color = GrimoireTheme.InkCrimson;
         }
         if (_fanfareSubText != null)
         {
-            string cleanName = string.IsNullOrEmpty(bossDisplayName) ? "Boss" : bossDisplayName;
-            _fanfareSubText.text = $"{cleanName} has fallen!  •  Boss Reward Chest Spawned";
+            string cleanName = string.IsNullOrEmpty(bossDisplayName) ? GameLocalization.T("Boss", "บอส") : bossDisplayName;
+            _fanfareSubText.color = GrimoireTheme.BrassGoldBright;
+            if (damageShare01 > 0.001f)
+            {
+                int pct = Mathf.Clamp(Mathf.RoundToInt(damageShare01 * 100f), 1, 100);
+                _fanfareSubText.text = damageDealt > 0
+                    ? GameLocalization.Tf("{0} Slain!  •  Your Damage: {1:N0} ({2}%)  •  Chest Spawned", "พิชิต {0} แล้ว!  •  ดาเมจของคุณ: {1:N0} ({2}%)  •  หีบรางวัลปรากฏ", cleanName, damageDealt, pct)
+                    : GameLocalization.Tf("{0} Slain!  •  Your Contribution: {1}%  •  Boss Chest Spawned", "พิชิต {0} แล้ว!  •  ส่วนร่วมของคุณ: {1}%  •  หีบรางวัลปรากฏ", cleanName, pct);
+            }
+            else
+            {
+                _fanfareSubText.text = GameLocalization.Tf("{0} has fallen!  •  Boss Reward Chest Spawned", "พิชิต {0} สำเร็จ!  •  หีบรางวัลบอสปรากฏแล้ว", cleanName);
+            }
         }
-        TriggerFanfare(4.2f);
+        TriggerFanfare(4.5f);
+    }
+
+    /// <summary>
+    /// แสดงแบนเนอร์แสดงความยินดีตอนส่งเควสต์สำเร็จพร้อมไอคอนไอเทมรางวัลและ EXP ที่ได้รับ
+    /// </summary>
+    public void ShowQuestCompleted(string questTitle, ItemData rewardItem, int rewardQty, int rewardExp)
+    {
+        Sprite emblem = GrimoireTheme.GetRpgIcon("Icon_TreasureChest");
+        if (emblem == null) emblem = GrimoireTheme.GetIconLevelStar();
+        if (_fanfareEmblemImg != null)
+        {
+            _fanfareEmblemImg.sprite = emblem != null ? emblem : HudIcons.GetSprite("chest");
+            _fanfareEmblemImg.color = Color.white;
+            _fanfareEmblemImg.gameObject.SetActive(true);
+        }
+
+        if (_fanfareTitleText != null)
+        {
+            _fanfareTitleText.text = GameLocalization.T("★ QUEST COMPLETED! ★", "★ สำเร็จภารกิจแล้ว! ★");
+            _fanfareTitleText.color = GrimoireTheme.InkCrimson;
+        }
+
+        Sprite rewardSp = rewardItem != null ? HudIcons.GetForItem(rewardItem) : null;
+        Color rewardTint = rewardItem != null ? HudIcons.GetIconTintColor(rewardItem) : Color.white;
+        SetFanfareRewardIcon(rewardSp, rewardTint);
+
+        if (_fanfareSubText != null)
+        {
+            string itemPart = rewardItem != null && rewardQty > 0
+                ? GameLocalization.Tf("Received {0} x{1}", "ได้รับ {0} x{1}", rewardItem.displayName, rewardQty)
+                : (string.IsNullOrWhiteSpace(questTitle)
+                    ? GameLocalization.T("Quest Turned In!", "ส่งภารกิจเรียบร้อยแล้ว!")
+                    : GameLocalization.Tf("Completed: {0}", "สำเร็จภารกิจ: {0}", questTitle));
+            string expPart = rewardExp > 0 ? $"   •   +{rewardExp:N0} EXP" : string.Empty;
+            _fanfareSubText.text = $"{itemPart}{expPart}";
+            _fanfareSubText.color = rewardItem != null ? ItemData.GetTierColor(rewardItem.tier) : GrimoireTheme.BrassGoldBright;
+        }
+
+        GameAudioManager.Play(GameSfxCue.LevelUp);
+        TriggerFanfare(4.4f);
+    }
+
+    private void SetFanfareRewardIcon(Sprite icon, Color tint)
+    {
+        bool hasIcon = icon != null;
+        if (_fanfareRewardIcon != null)
+        {
+            _fanfareRewardIcon.gameObject.SetActive(hasIcon);
+            if (hasIcon)
+            {
+                _fanfareRewardIcon.sprite = icon;
+                _fanfareRewardIcon.color = tint;
+            }
+        }
+        if (_fanfareSubText != null && _fanfareSubTextRt != null)
+        {
+            _fanfareSubText.alignment = hasIcon ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
+            _fanfareSubTextRt.offsetMin = new Vector2(hasIcon ? 48f : 14f, 0f);
+        }
     }
 
     private void TriggerFanfare(float duration)
@@ -291,7 +383,9 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
             _lastDeadCountdownSec = -1;
             if (_deathRoot != null) _deathRoot.SetActive(true);
             if (_deathTitleText != null)
-                _deathTitleText.text = _deadCoopMode ? "DOWNED IN BATTLE" : "YOU WERE DEFEATED";
+                _deathTitleText.text = _deadCoopMode
+                    ? GameLocalization.T("DOWNED IN BATTLE", "บาดเจ็บสาหัส รอเพื่อนช่วย")
+                    : GameLocalization.T("YOU WERE DEFEATED", "คุณพ่ายแพ้ในการต่อสู้");
         }
         else if (!dead && _wasDead)
         {
@@ -306,12 +400,35 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
             _deathGroup.alpha = Mathf.MoveTowards(_deathGroup.alpha, 1f, udt * 3.5f);
 
         int remainSec = Mathf.Max(0, Mathf.CeilToInt(_deadDuration - _deadElapsed));
-        if (remainSec != _lastDeadCountdownSec && _deathSubText != null)
+        string nearbyHelper = _deadCoopMode ? FindNearbyLivingAllyName(4.8f) : null;
+        if (_deathSubText != null && (remainSec != _lastDeadCountdownSec || !string.Equals(nearbyHelper, _lastNearbyHelper, System.StringComparison.Ordinal)))
         {
             _lastDeadCountdownSec = remainSec;
-            _deathSubText.text = _deadCoopMode
-                ? $"Allies can [Hold G] to Revive you ({remainSec}s)   •   Press [R] to Respawn in Safe Zone"
-                : $"Returning to Safe Zone Sanctuary in {remainSec}s...";
+            _lastNearbyHelper = nearbyHelper;
+            if (_deadCoopMode)
+            {
+                if (!string.IsNullOrEmpty(nearbyHelper))
+                {
+                    _deathSubText.text = GameLocalization.Tf(
+                        "♥ {0} is right beside you — Hold on for Revive! ({1}s)  •  [R] Respawn",
+                        "♥ {0} อยู่ข้างตัวคุณแล้ว — รอเพื่อนชุบชีวิต! ({1} วิ)  •  [R] กลับเขตปลอดภัย",
+                        nearbyHelper, remainSec);
+                    _deathSubText.color = new Color(0.45f, 0.98f, 0.72f, 1f);
+                }
+                else
+                {
+                    _deathSubText.text = GameLocalization.Tf(
+                        "Allies can [Hold G] to Revive you ({0}s)   •   Press [R] to Respawn in Safe Zone",
+                        "เพื่อนสามารถกด [G ค้าง] เพื่อชุบชีวิตคุณ ({0}วิ)   •   กด [R] เพื่อกลับเขตปลอดภัย",
+                        remainSec);
+                    _deathSubText.color = GrimoireTheme.ParchmentLight;
+                }
+            }
+            else
+            {
+                _deathSubText.text = GameLocalization.Tf("Returning to Safe Zone Sanctuary in {0}s...", "กำลังกลับสู่เขตปลอดภัยในอีก {0} วินาที...", remainSec);
+                _deathSubText.color = GrimoireTheme.ParchmentLight;
+            }
         }
     }
 
@@ -403,14 +520,16 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         _subscribedBosses.Remove(boss);
         if (boss == null || _combat == null || !_combat.IsSpawned) return;
 
-        bool participated = _combat.Runner != null && boss.GetPlayerDamageShare(_combat.Runner.LocalPlayer) > 0f;
+        float share = _combat.Runner != null ? boss.GetPlayerDamageShare(_combat.Runner.LocalPlayer) : 0f;
+        bool participated = share > 0f;
         float dist = Vector3.Distance(_combat.transform.position, boss.transform.position);
         if (!participated && dist > 95f) return;
 
         string bossName = !string.IsNullOrEmpty(boss.LockName)
             ? boss.LockName
             : boss.name.Replace("(Clone)", string.Empty).Replace("Boss_", string.Empty).Replace('_', ' ').Trim();
-        ShowBossDefeated(bossName);
+        int approxDmg = participated ? Mathf.RoundToInt(share * Mathf.Max(1, boss.ScaledMaxHealth)) : 0;
+        ShowBossDefeated(bossName, share, approxDmg);
     }
 
     private bool HasLivingAlly()
@@ -422,6 +541,28 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
                 return true;
         }
         return false;
+    }
+
+    private string _lastNearbyHelper;
+
+    private string FindNearbyLivingAllyName(float maxDistance)
+    {
+        if (_combat == null) return null;
+        Vector3 myPos = _combat.transform.position;
+        float bestSqr = maxDistance * maxDistance;
+        PlayerCombat best = null;
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            var other = PlayerCombat.All[i];
+            if (other == null || other == _combat || !other.IsSpawned || other.IsDead) continue;
+            float sqr = (other.transform.position - myPos).sqrMagnitude;
+            if (sqr <= bestSqr)
+            {
+                bestSqr = sqr;
+                best = other;
+            }
+        }
+        return best != null ? PartyManager.GetDisplayName(best) : null;
     }
 
     // ------------------------------------------------------------------ Helpers

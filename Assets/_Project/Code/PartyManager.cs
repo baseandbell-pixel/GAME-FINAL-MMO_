@@ -9,7 +9,12 @@ public enum PartySignalAction
     Accept = 2,
     Decline = 3,
     Leave = 4,
-    SyncMember = 5
+    SyncMember = 5,
+    Kick = 6,
+    PromoteLeader = 7,
+    ReadyCheckStart = 8,
+    ReadyCheckYes = 9,
+    ReadyCheckNo = 10
 }
 
 /// <summary>
@@ -38,7 +43,19 @@ public sealed class PartyManager : MonoBehaviour
     public PlayerRef PendingInviteSender { get; private set; }
     public string PendingInviteSenderName { get; private set; } = string.Empty;
 
+    // สถานะ Party Ready Check (เช็คความพร้อมก่อนลุยบอส Co-op)
+    public const float ReadyCheckDuration = 15f;
+    public bool IsReadyCheckActive => _readyCheckExpiresAt > Time.unscaledTime && IsInParty;
+    public float ReadyCheckRemaining => Mathf.Max(0f, _readyCheckExpiresAt - Time.unscaledTime);
+    public bool HasLocalRespondedReadyCheck { get; private set; }
+    public string ReadyCheckInitiatorName { get; private set; } = string.Empty;
+    public int ReadyYesCount => _readyYes.Count;
+    public int ReadyNoCount => _readyNo.Count;
+
     private readonly List<PlayerRef> _members = new List<PlayerRef>(MaxPartySize);
+    private readonly HashSet<PlayerRef> _readyYes = new HashSet<PlayerRef>();
+    private readonly HashSet<PlayerRef> _readyNo = new HashSet<PlayerRef>();
+    private float _readyCheckExpiresAt;
     private float _pendingInviteExpiresAt;
     private float _nextCleanupAt;
 
@@ -216,6 +233,150 @@ public sealed class PartyManager : MonoBehaviour
         PartyChanged?.Invoke();
     }
 
+    public bool IsLocalLeader
+    {
+        get
+        {
+            var local = PlayerCombat.Local;
+            if (local == null || !IsInParty) return false;
+            return PartyLeader == GetPlayerRef(local);
+        }
+    }
+
+    /// <summary>หัวหน้าปาร์ตี้เชิญสมาชิกออกจากปาร์ตี้ (Kick)</summary>
+    public bool KickMember(PlayerRef targetRef)
+    {
+        if (!IsLocalLeader || targetRef == PlayerRef.None || targetRef == PartyLeader) return false;
+        if (!_members.Contains(targetRef)) return false;
+
+        var local = PlayerCombat.Local;
+        string myName = local != null ? GetDisplayName(local) : "Leader";
+        int partyId = LocalPartyId;
+
+        for (int i = 0; i < _members.Count; i++)
+        {
+            PlayerRef mRef = _members[i];
+            if (mRef == PartyLeader) continue;
+            var mc = FindCombatByRef(mRef);
+            if (mc != null)
+                mc.RPC_PartySignal((int)PartySignalAction.Kick, partyId, targetRef, myName);
+        }
+
+        _members.Remove(targetRef);
+        var kickedCombat = FindCombatByRef(targetRef);
+        string kickedName = kickedCombat != null ? GetDisplayName(kickedCombat) : $"Player {targetRef.PlayerId}";
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.Tf("Removed {0} from the party.", "นำ {0} ออกจากปาร์ตี้แล้ว", kickedName),
+            new Color(1f, 0.65f, 0.35f), 2.2f);
+        if (_members.Count <= 1)
+        {
+            LocalPartyId = 0;
+            PartyLeader = PlayerRef.None;
+            _members.Clear();
+        }
+        PartyChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>หัวหน้าปาร์ตี้เริ่มการเช็คความพร้อม (Ready Check) ก่อนเปิดบอส Co-op</summary>
+    public bool StartReadyCheck()
+    {
+        if (!IsLocalLeader || _members.Count < 2) return false;
+        var local = PlayerCombat.Local;
+        PlayerRef localRef = GetPlayerRef(local);
+        string myName = local != null ? GetDisplayName(local) : "Leader";
+
+        _readyYes.Clear();
+        _readyNo.Clear();
+        if (localRef != PlayerRef.None) _readyYes.Add(localRef);
+        HasLocalRespondedReadyCheck = true;
+        ReadyCheckInitiatorName = myName;
+        _readyCheckExpiresAt = Time.unscaledTime + ReadyCheckDuration;
+
+        for (int i = 0; i < _members.Count; i++)
+        {
+            PlayerRef mRef = _members[i];
+            if (mRef == localRef) continue;
+            var mc = FindCombatByRef(mRef);
+            if (mc != null)
+                mc.RPC_PartySignal((int)PartySignalAction.ReadyCheckStart, LocalPartyId, localRef, myName);
+        }
+
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.T("Ready Check started! Waiting for party...", "เริ่มเช็คความพร้อมปาร์ตี้แล้ว! รอเพื่อนตอบรับ..."),
+            GrimoireTheme.BrassGoldBright, 2.5f);
+        PartyChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>สมาชิกปาร์ตี้ตอบรับ Ready Check (พร้อม / ยังไม่พร้อม)</summary>
+    public void RespondReadyCheck(bool ready)
+    {
+        if (!IsReadyCheckActive || HasLocalRespondedReadyCheck) return;
+        var local = PlayerCombat.Local;
+        PlayerRef localRef = GetPlayerRef(local);
+        string myName = local != null ? GetDisplayName(local) : "Player";
+        HasLocalRespondedReadyCheck = true;
+
+        if (ready) { _readyYes.Add(localRef); _readyNo.Remove(localRef); }
+        else { _readyNo.Add(localRef); _readyYes.Remove(localRef); }
+
+        PartySignalAction act = ready ? PartySignalAction.ReadyCheckYes : PartySignalAction.ReadyCheckNo;
+        for (int i = 0; i < _members.Count; i++)
+        {
+            PlayerRef mRef = _members[i];
+            if (mRef == localRef) continue;
+            var mc = FindCombatByRef(mRef);
+            if (mc != null)
+                mc.RPC_PartySignal((int)act, LocalPartyId, localRef, myName);
+        }
+        CheckReadyCheckCompletion();
+        PartyChanged?.Invoke();
+    }
+
+    private void CheckReadyCheckCompletion()
+    {
+        if (!IsReadyCheckActive) return;
+        if (_readyYes.Count + _readyNo.Count >= _members.Count)
+        {
+            bool allReady = _readyNo.Count == 0 && _readyYes.Count >= _members.Count;
+            _readyCheckExpiresAt = 0f;
+            PlayerStatusHud.Instance?.ShowToast(
+                allReady
+                    ? GameLocalization.T("★ ALL PARTY MEMBERS READY! Let's fight!", "★ สมาชิกปาร์ตี้พร้อมทุกคนแล้ว! ลุยเลย!")
+                    : GameLocalization.Tf("Ready Check complete: {0}/{1} Ready.", "ผลเช็คความพร้อม: พร้อม {0}/{1} คน", _readyYes.Count, _members.Count),
+                allReady ? new Color(0.32f, 0.96f, 0.66f) : new Color(1f, 0.72f, 0.32f), 3.2f);
+            GameAudioManager.Play(allReady ? GameSfxCue.LevelUp : GameSfxCue.Warning);
+        }
+    }
+
+    /// <summary>หัวหน้าปาร์ตี้โอนตำแหน่งหัวหน้าให้สมาชิกคนอื่น (Promote)</summary>
+    public bool PromoteMemberToLeader(PlayerRef targetRef)
+    {
+        if (!IsLocalLeader || targetRef == PlayerRef.None || targetRef == PartyLeader) return false;
+        if (!_members.Contains(targetRef)) return false;
+
+        var targetCombat = FindCombatByRef(targetRef);
+        string newLeaderName = targetCombat != null ? GetDisplayName(targetCombat) : $"Player {targetRef.PlayerId}";
+        int partyId = LocalPartyId;
+
+        for (int i = 0; i < _members.Count; i++)
+        {
+            PlayerRef mRef = _members[i];
+            if (mRef == PartyLeader) continue;
+            var mc = FindCombatByRef(mRef);
+            if (mc != null)
+                mc.RPC_PartySignal((int)PartySignalAction.PromoteLeader, partyId, targetRef, newLeaderName);
+        }
+
+        PartyLeader = targetRef;
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.Tf("Promoted {0} to Party Leader.", "โอนตำแหน่งหัวหน้าปาร์ตี้ให้ {0} แล้ว", newLeaderName),
+            new Color(0.95f, 0.84f, 0.32f), 2.4f);
+        PartyChanged?.Invoke();
+        return true;
+    }
+
     /// <summary>ออกจากปาร์ตี้ปัจจุบันและแจ้งสมาชิกทุกคน</summary>
     public void LeaveParty()
     {
@@ -237,7 +398,7 @@ public sealed class PartyManager : MonoBehaviour
         LocalPartyId = 0;
         PartyLeader = PlayerRef.None;
         _members.Clear();
-        PlayerStatusHud.Instance?.ShowToast("Left the party.", new Color(0.95f, 0.78f, 0.35f), 2.0f);
+        PlayerStatusHud.Instance?.ShowToast(GameLocalization.T("Left the party.", "ออกจากปาร์ตี้แล้ว"), new Color(0.95f, 0.78f, 0.35f), 2.0f);
         PartyChanged?.Invoke();
     }
 
@@ -256,7 +417,9 @@ public sealed class PartyManager : MonoBehaviour
                 PendingInviteSender = senderRef;
                 PendingInviteSenderName = string.IsNullOrWhiteSpace(senderName) ? $"Player {senderRef.PlayerId}" : senderName;
                 _pendingInviteExpiresAt = Time.unscaledTime + InviteTimeoutSeconds;
-                PlayerStatusHud.Instance?.ShowToast($"{PendingInviteSenderName} invited you to a Party! (Press [P] or Accept)", new Color(0.35f, 0.92f, 1f), 4.0f);
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.Tf("{0} invited you to a Party! (Press [P] or Accept)", "{0} เชิญคุณเข้าร่วมปาร์ตี้! (กด [P] หรือตอบรับ)", PendingInviteSenderName),
+                    new Color(0.35f, 0.92f, 1f), 4.0f);
                 PartyChanged?.Invoke();
                 break;
 
@@ -279,13 +442,17 @@ public sealed class PartyManager : MonoBehaviour
                         mCombat.RPC_PartySignal((int)PartySignalAction.SyncMember, LocalPartyId, syncRef, sc != null ? GetDisplayName(sc) : "");
                     }
                 }
-                PlayerStatusHud.Instance?.ShowToast($"{senderName} joined the party!", new Color(0.32f, 0.96f, 0.72f), 2.5f);
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.Tf("{0} joined the party!", "{0} เข้าร่วมปาร์ตี้แล้ว!", senderName),
+                    new Color(0.32f, 0.96f, 0.72f), 2.5f);
                 PartyChanged?.Invoke();
                 break;
 
             case PartySignalAction.Decline:
                 if (partyId != LocalPartyId) return;
-                PlayerStatusHud.Instance?.ShowToast($"{senderName} declined your party invite.", new Color(1f, 0.65f, 0.35f), 2.2f);
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.Tf("{0} declined your party invite.", "{0} ปฏิเสธคำเชิญปาร์ตี้", senderName),
+                    new Color(1f, 0.65f, 0.35f), 2.2f);
                 // หากยังไม่มีสมาชิกคนอื่นอยู่ในปาร์ตี้เลย ให้ยุบปาร์ตี้ชั่วคราวทันทีเพื่อไม่ให้ค้างกล่องปาร์ตี้ 1 คนบนหน้าจอ
                 if (_members.Count <= 1)
                 {
@@ -309,7 +476,9 @@ public sealed class PartyManager : MonoBehaviour
                 if (partyId != LocalPartyId || senderRef == PlayerRef.None) return;
                 if (_members.Remove(senderRef))
                 {
-                    PlayerStatusHud.Instance?.ShowToast($"{senderName} left the party.", new Color(0.95f, 0.75f, 0.35f), 2.2f);
+                    PlayerStatusHud.Instance?.ShowToast(
+                        GameLocalization.Tf("{0} left the party.", "{0} ออกจากปาร์ตี้แล้ว", senderName),
+                        new Color(0.95f, 0.75f, 0.35f), 2.2f);
                     if (_members.Count <= 1)
                     {
                         LocalPartyId = 0;
@@ -322,6 +491,70 @@ public sealed class PartyManager : MonoBehaviour
                     }
                     PartyChanged?.Invoke();
                 }
+                break;
+
+            case PartySignalAction.Kick:
+                if (partyId != LocalPartyId || senderRef == PlayerRef.None) return;
+                if (senderRef == localRef)
+                {
+                    LocalPartyId = 0;
+                    PartyLeader = PlayerRef.None;
+                    _members.Clear();
+                    PlayerStatusHud.Instance?.ShowToast(
+                        GameLocalization.T("You were removed from the party.", "คุณถูกเชิญออกจากปาร์ตี้"),
+                        new Color(1f, 0.45f, 0.35f), 2.8f);
+                    PartyChanged?.Invoke();
+                }
+                else if (_members.Remove(senderRef))
+                {
+                    if (_members.Count <= 1)
+                    {
+                        LocalPartyId = 0;
+                        PartyLeader = PlayerRef.None;
+                        _members.Clear();
+                    }
+                    PartyChanged?.Invoke();
+                }
+                break;
+
+            case PartySignalAction.PromoteLeader:
+                if (partyId != LocalPartyId || senderRef == PlayerRef.None) return;
+                if (_members.Contains(senderRef))
+                {
+                    PartyLeader = senderRef;
+                    PlayerStatusHud.Instance?.ShowToast(
+                        GameLocalization.Tf("{0} is now the Party Leader.", "{0} เป็นหัวหน้าปาร์ตี้คนใหม่แล้ว", senderName),
+                        new Color(0.95f, 0.84f, 0.32f), 2.4f);
+                    PartyChanged?.Invoke();
+                }
+                break;
+
+            case PartySignalAction.ReadyCheckStart:
+                if (partyId != LocalPartyId) return;
+                _readyYes.Clear();
+                _readyNo.Clear();
+                if (senderRef != PlayerRef.None) _readyYes.Add(senderRef);
+                HasLocalRespondedReadyCheck = false;
+                ReadyCheckInitiatorName = string.IsNullOrWhiteSpace(senderName) ? "Leader" : senderName;
+                _readyCheckExpiresAt = Time.unscaledTime + ReadyCheckDuration;
+                GameAudioManager.Play(GameSfxCue.UiOpen);
+                PartyChanged?.Invoke();
+                break;
+
+            case PartySignalAction.ReadyCheckYes:
+                if (partyId != LocalPartyId || !IsReadyCheckActive || senderRef == PlayerRef.None) return;
+                _readyYes.Add(senderRef);
+                _readyNo.Remove(senderRef);
+                CheckReadyCheckCompletion();
+                PartyChanged?.Invoke();
+                break;
+
+            case PartySignalAction.ReadyCheckNo:
+                if (partyId != LocalPartyId || !IsReadyCheckActive || senderRef == PlayerRef.None) return;
+                _readyNo.Add(senderRef);
+                _readyYes.Remove(senderRef);
+                CheckReadyCheckCompletion();
+                PartyChanged?.Invoke();
                 break;
         }
     }

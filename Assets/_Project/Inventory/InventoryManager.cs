@@ -263,6 +263,8 @@ public class InventoryManager : MonoBehaviour
         if (added > 0)
         {
             Debug.Log($"[Inventory] +{added}x {item.displayName}{(enhancementLevel > 0 ? $" +{enhancementLevel}" : "")} [{ItemData.GetTierDisplayName(item.tier)}]");
+            if (_activated && this == Local && PlayerStatusHud.Instance != null)
+                PlayerStatusHud.Instance.ShowLootFeed(item, added, enhancementLevel);
             Changed?.Invoke();
             PlayerSaveManager.RequestAutoSave("AddItem");
         }

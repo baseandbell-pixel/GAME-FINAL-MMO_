@@ -42,6 +42,8 @@ public sealed class PartyHudUI : MonoBehaviour
     {
         public GameObject root;
         public PlayerRef playerRef;
+        public Image avatarImage;
+        public Image avatarFrame;
         public TMP_Text nameText;
         public TMP_Text hpText;
         public Image hpFill;
@@ -53,13 +55,23 @@ public sealed class PartyHudUI : MonoBehaviour
         public int lastDistInt;
         public int lastHp;
         public int lastMaxHp;
+        public int lastAvatarIdx;
         public string lastNick;
+        public GameLanguage lastLang;
     }
 
     private readonly List<MemberRowBinding> _memberRows = new List<MemberRowBinding>();
     private readonly List<GameObject> _roomRows = new List<GameObject>();
     private float _nextRefreshAt;
     private string _lastInviteSender;
+
+    private Button _readyCheckModalBtn;
+    private GameObject _readyPopupRoot;
+    private Text _readyPopupTitle;
+    private Text _readyPopupBody;
+    private GameObject _readyBtnRow;
+    private Text _readyYesBtnText;
+    private Text _readyNoBtnText;
 
     private void Awake()
     {
@@ -70,6 +82,7 @@ public sealed class PartyHudUI : MonoBehaviour
         }
         Instance = this;
         ApplyGrimoireTheme();
+        BuildReadyCheckUi();
 
         if (memberRowTemplate != null) memberRowTemplate.SetActive(false);
         if (roomPlayerRowTemplate != null) roomPlayerRowTemplate.SetActive(false);
@@ -201,6 +214,7 @@ public sealed class PartyHudUI : MonoBehaviour
             _nextRefreshAt = Time.unscaledTime + 0.2f;
             UpdateLiveMemberBars();
             UpdateInvitePopup();
+            UpdateReadyCheckPopup();
             if (IsModalOpen) RebuildRoomPlayerList();
         }
     }
@@ -233,7 +247,170 @@ public sealed class PartyHudUI : MonoBehaviour
         RebuildMemberHudRows();
         UpdateLiveMemberBars();
         UpdateInvitePopup();
+        UpdateReadyCheckPopup();
         if (IsModalOpen) RebuildRoomPlayerList();
+    }
+
+    private void BuildReadyCheckUi()
+    {
+        Font font = UITheme.GetFont();
+
+        // 1. ปุ่ม Ready Check สำหรับหัวหน้าปาร์ตี้ในหน้าต่าง [P]
+        if (partyModalRoot != null && leavePartyButton != null)
+        {
+            var btnGo = new GameObject("ReadyCheckBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            btnGo.transform.SetParent(leavePartyButton.transform.parent, false);
+            var brt = (RectTransform)btnGo.transform;
+            var lrt = leavePartyButton.GetComponent<RectTransform>();
+            if (lrt != null)
+            {
+                brt.anchorMin = lrt.anchorMin;
+                brt.anchorMax = lrt.anchorMax;
+                brt.pivot = lrt.pivot;
+                brt.sizeDelta = new Vector2(156f, lrt.sizeDelta.y);
+                brt.anchoredPosition = new Vector2(lrt.anchoredPosition.x + lrt.sizeDelta.x + 12f, lrt.anchoredPosition.y);
+            }
+            var bImg = btnGo.GetComponent<Image>();
+            _readyCheckModalBtn = btnGo.GetComponent<Button>();
+            GrimoireTheme.ApplySpriteSwapWoodButton(_readyCheckModalBtn, bImg);
+            _readyCheckModalBtn.onClick.AddListener(() =>
+            {
+                GameAudioManager.Play(GameSfxCue.UiClick);
+                if (PartyManager.EnsureExists().StartReadyCheck())
+                    SetModalOpen(false);
+            });
+
+            var lblGo = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            lblGo.transform.SetParent(brt, false);
+            var trt = (RectTransform)lblGo.transform;
+            trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+            trt.offsetMin = new Vector2(6f, 2f); trt.offsetMax = new Vector2(-6f, -2f);
+            var lbl = lblGo.GetComponent<Text>();
+            lbl.font = font;
+            lbl.fontSize = 13;
+            lbl.fontStyle = FontStyle.Bold;
+            lbl.alignment = TextAnchor.MiddleCenter;
+            lbl.color = GrimoireTheme.BrassGoldBright;
+            lbl.text = GameLocalization.T("Ready Check", "เช็คความพร้อม");
+            lbl.raycastTarget = false;
+            GameLocalization.EnsureThaiVerticalSafe(lbl);
+            btnGo.SetActive(false);
+        }
+
+        // 2. กล่องป๊อปอัป Ready Check กลางบนจอสำหรับสมาชิกทุกคนในปาร์ตี้
+        Transform canvasParent = invitePopupRoot != null ? invitePopupRoot.transform.parent : transform;
+        var popGo = new GameObject("ReadyCheckPopup", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        popGo.transform.SetParent(canvasParent, false);
+        var popImg = popGo.GetComponent<Image>();
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (plaque != null)
+            GrimoireTheme.ApplySliced(popImg, plaque, new Color(0.96f, 0.92f, 0.86f, 0.97f));
+        else
+            UITheme.ApplySlicedStyle(popImg, UITheme.ObsidianPanel);
+        UITheme.AddShadow(popGo, 4f);
+
+        var prt = (RectTransform)popGo.transform;
+        prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(0.5f, 1f);
+        prt.anchoredPosition = new Vector2(0f, -156f);
+        prt.sizeDelta = new Vector2(416f, 124f);
+
+        _readyPopupTitle = MakeLegacyText(prt, font, "Title", 14, FontStyle.Bold, GrimoireTheme.BrassGoldBright,
+            new Vector2(14f, -10f), new Vector2(388f, 24f));
+        _readyPopupBody = MakeLegacyText(prt, font, "Body", 12, FontStyle.Bold, GrimoireTheme.ParchmentLight,
+            new Vector2(14f, -38f), new Vector2(388f, 34f));
+
+        _readyBtnRow = new GameObject("Buttons", typeof(RectTransform));
+        _readyBtnRow.transform.SetParent(prt, false);
+        var rowRt = (RectTransform)_readyBtnRow.transform;
+        rowRt.anchorMin = rowRt.anchorMax = rowRt.pivot = new Vector2(0.5f, 0f);
+        rowRt.anchoredPosition = new Vector2(0f, 12f);
+        rowRt.sizeDelta = new Vector2(360f, 36f);
+
+        MakeReadyActionBtn(rowRt, font, "ReadyYesBtn", -88f, new Color(0.58f, 1f, 0.72f, 1f),
+            () => PartyManager.EnsureExists().RespondReadyCheck(true), out _readyYesBtnText);
+        MakeReadyActionBtn(rowRt, font, "ReadyNoBtn", 88f, new Color(1f, 0.68f, 0.64f, 1f),
+            () => PartyManager.EnsureExists().RespondReadyCheck(false), out _readyNoBtnText);
+
+        popGo.SetActive(false);
+        _readyPopupRoot = popGo;
+    }
+
+    private static Text MakeLegacyText(Transform parent, Font font, string name, int size, FontStyle style, Color col, Vector2 topLeftPos, Vector2 sizeDelta)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        go.transform.SetParent(parent, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+        rt.anchoredPosition = topLeftPos;
+        rt.sizeDelta = sizeDelta;
+        var t = go.GetComponent<Text>();
+        t.font = font;
+        t.fontSize = size;
+        t.fontStyle = style;
+        t.alignment = TextAnchor.MiddleCenter;
+        t.color = col;
+        t.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(t);
+        UITheme.AddOutline(go);
+        return t;
+    }
+
+    private static void MakeReadyActionBtn(Transform parent, Font font, string name, float xOffset, Color textCol, UnityEngine.Events.UnityAction onClick, out Text lblOut)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(xOffset, 0f);
+        rt.sizeDelta = new Vector2(162f, 34f);
+
+        var img = go.GetComponent<Image>();
+        var btn = go.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(btn, img);
+        btn.onClick.AddListener(() =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            onClick?.Invoke();
+        });
+
+        var tGo = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        tGo.transform.SetParent(rt, false);
+        var trt = (RectTransform)tGo.transform;
+        trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+        trt.offsetMin = new Vector2(4f, 2f); trt.offsetMax = new Vector2(-4f, -2f);
+        lblOut = tGo.GetComponent<Text>();
+        lblOut.font = font;
+        lblOut.fontSize = 12;
+        lblOut.fontStyle = FontStyle.Bold;
+        lblOut.alignment = TextAnchor.MiddleCenter;
+        lblOut.color = textCol;
+        lblOut.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(lblOut);
+    }
+
+    private void UpdateReadyCheckPopup()
+    {
+        if (_readyPopupRoot == null) return;
+        var pm = PartyManager.Instance;
+        bool active = pm != null && pm.IsReadyCheckActive;
+        if (_readyPopupRoot.activeSelf != active)
+            _readyPopupRoot.SetActive(active);
+        if (!active) return;
+
+        int secs = Mathf.CeilToInt(pm.ReadyCheckRemaining);
+        if (_readyPopupTitle != null)
+            _readyPopupTitle.text = GameLocalization.Tf("★ PARTY READY CHECK  ({0}s) ★", "★ เช็คความพร้อมปาร์ตี้  ({0} วิ) ★", secs);
+        if (_readyPopupBody != null)
+            _readyPopupBody.text = GameLocalization.Tf(
+                "{0} started a Ready Check   •   Ready: {1} / {2}",
+                "{0} เริ่มเช็คความพร้อม   •   พร้อมแล้ว: {1} / {2}",
+                pm.ReadyCheckInitiatorName, pm.ReadyYesCount, pm.Members.Count);
+        if (_readyBtnRow != null)
+            _readyBtnRow.SetActive(!pm.HasLocalRespondedReadyCheck);
+        if (_readyYesBtnText != null)
+            _readyYesBtnText.text = GameLocalization.T("READY!", "พร้อมลุย!");
+        if (_readyNoBtnText != null)
+            _readyNoBtnText.text = GameLocalization.T("NOT READY", "ยังไม่พร้อม");
     }
 
     private void UpdateInvitePopup()
@@ -262,11 +439,16 @@ public sealed class PartyHudUI : MonoBehaviour
 
         if (show && inviteMessageText != null)
         {
+            GameLocalization.EnsureTmpThaiSupport(inviteMessageText);
             string sender = pm.PendingInviteSenderName;
-            if (!string.Equals(sender, _lastInviteSender, System.StringComparison.Ordinal))
+            string expected = GameLocalization.Tf(
+                "{0} invited you to join their Party!\n<size=80%>[Y] Accept   •   [N] Decline</size>",
+                "{0} เชิญคุณเข้าร่วมปาร์ตี้!\n<size=80%>[Y] ตอบรับ   •   [N] ปฏิเสธ</size>",
+                sender);
+            if (!string.Equals(inviteMessageText.text, expected, System.StringComparison.Ordinal))
             {
                 _lastInviteSender = sender;
-                inviteMessageText.text = $"{sender} invited you to join their Party!\n<size=80%>[Y] Accept   •   [N] Decline</size>";
+                inviteMessageText.text = expected;
             }
         }
     }
@@ -282,7 +464,16 @@ public sealed class PartyHudUI : MonoBehaviour
         var pm = PartyManager.Instance;
         bool inParty = pm != null && pm.IsInParty;
         bool showList = inParty && !GameplayInput.IsBlocked;
-        if (partyListRoot != null) partyListRoot.SetActive(showList);
+        if (partyListRoot != null)
+        {
+            partyListRoot.SetActive(showList);
+            var headerTmp = partyListRoot.transform.Find("PartyHeader")?.GetComponent<TMP_Text>();
+            if (headerTmp != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(headerTmp);
+                headerTmp.text = GameLocalization.T("PARTY", "ปาร์ตี้");
+            }
+        }
         if (!inParty || memberContainer == null || memberRowTemplate == null) return;
 
         Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
@@ -295,13 +486,54 @@ public sealed class PartyHudUI : MonoBehaviour
             var rowBg = row.GetComponent<Image>();
             if (rowBg != null && plaque != null)
                 GrimoireTheme.ApplySliced(rowBg, plaque, new Color(0.95f, 0.90f, 0.84f, 0.94f));
+
+            // เพิ่มกรอบรูปโปรไฟล์ฮีโร่ 10 แบบ (40x40) ด้านซ้ายของแถวสมาชิกปาร์ตี้
+            var avFrameGo = new GameObject("AvatarFrame", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            avFrameGo.transform.SetParent(row.transform, false);
+            var avFrame = avFrameGo.GetComponent<Image>();
+            avFrame.color = GrimoireTheme.BrassGold;
+            avFrame.raycastTarget = false;
+            var avFrt = (RectTransform)avFrameGo.transform;
+            avFrt.anchorMin = avFrt.anchorMax = new Vector2(0f, 0.5f);
+            avFrt.pivot = new Vector2(0f, 0.5f);
+            avFrt.anchoredPosition = new Vector2(8f, 0f);
+            avFrt.sizeDelta = new Vector2(38f, 38f);
+
+            var avImgGo = new GameObject("AvatarArt", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            avImgGo.transform.SetParent(avFrt, false);
+            var avImg = avImgGo.GetComponent<Image>();
+            avImg.preserveAspect = true;
+            avImg.raycastTarget = false;
+            var avIrt = (RectTransform)avImgGo.transform;
+            avIrt.anchorMin = Vector2.zero;
+            avIrt.anchorMax = Vector2.one;
+            avIrt.offsetMin = new Vector2(2f, 2f);
+            avIrt.offsetMax = new Vector2(-2f, -2f);
+
+            // ขยับ NameText และ HpBarBg ไปทางขวา 44px เพื่อไม่ให้ซ้อนทับรูปโปรไฟล์
+            var nameTr = row.transform.Find("NameText") as RectTransform;
+            if (nameTr != null) nameTr.offsetMin = new Vector2(Mathf.Max(nameTr.offsetMin.x, 52f), nameTr.offsetMin.y);
+            var hpBarTr = row.transform.Find("HpBarBg") as RectTransform;
+            if (hpBarTr != null) hpBarTr.offsetMin = new Vector2(Mathf.Max(hpBarTr.offsetMin.x, 52f), hpBarTr.offsetMin.y);
+            var hpTextTr = row.transform.Find("HpText") as RectTransform;
+            if (hpTextTr != null) hpTextTr.offsetMin = new Vector2(Mathf.Max(hpTextTr.offsetMin.x, 52f), hpTextTr.offsetMin.y);
+
+            var nameTmp = nameTr != null ? nameTr.GetComponent<TMP_Text>() : null;
+            var hpTmp = hpTextTr != null ? hpTextTr.GetComponent<TMP_Text>() : null;
+            GameLocalization.EnsureTmpThaiSupport(nameTmp);
+            GameLocalization.EnsureTmpThaiSupport(hpTmp);
+
             _memberRows.Add(new MemberRowBinding
             {
                 root = row,
                 playerRef = mRef,
-                nameText = row.transform.Find("NameText")?.GetComponent<TMP_Text>(),
-                hpText = row.transform.Find("HpText")?.GetComponent<TMP_Text>(),
-                hpFill = row.transform.Find("HpBarBg/HpBarFill")?.GetComponent<Image>()
+                avatarImage = avImg,
+                avatarFrame = avFrame,
+                nameText = nameTmp,
+                hpText = hpTmp,
+                hpFill = row.transform.Find("HpBarBg/HpBarFill")?.GetComponent<Image>(),
+                lastAvatarIdx = -1,
+                lastLang = (GameLanguage)(-1)
             });
         }
     }
@@ -320,11 +552,23 @@ public sealed class PartyHudUI : MonoBehaviour
             RebuildMemberHudRows();
 
         Vector3 localPos = PlayerCombat.Local != null ? PlayerCombat.Local.transform.position : Vector3.zero;
+        GameLanguage curLang = GameLocalization.Current;
         for (int i = 0; i < _memberRows.Count; i++)
         {
             var binding = _memberRows[i];
             var pc = PartyManager.FindCombatByRef(binding.playerRef);
             if (pc == null) continue;
+
+            var cap = pc.GetComponent<PlayerCapsule>();
+            int avatarIdx = cap != null ? Mathf.Clamp(cap.AvatarIndex, 0, LobbyNetwork.AvatarCount - 1) : 0;
+            if (binding.avatarImage != null && (!binding.initialized || avatarIdx != binding.lastAvatarIdx))
+            {
+                binding.lastAvatarIdx = avatarIdx;
+                binding.avatarImage.sprite = HudIcons.GetLobbyAvatarSprite(avatarIdx);
+                binding.avatarImage.color = Color.white;
+                if (binding.avatarFrame != null)
+                    binding.avatarFrame.color = AvatarPalette.Get(avatarIdx);
+            }
 
             bool isLeader = pm.PartyLeader == binding.playerRef;
             bool isDead = pc.IsDead;
@@ -332,8 +576,9 @@ public sealed class PartyHudUI : MonoBehaviour
             bool isLocal = pc == PlayerCombat.Local;
             int distInt = isLocal ? -1 : Mathf.RoundToInt(Vector3.Distance(localPos, pc.transform.position));
             string nick = PartyManager.GetDisplayName(pc);
+            bool langChanged = binding.lastLang != curLang;
 
-            if (!binding.initialized || isLeader != binding.lastLeader || isDead != binding.lastDead
+            if (!binding.initialized || langChanged || isLeader != binding.lastLeader || isDead != binding.lastDead
                 || level != binding.lastLevel || distInt != binding.lastDistInt
                 || !string.Equals(nick, binding.lastNick, System.StringComparison.Ordinal))
             {
@@ -344,10 +589,10 @@ public sealed class PartyHudUI : MonoBehaviour
 
                 if (binding.nameText != null)
                 {
-                    string leaderStar = isLeader ? "[L] " : "";
-                    string distStr = isLocal ? "You" : $"{distInt}m";
+                    string leaderStar = isLeader ? "★ " : "";
+                    string distStr = isLocal ? GameLocalization.T("You", "คุณ") : GameLocalization.Tf("{0}m", "{0}ม.", distInt);
                     binding.nameText.text = isDead
-                        ? $"<color=#FF5C5C>{leaderStar}Lv.{level} {nick}  [DOWNED!]</color>"
+                        ? GameLocalization.Tf("<color=#FF5C5C>{0}Lv.{1} {2}  [DOWNED!]</color>", "<color=#FF5C5C>{0}Lv.{1} {2}  [ล้ม!]</color>", leaderStar, level, nick)
                         : $"{leaderStar}Lv.{level} {nick}  <color=#9EB0C4>({distStr})</color>";
                 }
             }
@@ -355,7 +600,7 @@ public sealed class PartyHudUI : MonoBehaviour
             int maxHp = Mathf.Max(1, pc.MaxHealth);
             int curHp = Mathf.Clamp(pc.NetworkHealth, 0, maxHp);
 
-            if (!binding.initialized || curHp != binding.lastHp || maxHp != binding.lastMaxHp || isDead != binding.lastDead)
+            if (!binding.initialized || langChanged || curHp != binding.lastHp || maxHp != binding.lastMaxHp || isDead != binding.lastDead)
             {
                 binding.lastHp = curHp;
                 binding.lastMaxHp = maxHp;
@@ -370,11 +615,14 @@ public sealed class PartyHudUI : MonoBehaviour
                 }
                 if (binding.hpText != null)
                 {
-                    binding.hpText.text = isDead ? "HOLD [G] NEARBY TO REVIVE" : $"{curHp} / {maxHp}";
+                    binding.hpText.text = isDead
+                        ? GameLocalization.T("HOLD [G] NEARBY TO REVIVE", "กด [G ค้าง] ใกล้ๆ เพื่อชุบชีวิต")
+                        : $"{curHp} / {maxHp}";
                 }
             }
 
             binding.lastDead = isDead;
+            binding.lastLang = curLang;
             binding.initialized = true;
             _memberRows[i] = binding;
         }
@@ -389,18 +637,56 @@ public sealed class PartyHudUI : MonoBehaviour
         _roomRows.Clear();
 
         var pm = PartyManager.EnsureExists();
-        if (leavePartyButton != null) leavePartyButton.interactable = pm.IsInParty;
+        if (leavePartyButton != null)
+        {
+            leavePartyButton.interactable = pm.IsInParty;
+            var leaveLbl = leavePartyButton.GetComponentInChildren<TMP_Text>();
+            if (leaveLbl != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(leaveLbl);
+                leaveLbl.text = GameLocalization.T("Leave Party", "ออกจากปาร์ตี้");
+            }
+        }
+        if (_readyCheckModalBtn != null)
+        {
+            bool showRc = pm.IsLocalLeader && pm.Members.Count >= 2;
+            _readyCheckModalBtn.gameObject.SetActive(showRc);
+            _readyCheckModalBtn.interactable = showRc && !pm.IsReadyCheckActive;
+            var rcLbl = _readyCheckModalBtn.GetComponentInChildren<Text>();
+            if (rcLbl != null)
+                rcLbl.text = GameLocalization.T("Ready Check", "เช็คความพร้อม");
+        }
+        if (closeModalButton != null)
+        {
+            var closeLbl = closeModalButton.GetComponentInChildren<TMP_Text>();
+            if (closeLbl != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(closeLbl);
+                closeLbl.text = GameLocalization.T("Close  [P / Esc]", "ปิด  [P / Esc]");
+            }
+        }
+        if (partyModalRoot != null)
+        {
+            var titleTmp = partyModalRoot.transform.Find("HeaderBar/TitleText")?.GetComponent<TMP_Text>();
+            if (titleTmp != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(titleTmp);
+                titleTmp.text = GameLocalization.T("CO-OP PARTY & ROOM ROSTER  [P]", "ปาร์ตี้และผู้เล่นในห้อง  [P]");
+            }
+        }
 
         if (modalStatusText != null)
         {
+            GameLocalization.EnsureTmpThaiSupport(modalStatusText);
             modalStatusText.text = pm.IsInParty
-                ? $"Party Active ({pm.Members.Count}/{PartyManager.MaxPartySize})   •   Hold [G] near downed allies to Revive!"
-                : "Solo Mode   •   Invite players in this room to form a Co-op Party (Max 5)";
+                ? GameLocalization.Tf("Party Active ({0}/{1})   •   Hold [G] near downed allies to Revive!", "อยู่ในปาร์ตี้ ({0}/{1})   •   กด [G ค้าง] ใกล้เพื่อนที่ล้มเพื่อชุบชีวิต!", pm.Members.Count, PartyManager.MaxPartySize)
+                : GameLocalization.T("Solo Mode   •   Invite players in this room to form a Co-op Party (Max 5)", "โหมดลุยเดี่ยว   •   ชวนผู้เล่นในห้องเพื่อสร้างปาร์ตี้ (สูงสุด 5 คน)");
         }
 
         if (roomPlayerContainer == null || roomPlayerRowTemplate == null) return;
 
         var local = PlayerCombat.Local;
+        bool amLeader = pm.IsLocalLeader;
         int shown = 0;
         Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
         for (int i = 0; i < PlayerCombat.All.Count; i++)
@@ -419,30 +705,74 @@ public sealed class PartyHudUI : MonoBehaviour
                 GrimoireTheme.ApplySliced(rowBg, plaque, new Color(0.95f, 0.90f, 0.84f, 0.95f));
 
             bool inMyParty = pm.IsPartyMember(pc);
+            PlayerRef targetRef = PartyManager.GetPlayerRef(pc);
             var labelTmp = row.transform.Find("PlayerLabel")?.GetComponent<TMP_Text>();
             var inviteBtn = row.transform.Find("InviteButton")?.GetComponent<Button>();
             var inviteBtnTmp = inviteBtn != null ? inviteBtn.GetComponentInChildren<TMP_Text>() : null;
 
             if (labelTmp != null)
             {
-                labelTmp.text = $"Lv.{pc.NetworkLevel}  {PartyManager.GetDisplayName(pc)}  ({pc.NetworkHealth}/{pc.MaxHealth} HP)";
+                GameLocalization.EnsureTmpThaiSupport(labelTmp);
+                string star = (inMyParty && pm.PartyLeader == targetRef) ? "★ " : "";
+                labelTmp.text = $"{star}Lv.{pc.NetworkLevel}  {PartyManager.GetDisplayName(pc)}  ({pc.NetworkHealth}/{pc.MaxHealth} HP)";
                 labelTmp.color = GrimoireTheme.ParchmentLight;
             }
 
             if (inviteBtn != null)
             {
-                StyleWoodTmpButton(inviteBtn, inMyParty ? GrimoireTheme.ParchmentMid : GrimoireTheme.BrassGoldBright);
-                inviteBtn.interactable = !inMyParty && pm.Members.Count < PartyManager.MaxPartySize;
-                if (inviteBtnTmp != null)
-                    inviteBtnTmp.text = inMyParty ? "IN PARTY" : "INVITE";
+                if (inviteBtnTmp != null) GameLocalization.EnsureTmpThaiSupport(inviteBtnTmp);
 
-                PlayerCombat captured = pc;
-                inviteBtn.onClick.RemoveAllListeners();
-                inviteBtn.onClick.AddListener(() =>
+                if (inMyParty && amLeader)
                 {
-                    pm.SendInvite(captured);
-                    RebuildRoomPlayerList();
-                });
+                    // หัวหน้าปาร์ตี้สามารถกด Kick และเพิ่มปุ่ม Promote โอนหัวหน้าปาร์ตี้ได้
+                    StyleWoodTmpButton(inviteBtn, new Color(1f, 0.72f, 0.68f, 1f));
+                    inviteBtn.interactable = true;
+                    if (inviteBtnTmp != null) inviteBtnTmp.text = GameLocalization.T("KICK", "เตะออก");
+                    inviteBtn.onClick.RemoveAllListeners();
+                    inviteBtn.onClick.AddListener(() =>
+                    {
+                        pm.KickMember(targetRef);
+                        RebuildRoomPlayerList();
+                    });
+
+                    var promoteGo = Instantiate(inviteBtn.gameObject, row.transform);
+                    promoteGo.name = "PromoteButton";
+                    var prt = promoteGo.GetComponent<RectTransform>();
+                    var irt = inviteBtn.GetComponent<RectTransform>();
+                    if (prt != null && irt != null)
+                        prt.anchoredPosition = new Vector2(irt.anchoredPosition.x - (irt.sizeDelta.x + 8f), irt.anchoredPosition.y);
+                    var promoteBtn = promoteGo.GetComponent<Button>();
+                    var promoteTmp = promoteGo.GetComponentInChildren<TMP_Text>();
+                    StyleWoodTmpButton(promoteBtn, GrimoireTheme.BrassGoldBright);
+                    if (promoteTmp != null)
+                    {
+                        GameLocalization.EnsureTmpThaiSupport(promoteTmp);
+                        promoteTmp.text = GameLocalization.T("LEADER", "ตั้งหัวตี้");
+                    }
+                    promoteBtn.onClick.RemoveAllListeners();
+                    promoteBtn.onClick.AddListener(() =>
+                    {
+                        pm.PromoteMemberToLeader(targetRef);
+                        RebuildRoomPlayerList();
+                    });
+                }
+                else
+                {
+                    StyleWoodTmpButton(inviteBtn, inMyParty ? GrimoireTheme.ParchmentMid : GrimoireTheme.BrassGoldBright);
+                    inviteBtn.interactable = !inMyParty && pm.Members.Count < PartyManager.MaxPartySize;
+                    if (inviteBtnTmp != null)
+                        inviteBtnTmp.text = inMyParty
+                            ? GameLocalization.T("IN PARTY", "อยู่ในตี้แล้ว")
+                            : GameLocalization.T("INVITE", "ชวนเข้าตี้");
+
+                    PlayerCombat captured = pc;
+                    inviteBtn.onClick.RemoveAllListeners();
+                    inviteBtn.onClick.AddListener(() =>
+                    {
+                        pm.SendInvite(captured);
+                        RebuildRoomPlayerList();
+                    });
+                }
             }
         }
 
@@ -459,7 +789,10 @@ public sealed class PartyHudUI : MonoBehaviour
             var inviteBtn = emptyRow.transform.Find("InviteButton")?.GetComponent<Button>();
             if (labelTmp != null)
             {
-                labelTmp.text = "No other players in this room yet. Friends who join appear here!";
+                GameLocalization.EnsureTmpThaiSupport(labelTmp);
+                labelTmp.text = GameLocalization.T(
+                    "No other players in this room yet. Friends who join appear here!",
+                    "ยังไม่มีผู้เล่นอื่นในห้องนี้ เพื่อนที่เข้ามาจะแสดงที่นี่อัตโนมัติ!");
                 labelTmp.color = GrimoireTheme.ParchmentMid;
             }
             if (inviteBtn != null) inviteBtn.gameObject.SetActive(false);

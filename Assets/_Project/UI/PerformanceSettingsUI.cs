@@ -181,7 +181,16 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         {
             if (kb.f8Key.wasPressedThisFrame)
             {
-                SetOpen(!IsOpen);
+                // ในฉากเกมเพลย์: เปิดสมุด Grimoire ตรงไปยังหน้าย่อย Graphics ในแท็บ Settings ทันที
+                if (InventoryUI.Instance != null)
+                {
+                    if (IsOpen) SetOpen(false);
+                    InventoryUI.Instance.ToggleGraphicsSettingsTab();
+                }
+                else
+                {
+                    SetOpen(!IsOpen);
+                }
             }
             else if (IsOpen && kb.escapeKey.wasPressedThisFrame)
             {
@@ -200,7 +209,10 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
             float fps = MultiplayerPerformanceManager.SmoothedFps;
             float ms = MultiplayerPerformanceManager.SmoothedFrameMs;
             int players = MultiplayerPerformanceManager.ActivePlayerCount;
-            _fpsText.text = $"{Mathf.RoundToInt(fps)} FPS  ({ms:0.0} ms)  •  {players}P  •  [F8]";
+            _fpsText.text = GameLocalization.Tf(
+                "{0} FPS  ({1:0.0} ms)  •  {2}P  •  [F8]",
+                "{0} เฟรม  ({1:0.0} ms)  •  {2} คน  •  [F8]",
+                Mathf.RoundToInt(fps), ms, players);
             _fpsText.color = fps >= 55f
                 ? new Color(0.48f, 0.95f, 0.62f, 1f)
                 : (fps >= 35f ? new Color(1f, 0.85f, 0.35f, 1f) : new Color(1f, 0.42f, 0.35f, 1f));
@@ -209,6 +221,12 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
 
     public void SetOpen(bool open)
     {
+        if (open && InventoryUI.Instance != null)
+        {
+            if (IsOpen) SetOpen(false);
+            InventoryUI.Instance.OpenToGraphicsSettingsTab();
+            return;
+        }
         if (open == IsOpen) return;
         if (open && GameplayInput.IsBlocked) return;
 

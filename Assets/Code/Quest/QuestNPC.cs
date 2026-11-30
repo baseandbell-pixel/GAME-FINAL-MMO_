@@ -137,16 +137,18 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
 
     public string GetPromptLabel(PlayerCombat player)
     {
-        if (quest == null) return $"Talk to {npcName}";
+        if (quest == null) return GameLocalization.Tf("Talk to {0}", "คุยกับ {0}", npcName);
         var qm = QuestSystemManager.EnsureExists();
         var prog = qm.GetProgress(quest);
         bool hasOtherActive = prog.status == QuestStatus.NotStarted && qm.HasActiveQuest(out _);
         return prog.status switch
         {
-            QuestStatus.NotStarted => hasOtherActive ? $"Talk to {npcName} (Active Quest)" : $"Accept Quest  •  {npcName}",
-            QuestStatus.InProgress => $"Talk to {npcName} (In Progress)",
-            QuestStatus.ReadyToTurnIn => $"Turn In Quest  •  {npcName} (Ready!)",
-            _ => $"Talk to {npcName}"
+            QuestStatus.NotStarted => hasOtherActive
+                ? GameLocalization.Tf("Talk to {0} (Active Quest)", "คุยกับ {0} (มีภารกิจอื่นค้างอยู่)", npcName)
+                : GameLocalization.Tf("Accept Quest  •  {0}", "รับภารกิจ  •  {0}", npcName),
+            QuestStatus.InProgress => GameLocalization.Tf("Talk to {0} (In Progress)", "คุยกับ {0} (กำลังทำภารกิจ)", npcName),
+            QuestStatus.ReadyToTurnIn => GameLocalization.Tf("Turn In Quest  •  {0} (Ready!)", "ส่งภารกิจ  •  {0} (พร้อมส่ง!)", npcName),
+            _ => GameLocalization.Tf("Talk to {0}", "คุยกับ {0}", npcName)
         };
     }
 
@@ -492,22 +494,24 @@ public class QuestSystemManager : MonoBehaviour
         failReason = "";
         if (config == null)
         {
-            failReason = "ไม่พบข้อมูลเควสต์";
+            failReason = GameLocalization.T("Quest data not found.", "ไม่พบข้อมูลเควสต์");
             return false;
         }
 
         // บังคับรับเควสต์ได้ทีละ 1 เควสต์เท่านั้น
         if (HasActiveQuest(out var existingQuest))
         {
-            string existingTitle = existingQuest != null ? existingQuest.questTitle : "ภารกิจอื่น";
-            failReason = $"คุณรับเควสต์ได้ทีละ 1 เควสต์ (กำลังทำ: {existingTitle})";
+            string existingTitle = existingQuest != null ? existingQuest.questTitle : GameLocalization.T("another quest", "ภารกิจอื่น");
+            failReason = GameLocalization.Tf(
+                "Only 1 active quest allowed (Current: {0})",
+                "คุณรับเควสต์ได้ทีละ 1 เควสต์ (กำลังทำ: {0})", existingTitle);
             return false;
         }
 
         var prog = GetProgress(config);
         if (prog.status != QuestStatus.NotStarted && !(prog.status == QuestStatus.Completed && config.isRepeatable))
         {
-            failReason = "ไม่สามารถรับเควสต์นี้ได้ในขณะนี้";
+            failReason = GameLocalization.T("Cannot accept this quest right now.", "ไม่สามารถรับเควสต์นี้ได้ในขณะนี้");
             return false;
         }
 
@@ -517,6 +521,57 @@ public class QuestSystemManager : MonoBehaviour
         QuestStateChanged?.Invoke();
         _ = SaveQuestToFirestoreAsync(prog);
         return true;
+    }
+
+    /// <summary>ยกเลิกเควสต์ที่กำลังทำอยู่เพื่อให้ผู้เล่นสามารถรับเควสต์อื่นได้ทันที (รีเซ็ตเป็น NotStarted และบันทึก Firestore)</summary>
+    public bool TryAbandonQuest(NpcQuestConfig config, out string failReason)
+    {
+        failReason = "";
+        if (config == null || string.IsNullOrWhiteSpace(config.questId))
+        {
+            failReason = GameLocalization.T("Quest data not found.", "ไม่พบข้อมูลเควสต์");
+            return false;
+        }
+
+        var prog = GetProgress(config);
+        if (prog.status != QuestStatus.InProgress && prog.status != QuestStatus.ReadyToTurnIn)
+        {
+            failReason = GameLocalization.T("This quest is not active.", "เควสต์นี้ไม่ได้กำลังทำอยู่");
+            return false;
+        }
+
+        prog.status = QuestStatus.NotStarted;
+        prog.currentKills = 0;
+
+        QuestStateChanged?.Invoke();
+        _ = SaveQuestToFirestoreAsync(prog);
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.Tf("Quest abandoned: {0}", "ยกเลิกเควสต์: {0}", config.questTitle),
+            new Color(1f, 0.70f, 0.36f), 2.8f);
+        return true;
+    }
+
+    /// <summary>ยกเลิกเควสต์ที่กำลังทำอยู่ปัจจุบัน (เรียกจากหน้าเมนู [Esc] ได้ทุกที่ในโลก)</summary>
+    public bool TryAbandonActiveQuest(out string abandonedTitle)
+    {
+        abandonedTitle = "";
+        if (!HasActiveQuest(out var activeConfig) || activeConfig == null)
+            return false;
+        abandonedTitle = activeConfig.questTitle;
+        return TryAbandonQuest(activeConfig, out _);
+    }
+
+    /// <summary>ค้นหาชื่อ NPC เจ้าของเควสต์จากฉากเพื่อแสดงบนม้วนกระดาษ Tracker</summary>
+    public static string FindNpcNameForQuest(string questId)
+    {
+        if (string.IsNullOrWhiteSpace(questId)) return "";
+        for (int i = 0; i < QuestNPC.All.Count; i++)
+        {
+            var npc = QuestNPC.All[i];
+            if (npc != null && npc.quest != null && string.Equals(npc.quest.questId, questId, StringComparison.Ordinal))
+                return string.IsNullOrWhiteSpace(npc.npcName) ? "Quest NPC" : npc.npcName;
+        }
+        return "";
     }
 
     public bool TryTurnInQuest(NpcQuestConfig config, out string failReason)
@@ -546,14 +601,14 @@ public class QuestSystemManager : MonoBehaviour
 
             if (!inv.CanAdd(config.rewardItem, config.rewardItemAmount))
             {
-                failReason = "กระเป๋าเต็ม! กรุณาเคลียร์ช่องว่างก่อนรับรางวัล";
+                failReason = GameLocalization.T("Bag full! Clear space before claiming reward.", "กระเป๋าเต็ม! กรุณาเคลียร์ช่องว่างก่อนรับรางวัล");
                 return false;
             }
 
             int leftover = inv.AddItem(config.rewardItem, config.rewardItemAmount);
             if (leftover > 0)
             {
-                failReason = "กระเป๋าเต็ม! ไม่สามารถรับไอเทมได้ครบ";
+                failReason = GameLocalization.T("Bag full! Could not add all reward items.", "กระเป๋าเต็ม! ไม่สามารถรับไอเทมได้ครบ");
                 return false;
             }
         }
@@ -570,6 +625,13 @@ public class QuestSystemManager : MonoBehaviour
         PlayerSaveManager.Instance?.SaveNow("QuestRewardClaimed");
         QuestStateChanged?.Invoke();
         _ = SaveQuestToFirestoreAsync(prog);
+
+        // แสดงแบนเนอร์แสดงความยินดีตอนส่งเควสต์สำเร็จพร้อมไอคอนไอเทมรางวัล + EXP!
+        CombatAnnouncementUI.Instance?.ShowQuestCompleted(
+            config.questTitle,
+            config.rewardItem,
+            config.rewardItemAmount,
+            config.rewardExp);
         return true;
     }
 
@@ -738,6 +800,7 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
     private Text _primaryBtnText;
     private Button _closeBtn;
     private Text _closeBtnText;
+    private Button _abandonBtn;
 
     private GameObject _trackerRoot;
     private Text _trackerBodyText;
@@ -780,12 +843,14 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
     {
         if (QuestSystemManager.Instance != null)
             QuestSystemManager.Instance.QuestStateChanged += RefreshQuestTracker;
+        GameLocalization.LanguageChanged += RefreshQuestTracker;
     }
 
     private void OnDisable()
     {
         if (QuestSystemManager.Instance != null)
             QuestSystemManager.Instance.QuestStateChanged -= RefreshQuestTracker;
+        GameLocalization.LanguageChanged -= RefreshQuestTracker;
         if (IsDialogOpen)
             CloseDialog();
     }
@@ -801,10 +866,11 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
     {
         UpdateInteractionPrompt();
 
-        // ซ่อนม้วนกระดาษ Quest Tracker ชั่วคราวระหว่างเปิดหน้าต่าง Modal เพื่อไม่ให้ทับริบบิ้นสมุด Grimoire
+        // ซ่อนม้วนกระดาษ Quest Tracker ชั่วคราวระหว่างเปิดหน้าต่าง Modal หรือกำลังสู้เวิลด์บอส เพื่อไม่ให้ขอบจอรกรุงรัง
         if (_trackerRoot != null)
         {
-            bool showTracker = _hasTrackedQuests && !GameplayInput.IsBlocked;
+            bool inBossFight = BossHudUI.Instance != null && BossHudUI.Instance.IsVisible;
+            bool showTracker = _hasTrackedQuests && !GameplayInput.IsBlocked && !inBossFight;
             if (_trackerRoot.activeSelf != showTracker)
                 _trackerRoot.SetActive(showTracker);
         }
@@ -899,7 +965,8 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         if (_activeNpc == null || _activeQuest == null) return;
 
         _npcNameText.text = _activeNpc.npcName;
-        _questTitleText.text = $"[Quest] {_activeQuest.questTitle}  ({_activeQuest.GetTargetDisplayName()} x{_activeQuest.requiredKillCount})";
+        string qTag = GameLocalization.T("[Quest]", "[ภารกิจ]");
+        _questTitleText.text = $"{qTag} {_activeQuest.questTitle}  ({_activeQuest.GetTargetDisplayName()} x{_activeQuest.requiredKillCount})";
 
         int clampedIdx = Mathf.Clamp(_lineIndex, 0, _currentLines.Length - 1);
         _dialogBodyText.text = _currentLines[clampedIdx];
@@ -913,16 +980,28 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         {
             _rewardIcon.sprite = HudIcons.GetForItem(_activeQuest.rewardItem);
             string expPart = _activeQuest.rewardExp > 0 ? $"  |  +{_activeQuest.rewardExp} EXP" : "";
-            _rewardLabelText.text = $"รางวัล: {_activeQuest.rewardItem.displayName} x{_activeQuest.rewardItemAmount}{expPart}";
+            _rewardLabelText.text = GameLocalization.Tf(
+                "Reward: {0} x{1}{2}",
+                "รางวัล: {0} x{1}{2}",
+                _activeQuest.rewardItem.displayName, _activeQuest.rewardItemAmount, expPart);
+        }
+
+        // แสดงปุ่มยกเลิกเควสต์เมื่อกำลังทำหรือรอส่ง
+        if (_abandonBtn != null)
+        {
+            bool canAbandon = _dialogStageStatus == QuestStatus.InProgress || _dialogStageStatus == QuestStatus.ReadyToTurnIn;
+            _abandonBtn.gameObject.SetActive(canAbandon);
+            var abLbl = _abandonBtn.GetComponentInChildren<Text>();
+            if (abLbl != null) abLbl.text = GameLocalization.T("Abandon Quest", "ยกเลิกภารกิจ");
         }
 
         if (!isLastLine)
         {
             _primaryBtn.interactable = true;
-            _primaryBtnText.text = "ถัดไป [G]";
+            _primaryBtnText.text = GameLocalization.T("Next  [G]", "ถัดไป  [G]");
             _primaryBtnText.color = GrimoireTheme.BrassGoldBright;
             _primaryBtnBg.color = Color.white;
-            _closeBtnText.text = "ปิด [Esc]";
+            _closeBtnText.text = GameLocalization.T("Close  [Esc]", "ปิด  [Esc]");
         }
         else
         {
@@ -931,40 +1010,42 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
                 case QuestStatus.NotStarted:
                     if (QuestSystemManager.EnsureExists().HasActiveQuest(out var activeQuest))
                     {
-                        string activeName = activeQuest != null ? activeQuest.questTitle : "ภารกิจอื่น";
+                        string activeName = activeQuest != null ? activeQuest.questTitle : GameLocalization.T("another quest", "ภารกิจอื่น");
                         _primaryBtn.interactable = false;
-                        _primaryBtnText.text = "ติดเควสต์อื่นอยู่";
+                        _primaryBtnText.text = GameLocalization.T("Quest Active", "ติดภารกิจอื่นอยู่");
                         _primaryBtnText.color = GrimoireTheme.ParchmentMid;
                         _primaryBtnBg.color = Color.white;
-                        _closeBtnText.text = "ปิด [Esc]";
+                        _closeBtnText.text = GameLocalization.T("Close  [Esc]", "ปิด  [Esc]");
                         if (_errorNoticeText)
-                            _errorNoticeText.text = $"รับได้ทีละ 1 เควสต์ (กำลังทำ: {activeName})";
+                            _errorNoticeText.text = GameLocalization.Tf(
+                                "Only 1 active quest allowed (Current: {0})",
+                                "รับได้ทีละ 1 ภารกิจ (กำลังทำ: {0})", activeName);
                     }
                     else
                     {
                         _primaryBtn.interactable = true;
-                        _primaryBtnText.text = "รับเควสต์ [G]";
+                        _primaryBtnText.text = GameLocalization.T("Accept Quest  [G]", "รับภารกิจ  [G]");
                         _primaryBtnText.color = GrimoireTheme.BrassGoldBright;
                         _primaryBtnBg.color = Color.white;
-                        _closeBtnText.text = "ปฏิเสธ [Esc]";
+                        _closeBtnText.text = GameLocalization.T("Decline  [Esc]", "ปฏิเสธ  [Esc]");
                         if (_errorNoticeText) _errorNoticeText.text = "";
                     }
                     break;
 
                 case QuestStatus.ReadyToTurnIn:
                     _primaryBtn.interactable = true;
-                    _primaryBtnText.text = "รับรางวัล [G]";
+                    _primaryBtnText.text = GameLocalization.T("Claim Reward  [G]", "รับรางวัล  [G]");
                     _primaryBtnText.color = GrimoireTheme.BrassGoldBright;
                     _primaryBtnBg.color = Color.white;
-                    _closeBtnText.text = "ไว้ทีหลัง [Esc]";
+                    _closeBtnText.text = GameLocalization.T("Later  [Esc]", "ไว้ทีหลัง  [Esc]");
                     break;
 
                 default:
                     _primaryBtn.interactable = true;
-                    _primaryBtnText.text = "ตกลง [G]";
+                    _primaryBtnText.text = GameLocalization.T("OK  [G]", "ตกลง  [G]");
                     _primaryBtnText.color = GrimoireTheme.WaxSealText;
                     _primaryBtnBg.color = Color.white;
-                    _closeBtnText.text = "ปิด [Esc]";
+                    _closeBtnText.text = GameLocalization.T("Close  [Esc]", "ปิด  [Esc]");
                     break;
             }
         }
@@ -1058,24 +1139,30 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
             return;
         }
 
-        _trackerRoot.SetActive(!GameplayInput.IsBlocked);
+        bool inBossFight = BossHudUI.Instance != null && BossHudUI.Instance.IsVisible;
+        _trackerRoot.SetActive(!GameplayInput.IsBlocked && !inBossFight);
         // ปรับสีข้อความ RichText ให้ตัดกับพื้นกระดาษม้วนสว่าง (หมึกแดงเข้ม/เขียวมรกตเข้ม) หรือพื้นดำ (ทอง/เขียวมินต์)
         string titleHex = _hasQuestScrollArt ? "#7A1816" : "#FFD166";
         string doneHex = _hasQuestScrollArt ? "#0F6A44" : "#38E59E";
+        string npcHex = _hasQuestScrollArt ? "#5C3D18" : "#A6B5C8";
         var sb = new StringBuilder();
         for (int i = 0; i < activeList.Count; i++)
         {
             var (config, prog) = activeList[i];
             if (i > 0) sb.AppendLine();
 
+            string npcName = QuestSystemManager.FindNpcNameForQuest(config.questId);
             sb.AppendLine($"<color={titleHex}>◆ {config.questTitle}</color>");
             if (prog.status == QuestStatus.ReadyToTurnIn)
             {
-                sb.AppendLine($"  <color={doneHex}>✔ กำจัดครบแล้ว ({prog.currentKills}/{config.requiredKillCount}) - กลับไปส่งเควสต์กับ NPC!</color>");
+                string turnInTarget = string.IsNullOrEmpty(npcName) ? "NPC" : npcName;
+                sb.AppendLine($"  <color={doneHex}>{GameLocalization.Tf("✔ Ready ({0}/{1}) Turn in: {2}", "✔ ครบแล้ว ({0}/{1}) ส่งที่: {2}", prog.currentKills, config.requiredKillCount, turnInTarget)}</color>");
             }
             else
             {
-                sb.AppendLine($"  • กำจัด {config.GetTargetDisplayName()}: {prog.currentKills} / {config.requiredKillCount}");
+                sb.AppendLine($"  {GameLocalization.Tf("• Defeat {0}: {1} / {2}", "• กำจัด {0}: {1} / {2}", config.GetTargetDisplayName(), prog.currentKills, config.requiredKillCount)}");
+                if (!string.IsNullOrEmpty(npcName))
+                    sb.AppendLine($"  <color={npcHex}>{GameLocalization.Tf("Quest NPC: {0}", "ผู้ให้เควสต์: {0}", npcName)}</color>");
             }
         }
 
@@ -1143,14 +1230,14 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         var rt = dialogImg.rectTransform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0f);
         rt.anchoredPosition = new Vector2(0f, 38f);
-        rt.sizeDelta = new Vector2(900f, 266f);
+        rt.sizeDelta = new Vector2(900f, 272f);
 
-        // ชื่อ NPC วางตรงกลางแถบไม้ด้านบนของกล่อง Dialogue
+        // ชื่อ NPC วางตรงกลางแถบไม้ด้านบนของกล่อง Dialogue (439x133 -> แถบไม้อยู่ y=4..60)
         _npcNameText = MakeText(rt, "NpcName", "NPC Name", 20, FontStyle.Bold, TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright);
         var nameRt = _npcNameText.rectTransform;
         nameRt.anchorMin = nameRt.anchorMax = nameRt.pivot = new Vector2(0.5f, 1f);
-        nameRt.anchoredPosition = new Vector2(0f, -18f);
-        nameRt.sizeDelta = new Vector2(310f, 34f);
+        nameRt.anchoredPosition = new Vector2(0f, -14f);
+        nameRt.sizeDelta = new Vector2(300f, 36f);
 
         // ตราประทับครั่งสีแดงประดับมุมขวาบนบนแผ่นพาร์ชเมนต์
         Sprite wax = GrimoireTheme.GetWaxSealSprite();
@@ -1160,16 +1247,16 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
             waxImg.sprite = wax;
             waxImg.preserveAspect = true;
             waxImg.raycastTarget = false;
-            PlaceTopRight(waxImg.rectTransform, 34f, 44f, 44f, 44f);
+            PlaceTopRight(waxImg.rectTransform, 36f, 52f, 44f, 44f);
         }
 
         _questTitleText = MakeText(rt, "QuestTitle", "[Quest]", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkCrimson);
         RemoveShadowForInk(_questTitleText.gameObject);
-        PlaceTopLeft(_questTitleText.rectTransform, 44f, 52f, 760f, 24f);
+        PlaceTopLeft(_questTitleText.rectTransform, 48f, 64f, 750f, 24f);
 
         _dialogBodyText = MakeText(rt, "DialogBody", "...", 18, FontStyle.Bold, TextAnchor.UpperLeft, GrimoireTheme.InkPrimary);
         RemoveShadowForInk(_dialogBodyText.gameObject);
-        PlaceTopLeft(_dialogBodyText.rectTransform, 44f, 80f, 800f, 88f);
+        PlaceTopLeft(_dialogBodyText.rectTransform, 48f, 92f, 796f, 82f);
 
         var rewBg = MakeImage(rt, "RewardBox", Color.white);
         GrimoireTheme.ApplySliced(rewBg, GrimoireTheme.GetParchmentInsetSprite(), Color.white);
@@ -1189,6 +1276,21 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         _errorNoticeText = MakeText(rt, "ErrorNotice", "", 14, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkCrimson);
         RemoveShadowForInk(_errorNoticeText.gameObject);
         PlaceBottomLeft(_errorNoticeText.rectTransform, 42f, 22f, 480f, 34f);
+
+        var abandonGo = new GameObject("AbandonButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        abandonGo.transform.SetParent(rt, false);
+        var abandonImg = abandonGo.GetComponent<Image>();
+        PlaceBottomRight((RectTransform)abandonGo.transform, 374f, 22f, 152f, 44f);
+        _abandonBtn = abandonGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(_abandonBtn, abandonImg);
+        _abandonBtn.onClick.AddListener(() =>
+        {
+            if (_activeQuest != null && QuestSystemManager.EnsureExists().TryAbandonQuest(_activeQuest, out _))
+                CloseDialog();
+        });
+        var abandonTxt = MakeText(abandonGo.transform, "Label", "ยกเลิกเควสต์", 15, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1.0f, 0.72f, 0.66f, 1f));
+        Stretch(abandonTxt.rectTransform, 2f);
+        abandonGo.SetActive(false);
 
         var closeGo = new GameObject("CloseButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         closeGo.transform.SetParent(rt, false);
@@ -1233,11 +1335,12 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         UITheme.AddShadow(border.gameObject, 3f);
         _trackerRoot = border.gameObject;
 
-        // จัดความกว้างและตำแหน่งให้พอดีขอบซ้าย-ขวาของมินิแมป (Minimap: x=18..222, bottom=-246) และเว้นระยะห่างลงมา 18px ไม่ให้ซ้อนกัน
+        // จัดความกว้างและตำแหน่งให้พอดีขอบซ้าย-ขวาของมินิแมป (Minimap: x=18..222, bottom=-246) และเว้นระยะห่างลงมา 16px ไม่ให้ซ้อนกัน
+        // ขอบแกนไม้บน-ล่างของ Grimoire_QuestScroll หนา 34px ต่อฝั่ง -> สูงรวม 148px เพื่อเหลือพื้นที่กระดาษเขียน 72px เต็มๆ
         var rt = border.rectTransform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
-        rt.anchoredPosition = new Vector2(_hasQuestScrollArt ? 10f : 18f, -264f);
-        rt.sizeDelta = new Vector2(_hasQuestScrollArt ? 220f : 204f, _hasQuestScrollArt ? 124f : 96f);
+        rt.anchoredPosition = new Vector2(_hasQuestScrollArt ? 6f : 18f, -262f);
+        rt.sizeDelta = new Vector2(_hasQuestScrollArt ? 228f : 204f, _hasQuestScrollArt ? 148f : 96f);
 
         if (_hasQuestScrollArt)
         {
@@ -1245,10 +1348,12 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
             RemoveShadowForInk(_trackerBodyText.gameObject);
             _trackerBodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _trackerBodyText.verticalOverflow = VerticalWrapMode.Truncate;
+            _trackerBodyText.lineSpacing = 1.12f;
             _trackerBodyText.rectTransform.anchorMin = Vector2.zero;
             _trackerBodyText.rectTransform.anchorMax = Vector2.one;
-            _trackerBodyText.rectTransform.offsetMin = new Vector2(24f, 22f);
-            _trackerBodyText.rectTransform.offsetMax = new Vector2(-24f, -24f);
+            // เว้นพ้นแกนไม้บน/ล่าง (34px) และขอบกระดาษซ้าย/ขวา (28px) ให้ข้อความอยู่บนพื้นกระดาษสว่าง 100%
+            _trackerBodyText.rectTransform.offsetMin = new Vector2(28f, 38f);
+            _trackerBodyText.rectTransform.offsetMax = new Vector2(-28f, -38f);
         }
         else
         {

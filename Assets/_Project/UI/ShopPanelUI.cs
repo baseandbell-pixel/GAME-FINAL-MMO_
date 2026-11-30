@@ -421,12 +421,16 @@ public class ShopPanelUI : MonoBehaviour
         _activeNpc = npc;
         if (_titleText != null)
         {
-            string nName = npc != null ? npc.NpcName.ToUpperInvariant() : "TOWN MERCHANT";
-            _titleText.text = $"{nName}  •  SHOP";
+            string nName = npc != null ? npc.NpcName.ToUpperInvariant() : GameLocalization.T("TOWN MERCHANT", "พ่อค้าประจำเมือง");
+            _titleText.text = GameLocalization.Tf("{0}  •  SHOP", "{0}  •  ร้านค้า", nName);
         }
 
         HideConfirm();
-        SetFeedback("Welcome! Buy supplies or sell surplus gear (Equipped gear is safe).", new Color(0.32f, 0.96f, 0.70f, 1f));
+        SetFeedback(
+            GameLocalization.T(
+                "Welcome! Buy supplies or sell surplus gear (Equipped gear is safe).",
+                "ยินดีต้อนรับ! เลือกซื้อเสบียงหรือขายอุปกรณ์ส่วนเกินได้ (ของที่สวมใส่อยู่จะปลอดภัย)"),
+            new Color(0.32f, 0.96f, 0.70f, 1f));
         SetOpen(true);
     }
 
@@ -552,13 +556,27 @@ public class ShopPanelUI : MonoBehaviour
     {
         if (!_open || _inv == null) return;
 
+        if (_titleText != null)
+            _titleText.text = GameLocalization.T("SAFE ZONE MERCHANT  •  PROVISIONS & GEAR", "ร้านค้าเขตปลอดภัย  •  เสบียงและอุปกรณ์");
+        if (_tabBuyText != null)
+            _tabBuyText.text = GameLocalization.T("BUY", "ซื้อของ");
+        if (_tabSellText != null)
+            _tabSellText.text = GameLocalization.T("SELL", "ขายของ");
         if (_tabBuybackText != null)
-            _tabBuybackText.text = $"BUYBACK ({_inv.BuybackHistory.Count})";
+            _tabBuybackText.text = GameLocalization.Tf("BUYBACK ({0})", "ซื้อคืน ({0})", _inv.BuybackHistory.Count);
+
+        if (_filterTexts != null && _filterTexts.Length >= 4)
+        {
+            if (_filterTexts[0] != null) _filterTexts[0].text = GameLocalization.T("All", "ทั้งหมด");
+            if (_filterTexts[1] != null) _filterTexts[1].text = GameLocalization.T("Consumables", "ของกดใช้");
+            if (_filterTexts[2] != null) _filterTexts[2].text = GameLocalization.T("Normal Gear", "อุปกรณ์ทั่วไป");
+            if (_filterTexts[3] != null) _filterTexts[3].text = GameLocalization.T("Rare Gear", "อุปกรณ์หายาก");
+        }
 
         if (_headerGoldText != null)
             _headerGoldText.text = $"{_inv.Gold:N0} G";
         if (_headerStatsText != null)
-            _headerStatsText.text = $"Lv.{_inv.Level}   •   Bag: {_inv.OccupiedBagSlotCount}/{_inv.Capacity}";
+            _headerStatsText.text = GameLocalization.Tf("Lv.{0}   •   Bag: {1}/{2}", "เลเวล {0}   •   กระเป๋า: {1}/{2}", _inv.Level, _inv.OccupiedBagSlotCount, _inv.Capacity);
 
         Color activeF = new Color(1.14f, 1.04f, 0.86f, 1f);
         Color idleF = new Color(0.76f, 0.72f, 0.66f, 0.88f);
@@ -577,6 +595,35 @@ public class ShopPanelUI : MonoBehaviour
             RebuildBuybackRows();
     }
 
+    private string BuildShopCompareSummary(ItemData candidate)
+    {
+        if (candidate == null || !candidate.IsEquippable || _inv == null) return string.Empty;
+        EquipmentSlotType eqSlot = candidate.GetEquipmentSlot();
+        var eqRef = _inv.GetEquippedRef(eqSlot);
+        ItemData equipped = eqRef != null && !eqRef.IsEmpty ? eqRef.ResolveItem() : null;
+        if (equipped == null)
+            return GameLocalization.T("  |  <color=#167C4D>▲ Empty Slot</color>", "  |  <color=#167C4D>▲ ช่องว่าง ใส่ได้เลย</color>");
+
+        int eqEnh = eqRef.enhancementLevel;
+        var diffs = new List<string>(4);
+        AppendShopDelta(diffs, GameLocalization.T("ATK", "โจมตี"), candidate.GetEnhancedDamage(0) - equipped.GetEnhancedDamage(eqEnh));
+        AppendShopDelta(diffs, GameLocalization.T("HP", "เลือด"), candidate.GetEnhancedMaxHealth(0) - equipped.GetEnhancedMaxHealth(eqEnh));
+        AppendShopDelta(diffs, GameLocalization.T("STA", "สตามิน่า"), candidate.GetEnhancedMaxStamina(0) - equipped.GetEnhancedMaxStamina(eqEnh));
+        AppendShopDelta(diffs, GameLocalization.T("DEF", "ป้องกัน"), candidate.GetEnhancedDefense(0) - equipped.GetEnhancedDefense(eqEnh));
+
+        string prefix = GameLocalization.T("vs Equipped: ", "เทียบที่ใส่: ");
+        string body = diffs.Count > 0 ? string.Join(" ", diffs) : GameLocalization.T("Same", "เท่าเดิม");
+        return $"  |  {prefix}{body}";
+    }
+
+    private static void AppendShopDelta(List<string> list, string stat, int delta)
+    {
+        if (delta == 0) return;
+        string col = delta > 0 ? "#167C4D" : "#A62828";
+        string sign = delta > 0 ? "+" : "";
+        list.Add($"<color={col}>{sign}{delta} {stat}</color>");
+    }
+
     private void RebuildBuyRows()
     {
         ClearRows(_buyRows);
@@ -591,27 +638,34 @@ public class ShopPanelUI : MonoBehaviour
             var item = e.ResolveItem();
             if (item == null) continue;
 
-            var row = MakeRowContainer(_buyListContent, $"BuyRow_{e.itemId}", 74f);
+            var row = MakeRowContainer(_buyListContent, $"BuyRow_{e.itemId}", 76f);
             _buyRows.Add(row);
 
             Color tierCol = ItemData.GetTierColor(item.tier);
             Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
-            BuildItemIconBox(row.transform, item, tierCol, 12f, 9f, 56f);
+            BuildItemIconBox(row.transform, item, tierCol, 12f, 10f, 56f);
 
-            string title = $"{item.displayName}   [{ItemData.GetTierDisplayName(item.tier)}]";
-            MakeLabel(row.transform, "Name", title, 14, FontStyle.Bold, TextAnchor.MiddleLeft,
-                inkTier, 80f, 8f, 520f, 24f);
+            string title = $"{item.displayName}   [{GameLocalization.TierName(item.tier)}]";
+            var titleLbl = MakeLabel(row.transform, "Name", title, 14, FontStyle.Bold, TextAnchor.MiddleLeft,
+                inkTier, 80f, 8f, 560f, 24f);
+            GameLocalization.EnsureThaiVerticalSafe(titleLbl);
 
-            string statsLine = $"{item.GetFormattedStatsSummary(0)}  •  {e.shopNote}";
-            MakeLabel(row.transform, "Stats", statsLine, 12, FontStyle.Normal, TextAnchor.MiddleLeft,
-                GrimoireTheme.InkSecondary, 80f, 35f, 600f, 28f);
+            string comparePart = BuildShopCompareSummary(item);
+            string statsLine = string.IsNullOrEmpty(comparePart)
+                ? $"{item.GetFormattedStatsSummary(0)}  •  {e.shopNote}"
+                : $"{item.GetFormattedStatsSummary(0)}{comparePart}";
+            var statLbl = MakeLabel(row.transform, "Stats", statsLine, 12, FontStyle.Normal, TextAnchor.MiddleLeft,
+                GrimoireTheme.InkSecondary, 80f, 34f, 604f, 32f);
+            statLbl.supportRichText = true;
 
             bool lvlOk = playerLvl >= e.requiredLevel;
             bool gold1Ok = playerGold >= e.buyPrice;
             bool canAdd1 = _inv.CanAdd(item, 1);
 
             Color priceCol = !lvlOk ? GrimoireTheme.InkCrimson : (gold1Ok ? GrimoireTheme.InkGoldAccent : GrimoireTheme.InkCrimson);
-            string reqTag = lvlOk ? $"{e.buyPrice:N0} G" : $"{e.buyPrice:N0} G  (Req Lv.{e.requiredLevel})";
+            string reqTag = lvlOk
+                ? $"{e.buyPrice:N0} G"
+                : GameLocalization.Tf("{0:N0} G  (Req Lv.{1})", "{0:N0} G  (ต้องการ Lv.{1})", e.buyPrice, e.requiredLevel);
             MakeLabel(row.transform, "Price", reqTag, 14, FontStyle.Bold, TextAnchor.MiddleRight,
                 priceCol, 690f, 18f, 198f, 38f);
 
@@ -619,18 +673,20 @@ public class ShopPanelUI : MonoBehaviour
             if (e.allowBulkBuy)
             {
                 bool buy1Ready = lvlOk && gold1Ok && canAdd1;
-                MakeWoodActionButton(row.transform, "Buy1", "Buy x1", 902f, 17f, 98f, 40f, buy1Ready,
+                MakeWoodActionButton(row.transform, "Buy1", GameLocalization.T("Buy x1", "ซื้อ x1"), 902f, 18f, 98f, 40f, buy1Ready,
                     GrimoireTheme.BrassGoldBright, () => ExecuteBuy(capturedId, 1));
 
                 bool buy5Ready = lvlOk && playerGold >= e.buyPrice * 5 && _inv.CanAdd(item, 5);
-                MakeWoodActionButton(row.transform, "Buy5", "Buy x5", 1006f, 17f, 98f, 40f, buy5Ready,
+                MakeWoodActionButton(row.transform, "Buy5", GameLocalization.T("Buy x5", "ซื้อ x5"), 1006f, 18f, 98f, 40f, buy5Ready,
                     GrimoireTheme.WaxSealText, () => ExecuteBuy(capturedId, 5));
             }
             else
             {
                 bool buyReady = lvlOk && gold1Ok && canAdd1;
-                string lbl = !lvlOk ? $"Lv.{e.requiredLevel} Locked" : "Buy Item";
-                MakeWoodActionButton(row.transform, "Buy1", lbl, 902f, 17f, 202f, 40f, buyReady,
+                string lbl = !lvlOk
+                    ? GameLocalization.Tf("Lv.{0} Locked", "ล็อก เลเวล {0}", e.requiredLevel)
+                    : GameLocalization.T("Buy Item", "ซื้อไอเทม");
+                MakeWoodActionButton(row.transform, "Buy1", lbl, 902f, 18f, 202f, 40f, buyReady,
                     GrimoireTheme.BrassGoldBright, () => ExecuteBuy(capturedId, 1));
             }
         }
@@ -646,8 +702,8 @@ public class ShopPanelUI : MonoBehaviour
         if (_bulkSellBtnText != null)
         {
             _bulkSellBtnText.text = normalCount > 0
-                ? $"Sell All Normal (+0)  •  {normalCount} item(s) (+{normalGold:N0} G)"
-                : "Sell All Normal (+0)  •  None in Bag";
+                ? GameLocalization.Tf("Sell All Normal (+0)  •  {0} item(s) (+{1:N0} G)", "ขายของทั่วไปทั้งหมด (+0)  •  {0} ชิ้น (+{1:N0} G)", normalCount, normalGold)
+                : GameLocalization.T("Sell All Normal (+0)  •  None in Bag", "ขายของทั่วไปทั้งหมด (+0)  •  ไม่มีในกระเป๋า");
             _bulkSellBtnText.color = normalCount > 0 ? GrimoireTheme.BrassGoldBright : new Color(0.84f, 0.80f, 0.74f, 0.70f);
         }
 
@@ -675,32 +731,32 @@ public class ShopPanelUI : MonoBehaviour
 
             string enhTag = enhLvl > 0 ? $"  +{enhLvl}" : "";
             string qtyTag = qty > 1 ? $"  x{qty}" : "";
-            string lockTag = slot.isLocked ? "  [LOCKED]" : "";
-            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}{lockTag}   [{ItemData.GetTierDisplayName(item.tier)}]",
+            string lockTag = slot.isLocked ? GameLocalization.T("  [LOCKED]", "  [ล็อก]") : "";
+            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}{lockTag}   [{GameLocalization.TierName(item.tier)}]",
                 14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 8f, 560f, 24f);
 
-            string enhBonusNote = enhLvl > 0 ? $"  (+{enhLvl * 20}% enhance value)" : "";
+            string enhBonusNote = enhLvl > 0 ? GameLocalization.Tf("  (+{0}% enhance value)", "  (มูลค่าตีบวก +{0}%)", enhLvl * 20) : "";
             MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(enhLvl)}{enhBonusNote}",
                 12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 600f, 28f);
 
-            MakeLabel(row.transform, "Value", $"+{unitSell:N0} G each", 14, FontStyle.Bold,
+            MakeLabel(row.transform, "Value", GameLocalization.Tf("+{0:N0} G each", "+{0:N0} G / ชิ้น", unitSell), 14, FontStyle.Bold,
                 TextAnchor.MiddleRight, GrimoireTheme.InkEmerald, 690f, 18f, 198f, 38f);
 
             if (slot.isLocked)
             {
-                MakeWoodActionButton(row.transform, "LockedBtn", "LOCKED (Protected)", 902f, 17f, 202f, 40f, false,
+                MakeWoodActionButton(row.transform, "LockedBtn", GameLocalization.T("LOCKED (Protected)", "ถูกล็อก (ป้องกันการขาย)"), 902f, 17f, 202f, 40f, false,
                     GrimoireTheme.ParchmentMid, () => { });
             }
             else if (qty > 1)
             {
-                MakeWoodActionButton(row.transform, "Sell1", "Sell x1", 902f, 17f, 94f, 40f, true,
+                MakeWoodActionButton(row.transform, "Sell1", GameLocalization.T("Sell x1", "ขาย x1"), 902f, 17f, 94f, 40f, true,
                     GrimoireTheme.WaxSealText, () => RequestSellSlot(capturedSlot, 1));
-                MakeWoodActionButton(row.transform, "SellAll", $"All (+{stackSell:N0}G)", 1002f, 17f, 102f, 40f, true,
+                MakeWoodActionButton(row.transform, "SellAll", GameLocalization.Tf("All (+{0:N0}G)", "ทั้งหมด (+{0:N0}G)", stackSell), 1002f, 17f, 102f, 40f, true,
                     GrimoireTheme.BrassGoldBright, () => RequestSellSlot(capturedSlot, qty));
             }
             else
             {
-                MakeWoodActionButton(row.transform, "Sell1", $"Sell (+{unitSell:N0} G)", 902f, 17f, 202f, 40f, true,
+                MakeWoodActionButton(row.transform, "Sell1", GameLocalization.Tf("Sell (+{0:N0} G)", "ขาย (+{0:N0} G)", unitSell), 902f, 17f, 202f, 40f, true,
                     GrimoireTheme.BrassGoldBright, () => RequestSellSlot(capturedSlot, 1));
             }
         }
@@ -710,7 +766,7 @@ public class ShopPanelUI : MonoBehaviour
             var emptyRow = MakeRowContainer(_sellListContent, "SellEmpty", 72f);
             _sellRows.Add(emptyRow);
             MakeLabel(emptyRow.transform, "EmptyMsg",
-                "No sellable spare items in your bag. (Equipped gear is safely protected.)",
+                GameLocalization.T("No sellable spare items in your bag. (Equipped gear is safely protected.)", "ไม่มีไอเทมสำรองที่ขายได้ในกระเป๋า (อุปกรณ์ที่สวมใส่อยู่จะได้รับการป้องกัน)"),
                 13, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkSecondary, 20f, 14f, 1060f, 44f);
         }
     }
@@ -726,7 +782,7 @@ public class ShopPanelUI : MonoBehaviour
             var emptyRow = MakeRowContainer(_buybackListContent, "BuybackEmpty", 76f);
             _buybackRows.Add(emptyRow);
             MakeLabel(emptyRow.transform, "EmptyMsg",
-                "No recently sold items in this session. Items you sell can be bought back here at exact sell price.",
+                GameLocalization.T("No recently sold items in this session. Items you sell can be bought back here at exact sell price.", "ยังไม่มีไอเทมที่เพิ่งขายในรอบนี้ ไอเทมที่ขายไปสามารถซื้อคืนได้ที่นี่ในราคาเท่าเดิม"),
                 13, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkSecondary, 20f, 16f, 1060f, 44f);
             return;
         }
@@ -747,10 +803,10 @@ public class ShopPanelUI : MonoBehaviour
 
             string enhTag = entry.enhancementLevel > 0 ? $"  +{entry.enhancementLevel}" : "";
             string qtyTag = entry.quantity > 1 ? $"  x{entry.quantity}" : "";
-            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}   [{ItemData.GetTierDisplayName(item.tier)}]",
+            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}   [{GameLocalization.TierName(item.tier)}]",
                 14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 8f, 560f, 24f);
 
-            string pityNote = entry.enhanceFailStacks > 0 ? $"  •  Saved Pity: +{entry.enhanceFailStacks}%" : "";
+            string pityNote = entry.enhanceFailStacks > 0 ? GameLocalization.Tf("  •  Saved Pity: +{0}%", "  •  แต้มสะสมตีบวก: +{0}%", entry.enhanceFailStacks) : "";
             MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(entry.enhancementLevel)}{pityNote}",
                 12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 600f, 28f);
 
@@ -761,7 +817,7 @@ public class ShopPanelUI : MonoBehaviour
             MakeLabel(row.transform, "Price", $"{entry.buybackPrice:N0} G", 14, FontStyle.Bold,
                 TextAnchor.MiddleRight, canAfford ? GrimoireTheme.InkGoldAccent : GrimoireTheme.InkCrimson, 690f, 18f, 198f, 38f);
 
-            MakeWoodActionButton(row.transform, "BuybackBtn", "Buy Back", 902f, 17f, 202f, 40f, ready,
+            MakeWoodActionButton(row.transform, "BuybackBtn", GameLocalization.T("Buy Back", "ซื้อคืน"), 902f, 17f, 202f, 40f, ready,
                 GrimoireTheme.BrassGoldBright, () => ExecuteBuyback(capturedIdx));
         }
     }

@@ -407,7 +407,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     private static void ApplyFrameRateLimit()
     {
-        QualitySettings.vSyncCount = 0;
+        GameUserSettings.EnsureLoaded();
+        QualitySettings.vSyncCount = GameUserSettings.VSyncEnabled ? 1 : 0;
         Application.targetFrameRate = TargetFps > 0 ? TargetFps : -1;
     }
 

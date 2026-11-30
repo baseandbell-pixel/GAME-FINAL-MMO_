@@ -456,11 +456,17 @@ public sealed class PlayerSkillController : NetworkBehaviour
         if (reason == SkillCastRejectReason.InSafeZone)
         {
             _combat?.NotifySafeZoneWeaponsDisabled();
+            CombatFeedbackOverlayUI.ShowCombatNotice(
+                GameLocalization.T("Skills Disabled in Safe Zone", "ไม่สามารถใช้สกิลในเขตปลอดภัย"),
+                new Color(0.45f, 0.96f, 0.74f, 1f));
             return;
         }
         if (reason == SkillCastRejectReason.WeaponSheathed)
         {
             _combat?.NotifyWeaponMustBeDrawn();
+            CombatFeedbackOverlayUI.ShowCombatNotice(
+                GameLocalization.T("Press [1] to Draw GreatSword First!", "กด [1] ชักดาบใหญ่ก่อนใช้สกิล!"),
+                new Color(1f, 0.76f, 0.34f, 1f));
             return;
         }
 
@@ -470,10 +476,18 @@ public sealed class PlayerSkillController : NetworkBehaviour
         if (reason == SkillCastRejectReason.InsufficientStamina)
         {
             CharacterSkillSpec spec = AureliaSkillCatalog.GetSpec(slot);
-            PlayerStatusHud.Instance?.ShowToast(
-                $"Not enough Stamina ({spec.StaminaCost:0} STA required)",
-                new Color(1f, 0.45f, 0.35f, 1f),
-                1.4f);
+            GameAudioManager.Play(GameSfxCue.Warning);
+            CombatFeedbackOverlayUI.ShowCombatNotice(
+                GameLocalization.Tf("Not Enough Stamina! ({0:0} STA)", "สตามิน่าไม่พอ! (ต้องการ {0:0})", spec.StaminaCost),
+                new Color(1f, 0.42f, 0.32f, 1f));
+        }
+        else if (reason == SkillCastRejectReason.CooldownActive)
+        {
+            float rem = GetCooldownRemaining(slot);
+            GameAudioManager.Play(GameSfxCue.Warning);
+            CombatFeedbackOverlayUI.ShowCombatNotice(
+                GameLocalization.Tf("Skill Recharging ({0:0.0}s)", "สกิลกำลังคูลดาวน์ ({0:0.0} วิ)", rem),
+                new Color(1f, 0.82f, 0.36f, 1f));
         }
     }
 

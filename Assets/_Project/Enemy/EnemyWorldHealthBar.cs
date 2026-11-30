@@ -22,6 +22,10 @@ public class EnemyWorldHealthBar : MonoBehaviour
     private Image _hpTrailFill;
     private GameObject _staggerBanner;
     private GameObject _backstabBanner;
+    private GameObject _sunderedBanner;
+    private Text _sunderedText;
+    private string _cachedSpeciesName;
+    private int _lastSunderSec = -1;
     private float _trailFrac = 1f;
     private float _verticalOffset = 1.65f;
 
@@ -142,12 +146,17 @@ public class EnemyWorldHealthBar : MonoBehaviour
         StretchWithPadding(_hpText.rectTransform, 0f);
         UITheme.AddShadow(hpTextGo, 1.0f);
 
-        // ป้ายสถานะ uGUI เหนือหลอดเลือด (แทน OnGUI เดิมใน EnemyNPC): Staggered และ Stealth Backstab
+        // ป้ายสถานะ uGUI เหนือหลอดเลือด (แทน OnGUI เดิมใน EnemyNPC): Sundered, Staggered และ Stealth Backstab
+        _sunderedBanner = BuildOverheadPromptPill(_canvasGo.transform, font, "SunderedPrompt",
+            "▼ SUNDERED +15% DMG (6s)", 216f, 20f, 32f,
+            new Color(0.18f, 0.06f, 0.04f, 0.94f), new Color(0.96f, 0.40f, 0.20f, 1f), new Color(1f, 0.78f, 0.36f, 1f));
+        _sunderedText = _sunderedBanner.GetComponentInChildren<Text>();
+
         _staggerBanner = BuildOverheadPromptPill(_canvasGo.transform, font, "StaggerPrompt",
-            "★ STAGGERED (COUNTER CRIT 1.75x)", 246f, 22f, 54f,
+            "★ STAGGERED (COUNTER CRIT 1.75x)", 246f, 22f, 56f,
             new Color(0.16f, 0.10f, 0.04f, 0.92f), GrimoireTheme.BrassGoldBright, new Color(1f, 0.88f, 0.24f, 1f));
         _backstabBanner = BuildOverheadPromptPill(_canvasGo.transform, font, "BackstabPrompt",
-            "[LMB] STEALTH BACKSTAB (2.5x CRIT)", 266f, 22f, 79f,
+            "[LMB] STEALTH BACKSTAB (2.5x CRIT)", 266f, 22f, 82f,
             new Color(0.16f, 0.04f, 0.05f, 0.94f), new Color(0.95f, 0.28f, 0.22f, 1f), new Color(1f, 0.36f, 0.28f, 1f));
     }
 
@@ -293,15 +302,35 @@ public class EnemyWorldHealthBar : MonoBehaviour
             _lastDisplayedAlerted = alerted;
             if (_nameLabel != null)
             {
-                string roleTitle = lvl <= 10 ? "Camp Guard" : "Frontier Marauder";
-                _nameLabel.text = $"Lv.{lvl}  {roleTitle}";
+                string displayName = ResolveSpeciesName(lvl);
+                _nameLabel.text = $"Lv.{lvl}  {displayName}";
                 _nameLabel.color = staggered
                     ? new Color(1f, 0.88f, 0.22f, 1f)
                     : (alerted ? new Color(1f, 0.76f, 0.62f, 1f) : new Color(0.95f, 0.96f, 0.98f, 1f));
             }
         }
 
-        // อัปเดตป้าย uGUI สถานะ Staggered และ Stealth Backstab เหนือหัวมอนสเตอร์ (แทน OnGUI เก่า)
+        // อัปเดตป้าย uGUI สถานะ Sundered, Staggered และ Stealth Backstab เหนือหัวมอนสเตอร์ (แทน OnGUI เก่า)
+        if (_sunderedBanner != null)
+        {
+            bool sundered = _enemy.IsSundered;
+            if (_sunderedBanner.activeSelf != sundered)
+                _sunderedBanner.SetActive(sundered);
+            if (sundered && _sunderedText != null)
+            {
+                int sec = Mathf.CeilToInt(_enemy.SunderedRemainingSeconds);
+                if (sec != _lastSunderSec)
+                {
+                    _lastSunderSec = sec;
+                    _sunderedText.text = $"▼ SUNDERED +15% DMG ({sec}s)";
+                }
+            }
+            else if (!sundered)
+            {
+                _lastSunderSec = -1;
+            }
+        }
+
         if (_staggerBanner != null && _staggerBanner.activeSelf != staggered)
             _staggerBanner.SetActive(staggered);
 
@@ -312,6 +341,40 @@ public class EnemyWorldHealthBar : MonoBehaviour
             if (_backstabBanner.activeSelf != canBackstab)
                 _backstabBanner.SetActive(canBackstab);
         }
+    }
+
+    private string ResolveSpeciesName(int lvl)
+    {
+        if (!string.IsNullOrEmpty(_cachedSpeciesName)) return _cachedSpeciesName;
+
+        // 1. ดึงชื่อสายพันธุ์จริงจาก MonsterAnimatorBridge (ระบบ MonsterSystem_Manager)
+        var bridge = _enemy.GetComponent<MonsterAnimatorBridge>();
+        if (bridge != null && bridge.Config != null && !string.IsNullOrWhiteSpace(bridge.Config.monsterName))
+        {
+            _cachedSpeciesName = bridge.Config.monsterName.Trim();
+            return _cachedSpeciesName;
+        }
+
+        // 2. ดึงจาก LockName หรือชื่อ GameObject โดยตัดคำนำหน้า/เลขลำดับ
+        string raw = (_enemy.Object != null && _enemy.Object.IsValid && !string.IsNullOrWhiteSpace(_enemy.LockName))
+            ? _enemy.LockName
+            : _enemy.gameObject.name;
+
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            string clean = raw.Replace("(Clone)", "").Replace("Enemy_", "").Replace("Boss_", "").Replace("_", " ").Trim();
+            // ตัดเลขระบุลำดับท้ายชื่อ (เช่น "Camp 1 Guard 03" หรือ "Enemy 2") หากเหลือแต่คำกลางๆ ให้ใช้ชื่อมาตรฐาน
+            if (!string.IsNullOrEmpty(clean)
+                && !clean.Equals("Enemy", System.StringComparison.OrdinalIgnoreCase)
+                && !clean.StartsWith("Camp ", System.StringComparison.OrdinalIgnoreCase))
+            {
+                _cachedSpeciesName = clean;
+                return _cachedSpeciesName;
+            }
+        }
+
+        _cachedSpeciesName = lvl <= 10 ? "Camp Guard" : "Frontier Marauder";
+        return _cachedSpeciesName;
     }
 
     private static void StretchWithPadding(RectTransform rt, float pad)

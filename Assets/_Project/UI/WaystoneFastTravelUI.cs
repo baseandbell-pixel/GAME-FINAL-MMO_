@@ -148,9 +148,12 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
         _spawnedRows.Clear();
 
         if (headerTitleText != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(headerTitleText);
             headerTitleText.text = _sourceWaystone != null
-                ? $"FAST TRAVEL  •  {_sourceWaystone.DisplayName}"
-                : "FAST TRAVEL WAYSTONES";
+                ? GameLocalization.Tf("FAST TRAVEL  •  {0}", "แท่นวาร์ป  •  {0}", _sourceWaystone.DisplayName)
+                : GameLocalization.T("FAST TRAVEL WAYSTONES", "จุดเทเลพอร์ตทั้งหมด");
+        }
 
         int total = TeleportWaystone.All.Count;
         int unlocked = 0;
@@ -158,7 +161,23 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
             if (TeleportWaystone.All[i] != null && TeleportWaystone.All[i].IsUnlocked) unlocked++;
 
         if (subtitleText != null)
-            subtitleText.text = $"Attuned Waystones: {unlocked} / {total}   •   Tip: You can also click unlocked shrines on [M] World Map";
+        {
+            GameLocalization.EnsureTmpThaiSupport(subtitleText);
+            subtitleText.text = GameLocalization.Tf(
+                "Attuned Waystones: {0} / {1}   •   Tip: You can also click unlocked shrines on [M] World Map",
+                "จุดวาร์ปที่ปลดล็อกแล้ว: {0} / {1}   •   สามารถคลิกจุดวาร์ปบนแผนที่ [M] ได้เช่นกัน",
+                unlocked, total);
+        }
+
+        if (closeButton != null)
+        {
+            var closeLbl = closeButton.GetComponentInChildren<TMP_Text>();
+            if (closeLbl != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(closeLbl);
+                closeLbl.text = GameLocalization.T("Close [Esc]", "ปิด [Esc]");
+            }
+        }
 
         if (rowContainer == null || rowTemplate == null) return;
 
@@ -199,12 +218,16 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
 
             if (titleTmp != null)
             {
-                titleTmp.text = isUnlocked ? $"•  {ws.DisplayName}" : $"-  {ws.DisplayName}  (Locked)";
+                GameLocalization.EnsureTmpThaiSupport(titleTmp);
+                titleTmp.text = isUnlocked
+                    ? $"•  {ws.DisplayName}"
+                    : GameLocalization.Tf("-  {0}  (Locked)", "-  {0}  (ยังไม่ปลดล็อก)", ws.DisplayName);
                 titleTmp.color = isUnlocked ? GrimoireTheme.BrassGoldBright : new Color(0.68f, 0.64f, 0.58f);
             }
             if (subTmp != null)
             {
-                subTmp.text = $"{ws.RegionSubtitle}  •  {dist:0}m away";
+                GameLocalization.EnsureTmpThaiSupport(subTmp);
+                subTmp.text = GameLocalization.Tf("{0}  •  {1:0}m away", "{0}  •  ห่าง {1:0} ม.", ws.RegionSubtitle, dist);
                 subTmp.color = GrimoireTheme.ParchmentMid;
             }
             if (btn != null)
@@ -214,7 +237,10 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
                 btn.interactable = isUnlocked && !isHere;
                 if (btnTmp != null)
                 {
-                    btnTmp.text = isHere ? "HERE" : (isUnlocked ? "WARP" : "LOCKED");
+                    GameLocalization.EnsureTmpThaiSupport(btnTmp);
+                    btnTmp.text = isHere
+                        ? GameLocalization.T("HERE", "อยู่ที่นี่")
+                        : (isUnlocked ? GameLocalization.T("WARP", "วาร์ป") : GameLocalization.T("LOCKED", "ล็อก"));
                     btnTmp.color = isUnlocked && !isHere ? GrimoireTheme.BrassGoldBright : new Color(0.76f, 0.72f, 0.66f, 0.85f);
                 }
 

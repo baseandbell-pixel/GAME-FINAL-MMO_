@@ -22,6 +22,7 @@ public class InventoryUI : MonoBehaviour
         Character = 0,
         Blacksmith = 1,
         Compendium = 2,
+        QuestJournal = 5,
         WorldMap = 3,
         SystemMenu = 4
     }
@@ -80,12 +81,16 @@ public class InventoryUI : MonoBehaviour
     private HubTab _activeTab = HubTab.Character;
 
     // ที่คั่นหนังสือริบบิ้นด้านซ้ายของสมุด (Bookmark Tabs)
+    private Text _mainGrimoireTitleText;
     private RectTransform _tabCharRect;
     private Image _tabCharacterBg;
     private Text _tabCharacterText;
     private RectTransform _tabCompRect;
     private Image _tabCompendiumBg;
     private Text _tabCompendiumText;
+    private RectTransform _tabQuestRect;
+    private Image _tabQuestBg;
+    private Text _tabQuestText;
     private RectTransform _tabMapRect;
     private Image _tabMapBg;
     private Text _tabMapText;
@@ -95,11 +100,12 @@ public class InventoryUI : MonoBehaviour
     private Text _headerStatsText;
     private Text _headerGoldText;
 
-    // 4 โหมดหน้ากระดาษ (Spread 1: Character & Bag | Spread 2: Item Compendium | Spread 3: World Map Atlas | Spread 4: System & Settings)
+    // 5 โหมดหน้ากระดาษ (Character & Bag | Item Compendium | Quest Journal | World Map Atlas | System & Settings)
     private GameObject _charLeftPageContent;
     private GameObject _bagRightPageContent;
     private GameObject _compLeftPageContent;
     private GameObject _compRightPageContent;
+    private GrimoireQuestJournalView _questJournalView;
     private GrimoireWorldMapView _worldMapView;
     private GrimoireSystemMenuView _systemMenuView;
 
@@ -139,6 +145,11 @@ public class InventoryUI : MonoBehaviour
     private Button _useBtn, _equipBtn, _lockBtn, _dropBtn;
     private Text _equipBtnText;
     private Text _lockBtnText;
+
+    // หน้าต่างยืนยันก่อนทิ้งของมีค่า (Rare / Epic / Legendary หรือตีบวก +1 ขึ้นไป) ป้องกันกดพลาด
+    private GameObject _dropConfirmOverlay;
+    private Text _dropConfirmBodyText;
+    private int _pendingDropSlotIndex = -1;
 
     // ช่องสวมใส่อุปกรณ์ 4 ช่องขนาบซ้าย-ขวาของโมเดล 3D
     private class EquipSlotWidget
@@ -248,9 +259,10 @@ public class InventoryUI : MonoBehaviour
         emblem.raycastTarget = false;
         Place(emblem.rectTransform, 6f, 3f, 40f, 40f);
 
-        var mainTitle = MakeLabel(topRt, "GrimoireTitle", "ADVENTURER'S GRIMOIRE", 22, FontStyle.Bold, TextAnchor.MiddleLeft,
-            GrimoireTheme.BrassGoldBright, 56f, 4f, 400f, 38f);
-        UITheme.AddOutline(mainTitle.gameObject, new Color(0.06f, 0.04f, 0.02f, 0.9f), 1.2f);
+        _mainGrimoireTitleText = MakeLabel(topRt, "GrimoireTitle", GameLocalization.T("ADVENTURER'S GRIMOIRE", "คัมภีร์นักผจญภัย"), 22, FontStyle.Bold, TextAnchor.MiddleLeft,
+            GrimoireTheme.BrassGoldBright, 56f, 4f, 440f, 38f);
+        GameLocalization.EnsureThaiVerticalSafe(_mainGrimoireTitleText);
+        UITheme.AddOutline(_mainGrimoireTitleText.gameObject, new Color(0.06f, 0.04f, 0.02f, 0.9f), 1.2f);
 
         // คง _headerStatsText ไว้เพื่อความเข้ากันได้ของ API/Test แต่ซ่อนไม่ให้แสดง Gold & Level ซ้ำซ้อนบนแถบหัว
         _headerStatsText = MakeLabel(topRt, "HeaderStats", "", 13, FontStyle.Bold, TextAnchor.MiddleRight,
@@ -292,14 +304,16 @@ public class InventoryUI : MonoBehaviour
         bookRt.anchoredPosition = new Vector2(18f, 22f);
         bookRt.sizeDelta = new Vector2(BookWidth, BookHeight);
 
-        // ที่คั่นริบบิ้นยื่นออกขอบซ้ายของสมุด (สร้างก่อนปกหนังเพื่อให้ดูเสียบอยู่ใต้ปกเหมือนสมุดจริง!)
-        BuildLeftBookmarkRibbon(bookRt, "TabCharacter", "Role & Bag", 86f, true,
+        // ที่คั่นริบบิ้นยื่นออกขอบซ้ายของสมุด (5 แท็บ: Role & Bag | Item Guide | Quests | World Map | Settings)
+        BuildLeftBookmarkRibbon(bookRt, "TabCharacter", GameLocalization.T("Role & Bag", "กระเป๋า"), 86f, true,
             () => SetActiveTab(HubTab.Character), out _tabCharRect, out _tabCharacterBg, out _tabCharacterText);
-        BuildLeftBookmarkRibbon(bookRt, "TabCompendium", "Item Guide", 156f, false,
+        BuildLeftBookmarkRibbon(bookRt, "TabCompendium", GameLocalization.T("Item Guide", "คู่มือไอเทม"), 156f, false,
             () => SetActiveTab(HubTab.Compendium), out _tabCompRect, out _tabCompendiumBg, out _tabCompendiumText);
-        BuildLeftBookmarkRibbon(bookRt, "TabWorldMap", "World Map", 226f, false,
+        BuildLeftBookmarkRibbon(bookRt, "TabQuestJournal", GameLocalization.T("Quests", "ภารกิจ"), 226f, false,
+            () => SetActiveTab(HubTab.QuestJournal), out _tabQuestRect, out _tabQuestBg, out _tabQuestText);
+        BuildLeftBookmarkRibbon(bookRt, "TabWorldMap", GameLocalization.T("World Map", "แผนที่โลก"), 296f, false,
             () => SetActiveTab(HubTab.WorldMap), out _tabMapRect, out _tabMapBg, out _tabMapText);
-        BuildLeftBookmarkRibbon(bookRt, "TabSystemMenu", "Settings", 296f, false,
+        BuildLeftBookmarkRibbon(bookRt, "TabSystemMenu", GameLocalization.T("Settings", "ตั้งค่า"), 366f, false,
             () => SetActiveTab(HubTab.SystemMenu), out _tabSysRect, out _tabSysBg, out _tabSysText);
 
         // ฐานสมุดเปิดหน้าคู่แบบวาดมือจริง (OpenBookBase จากชุดที่ 5: ปกหนัง+สันเย็บ+กรอบลายทองในชิ้นเดียว)
@@ -357,11 +371,12 @@ public class InventoryUI : MonoBehaviour
         }
 
         // ============================================================
-        // สร้างเนื้อหาทั้ง 4 หน้าคู่ (Role & Bag | Item Compendium | World Map Atlas | System & Settings)
+        // สร้างเนื้อหาทั้ง 5 หน้าคู่ (Role & Bag | Item Compendium | Quest Journal | World Map Atlas | System & Settings)
         // ============================================================
         BuildCharacterLeftPage(leftPageRt);
         BuildBagRightPage(rightPageRt);
         BuildCompendiumSpread(leftPageRt, rightPageRt);
+        _questJournalView = GrimoireQuestJournalView.Create(leftPageRt, rightPageRt, _font, () => SetActiveTab(HubTab.WorldMap));
         _worldMapView = GrimoireWorldMapView.Create(bookRt, _font);
         _systemMenuView = GrimoireSystemMenuView.Create(leftPageRt, rightPageRt, _font, () => SetOpen(false));
 
@@ -373,7 +388,89 @@ public class InventoryUI : MonoBehaviour
         ApplyActiveTabVisuals();
         _panel.SetActive(false);
         _inv.Changed += Refresh;
-        Debug.Log("[InventoryUI] Illuminated Open Grimoire Tome built (1320x760, Live 3D Character Preview, 48-Slot Parchment Stash, Compendium).");
+        GameLocalization.LanguageChanged += OnGrimoireLanguageChanged;
+        OnGrimoireLanguageChanged();
+        Debug.Log("[InventoryUI] Illuminated Open Grimoire Tome built (1320x760, 5 Spreads, Live EN/TH Localization).");
+    }
+
+    private void OnGrimoireLanguageChanged()
+    {
+        if (_mainGrimoireTitleText != null)
+            _mainGrimoireTitleText.text = GameLocalization.T("ADVENTURER'S GRIMOIRE", "คัมภีร์นักผจญภัย");
+        if (_tabCharacterText != null) _tabCharacterText.text = GameLocalization.T("Role & Bag", "กระเป๋า");
+        if (_tabCompendiumText != null) _tabCompendiumText.text = GameLocalization.T("Item Guide", "คู่มือไอเทม");
+        if (_tabQuestText != null) _tabQuestText.text = GameLocalization.T("Quests", "ภารกิจ");
+        if (_tabMapText != null) _tabMapText.text = GameLocalization.T("World Map", "แผนที่โลก");
+        if (_tabSysText != null) _tabSysText.text = GameLocalization.T("Settings", "ตั้งค่า");
+
+        if (_charLeftPageContent != null)
+        {
+            SetChildLabelText(_charLeftPageContent.transform, "AllocTitle", GameLocalization.T("ATTRIBUTES & UPGRADE", "ค่าสถานะและการอัปเกรด"));
+            if (_equipWidgets != null)
+            {
+                for (int i = 0; i < _equipWidgets.Length; i++)
+                {
+                    if (_equipWidgets[i] == null) continue;
+                    SetChildLabelText(_equipWidgets[i].border.transform, "SlotHeader", GameLocalization.SlotName(_equipWidgets[i].slotType).ToUpperInvariant());
+                    if (_equipWidgets[i].unequipBtn != null)
+                        SetChildLabelText(_equipWidgets[i].unequipBtn.transform, "Text", GameLocalization.T("Remove", "ถอด"));
+                }
+            }
+        }
+
+        if (_bagRightPageContent != null)
+        {
+            SetChildLabelText(_bagRightPageContent.transform, "BagSortBtn/Text", GameLocalization.T("Sort", "เรียง"));
+            if (_page1BtnText != null) _page1BtnText.text = GameLocalization.T("Page 1", "หน้า 1");
+            if (_page2BtnText != null) _page2BtnText.text = GameLocalization.T("Page 2", "หน้า 2");
+            SetChildLabelText(_bagRightPageContent.transform, "BagFilterLbl_0", GameLocalization.T("All", "ทั้งหมด"));
+            SetChildLabelText(_bagRightPageContent.transform, "BagFilterLbl_1", GameLocalization.T("Weapons", "อาวุธ"));
+            SetChildLabelText(_bagRightPageContent.transform, "BagFilterLbl_2", GameLocalization.T("Armor", "เกราะ"));
+            SetChildLabelText(_bagRightPageContent.transform, "BagFilterLbl_3", GameLocalization.T("Potions", "ยา"));
+            if (_useBtn != null) SetChildLabelText(_useBtn.transform, "Text", GameLocalization.T("Use", "ใช้งาน"));
+            if (_dropBtn != null) SetChildLabelText(_dropBtn.transform, "Text", GameLocalization.T("Drop", "ทิ้ง"));
+        }
+
+        if (_compLeftPageContent != null)
+        {
+            SetChildLabelText(_compLeftPageContent.transform, "CompTitle", GameLocalization.T("ITEM COMPENDIUM", "คู่มือไอเทม"));
+            SetChildLabelText(_compLeftPageContent.transform, "CompSub", GameLocalization.T("Gear stats, rarities & combat tips", "ค่าสถานะ ระดับความหายาก และคำแนะนำ"));
+            string[] catLabels =
+            {
+                GameLocalization.T("All Items", "ทั้งหมด"),
+                GameLocalization.T("Weapons", "อาวุธ"),
+                GameLocalization.T("Shields", "โล่"),
+                GameLocalization.T("Armor", "ชุดเกราะ"),
+                GameLocalization.T("Greaves", "กางเกงเกราะ"),
+                GameLocalization.T("Consumables", "ของกดใช้")
+            };
+            for (int i = 0; i < catLabels.Length; i++)
+                SetChildLabelText(_compLeftPageContent.transform, $"CompCat_{i}/Text", catLabels[i]);
+        }
+
+        if (_compRightPageContent != null)
+        {
+            SetChildLabelText(_compRightPageContent.transform, "UsageHeader", GameLocalization.T("HOW IT WORKS & USAGE GUIDE", "วิธีใช้งานและคำแนะนำ"));
+            SetChildLabelText(_compRightPageContent.transform, "StatsHeader", GameLocalization.T("FULL STAT BREAKDOWN", "รายละเอียดค่าสถานะทั้งหมด"));
+        }
+
+        if (_dropConfirmOverlay != null)
+        {
+            SetChildLabelText(_dropConfirmOverlay.transform, "DropConfirmFrame/Parchment/Title", GameLocalization.T("CONFIRM DROP VALUABLE ITEM", "ยืนยันการทิ้งไอเทมมีค่า"));
+            SetChildLabelText(_dropConfirmOverlay.transform, "DropConfirmFrame/Parchment/CancelDropBtn/Text", GameLocalization.T("Cancel", "ยกเลิก"));
+            SetChildLabelText(_dropConfirmOverlay.transform, "DropConfirmFrame/Parchment/ConfirmDropBtn/Text", GameLocalization.T("Drop Item", "ยืนยันทิ้ง"));
+        }
+
+        if (_open) Refresh();
+    }
+
+    private static void SetChildLabelText(Transform parent, string path, string text)
+    {
+        if (parent == null) return;
+        var tr = parent.Find(path);
+        if (tr == null) return;
+        var t = tr.GetComponent<Text>();
+        if (t != null) t.text = text;
     }
 
     private void BuildLeftBookmarkRibbon(Transform bookParent, string name, string label, float y, bool active,
@@ -840,10 +937,7 @@ public class InventoryUI : MonoBehaviour
                 Refresh();
             }
         }, out _lockBtnText);
-        _dropBtn = MakeWoodButton(root.transform, "DropBtn", "Drop", 363f, 544f, 111f, 40f, () =>
-        {
-            if (_selected >= 0) _inv.DropItem(_selected);
-        }, out _);
+        _dropBtn = MakeWoodButton(root.transform, "DropBtn", "Drop", 363f, 544f, 111f, 40f, OnDropClicked, out _);
     }
 
     // ------------------------------------------------------------------ SPREAD 2: ITEM COMPENDIUM (2-PAGE ENCYCLOPEDIA)
@@ -1102,6 +1196,43 @@ public class InventoryUI : MonoBehaviour
         }
     }
 
+    public void ToggleSystemMenuTab()
+    {
+        if (_open && _activeTab == HubTab.SystemMenu)
+        {
+            SetOpen(false);
+        }
+        else if (!_open)
+        {
+            if (GameplayInput.IsBlocked) return;
+            _activeTab = HubTab.SystemMenu;
+            SetOpen(true);
+        }
+        else
+        {
+            SetActiveTab(HubTab.SystemMenu);
+        }
+    }
+
+    public void OpenToGraphicsSettingsTab()
+    {
+        OpenToSystemMenuTab();
+        _systemMenuView?.SelectSubPage(GrimoireSystemMenuView.SettingsSubPage.Graphics);
+    }
+
+    public void ToggleGraphicsSettingsTab()
+    {
+        if (_open && _activeTab == HubTab.SystemMenu && _systemMenuView != null &&
+            _systemMenuView.ActiveSubPage == GrimoireSystemMenuView.SettingsSubPage.Graphics)
+        {
+            SetOpen(false);
+            return;
+        }
+
+        if (!_open && GameplayInput.IsBlocked) return;
+        OpenToGraphicsSettingsTab();
+    }
+
     public void SetActiveTab(HubTab tab)
     {
         HubTab resolved = tab == HubTab.Blacksmith ? HubTab.Character : tab;
@@ -1116,6 +1247,10 @@ public class InventoryUI : MonoBehaviour
             if (_activeTab == HubTab.WorldMap && _worldMapView != null)
             {
                 UIModalAnimator.PlayOpen(_worldMapView.gameObject);
+            }
+            else if (_activeTab == HubTab.QuestJournal && _questJournalView != null)
+            {
+                _questJournalView.Refresh();
             }
             else if (_activeTab == HubTab.SystemMenu)
             {
@@ -1159,6 +1294,7 @@ public class InventoryUI : MonoBehaviour
     {
         bool charTab = _activeTab == HubTab.Character;
         bool compTab = _activeTab == HubTab.Compendium;
+        bool questTab = _activeTab == HubTab.QuestJournal;
         bool mapTab = _activeTab == HubTab.WorldMap;
         bool sysTab = _activeTab == HubTab.SystemMenu;
 
@@ -1166,13 +1302,15 @@ public class InventoryUI : MonoBehaviour
         if (_bagRightPageContent != null) _bagRightPageContent.SetActive(charTab);
         if (_compLeftPageContent != null) _compLeftPageContent.SetActive(compTab);
         if (_compRightPageContent != null) _compRightPageContent.SetActive(compTab);
+        if (_questJournalView != null) _questJournalView.SetVisible(questTab);
         if (_worldMapView != null) _worldMapView.gameObject.SetActive(mapTab);
         if (_systemMenuView != null) _systemMenuView.SetVisible(sysTab);
 
         UpdateRibbonTabVisual(_tabCharRect, _tabCharacterBg, _tabCharacterText, charTab, 86f);
         UpdateRibbonTabVisual(_tabCompRect, _tabCompendiumBg, _tabCompendiumText, compTab, 156f);
-        UpdateRibbonTabVisual(_tabMapRect, _tabMapBg, _tabMapText, mapTab, 226f);
-        UpdateRibbonTabVisual(_tabSysRect, _tabSysBg, _tabSysText, sysTab, 296f);
+        UpdateRibbonTabVisual(_tabQuestRect, _tabQuestBg, _tabQuestText, questTab, 226f);
+        UpdateRibbonTabVisual(_tabMapRect, _tabMapBg, _tabMapText, mapTab, 296f);
+        UpdateRibbonTabVisual(_tabSysRect, _tabSysBg, _tabSysText, sysTab, 366f);
     }
 
     private static void UpdateRibbonTabVisual(RectTransform rt, Image bg, Text txt, bool active, float y)
@@ -1204,6 +1342,7 @@ public class InventoryUI : MonoBehaviour
         if (!open)
         {
             HideTooltip();
+            HideDropConfirm();
             EndDragGhost();
             if (_previewRig != null) _previewRig.SetPreviewActive(false);
             MapManager.Instance?.SetEmbeddedWorldMapCameraMode(false);
@@ -1243,6 +1382,7 @@ public class InventoryUI : MonoBehaviour
 
     private void OnDestroy()
     {
+        GameLocalization.LanguageChanged -= OnGrimoireLanguageChanged;
         if (_previewRig != null) _previewRig.SetPreviewActive(false);
         MapManager.Instance?.SetEmbeddedWorldMapCameraMode(false);
         if (Instance == this) Instance = null;
@@ -1314,6 +1454,96 @@ public class InventoryUI : MonoBehaviour
             GameAudioManager.Play(GameSfxCue.UiClick);
             Refresh();
         }
+    }
+
+    private void OnDropClicked()
+    {
+        if (_inv == null || _selected < 0) return;
+        var slot = _inv.GetSlot(_selected);
+        if (slot == null || slot.IsEmpty || slot.item == null) return;
+
+        if (_inv.IsSlotLocked(_selected))
+        {
+            PlayerStatusHud.Instance?.ShowToast("Unlock this item first before dropping.", new Color(1f, 0.72f, 0.28f));
+            return;
+        }
+
+        // ขอคำยืนยันก่อนทิ้งของหายาก (Rare / Epic / Legendary) หรืออุปกรณ์ที่ตีบวกแล้ว (+1 ขึ้นไป)
+        bool isValuable = slot.item.tier >= ItemTier.Rare || slot.enhancementLevel > 0;
+        if (isValuable)
+        {
+            ShowDropConfirm(_selected, slot);
+            return;
+        }
+
+        _inv.DropItem(_selected);
+    }
+
+    private void ShowDropConfirm(int slotIndex, InventorySlot slot)
+    {
+        if (_dropConfirmOverlay == null)
+            BuildDropConfirmOverlay();
+
+        _pendingDropSlotIndex = slotIndex;
+        string enhTag = slot.enhancementLevel > 0 ? $" +{slot.enhancementLevel}" : string.Empty;
+        string tierName = ItemData.GetTierDisplayName(slot.item.tier);
+        if (_dropConfirmBodyText != null)
+        {
+            _dropConfirmBodyText.text =
+                $"Drop  {slot.item.displayName}{enhTag}  [{tierName}] ?\n\n" +
+                "This valuable item will be dropped onto the ground.\nYou can Lock valuable gear to prevent accidental drops.";
+        }
+        _dropConfirmOverlay.SetActive(true);
+        GameAudioManager.Play(GameSfxCue.Warning);
+    }
+
+    private void HideDropConfirm()
+    {
+        _pendingDropSlotIndex = -1;
+        if (_dropConfirmOverlay != null && _dropConfirmOverlay.activeSelf)
+            _dropConfirmOverlay.SetActive(false);
+    }
+
+    private void BuildDropConfirmOverlay()
+    {
+        var scrim = MakeImage(_panel.transform, "DropConfirmOverlay", new Color(0.03f, 0.02f, 0.015f, 0.76f));
+        FillWithPadding(scrim.rectTransform, 0f);
+        _dropConfirmOverlay = scrim.gameObject;
+
+        var frame = MakeImage(scrim.transform, "DropConfirmFrame", Color.white);
+        GrimoireTheme.ApplySliced(frame, GrimoireTheme.GetLeatherCoverSprite(), Color.white);
+        UITheme.AddShadow(frame.gameObject, 6f);
+        var frt = frame.rectTransform;
+        frt.anchorMin = frt.anchorMax = frt.pivot = new Vector2(0.5f, 0.5f);
+        frt.sizeDelta = new Vector2(468f, 236f);
+        frt.anchoredPosition = Vector2.zero;
+
+        var page = MakeImage(frt, "Parchment", Color.white);
+        GrimoireTheme.ApplySliced(page, GrimoireTheme.GetParchmentPageSprite(), Color.white);
+        FillWithPadding(page.rectTransform, 14f);
+
+        MakeLabel(page.transform, "Title", "CONFIRM DROP VALUABLE ITEM", 15, FontStyle.Bold, TextAnchor.MiddleCenter,
+            GrimoireTheme.InkCrimson, 14f, 12f, 412f, 26f);
+
+        _dropConfirmBodyText = MakeLabel(page.transform, "Body", "", 13, FontStyle.Bold, TextAnchor.MiddleCenter,
+            GrimoireTheme.InkPrimary, 18f, 46f, 404f, 92f);
+
+        MakeWoodButton(page.transform, "CancelDropBtn", "Cancel", 36f, 152f, 170f, 40f, () =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            HideDropConfirm();
+        }, out _);
+
+        MakeWoodButton(page.transform, "ConfirmDropBtn", "Drop Item", 234f, 152f, 170f, 40f, () =>
+        {
+            int idx = _pendingDropSlotIndex;
+            HideDropConfirm();
+            if (idx >= 0 && _inv != null)
+                _inv.DropItem(idx);
+        }, out Text confirmTxt);
+        confirmTxt.color = new Color(1.0f, 0.72f, 0.66f, 1f);
+
+        _dropConfirmOverlay.SetActive(false);
     }
 
     private void OnUseOrAutoClick()
@@ -1420,7 +1650,7 @@ public class InventoryUI : MonoBehaviour
         int enh = slot.enhancementLevel;
         _tooltipTitle.color = ItemData.GetTierColor(item.tier);
         string enhSuffix = enh > 0 ? $" +{enh}" : "";
-        _tooltipTitle.text = $"{item.displayName}{enhSuffix}\n[{ItemData.GetTierDisplayName(item.tier)} {FormatItemCategory(item)}]";
+        _tooltipTitle.text = $"{item.displayName}{enhSuffix}\n[{GameLocalization.TierName(item.tier)} {FormatItemCategory(item)}]";
 
         string body = BuildItemStatSummary(item, enh, includeDesc: true);
         string compare = BuildEquippedCompareText(item, enh);
@@ -1439,25 +1669,34 @@ public class InventoryUI : MonoBehaviour
         var eqRef = _inv.GetEquippedRef(eqSlot);
         ItemData equipped = eqRef != null && !eqRef.IsEmpty ? eqRef.ResolveItem() : null;
         if (equipped == null)
-            return "<color=#4CF59A>▲ Equipped Slot Empty — Direct Upgrade!</color>";
+            return GameLocalization.T(
+                "<color=#4CF59A>▲ Equipped Slot Empty — Direct Upgrade!</color>",
+                "<color=#4CF59A>▲ ช่องสวมใส่ว่าง — สวมใส่อัปเกรดได้ทันที!</color>");
 
         int eqEnh = eqRef.enhancementLevel;
         var diffs = new List<string>(5);
-        AppendStatDelta(diffs, "ATK", candidate.GetEnhancedDamage(candEnh) - equipped.GetEnhancedDamage(eqEnh));
-        AppendStatDelta(diffs, "HP", candidate.GetEnhancedMaxHealth(candEnh) - equipped.GetEnhancedMaxHealth(eqEnh));
-        AppendStatDelta(diffs, "STA", candidate.GetEnhancedMaxStamina(candEnh) - equipped.GetEnhancedMaxStamina(eqEnh));
-        AppendStatDelta(diffs, "DEF", candidate.GetEnhancedDefense(candEnh) - equipped.GetEnhancedDefense(eqEnh));
+        AppendStatDelta(diffs, GameLocalization.T("ATK", "โจมตี"), candidate.GetEnhancedDamage(candEnh) - equipped.GetEnhancedDamage(eqEnh));
+        AppendStatDelta(diffs, GameLocalization.T("HP", "เลือด"), candidate.GetEnhancedMaxHealth(candEnh) - equipped.GetEnhancedMaxHealth(eqEnh));
+        AppendStatDelta(diffs, GameLocalization.T("STA", "สตามิน่า"), candidate.GetEnhancedMaxStamina(candEnh) - equipped.GetEnhancedMaxStamina(eqEnh));
+        AppendStatDelta(diffs, GameLocalization.T("DEF", "ป้องกัน"), candidate.GetEnhancedDefense(candEnh) - equipped.GetEnhancedDefense(eqEnh));
         float spdDelta = candidate.GetEnhancedMoveSpeed(candEnh) - equipped.GetEnhancedMoveSpeed(eqEnh);
         if (Mathf.Abs(spdDelta) >= 0.005f)
         {
             string col = spdDelta > 0f ? "#4CF59A" : "#FF6B6B";
             string sign = spdDelta > 0f ? "+" : "";
-            diffs.Add($"<color={col}>{sign}{spdDelta:0.00} SPD</color>");
+            string spdLbl = GameLocalization.T("SPD", "ความเร็ว");
+            diffs.Add($"<color={col}>{sign}{spdDelta:0.00} {spdLbl}</color>");
         }
 
         string eqEnhTag = eqEnh > 0 ? $" +{eqEnh}" : "";
-        string deltaLine = diffs.Count > 0 ? string.Join("   ", diffs) : "<color=#C8C0B0>= Identical Stats</color>";
-        return $"<color=#F0CC70>vs Equipped ({equipped.displayName}{eqEnhTag}):</color>\n{deltaLine}";
+        string deltaLine = diffs.Count > 0
+            ? string.Join("   ", diffs)
+            : GameLocalization.T("<color=#C8C0B0>= Identical Stats</color>", "<color=#C8C0B0>= ค่าสถานะเท่ากัน</color>");
+        string header = GameLocalization.Tf(
+            "<color=#F0CC70>vs Equipped ({0}{1}):</color>",
+            "<color=#F0CC70>เทียบกับที่สวมใส่ ({0}{1}):</color>",
+            equipped.displayName, eqEnhTag);
+        return $"{header}\n{deltaLine}";
     }
 
     private static void AppendStatDelta(List<string> list, string name, int delta)
@@ -1599,7 +1838,7 @@ public class InventoryUI : MonoBehaviour
                 Sprite sil = GrimoireTheme.GetEmptyEquipmentSilhouette(w.slotType);
                 w.icon.sprite = sil != null ? sil : GrimoireTheme.GetSlotIconForEquipment(w.slotType);
                 w.icon.color = sil != null ? new Color(0.92f, 0.88f, 0.80f, 0.75f) : new Color(0.55f, 0.45f, 0.30f, 0.58f);
-                w.nameText.text = "Empty Slot";
+                w.nameText.text = GameLocalization.T("Empty Slot", "ช่องว่าง");
                 w.nameText.color = GrimoireTheme.InkMuted;
                 w.statText.text = "-";
                 w.unequipBtn.gameObject.SetActive(false);
@@ -1620,12 +1859,13 @@ public class InventoryUI : MonoBehaviour
             if (_staBarText != null) _staBarText.text = $"STA  {curSta:0} / {maxSta:0}";
 
             float spd = capsule != null ? capsule.TotalMoveSpeed : 6f;
-            _totalStatsText.text =
-                $"ATK: {combat.TotalAttackDamage}   •   DEF: {combat.TotalDefense}   •   SPD: {spd:0.00} m/s   •   Cap STA: {PlayerCombat.HardMaxStaminaCap:0}\n" +
-                "CRIT: Skill-Based (Combo Finisher / Perfect Parry / Backstab)";
+            _totalStatsText.text = GameLocalization.Tf(
+                "ATK: {0}   •   DEF: {1}   •   SPD: {2:0.00} m/s   •   Cap STA: {3:0}\nCRIT: Skill-Based (Combo Finisher / Perfect Parry / Backstab)",
+                "โจมตี: {0}   •   ป้องกัน: {1}   •   ความเร็ว: {2:0.00} ม./วิ   •   สตามิน่าสูงสุด: {3:0}\nคริติคอล: ตามฝีมือ (คอมโบปิดท้าย / ปัดป้องสมบูรณ์ / แทงข้างหลัง)",
+                combat.TotalAttackDamage, combat.TotalDefense, spd, PlayerCombat.HardMaxStaminaCap);
 
             int pts = combat.NetworkUnspentStatPoints;
-            _statPointsText.text = $"Available Pts: {pts}   •   {gold:N0} G";
+            _statPointsText.text = GameLocalization.Tf("Available Pts: {0}   •   {1:N0} G", "แต้มคงเหลือ: {0}   •   {1:N0} ทอง", pts, gold);
             _statPointsText.color = pts > 0 ? GrimoireTheme.InkCrimson : GrimoireTheme.InkSecondary;
 
             int[] statVals = { combat.StatPointsSTR, combat.StatPointsVIT, combat.StatPointsEND, combat.StatPointsAGI };
@@ -1638,7 +1878,7 @@ public class InventoryUI : MonoBehaviour
                 bool canAfford = pts >= ptCost && gold >= goldCost;
 
                 sw.valueText.text = curVal.ToString();
-                sw.costText.text = $"{ptCost}pt + {goldCost}g";
+                sw.costText.text = GameLocalization.Tf("{0}pt + {1}g", "{0} แต้ม + {1} ทอง", ptCost, goldCost);
                 sw.costText.color = canAfford ? GrimoireTheme.InkEmerald : GrimoireTheme.InkMuted;
                 sw.plusBtn.interactable = canAfford;
                 var plusTxt = sw.plusBtn.GetComponentInChildren<Text>();
@@ -1712,8 +1952,8 @@ public class InventoryUI : MonoBehaviour
         if (_bagTitleText != null)
         {
             _bagTitleText.text = _bagFilter == BagFilterMode.All
-                ? $"INVENTORY BAG  ({totalBagItems} / {_inv.Capacity})"
-                : $"INVENTORY BAG  ({visibleList.Count} shown / {totalBagItems})";
+                ? GameLocalization.Tf("INVENTORY BAG  ({0} / {1})", "กระเป๋าสัมภาระ  ({0} / {1})", totalBagItems, _inv.Capacity)
+                : GameLocalization.Tf("INVENTORY BAG  ({0} shown / {1})", "กระเป๋าสัมภาระ  (แสดง {0} / {1})", visibleList.Count, totalBagItems);
         }
         UpdateBagPageButtonHighlights();
 
@@ -1773,14 +2013,16 @@ public class InventoryUI : MonoBehaviour
         if (sel == null || sel.IsEmpty)
         {
             _detailRarityBar.color = GrimoireTheme.BrassGoldDark;
-            _detailTitleText.text = "Select an item to inspect.";
+            _detailTitleText.text = GameLocalization.T("Select an item to inspect.", "เลือกไอเทมเพื่อดูรายละเอียด");
             _detailTitleText.color = GrimoireTheme.InkPrimary;
-            _detailBodyText.text = "Tip: Drag gear onto the 4 Equipment slots on the Left Page, or drag potions onto Hotbar [2-7] below. Drag on your 3D character to rotate!";
+            _detailBodyText.text = GameLocalization.T(
+                "Tip: Drag gear onto the 4 Equipment slots on the Left Page, or drag potions onto Hotbar [2-7] below. Drag on your 3D character to rotate!",
+                "เคล็ดลับ: ลากอุปกรณ์ไปใส่ช่องสวมใส่ 4 ช่องด้านซ้าย หรือลากยาไปวางบนแถบ [2-7] ด้านล่าง และลากบนตัวละคร 3D เพื่อหมุนดูได้!");
             _useBtn.interactable = false;
             _equipBtn.interactable = _dropBtn.interactable = false;
             if (_lockBtn != null) _lockBtn.interactable = false;
-            if (_lockBtnText != null) _lockBtnText.text = "Lock";
-            _equipBtnText.text = "Equip";
+            if (_lockBtnText != null) _lockBtnText.text = GameLocalization.T("Lock", "ล็อก");
+            _equipBtnText.text = GameLocalization.T("Equip", "สวมใส่");
             return;
         }
 
@@ -1790,16 +2032,20 @@ public class InventoryUI : MonoBehaviour
         _detailRarityBar.color = ItemData.GetTierColor(item.tier);
         _detailTitleText.color = inkTier;
         string enhSuffix = enh > 0 ? $" +{enh}" : "";
-        string lockSuffix = sel.isLocked ? " [LOCKED]" : "";
-        _detailTitleText.text = $"{item.displayName}{enhSuffix}{lockSuffix}   [{ItemData.GetTierDisplayName(item.tier)} {FormatItemCategory(item)}]";
-        _detailBodyText.text = $"Bag Slot #{_selected + 1}  •  Qty: {sel.quantity}/{item.MaxStackSize}\n" +
+        string lockSuffix = sel.isLocked ? GameLocalization.T(" [LOCKED]", " [ล็อก]") : "";
+        _detailTitleText.text = $"{item.displayName}{enhSuffix}{lockSuffix}   [{GameLocalization.TierName(item.tier)} {GameLocalization.ItemTypeName(item.type)}]";
+        _detailBodyText.text = GameLocalization.Tf("Bag Slot #{0}  •  Qty: {1}/{2}\n", "ช่องกระเป๋า #{0}  •  จำนวน: {1}/{2}\n", _selected + 1, sel.quantity, item.MaxStackSize) +
                                BuildItemStatSummary(item, enh, includeDesc: true);
 
         _useBtn.interactable = item.IsUsable;
         _equipBtn.interactable = item.IsEquippable;
-        _equipBtnText.text = _inv.IsSlotEquipped(_selected) ? "Unequip" : "Equip";
+        _equipBtnText.text = _inv.IsSlotEquipped(_selected)
+            ? GameLocalization.T("Unequip", "ถอดออก")
+            : GameLocalization.T("Equip", "สวมใส่");
         if (_lockBtn != null) _lockBtn.interactable = true;
-        if (_lockBtnText != null) _lockBtnText.text = sel.isLocked ? "Unlock" : "Lock";
+        if (_lockBtnText != null) _lockBtnText.text = sel.isLocked
+            ? GameLocalization.T("Unlock", "ปลดล็อก")
+            : GameLocalization.T("Lock", "ล็อก");
         _dropBtn.interactable = item.droppable && !_inv.IsSlotEquipped(_selected) && !sel.isLocked;
     }
 
@@ -1909,7 +2155,7 @@ public class InventoryUI : MonoBehaviour
         {
             _compDetailBorder.color = GrimoireTheme.BrassGoldDark;
             _compDetailIcon.gameObject.SetActive(false);
-            _compDetailTitle.text = "No items in this category.";
+            _compDetailTitle.text = GameLocalization.T("No items in this category.", "ไม่มีไอเทมในหมวดนี้");
             _compDetailSubtitle.text = "";
             _compDetailUsage.text = "";
             _compDetailStats.text = "";
@@ -1926,7 +2172,10 @@ public class InventoryUI : MonoBehaviour
         _compDetailTitle.color = inkTier;
         _compDetailTitle.text = item.displayName;
         _compDetailSubtitle.color = GrimoireTheme.InkSecondary;
-        _compDetailSubtitle.text = $"Rarity: {ItemData.GetTierDisplayName(item.tier)}   •   Category: {FormatItemCategory(item)}\nMax Stack: {item.MaxStackSize}";
+        _compDetailSubtitle.text = GameLocalization.Tf(
+            "Rarity: {0}   •   Category: {1}\nMax Stack: {2}",
+            "ระดับ: {0}   •   หมวดหมู่: {1}\nซ้อนได้สูงสุด: {2}",
+            GameLocalization.TierName(item.tier), FormatItemCategory(item), item.MaxStackSize);
 
         _compDetailUsage.text = BuildCompendiumUsageGuide(item);
         _compDetailStats.text = BuildCompendiumFullStats(item);

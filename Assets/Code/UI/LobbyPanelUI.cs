@@ -207,9 +207,25 @@ public class LobbyPanelUI : MonoBehaviour
         }
     }
 
+    public Sprite[] GetResolvedAvatarSprites()
+    {
+        if (avatarSprites != null && avatarSprites.Length >= LobbyNetwork.AvatarCount)
+        {
+            bool allValid = true;
+            for (int i = 0; i < LobbyNetwork.AvatarCount; i++)
+            {
+                if (avatarSprites[i] == null) { allValid = false; break; }
+            }
+            if (allValid) return avatarSprites;
+        }
+        return HudIcons.GetAllLobbyAvatarSprites();
+    }
+
     Sprite GetAvatar(int index)
     {
-        if (avatarSprites == null || avatarSprites.Length == 0) return null;
-        return avatarSprites[Mathf.Clamp(index, 0, avatarSprites.Length - 1)];
+        int clamped = Mathf.Clamp(index, 0, LobbyNetwork.AvatarCount - 1);
+        if (avatarSprites != null && avatarSprites.Length >= LobbyNetwork.AvatarCount && avatarSprites[clamped] != null)
+            return avatarSprites[clamped];
+        return HudIcons.GetLobbyAvatarSprite(clamped);
     }
 }

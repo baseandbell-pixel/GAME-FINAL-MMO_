@@ -1,5 +1,6 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
@@ -43,6 +44,14 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
     private static readonly Color ValorAmber = new Color(0.98f, 0.62f, 0.16f, 1f);
     private static readonly Color ValorGold = new Color(1f, 0.85f, 0.26f, 1f);
 
+    private Image _skill1IconImg;
+    private Image _skill2IconImg;
+    private GameObject _tooltipObj;
+    private RectTransform _tooltipRect;
+    private Text _tooltipTitle;
+    private Text _tooltipBody;
+    private int _hoveredSkillIdx;
+
     public bool IsHudVisible => hudRoot != null && hudRoot.activeSelf;
 
     private void Awake()
@@ -53,7 +62,162 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             return;
         }
         Instance = this;
+        ApplyGrimoireTheme();
         if (hudRoot != null) hudRoot.SetActive(false);
+    }
+
+    private void ApplyGrimoireTheme()
+    {
+        if (hudRoot == null) return;
+        // ขยับซ้ายเล็กน้อยให้เว้นช่องว่าง 24px จากขอบปลายทองเหลืองของ Hotbar กลางล่าง ไม่ให้ชนกัน
+        var rt = hudRoot.GetComponent<RectTransform>();
+        if (rt != null)
+            rt.anchoredPosition = new Vector2(-458f, 18f);
+
+        var bg = hudRoot.GetComponent<Image>();
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (bg != null && plaque != null)
+            GrimoireTheme.ApplySliced(bg, plaque, new Color(0.95f, 0.90f, 0.84f, 0.94f));
+
+        // ติดตั้งฟอนต์ TMP ภาษาไทยครบทุกช่อง
+        GameLocalization.EnsureTmpThaiSupport(characterHeaderText);
+        GameLocalization.EnsureTmpThaiSupport(valorValueText);
+        GameLocalization.EnsureTmpThaiSupport(valorStateBadgeText);
+        GameLocalization.EnsureTmpThaiSupport(skill1KeyText);
+        GameLocalization.EnsureTmpThaiSupport(skill1NameText);
+        GameLocalization.EnsureTmpThaiSupport(skill1CooldownText);
+        GameLocalization.EnsureTmpThaiSupport(skill1CostText);
+        GameLocalization.EnsureTmpThaiSupport(skill2KeyText);
+        GameLocalization.EnsureTmpThaiSupport(skill2NameText);
+        GameLocalization.EnsureTmpThaiSupport(skill2CooldownText);
+        GameLocalization.EnsureTmpThaiSupport(skill2CostText);
+
+        // เสียบไอคอนวาดมือ (Icon_Fireball / Icon_Battleaxe) และ Hover Tooltip ให้ทั้ง 2 สกิล
+        _skill1IconImg = AttachSkillIconAndHover(skill1BorderImage, "Icon_Fireball", 1);
+        _skill2IconImg = AttachSkillIconAndHover(skill2BorderImage, "Icon_Battleaxe", 2);
+        BuildSkillTooltip(hudRoot.transform.parent);
+    }
+
+    private Image AttachSkillIconAndHover(Image borderImg, string iconName, int skillIdx)
+    {
+        if (borderImg == null) return null;
+        borderImg.raycastTarget = true;
+        var relay = borderImg.gameObject.GetComponent<AureliaSkillHoverRelay>();
+        if (relay == null) relay = borderImg.gameObject.AddComponent<AureliaSkillHoverRelay>();
+        relay.owner = this;
+        relay.skillIndex = skillIdx;
+
+        Sprite sp = GrimoireTheme.GetRpgIcon(iconName);
+        if (sp == null) return null;
+
+        var existing = borderImg.transform.Find("SkillArtIcon");
+        if (existing != null) return existing.GetComponent<Image>();
+
+        var go = new GameObject("SkillArtIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(borderImg.transform, false);
+        go.transform.SetAsFirstSibling();
+        var img = go.GetComponent<Image>();
+        img.sprite = sp;
+        img.preserveAspect = true;
+        img.raycastTarget = false;
+        img.color = new Color(1f, 1f, 1f, 0.42f);
+        var irt = (RectTransform)go.transform;
+        irt.anchorMin = Vector2.zero;
+        irt.anchorMax = Vector2.one;
+        irt.offsetMin = new Vector2(8f, 10f);
+        irt.offsetMax = new Vector2(-8f, -10f);
+        return img;
+    }
+
+    private void BuildSkillTooltip(Transform canvasParent)
+    {
+        if (canvasParent == null || _tooltipObj != null) return;
+        Font font = UITheme.GetFont();
+
+        var tipGo = new GameObject("AureliaSkillTooltip", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        tipGo.transform.SetParent(canvasParent, false);
+        var tipImg = tipGo.GetComponent<Image>();
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (plaque != null)
+            GrimoireTheme.ApplySliced(tipImg, plaque, new Color(0.96f, 0.92f, 0.86f, 0.97f));
+        else
+            UITheme.ApplySlicedStyle(tipImg, UITheme.ObsidianPanel);
+        tipImg.raycastTarget = false;
+        UITheme.AddShadow(tipGo, 3.5f);
+
+        _tooltipObj = tipGo;
+        _tooltipRect = (RectTransform)tipGo.transform;
+        _tooltipRect.anchorMin = _tooltipRect.anchorMax = new Vector2(0.5f, 0f);
+        _tooltipRect.pivot = new Vector2(0.5f, 0f);
+        _tooltipRect.sizeDelta = new Vector2(332f, 118f);
+
+        var tGo = new GameObject("Title", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        tGo.transform.SetParent(_tooltipRect, false);
+        var trt = (RectTransform)tGo.transform;
+        trt.anchorMin = new Vector2(0f, 1f); trt.anchorMax = new Vector2(1f, 1f); trt.pivot = new Vector2(0.5f, 1f);
+        trt.anchoredPosition = new Vector2(0f, -10f); trt.sizeDelta = new Vector2(-28f, 22f);
+        _tooltipTitle = tGo.GetComponent<Text>();
+        _tooltipTitle.font = font;
+        _tooltipTitle.fontSize = 13;
+        _tooltipTitle.fontStyle = FontStyle.Bold;
+        _tooltipTitle.color = GrimoireTheme.BrassGoldBright;
+        _tooltipTitle.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_tooltipTitle);
+        UITheme.AddOutline(tGo);
+
+        var bGo = new GameObject("Body", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        bGo.transform.SetParent(_tooltipRect, false);
+        var brt = (RectTransform)bGo.transform;
+        brt.anchorMin = Vector2.zero; brt.anchorMax = Vector2.one;
+        brt.offsetMin = new Vector2(14f, 10f); brt.offsetMax = new Vector2(-14f, -34f);
+        _tooltipBody = bGo.GetComponent<Text>();
+        _tooltipBody.font = font;
+        _tooltipBody.fontSize = 11;
+        _tooltipBody.color = GrimoireTheme.ParchmentLight;
+        _tooltipBody.supportRichText = true;
+        _tooltipBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _tooltipBody.raycastTarget = false;
+
+        tipGo.SetActive(false);
+    }
+
+    internal void OnSkillHoverEnter(int skillIndex, RectTransform slotRt)
+    {
+        if (_tooltipObj == null) return;
+        _hoveredSkillIdx = skillIndex;
+
+        if (skillIndex == 1)
+        {
+            var spec = AureliaSkillCatalog.CrimsonCyclone;
+            _tooltipTitle.text = GameLocalization.T("[Q] Crimson Cyclone", "[Q] พายุเพลิงสีชาด");
+            _tooltipBody.text = GameLocalization.Tf(
+                "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nSpinning multi-hit slash around Aurelia.\n<color=#FFD166>★ Empowered (100 Valor):</color> Massive AoE burst + lifesteal!",
+                "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nหมุนตัวฟาดฟันรอบทิศทางต่อเนื่องหลายจังหวะ\n<color=#FFD166>★ พลังเต็มพิกัด (100 Valor):</color> ระเบิดวงกว้างแรงขึ้นพร้อมดูดเลือด!",
+                spec.StaminaCost, spec.CooldownSeconds);
+        }
+        else
+        {
+            var spec = AureliaSkillCatalog.SovereignBreaker;
+            _tooltipTitle.text = GameLocalization.T("[X] Sovereign Breaker", "[X] ทัณฑ์ทลายเกราะ");
+            _tooltipBody.text = GameLocalization.Tf(
+                "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nHeavy overhead cleave that applies <b>Sundered (+15% DMG)</b>.\n<color=#FFD166>★ Empowered (100 Valor):</color> Shockwave stun + bonus armor shred!",
+                "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nฟาดดาบหนักทำให้เป้าหมายติดสถานะ <b>เกราะแตก (รับดาเมจ +15%)</b>\n<color=#FFD166>★ พลังเต็มพิกัด (100 Valor):</color> คลื่นกระแทกสตั๊นและทลายเกราะรุนแรงขึ้น!",
+                spec.StaminaCost, spec.CooldownSeconds);
+        }
+
+        if (slotRt != null)
+            _tooltipRect.position = slotRt.TransformPoint(new Vector3(0f, slotRt.rect.height * 0.5f + 14f, 0f));
+        _tooltipObj.SetActive(true);
+    }
+
+    internal void OnSkillHoverExit(int skillIndex)
+    {
+        if (_hoveredSkillIdx == skillIndex)
+        {
+            _hoveredSkillIdx = 0;
+            if (_tooltipObj != null && _tooltipObj.activeSelf)
+                _tooltipObj.SetActive(false);
+        }
     }
 
     private void OnDestroy()
@@ -65,7 +229,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
     {
         var player = PlayerCombat.Local;
         var skills = PlayerSkillController.Local;
-        bool shouldShow = player != null && player.IsSpawned && skills != null;
+        bool shouldShow = player != null && player.IsSpawned && skills != null && !GameplayInput.IsBlocked;
 
         if (hudRoot != null && hudRoot.activeSelf != shouldShow)
             hudRoot.SetActive(shouldShow);
@@ -97,27 +261,27 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         {
             if (inSafe)
             {
-                valorStateBadgeText.text = "SAFE ZONE";
+                valorStateBadgeText.text = GameLocalization.T("SAFE ZONE", "เขตปลอดภัย");
                 valorStateBadgeText.color = new Color(0.32f, 0.96f, 0.72f, 1f);
             }
             else if (!drawn)
             {
-                valorStateBadgeText.text = "PRESS [1] DRAW";
+                valorStateBadgeText.text = GameLocalization.T("PRESS [1] DRAW", "กด [1] ชักดาบ");
                 valorStateBadgeText.color = new Color(1f, 0.68f, 0.30f, 1f);
             }
             else if (empowered)
             {
-                valorStateBadgeText.text = "EMPOWERED READY!";
+                valorStateBadgeText.text = GameLocalization.T("EMPOWERED READY!", "พลังเต็มพิกัดพร้อมใช้!");
                 valorStateBadgeText.color = ValorGold;
             }
             else if (poiseActive)
             {
-                valorStateBadgeText.text = "POISE  •  BLK -20%";
+                valorStateBadgeText.text = GameLocalization.T("POISE  •  BLK -20%", "เกราะแกร่ง  •  กัน -20%");
                 valorStateBadgeText.color = ValorAmber;
             }
             else
             {
-                valorStateBadgeText.text = "OATH OF SUNBLADE";
+                valorStateBadgeText.text = GameLocalization.T("OATH OF SUNBLADE", "คำสัตย์ดาบตะวัน");
                 valorStateBadgeText.color = new Color(0.75f, 0.78f, 0.84f, 1f);
             }
         }
@@ -142,7 +306,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             SkillSlotIndex.Skill1,
             AureliaSkillCatalog.CrimsonCyclone,
             skills.Skill1Key.ToString().ToUpperInvariant(),
-            "Cyclone",
+            GameLocalization.T("Cyclone", "พายุเพลิง"),
             inSafe,
             drawn,
             dead,
@@ -161,7 +325,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             SkillSlotIndex.Skill2,
             AureliaSkillCatalog.SovereignBreaker,
             skills.Skill2Key.ToString().ToUpperInvariant(),
-            "Breaker",
+            GameLocalization.T("Breaker", "ทลายเกราะ"),
             inSafe,
             drawn,
             dead,
@@ -172,6 +336,11 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             skill2NameText,
             skill2CooldownText,
             skill2CostText);
+
+        if (_skill1IconImg != null)
+            _skill1IconImg.color = (!inSafe && drawn && !dead) ? new Color(1f, 1f, 1f, 0.56f) : new Color(0.6f, 0.6f, 0.6f, 0.24f);
+        if (_skill2IconImg != null)
+            _skill2IconImg.color = (!inSafe && drawn && !dead) ? new Color(1f, 1f, 1f, 0.56f) : new Color(0.6f, 0.6f, 0.6f, 0.24f);
     }
 
     private static void UpdateSkillSlot(
@@ -250,7 +419,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             }
             else if (inSafe)
             {
-                cdTxt.text = "SAFE";
+                cdTxt.text = GameLocalization.T("SAFE", "ปลอดภัย");
                 cdTxt.gameObject.SetActive(true);
             }
             else
@@ -268,5 +437,21 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             else
                 borderImg.color = BorderMuted;
         }
+    }
+}
+
+public sealed class AureliaSkillHoverRelay : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+{
+    public AureliaSkillHudUI owner;
+    public int skillIndex;
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        owner?.OnSkillHoverEnter(skillIndex, transform as RectTransform);
+    }
+
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        owner?.OnSkillHoverExit(skillIndex);
     }
 }

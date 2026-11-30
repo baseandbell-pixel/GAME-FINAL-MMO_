@@ -20,12 +20,13 @@ public static class HudIcons
     }
 
     /// <summary>
-    /// โหลดรูปโปรไฟล์ Avatar (0..3) ที่ผู้เล่นเลือกมาจากหน้า Lobby (Resources/Avatars/Avatar_0..3)
+    /// โหลดรูปโปรไฟล์ Avatar (0..9) ที่ผู้เล่นเลือกจากหน้า Lobby หรือในสมุด Grimoire (Resources/Avatars/Avatar_0..9)
     /// หากหาไม่เจอจะคืนค่าไอคอน Avatar มาตรฐานแทน
     /// </summary>
     public static Sprite GetLobbyAvatarSprite(int avatarIndex)
     {
-        int clamped = Mathf.Clamp(avatarIndex, 0, 3);
+        int maxIdx = Mathf.Max(0, LobbyNetwork.AvatarCount - 1);
+        int clamped = Mathf.Clamp(avatarIndex, 0, maxIdx);
         if (_lobbyAvatars.TryGetValue(clamped, out Sprite sp) && sp != null)
             return sp;
 
@@ -46,6 +47,18 @@ public static class HudIcons
         }
 
         return GetSprite("avatar");
+    }
+
+    /// <summary>
+    /// โหลดชุดรูปโปรไฟล์ตัวละครทั้งหมด (Avatar_0..Avatar_9) สำหรับหน้า Lobby / EditPlayerPanel / Grimoire
+    /// </summary>
+    public static Sprite[] GetAllLobbyAvatarSprites()
+    {
+        int count = Mathf.Max(1, LobbyNetwork.AvatarCount);
+        var arr = new Sprite[count];
+        for (int i = 0; i < count; i++)
+            arr[i] = GetLobbyAvatarSprite(i);
+        return arr;
     }
 
     /// <summary>

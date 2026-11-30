@@ -2567,13 +2567,25 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     }
 
     /// <summary>
-    /// ส่งสัญญาณระบบปาร์ตี้ (Invite / Accept / Decline / Leave / SyncMember) ข้ามเครื่องผ่าน Photon Fusion Shared Mode
+    /// ส่งสัญญาณระบบปาร์ตี้ (Invite / Accept / Decline / Leave / SyncMember / Kick / Promote) ข้ามเครื่องผ่าน Photon Fusion Shared Mode
     /// </summary>
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
     public void RPC_PartySignal(int actionType, int partyId, PlayerRef senderRef, NetworkString<_32> senderName)
     {
         if (!_isSpawned || !Object.HasStateAuthority) return;
         PartyManager.EnsureExists().HandleNetworkSignal((PartySignalAction)actionType, partyId, senderRef, senderName.ToString());
+    }
+
+    /// <summary>
+    /// ส่งข้อความแชทหรือ Quick Ping ถึงผู้เล่นทุกคนในห้องผ่าน Photon Fusion Shared Mode
+    /// (ใช้ NetworkString&lt;_64&gt; ขนาด 264 ไบต์ เพื่อให้ต่ำกว่าเพดาน RPC 512 ไบต์ของ Fusion 2 เสมอ)
+    /// </summary>
+    [Rpc(RpcSources.InputAuthority, RpcTargets.All)]
+    public void RPC_BroadcastCoopChat(NetworkString<_64> message, int channelType)
+    {
+        if (!_isSpawned) return;
+        string sender = PartyManager.GetDisplayName(this);
+        CoopChatUI.ReceiveNetworkMessage(sender, message.ToString(), channelType, Object.StateAuthority);
     }
 
     public void TeleportTo(Vector3 targetPosition)

@@ -21,7 +21,8 @@ public sealed class LocalPersonalLoot : MonoBehaviour, IWorldInteractable
     public string GetPromptLabel(PlayerCombat player)
     {
         string enhTag = EnhancementLevel > 0 ? $" +{EnhancementLevel}" : "";
-        return $"Pick up  {(Data != null ? Data.displayName : ItemId)}{enhTag}  x{Quantity}  [{SourceTag}]";
+        string itemName = Data != null ? Data.displayName : ItemId;
+        return GameLocalization.Tf("Pick up  {0}{1}  x{2}  [{3}]", "เก็บไอเทม  {0}{1}  x{2}  [{3}]", itemName, enhTag, Quantity, SourceTag);
     }
 
     public Color GetPromptAccentColor(PlayerCombat player)

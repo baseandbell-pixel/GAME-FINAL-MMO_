@@ -25,6 +25,7 @@ public sealed class InteractionPromptUI : MonoBehaviour
     private IWorldInteractable _lastTarget;
     private Key _lastKey = Key.None;
     private bool _lastRequiresHold;
+    private GameLanguage _lastLanguage = (GameLanguage)(-1);
     private string _lastLabel;
     private Color _lastAccent;
 
@@ -57,7 +58,12 @@ public sealed class InteractionPromptUI : MonoBehaviour
                 GrimoireTheme.ApplySliced(keyBadgeBackground, slotSp, Color.white);
         }
         if (keyBadgeText != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(keyBadgeText);
             keyBadgeText.color = GrimoireTheme.BrassGoldBright;
+        }
+        if (actionLabelText != null)
+            GameLocalization.EnsureTmpThaiSupport(actionLabelText);
     }
 
     private void OnDestroy()
@@ -94,14 +100,19 @@ public sealed class InteractionPromptUI : MonoBehaviour
         if (!promptRoot.activeSelf) promptRoot.SetActive(true);
 
         bool requiresHold = target.RequiresHold;
-        bool targetOrKeyChanged = !ReferenceEquals(target, _lastTarget) || key != _lastKey || requiresHold != _lastRequiresHold;
+        GameLanguage curLang = GameLocalization.Current;
+        bool langChanged = curLang != _lastLanguage;
+        bool targetOrKeyChanged = !ReferenceEquals(target, _lastTarget) || key != _lastKey || requiresHold != _lastRequiresHold || langChanged;
         if (targetOrKeyChanged)
         {
             _lastTarget = target;
             _lastKey = key;
             _lastRequiresHold = requiresHold;
+            _lastLanguage = curLang;
             if (keyBadgeText != null)
-                keyBadgeText.text = requiresHold ? $"Hold {key}" : key.ToString();
+                keyBadgeText.text = requiresHold
+                    ? GameLocalization.Tf("Hold {0}", "กดค้าง {0}", key)
+                    : key.ToString();
         }
 
         string label = target.GetPromptLabel(player);

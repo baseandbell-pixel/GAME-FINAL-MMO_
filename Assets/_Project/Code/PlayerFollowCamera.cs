@@ -131,6 +131,10 @@ public class PlayerFollowCamera : MonoBehaviour
     /// </summary>
     public void TriggerShake(float intensity, float duration)
     {
+        GameUserSettings.EnsureLoaded();
+        float userScale = GameUserSettings.CameraShakeStrength;
+        if (userScale <= 0.001f) return;
+        intensity *= userScale;
         if (intensity <= 0f || duration <= 0f) return;
 
         float currentEffective = _shakeRemaining > 0f && _shakeDuration > 0.001f
@@ -148,6 +152,16 @@ public class PlayerFollowCamera : MonoBehaviour
         {
             _shakeRemaining = Mathf.Max(_shakeRemaining, duration * 0.6f);
         }
+    }
+
+    /// <summary>ซิงก์ค่าตั้งค่ากล้องจาก GameUserSettings (ความไวเมาส์, Invert Y, FOV, Hold RMB)</summary>
+    public void ApplyUserSettings()
+    {
+        GameUserSettings.EnsureLoaded();
+        mouseSensitivity = GameUserSettings.DefaultMouseSensitivity * GameUserSettings.MouseSensitivityMultiplier;
+        invertY = GameUserSettings.InvertCameraY;
+        baseFov = GameUserSettings.CameraFov;
+        holdRightMouseToLook = GameUserSettings.HoldRightMouseToLook;
     }
 
     /// <summary>Enter (non-null) or leave (null) Target-Lock mode.</summary>
@@ -173,6 +187,7 @@ public class PlayerFollowCamera : MonoBehaviour
     {
         Active = this;
         if (_camera == null) _camera = GetComponent<Camera>();
+        ApplyUserSettings();
     }
 
     private void OnDisable()

@@ -331,11 +331,13 @@ public class PlayerSaveManager : MonoBehaviour
             combat.ApplySaveHealthAndStamina(combat.MaxHealth, combat.MaxStamina);
 
             // ส่งผู้เล่นที่กลับเข้ามาเกิดในเขตปลอดภัย (ใช้พิกัดเมืองหลัก FinalTestv1 เป็น Fallback เสมอ)
-            SafeZone safe = SafeZone.Instance ?? SafeZone.EnsureAt(
-                DefaultSafeZoneCenter,
-                DefaultSafeZoneRadius,
-                DefaultSafeZoneReconnectOffset,
-                showProceduralVisuals: false);
+            SafeZone safe = SafeZone.Instance != null
+                ? SafeZone.Instance
+                : SafeZone.EnsureAt(
+                    DefaultSafeZoneCenter,
+                    DefaultSafeZoneRadius,
+                    DefaultSafeZoneReconnectOffset,
+                    showProceduralVisuals: false);
             Vector3 safePos = safe.ReconnectSpawnPosition;
             combat.TeleportTo(safePos);
         }
@@ -563,7 +565,7 @@ public class PlayerSaveManager : MonoBehaviour
             playerName = GoogleAPI.instance != null && !string.IsNullOrEmpty(GoogleAPI.instance.username)
                 ? GoogleAPI.instance.username
                 : (capsule != null && !string.IsNullOrEmpty(capsule.Nick.Value) ? capsule.Nick.Value : "Player"),
-            avatarId = Mathf.Clamp(currentAvatar, 0, 3),
+            avatarId = Mathf.Clamp(currentAvatar, 0, LobbyNetwork.AvatarCount - 1),
             lastSavedUtcTicks = DateTime.UtcNow.Ticks,
             hasInitializedOnce = true
         };

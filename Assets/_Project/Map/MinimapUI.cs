@@ -76,6 +76,7 @@ public class MinimapUI : MonoBehaviour
     private int _lastWpZ = int.MinValue;
     private int _lastWpDistInt = -1;
     private int _lastWpDistTenths = -1;
+    private GameLanguage _lastLanguage = (GameLanguage)(-1);
 
     private void Start()
     {
@@ -421,6 +422,13 @@ public class MinimapUI : MonoBehaviour
 
         if (_view != null && _view.texture != _map.MapTexture) _view.texture = _map.MapTexture;
 
+        if (_lastLanguage != GameLocalization.Current)
+        {
+            _lastLanguage = GameLocalization.Current;
+            _lastZoomHundredths = -1;
+            _waypointUiInitialized = false;
+        }
+
         if (_zoomLabel != null && _worldMode)
         {
             float displayZoom = 1f / Mathf.Max(0.1f, _map.WorldMapZoom);
@@ -430,7 +438,10 @@ public class MinimapUI : MonoBehaviour
             {
                 _lastZoomHundredths = zoomHundredths;
                 _lastRadiusInt = radiusInt;
-                _zoomLabel.text = $"Zoom: {zoomHundredths * 0.01f:0.00}x  (Radius {radiusInt}m)";
+                _zoomLabel.text = GameLocalization.Tf(
+                    "Zoom: {0:0.00}x  (Radius {1}m)",
+                    "ซูม: {0:0.00}x  (รัศมี {1} ม.)",
+                    zoomHundredths * 0.01f, radiusInt);
             }
         }
 
@@ -448,7 +459,7 @@ public class MinimapUI : MonoBehaviour
                 _lastWpDistInt = distInt;
                 if (_miniFooterText != null)
                 {
-                    _miniFooterText.text = $"PIN: {distInt}m  |  [M] Map";
+                    _miniFooterText.text = GameLocalization.Tf("PIN: {0}m  |  [M] Map", "หมุด: {0}ม.  |  [M] แผนที่", distInt);
                     _miniFooterText.color = UITheme.JadeAccent;
                 }
             }
@@ -459,7 +470,10 @@ public class MinimapUI : MonoBehaviour
                 _lastWpDistTenths = distTenths;
                 if (_waypointText != null)
                 {
-                    _waypointText.text = $"Waypoint Pinned: ({wpX}, {wpZ}) — {distTenths * 0.1f:0.0}m away  (Right-Click to Clear)";
+                    _waypointText.text = GameLocalization.Tf(
+                        "Waypoint Pinned: ({0}, {1}) — {2:0.0}m away  (Right-Click to Clear)",
+                        "ปักหมุดแล้ว: ({0}, {1}) — ห่าง {2:0.0} ม.  (คลิกขวาเพื่อล้าง)",
+                        wpX, wpZ, distTenths * 0.1f);
                     _waypointText.color = UITheme.JadeAccent;
                 }
             }
@@ -478,12 +492,14 @@ public class MinimapUI : MonoBehaviour
             _lastWpDistTenths = -1;
             if (_miniFooterText != null)
             {
-                _miniFooterText.text = "[M] World Map";
+                _miniFooterText.text = GameLocalization.T("[M] World Map", "[M] แผนที่โลก");
                 _miniFooterText.color = UITheme.TextSecondary;
             }
             if (_waypointText != null)
             {
-                _waypointText.text = "Left-Click to Pin Waypoint  •  Drag to Pan  •  Scroll Wheel to Zoom";
+                _waypointText.text = GameLocalization.T(
+                    "Left-Click to Pin Waypoint  •  Drag to Pan  •  Scroll Wheel to Zoom",
+                    "คลิกซ้ายปักหมุด  •  ลากเพื่อเลื่อนแผนที่  •  ลูกกลิ้งเมาส์เพื่อซูม");
                 _waypointText.color = UITheme.TextSecondary;
             }
             if (_clearPinBtn != null) _clearPinBtn.interactable = false;
@@ -795,6 +811,22 @@ public class MinimapUI : MonoBehaviour
                 irt.sizeDelta = new Vector2(12f, 12f);
                 w.label.color = new Color(0.55f, 0.95f, 1f);
                 break;
+
+            case MarkerKind.DownedAlly:
+            {
+                // หมุดเพื่อนล้มกะพริบแดง-ทองโดดเด่น เกาะขอบมินิแมปบอกทิศวิ่งไปชุบได้ทันที
+                float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 8.5f);
+                Sprite heartSp = GrimoireTheme.GetIconHeart();
+                w.icon.sprite = heartSp != null ? heartSp : HudIcons.GetSprite("diamond");
+                w.icon.color = Color.Lerp(new Color(1f, 0.18f, 0.18f, 1f), new Color(1f, 0.86f, 0.30f, 1f), pulse);
+                w.icon.preserveAspect = true;
+                float sz = (worldMode ? 24f : 17f) * (0.94f + pulse * 0.18f);
+                irt.sizeDelta = new Vector2(sz, sz);
+                w.label.color = new Color(1f, 0.38f, 0.28f, 1f);
+                lrt.anchoredPosition = new Vector2(0f, -18f);
+                showLabel = true;
+                break;
+            }
 
             case MarkerKind.Boss:
                 w.icon.sprite = HudIcons.GetSprite("boss");

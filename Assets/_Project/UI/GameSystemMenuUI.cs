@@ -103,6 +103,7 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         {
             _usingPrefabReferences = true;
             BindSerializedListeners();
+            ApplyGrimoireThemeToPrefabOverlays();
             _menuOverlay.SetActive(false);
             if (_disconnectOverlay != null) _disconnectOverlay.SetActive(false);
             if (_saveBadgeGroup != null) _saveBadgeGroup.alpha = 0f;
@@ -112,6 +113,31 @@ public sealed class GameSystemMenuUI : MonoBehaviour
             BuildCanvas();
         }
         PlayerSaveManager.SaveStateChanged += OnSaveStateChanged;
+    }
+
+    private void ApplyGrimoireThemeToPrefabOverlays()
+    {
+        if (_saveBadgeGroup != null)
+        {
+            var rt = _saveBadgeGroup.GetComponent<RectTransform>();
+            if (rt != null) rt.anchoredPosition = new Vector2(18f, 52f);
+            var bg = _saveBadgeGroup.GetComponent<Image>();
+            Sprite wood = GrimoireTheme.GetBtnWoodNormal();
+            if (bg != null && wood != null)
+                GrimoireTheme.ApplySliced(bg, wood, new Color(0.92f, 0.88f, 0.82f, 0.94f));
+        }
+        if (_disconnectOverlay != null)
+        {
+            var frame = _disconnectOverlay.transform.Find("DisconnectFrame")?.GetComponent<Image>();
+            Sprite leather = GrimoireTheme.GetLeatherCoverSprite();
+            if (frame != null && leather != null)
+                GrimoireTheme.ApplySliced(frame, leather, Color.white);
+            if (_disconnectReturnBtn != null)
+            {
+                var btnImg = _disconnectReturnBtn.GetComponent<Image>();
+                if (btnImg != null) GrimoireTheme.ApplySpriteSwapWoodButton(_disconnectReturnBtn, btnImg);
+            }
+        }
     }
 
     /// <summary>
@@ -321,11 +347,28 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         SetMenuOpen(false, silent: true);
         EnsureEventSystem();
         _disconnectOpen = true;
+        if (_disconnectOverlay != null)
+        {
+            var titleTr = _disconnectOverlay.transform.Find("DisconnectFrame/Inner/Title");
+            if (titleTr != null)
+            {
+                var titleTxt = titleTr.GetComponent<Text>();
+                if (titleTxt != null) titleTxt.text = GameLocalization.T("CONNECTION LOST", "การเชื่อมต่อขาดหาย");
+            }
+        }
+        if (_disconnectReturnBtn != null)
+        {
+            var retTxt = _disconnectReturnBtn.GetComponentInChildren<Text>();
+            if (retTxt != null) retTxt.text = GameLocalization.T("Return to Lobby", "กลับสู่หน้าห้องรวม");
+        }
         if (_disconnectReasonText != null)
         {
+            string fallbackReason = GameLocalization.T("Connection to multiplayer room was lost.", "การเชื่อมต่อกับห้องมัลติเพลเยอร์ขาดหาย");
             _disconnectReasonText.text =
-                $"{(string.IsNullOrEmpty(reason) ? "Connection to multiplayer room was lost." : reason)}\n\n" +
-                "Your inventory, Gold, and enhancements have been saved safely.\nClick below to return cleanly to the Lobby.";
+                $"{(string.IsNullOrEmpty(reason) ? fallbackReason : reason)}\n\n" +
+                GameLocalization.T(
+                    "Your inventory, Gold, and enhancements have been saved safely.\nClick below to return cleanly to the Lobby.",
+                    "กระเป๋า เงินทอง และระดับตีบวกของคุณถูกบันทึกไว้อย่างปลอดภัยแล้ว\nคลิกด้านล่างเพื่อกลับสู่หน้าห้องรวม");
         }
         if (_disconnectOverlay != null) _disconnectOverlay.SetActive(true);
         if (!_pushedDisconnectBlocker)
@@ -452,12 +495,18 @@ public sealed class GameSystemMenuUI : MonoBehaviour
 
     private void BuildSaveStatusBadge(Transform canvasRoot)
     {
-        var pill = MakeImage(canvasRoot, "SaveStatusBadge", new Color(0.05f, 0.06f, 0.09f, 0.88f));
-        UITheme.ApplySlicedStyle(pill, new Color(0.05f, 0.06f, 0.09f, 0.88f));
+        Sprite woodBadge = GrimoireTheme.GetBtnWoodNormal();
+        var pill = MakeImage(canvasRoot, "SaveStatusBadge", woodBadge != null ? Color.white : new Color(0.11f, 0.08f, 0.06f, 0.92f));
+        if (woodBadge != null)
+            GrimoireTheme.ApplySliced(pill, woodBadge, new Color(0.92f, 0.88f, 0.82f, 0.94f));
+        else
+            UITheme.ApplySlicedStyle(pill, new Color(0.11f, 0.08f, 0.06f, 0.92f));
         pill.raycastTarget = false;
+        UITheme.AddShadow(pill.gameObject, 2f);
         var rt = pill.rectTransform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0f);
-        rt.anchoredPosition = new Vector2(18f, 18f);
+        // วางเหนือแถบ FPS มุมซ้ายล่าง (FPS อยู่ที่ y=18..44) ไม่ให้ทับกันเมื่อเปิด FPS Counter
+        rt.anchoredPosition = new Vector2(18f, 52f);
         rt.sizeDelta = new Vector2(246f, 30f);
 
         _saveBadgeGroup = pill.gameObject.AddComponent<CanvasGroup>();
@@ -468,10 +517,11 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         _saveBadgeDot = MakeImage(pill.transform, "Dot", UITheme.JadeAccent);
         _saveBadgeDot.sprite = HudIcons.GetSprite("circle");
         _saveBadgeDot.raycastTarget = false;
-        Place(_saveBadgeDot.rectTransform, 10f, 9f, 12f, 12f);
+        Place(_saveBadgeDot.rectTransform, 12f, 9f, 12f, 12f);
 
         _saveBadgeText = MakeLabel(pill.transform, "Text", "Cloud Saved", 12, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.JadeAccent, 28f, 3f, 210f, 24f);
+            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright, 30f, 3f, 206f, 24f);
+        UITheme.AddOutline(_saveBadgeText.gameObject);
     }
 
     private void BuildPauseMenuOverlay(Transform canvasRoot)
@@ -566,28 +616,33 @@ public sealed class GameSystemMenuUI : MonoBehaviour
 
     private void BuildDisconnectOverlay(Transform canvasRoot)
     {
-        var dim = MakeImage(canvasRoot, "DisconnectOverlay", new Color(0.02f, 0.02f, 0.04f, 0.86f));
+        var dim = MakeImage(canvasRoot, "DisconnectOverlay", GrimoireTheme.DeskScrim);
         FillWithPadding(dim.rectTransform, 0f);
         _disconnectOverlay = dim.gameObject;
 
-        var frame = MakeImage(dim.transform, "DisconnectFrame", new Color(0.88f, 0.34f, 0.24f, 1f));
-        UITheme.ApplySlicedStyle(frame, new Color(0.88f, 0.34f, 0.24f, 1f));
+        var frame = MakeImage(dim.transform, "DisconnectFrame", Color.white);
+        Sprite leather = GrimoireTheme.GetLeatherCoverSprite();
+        if (leather != null)
+            GrimoireTheme.ApplySliced(frame, leather, Color.white);
+        else
+            UITheme.ApplySlicedStyle(frame, new Color(0.88f, 0.34f, 0.24f, 1f));
+        UITheme.AddShadow(frame.gameObject, 5f);
         var fr = frame.rectTransform;
         fr.anchorMin = fr.anchorMax = fr.pivot = new Vector2(0.5f, 0.5f);
-        fr.sizeDelta = new Vector2(540f, 276f);
+        fr.sizeDelta = new Vector2(548f, 286f);
         fr.anchoredPosition = Vector2.zero;
 
-        var inner = MakeImage(frame.transform, "Inner", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
-        FillWithPadding(inner.rectTransform, 3f);
+        var inner = MakeImage(frame.transform, "Inner", Color.white);
+        GrimoireTheme.ApplySliced(inner, GrimoireTheme.GetParchmentPageSprite(), Color.white);
+        FillWithPadding(inner.rectTransform, 16f);
 
-        MakeLabel(inner.transform, "Title", "CONNECTION LOST", 20, FontStyle.Bold,
-            TextAnchor.MiddleCenter, new Color(1f, 0.45f, 0.35f), 20f, 18f, 494f, 34f);
+        MakeLabel(inner.transform, "Title", GameLocalization.T("CONNECTION LOST", "การเชื่อมต่อขาดหาย"), 20, FontStyle.Bold,
+            TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 18f, 14f, 480f, 34f);
 
-        _disconnectReasonText = MakeLabel(inner.transform, "Body", "", 14, FontStyle.Normal,
-            TextAnchor.MiddleCenter, UITheme.TextPrimary, 26f, 62f, 482f, 126f);
+        _disconnectReasonText = MakeLabel(inner.transform, "Body", "", 14, FontStyle.Bold,
+            TextAnchor.MiddleCenter, GrimoireTheme.InkPrimary, 22f, 54f, 472f, 126f);
 
-        _disconnectReturnBtn = MakeButton(inner.transform, "ReturnLobbyBtn", "Return to Lobby", 137f, 202f, 260f, 46f,
+        _disconnectReturnBtn = MakeButton(inner.transform, "ReturnLobbyBtn", GameLocalization.T("Return to Lobby", "กลับสู่หน้าห้องรวม"), 128f, 194f, 260f, 44f,
             UITheme.JadeButton, () => { });
 
         BindSerializedListeners();

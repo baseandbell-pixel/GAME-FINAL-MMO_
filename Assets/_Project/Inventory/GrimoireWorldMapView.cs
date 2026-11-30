@@ -127,7 +127,9 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
         Place(wpStrip.rectTransform, 6f, 564f, MapFrameW, 32f);
 
         _waypointStatusText = MakeLabel(wpStrip.transform, "WaypointInfo",
-            "Left-Click: Pin Waypoint or Warp Waystone  •  Drag: Pan  •  Scroll: Zoom  •  Right-Click: Clear Pin",
+            GameLocalization.T(
+                "Left-Click: Pin Waypoint or Warp Waystone  •  Drag: Pan  •  Scroll: Zoom  •  Right-Click: Clear Pin",
+                "คลิกซ้าย: ปักหมุดหรือวาร์ป  •  ลาก: เลื่อนแผนที่  •  ลูกกลิ้ง: ซูม  •  คลิกขวา: ลบหมุด"),
             11, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkPrimary, 12f, 4f, MapFrameW - 24f, 24f);
 
         // ============================================================
@@ -136,33 +138,39 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
         float rx = 726f;
         float rw = 344f;
 
-        MakeLabel(transform, "ControlsHeader", "NAVIGATION & ZOOM", 15, FontStyle.Bold, TextAnchor.MiddleLeft,
+        MakeLabel(transform, "ControlsHeader", GameLocalization.T("NAVIGATION & ZOOM", "การนำทางและซูมแผนที่"), 15, FontStyle.Bold, TextAnchor.MiddleLeft,
             GrimoireTheme.InkCrimson, rx, 6f, rw, 22f);
 
         _zoomLabel = MakeLabel(transform, "ZoomStatus", "Zoom: 1.00x  (Radius 110m)", 12, FontStyle.Bold, TextAnchor.MiddleLeft,
             GrimoireTheme.InkSecondary, rx, 30f, rw, 20f);
 
-        MakeWoodButton(transform, "ZoomInBtn", "Zoom In (+)", rx, 56f, 168f, 34f, () => MapManager.Instance?.AdjustWorldMapZoom(-0.18f));
-        MakeWoodButton(transform, "ZoomOutBtn", "Zoom Out (-)", rx + 176f, 56f, 168f, 34f, () => MapManager.Instance?.AdjustWorldMapZoom(0.18f));
-        MakeWoodButton(transform, "ResetViewBtn", "Center & Reset Zoom", rx, 96f, rw, 34f, () => MapManager.Instance?.ResetWorldMapView());
-        _clearPinBtn = MakeWoodButton(transform, "ClearPinBtn", "Clear Waypoint Pin", rx, 136f, rw, 34f, () => MapManager.Instance?.ClearWaypoint());
+        MakeWoodButton(transform, "ZoomInBtn", GameLocalization.T("Zoom In (+)", "ซูมเข้า (+)"), rx, 56f, 168f, 34f, () => MapManager.Instance?.AdjustWorldMapZoom(-0.18f));
+        MakeWoodButton(transform, "ZoomOutBtn", GameLocalization.T("Zoom Out (-)", "ซูมออก (-)"), rx + 176f, 56f, 168f, 34f, () => MapManager.Instance?.AdjustWorldMapZoom(0.18f));
+        MakeWoodButton(transform, "ResetViewBtn", GameLocalization.T("Center & Reset Zoom", "กลับกึ่งกลางและรีเซ็ตซูม"), rx, 96f, rw, 34f, () => MapManager.Instance?.ResetWorldMapView());
+        _clearPinBtn = MakeWoodButton(transform, "ClearPinBtn", GameLocalization.T("Clear Waypoint Pin", "ลบหมุดนำทาง"), rx, 136f, rw, 34f, () => MapManager.Instance?.ClearWaypoint());
 
         MakeParchmentDivider(transform, rx, 178f, rw);
 
-        MakeLabel(transform, "ControlsTipHeader", "MAP CONTROLS", 13, FontStyle.Bold, TextAnchor.MiddleLeft,
+        MakeLabel(transform, "ControlsTipHeader", GameLocalization.T("MAP CONTROLS", "วิธีใช้งานแผนที่"), 13, FontStyle.Bold, TextAnchor.MiddleLeft,
             GrimoireTheme.InkCrimson, rx, 188f, rw, 20f);
 
         MakeLabel(transform, "ControlsTipBody",
-            "• Left-Click & Drag : Pan across the world\n" +
-            "• Mouse Scroll Wheel : Zoom In / Out\n" +
-            "• Click Cyan Diamond : Fast Travel to Waystone\n" +
-            "• Left-Click Terrain : Pin 3D Waypoint Beacon\n" +
-            "• Right-Click Map : Clear Active Waypoint",
+            GameLocalization.T(
+                "• Left-Click & Drag : Pan across the world\n" +
+                "• Mouse Scroll Wheel : Zoom In / Out\n" +
+                "• Click Cyan Diamond : Fast Travel to Waystone\n" +
+                "• Left-Click Terrain : Pin 3D Waypoint Beacon\n" +
+                "• Right-Click Map : Clear Active Waypoint",
+                "• คลิกซ้ายค้างและลาก : เลื่อนดูแผนที่รอบโลก\n" +
+                "• ลูกกลิ้งเมาส์ : ซูมเข้า / ซูมออก\n" +
+                "• คลิกเพชรสีฟ้า : วาร์ปไปยังแท่นเทเลพอร์ต\n" +
+                "• คลิกซ้ายบนพื้น : ปักหมุดนำทางและลูกศรชี้ทิศ\n" +
+                "• คลิกขวาบนแผนที่ : ลบหมุดนำทางปัจจุบัน"),
             11, FontStyle.Normal, TextAnchor.UpperLeft, GrimoireTheme.InkPrimary, rx, 210f, rw, 94f);
 
         MakeParchmentDivider(transform, rx, 310f, rw);
 
-        MakeLabel(transform, "LegendHeader", "ATLAS LEGEND", 13, FontStyle.Bold, TextAnchor.MiddleLeft,
+        MakeLabel(transform, "LegendHeader", GameLocalization.T("ATLAS LEGEND", "คำอธิบายสัญลักษณ์"), 13, FontStyle.Bold, TextAnchor.MiddleLeft,
             GrimoireTheme.InkCrimson, rx, 320f, rw, 20f);
 
         var legendWell = MakeImage(transform, "LegendBox", Color.white);
@@ -171,19 +179,66 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
         Place(legendWell.rectTransform, rx, 344f, rw, 252f);
 
         MakeLabel(legendWell.transform, "LegendBody",
-            "• White Arrow : You (Local Player)\n" +
-            "• Cyan Circle : Party / Other Players\n" +
-            "• Emerald Shield : Comfort Safe Zone\n" +
-            "• Cyan Diamond : Unlocked Waystone (Click Warp)\n" +
-            "• Slate Diamond : Locked Waystone (Pin Guide)\n" +
-            "• Gold-Jade Chest : Town Merchant Shop\n" +
-            "• Amber Sword : Master Blacksmith Forge\n" +
-            "• Gold ! / ? Pin : Quest NPC / Turn-In\n" +
-            "• Orange Flame : Monster Camps\n" +
-            "• Crimson Crown : World Boss Arena\n" +
-            "• Gold Chest / Diamond : Rewards & Loot\n" +
-            "• Mint Beacon : Your Active Waypoint",
+            GameLocalization.T(
+                "• White Arrow : You (Local Player)\n" +
+                "• Cyan Circle : Party / Other Players\n" +
+                "• Emerald Shield : Comfort Safe Zone\n" +
+                "• Cyan Diamond : Unlocked Waystone (Click Warp)\n" +
+                "• Slate Diamond : Locked Waystone (Pin Guide)\n" +
+                "• Gold-Jade Chest : Town Merchant Shop\n" +
+                "• Amber Sword : Master Blacksmith Forge\n" +
+                "• Gold ! / ? Pin : Quest NPC / Turn-In\n" +
+                "• Orange Flame : Monster Camps\n" +
+                "• Crimson Crown : World Boss Arena\n" +
+                "• Gold Chest / Diamond : Rewards & Loot\n" +
+                "• Mint Beacon : Your Active Waypoint",
+                "• ลูกศรขาว : ตำแหน่งของคุณ\n" +
+                "• วงกลมฟ้า : เพื่อนร่วมปาร์ตี้ / ผู้เล่นอื่น\n" +
+                "• โล่มรกต : เขตปลอดภัย (Safe Zone)\n" +
+                "• เพชรสีฟ้า : แท่นวาร์ปที่ปลดล็อก (คลิกวาร์ปได้)\n" +
+                "• เพชรสีเทา : แท่นวาร์ปที่ยังไม่ปลดล็อก\n" +
+                "• หีบทอง-หยก : ร้านค้าเขตปลอดภัย\n" +
+                "• ดาบอำพัน : ช่างตีเหล็ก (ตีบวก)\n" +
+                "• เครื่องหมาย ! / ? : NPC รับและส่งภารกิจ\n" +
+                "• เปลวไฟส้ม : แคมป์มอนสเตอร์\n" +
+                "• มงกุฎแดง : ลานบอสโลก\n" +
+                "• หีบทอง / เพชร : รางวัลและไอเทมดรอป\n" +
+                "• หมุดเขียวมิ้นต์ : หมุดนำทางที่คุณปักไว้"),
             11, FontStyle.Bold, TextAnchor.UpperLeft, GrimoireTheme.InkPrimary, 12f, 10f, rw - 24f, 232f);
+        GameLocalization.LanguageChanged += RefreshLocalizedStaticTexts;
+    }
+
+    private void OnDestroy()
+    {
+        GameLocalization.LanguageChanged -= RefreshLocalizedStaticTexts;
+    }
+
+    private void RefreshLocalizedStaticTexts()
+    {
+        _lastZoomHundredths = -1;
+        _wpUiInit = false;
+        SetChildText("AtlasTitle", GameLocalization.T("WORLD ATLAS  •  CARTOGRAPHY", "แผนที่โลก  •  การสำรวจ"));
+        SetChildText("ControlsHeader", GameLocalization.T("NAVIGATION & ZOOM", "การนำทางและซูมแผนที่"));
+        SetChildText("ZoomInBtn/Text", GameLocalization.T("Zoom In (+)", "ซูมเข้า (+)"));
+        SetChildText("ZoomOutBtn/Text", GameLocalization.T("Zoom Out (-)", "ซูมออก (-)"));
+        SetChildText("ResetViewBtn/Text", GameLocalization.T("Center & Reset Zoom", "กลับกึ่งกลางและรีเซ็ตซูม"));
+        SetChildText("ClearPinBtn/Text", GameLocalization.T("Clear Waypoint Pin", "ลบหมุดนำทาง"));
+        SetChildText("ControlsTipHeader", GameLocalization.T("MAP CONTROLS", "วิธีใช้งานแผนที่"));
+        SetChildText("ControlsTipBody", GameLocalization.T(
+            "• Left-Click & Drag : Pan across the world\n• Mouse Scroll Wheel : Zoom In / Out\n• Click Cyan Diamond : Fast Travel to Waystone\n• Left-Click Terrain : Pin 3D Waypoint Beacon\n• Right-Click Map : Clear Active Waypoint",
+            "• คลิกซ้ายค้างและลาก : เลื่อนดูแผนที่รอบโลก\n• ลูกกลิ้งเมาส์ : ซูมเข้า / ซูมออก\n• คลิกเพชรสีฟ้า : วาร์ปไปยังแท่นเทเลพอร์ต\n• คลิกซ้ายบนพื้น : ปักหมุดนำทางและลูกศรชี้ทิศ\n• คลิกขวาบนแผนที่ : ลบหมุดนำทางปัจจุบัน"));
+        SetChildText("LegendHeader", GameLocalization.T("ATLAS LEGEND", "คำอธิบายสัญลักษณ์"));
+        SetChildText("LegendBox/LegendBody", GameLocalization.T(
+            "• White Arrow : You (Local Player)\n• Cyan Circle : Party / Other Players\n• Emerald Shield : Comfort Safe Zone\n• Cyan Diamond : Unlocked Waystone (Click Warp)\n• Slate Diamond : Locked Waystone (Pin Guide)\n• Gold-Jade Chest : Town Merchant Shop\n• Amber Sword : Master Blacksmith Forge\n• Gold ! / ? Pin : Quest NPC / Turn-In\n• Orange Flame : Monster Camps\n• Crimson Crown : World Boss Arena\n• Gold Chest / Diamond : Rewards & Loot\n• Mint Beacon : Your Active Waypoint",
+            "• ลูกศรขาว : ตำแหน่งของคุณ\n• วงกลมฟ้า : เพื่อนร่วมปาร์ตี้ / ผู้เล่นอื่น\n• โล่มรกต : เขตปลอดภัย (Safe Zone)\n• เพชรสีฟ้า : แท่นวาร์ปที่ปลดล็อก (คลิกวาร์ปได้)\n• เพชรสีเทา : แท่นวาร์ปที่ยังไม่ปลดล็อก\n• หีบทอง-หยก : ร้านค้าเขตปลอดภัย\n• ดาบอำพัน : ช่างตีเหล็ก (ตีบวก)\n• เครื่องหมาย ! / ? : NPC รับและส่งภารกิจ\n• เปลวไฟส้ม : แคมป์มอนสเตอร์\n• มงกุฎแดง : ลานบอสโลก\n• หีบทอง / เพชร : รางวัลและไอเทมดรอป\n• หมุดเขียวมิ้นต์ : หมุดนำทางที่คุณปักไว้"));
+    }
+
+    private void SetChildText(string path, string value)
+    {
+        var tr = transform.Find(path);
+        if (tr == null) return;
+        var t = tr.GetComponent<Text>();
+        if (t != null) t.text = value;
     }
 
     private void OnDisable()
@@ -210,7 +265,10 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
             {
                 _lastZoomHundredths = zoomHundredths;
                 _lastRadiusInt = radiusInt;
-                _zoomLabel.text = $"Zoom: {zoomHundredths * 0.01f:0.00}x   •   View Radius: {radiusInt}m";
+                _zoomLabel.text = GameLocalization.Tf(
+                    "Zoom: {0:0.00}x   •   View Radius: {1}m",
+                    "ซูม: {0:0.00}x   •   รัศมีมองเห็น: {1} ม.",
+                    zoomHundredths * 0.01f, radiusInt);
             }
         }
 
@@ -230,7 +288,10 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
                 _lastWpDistTenths = distTenths;
                 if (_waypointStatusText != null)
                 {
-                    _waypointStatusText.text = $"Active Waypoint: ({wpX}, {wpZ})  •  {distTenths * 0.1f:0.0}m away   (Right-Click to Clear)";
+                    _waypointStatusText.text = GameLocalization.Tf(
+                        "Active Waypoint: ({0}, {1})  •  {2:0.0}m away   (Right-Click to Clear)",
+                        "หมุดนำทางปัจจุบัน: ({0}, {1})  •  ห่าง {2:0.0} ม.   (คลิกขวาเพื่อล้าง)",
+                        wpX, wpZ, distTenths * 0.1f);
                     _waypointStatusText.color = GrimoireTheme.InkEmerald;
                 }
             }
@@ -248,7 +309,9 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
             _lastWpDistTenths = -1;
             if (_waypointStatusText != null)
             {
-                _waypointStatusText.text = "Left-Click: Pin Waypoint or Warp Waystone  •  Drag: Pan  •  Scroll: Zoom  •  Right-Click: Clear Pin";
+                _waypointStatusText.text = GameLocalization.T(
+                    "Left-Click: Pin Waypoint or Warp Waystone  •  Drag: Pan  •  Scroll: Zoom  •  Right-Click: Clear Pin",
+                    "คลิกซ้าย: ปักหมุดหรือวาร์ปแท่นเทเลพอร์ต  •  ลาก: เลื่อนแผนที่  •  ลูกกลิ้ง: ซูม  •  คลิกขวา: ลบหมุด");
                 _waypointStatusText.color = GrimoireTheme.InkPrimary;
             }
             if (_clearPinBtn != null) _clearPinBtn.interactable = false;
@@ -559,6 +622,19 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
                 irt.sizeDelta = new Vector2(13f, 13f);
                 w.label.color = new Color(0.55f, 0.95f, 1f);
                 break;
+
+            case MarkerKind.DownedAlly:
+            {
+                float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 8.5f);
+                Sprite heartSp = GrimoireTheme.GetIconHeart();
+                w.icon.sprite = heartSp != null ? heartSp : HudIcons.GetSprite("diamond");
+                w.icon.color = Color.Lerp(new Color(1f, 0.18f, 0.18f, 1f), new Color(1f, 0.86f, 0.30f, 1f), pulse);
+                float sz = 23f * (0.95f + pulse * 0.16f);
+                irt.sizeDelta = new Vector2(sz, sz);
+                w.label.color = new Color(1f, 0.36f, 0.26f, 1f);
+                lrt.anchoredPosition = new Vector2(0f, -18f);
+                break;
+            }
 
             case MarkerKind.Boss:
             {
