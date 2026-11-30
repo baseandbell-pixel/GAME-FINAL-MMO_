@@ -398,6 +398,13 @@ public class PlayerCapsule : NetworkBehaviour
     {
         if (!isOwner) return;
 
+        // อัปเดต Area of Interest (AOI) สำหรับโหมด Shared Mode เมื่อเปิด Interest Management ใน NetworkProjectConfig
+        if (Runner != null && Runner.IsRunning && Runner.GameMode == GameMode.Shared &&
+            Runner.Config != null && Runner.Config.Simulation.AreaOfInterestEnabled)
+        {
+            Runner.AddPlayerAreaOfInterest(Runner.LocalPlayer, transform.position, 95f);
+        }
+
         // ประมวลผลการวาร์ปในรอบ FixedUpdateNetwork ของ Fusion เพื่อให้ NetworkTransform อัปเดตตำแหน่งถาวรไม่เด้งกลับ
         if (_hasPendingTeleport)
         {
@@ -720,7 +727,7 @@ public class PlayerCapsule : NetworkBehaviour
         }
 
         _labelTransform.position = transform.position + _labelOffset;
-        var cam = Camera.main;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null)
         {
             _labelTransform.rotation = cam.transform.rotation;

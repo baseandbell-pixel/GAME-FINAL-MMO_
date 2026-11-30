@@ -242,6 +242,7 @@ public class MMOMonsterDeathBloodVFX : MonoBehaviour
         return pressedNew || pressedLegacy;
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showTestHUD || !Application.isPlaying) return;
@@ -262,6 +263,7 @@ public class MMOMonsterDeathBloodVFX : MonoBehaviour
 
         GUI.Label(new Rect(24f, Screen.height - 86f, 415f, 66f), hud, style);
     }
+#endif
 
     // ================================================================================================
     // RUNTIME PROCEDURAL FALLBACK (สำหรับเรียก SpawnDeathBlood ได้ทันทีแม้ยังไม่ได้ลาก Prefab)

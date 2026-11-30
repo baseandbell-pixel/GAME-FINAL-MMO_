@@ -224,31 +224,31 @@ public static class ItemRegistry
         // ============================================================
         RegisterOrUpdate("health_potion", "Healing Potion",
             "Restores 28% of Max HP (minimum +50 HP) immediately when consumed.",
-            "Drop from Camp Enemies & Chests. Select in Inventory or Hotbar [2-7] to restore 28% Max HP (min +50 HP) during combat.",
+            "Buy from Safe Zone Merchant [G] (35G) or drop from Enemies & Chests. Use via Inventory or Hotbar [2-7].",
             ItemType.Consumable, ItemTier.Normal, new Color(0.25f, 0.92f, 0.38f),
             stackable: true, maxStack: 10, healAmount: 50);
 
         RegisterOrUpdate("iron_sword", "Iron GreatSword",
             "Standard-issue iron greatsword for vanguard warriors. +5 Attack Damage.",
-            "Obtained from Starter Camps. Equip into the [WEAPON] slot or enhance (+1 ATK/level) at the Blacksmith.",
+            "Drops from Starter Camps or buy from Safe Zone Merchant [G]. Enhance (+1 ATK/lvl) at Safe Zone Blacksmith NPC [G].",
             ItemType.Weapon, ItemTier.Normal, new Color(0.82f, 0.85f, 0.88f),
             stackable: false, maxStack: 1, damageBonus: 5);
 
         RegisterOrUpdate("wooden_buckler", "Ironclad Buckler",
             "Sturdy iron-rimmed buckler shield. +5 Max HP, +3 Max Stamina, +1 Defense.",
-            "Obtained from Starter Camps. Equip into the [SHIELD] slot for pure defensive survivability (+0 ATK).",
+            "Drops from Starter Camps or buy from Safe Zone Merchant [G]. Enhance at Safe Zone Blacksmith NPC [G] (+0 ATK).",
             ItemType.Shield, ItemTier.Normal, new Color(0.78f, 0.82f, 0.86f),
             stackable: false, maxStack: 1, damageBonus: 0, maxHpBonus: 5, maxStaBonus: 3, defBonus: 1);
 
         RegisterOrUpdate("hunter_vest", "Hunter Chestplate",
             "Light reinforced chest armor for martial mobility. +6 Max HP, +1 Defense.",
-            "Obtained from Starter Camps. Equip into the [ARMOR] slot to reduce incoming physical damage (+0 ATK).",
+            "Drops from Starter Camps or buy from Safe Zone Merchant [G]. Enhance at Safe Zone Blacksmith NPC [G] (+0 ATK).",
             ItemType.Armor, ItemTier.Normal, new Color(0.80f, 0.83f, 0.86f),
             stackable: false, maxStack: 1, damageBonus: 0, maxHpBonus: 6, defBonus: 1);
 
         RegisterOrUpdate("leather_greaves", "Leather Greaves",
             "Flexible combat leg guards. +4 Max HP, +3 Max Stamina, +0.10 Move Speed.",
-            "Obtained from Starter Camps. Equip into the [PANTS] slot for mobility and stamina (+0 ATK).",
+            "Drops from Starter Camps or buy from Safe Zone Merchant [G]. Enhance at Safe Zone Blacksmith NPC [G] (+0 ATK).",
             ItemType.Pants, ItemTier.Normal, new Color(0.76f, 0.80f, 0.84f),
             stackable: false, maxStack: 1, damageBonus: 0, maxHpBonus: 4, maxStaBonus: 3, speedBonus: 0.10f);
 
@@ -257,19 +257,19 @@ public static class ItemRegistry
         // ============================================================
         RegisterOrUpdate("stamina_elixir", "Stamina Elixir",
             "Instantly restores 60 Stamina for sustained combos, sprinting, and dodging.",
-            "Drops from Enemies & Treasure Chests. Use from Inventory or Hotbar [2-7] to recover 60 Stamina immediately.",
+            "Buy from Safe Zone Merchant [G] (55G) or drop from Enemies & Chests. Use via Inventory or Hotbar [2-7].",
             ItemType.Consumable, ItemTier.Rare, new Color(0.20f, 0.72f, 1.00f),
             stackable: true, maxStack: 10, staminaRestore: 60);
 
         RegisterOrUpdate("reinforced_greatsword_oil", "Reinforced GreatSword Oil",
             "Alchemical blade oil granting +10 Attack Damage for 60 seconds.",
-            "Drops from Rare Chests & Enemies. Use from Inventory or Hotbar [2-7] before Frontier or Boss fights for a 60s +10 ATK buff.",
+            "Buy from Safe Zone Merchant [G] (Lv.5+, 140G) or drop from Chests. Use before Frontier or Boss fights for 60s +10 ATK.",
             ItemType.Consumable, ItemTier.Rare, new Color(0.18f, 0.85f, 0.95f),
             stackable: true, maxStack: 10, atkBuffBonus: 10, atkBuffDuration: 60f);
 
         RegisterOrUpdate("steel_claymore", "Knight's Steel Claymore",
             "Fine tempered knight's claymore. +8 Attack Damage, +2 Max Stamina.",
-            "Drops from Camps & Boss. Equip in [WEAPON] slot or enhance (+1 ATK/level) up to +10 at the Blacksmith.",
+            "Drops from Camps & Boss or buy from Safe Zone Merchant [G] (Lv.8+). Enhance (+1 ATK/lvl) at Safe Zone Blacksmith NPC [G].",
             ItemType.Weapon, ItemTier.Rare, new Color(0.22f, 0.68f, 1.00f),
             stackable: false, maxStack: 1, damageBonus: 8, maxStaBonus: 2, critBonus: 0f);
 

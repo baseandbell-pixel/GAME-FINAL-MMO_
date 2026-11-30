@@ -327,6 +327,7 @@ public class MMOStaminaPotionVFX : MonoBehaviour
     // ================================================================================================
     // กฎเหล็กข้อที่ 2: หน้าต่าง OnGUI() แสดงสถานะการฟื้นสเตมิน่า (กำลังฟื้นฟู Stamina! / พร้อมใช้งาน)
     // ================================================================================================
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD || !Application.isPlaying) return;
@@ -351,6 +352,7 @@ public class MMOStaminaPotionVFX : MonoBehaviour
 
         GUI.Label(new Rect(24f, Screen.height - 190f, 440f, 74f), hudText, style);
     }
+#endif
 
     // ================================================================================================
     // RUNTIME SELF-HEALING VFX BUILDER (สร้างโหนดทั้ง 4 เลเยอร์อัตโนมัติหากยังไม่มีบนตัวละคร)

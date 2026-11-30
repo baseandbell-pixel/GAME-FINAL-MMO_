@@ -332,6 +332,11 @@ public sealed class CombatHud : MonoBehaviour
     }
 
     // ตรวจสอบว่าควรแสดงเป้าเล็งกลางจอหรือไม่ (ซ่อนอัตโนมัติเมื่อเปิดแผนที่โลกหรือหน้าต่าง UI)
+    public static bool SuppressLegacyComboDisplay;
+    private static GUIStyle _popupNormalStyle;
+    private static GUIStyle _popupCritStyle;
+    private static GUIStyle _comboStyle;
+
     public static bool IsCrosshairVisible =>
         (MapManager.Instance == null || !MapManager.Instance.IsWorldMapOpen) && !GameplayInput.IsBlocked;
 
@@ -367,8 +372,25 @@ public sealed class CombatHud : MonoBehaviour
 
     private void DrawPopups()
     {
-        var cam = Camera.main;
+        if (_popups.Count == 0) return;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam == null) return;
+        if (_popupNormalStyle == null)
+        {
+            _popupNormalStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 21,
+                fontStyle = FontStyle.Bold
+            };
+            _popupCritStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 26,
+                fontStyle = FontStyle.Bold
+            };
+        }
+
         var old = GUI.color;
         for (int i = 0; i < _popups.Count; i++)
         {
@@ -380,24 +402,26 @@ public sealed class CombatHud : MonoBehaviour
             if (screen.z <= 0f || screen.z > maxVis) continue;
 
             GUI.color = new Color(popup.color.r, popup.color.g, popup.color.b, 1f - t);
-            GUIStyle style = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = popup.isCrit ? 26 : 21,
-                fontStyle = FontStyle.Bold
-            };
-            GUI.Label(new Rect(screen.x - 105f, Screen.height - screen.y - 20f, 210f, 36f), popup.label, style);
+            GUI.Label(new Rect(screen.x - 105f, Screen.height - screen.y - 20f, 210f, 36f), popup.label, popup.isCrit ? _popupCritStyle : _popupNormalStyle);
         }
         GUI.color = old;
     }
 
     private void DrawCombo()
     {
-        if (_combo <= 1) return;
+        if (SuppressLegacyComboDisplay || _combo <= 1) return;
+        if (_comboStyle == null)
+        {
+            _comboStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 23,
+                fontStyle = FontStyle.Bold
+            };
+        }
         float age = Time.unscaledTime - _lastComboTime;
         GUI.color = new Color(1f, 0.85f, .2f, Mathf.Clamp01(1f - age / ComboTimeout));
-        GUIStyle style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 23, fontStyle = FontStyle.Bold };
-        GUI.Label(new Rect(Screen.width * .5f - 110f, Screen.height * .5f + 45f, 220f, 35f), $"COMBO x{_combo}", style);
+        GUI.Label(new Rect(Screen.width * .5f - 110f, Screen.height * .5f + 45f, 220f, 35f), $"COMBO x{_combo}", _comboStyle);
         GUI.color = Color.white;
     }
 }

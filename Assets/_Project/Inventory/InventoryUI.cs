@@ -96,8 +96,9 @@ public class InventoryUI : MonoBehaviour
     private Text _detailTitleText;
     private Text _detailBodyText;
     private Image _detailRarityBar;
-    private Button _useBtn, _equipBtn, _dropBtn;
+    private Button _useBtn, _equipBtn, _lockBtn, _dropBtn;
     private Text _equipBtnText;
+    private Text _lockBtnText;
 
     // ตารางช่องกระเป๋าแบบเลื่อนได้ 48 ช่อง พร้อมปุ่มสลับหน้าด่วน (Page 1 / Page 2) และแมปตำแหน่งจริงใน InventoryManager
     private Text _bagTitleText;
@@ -239,7 +240,7 @@ public class InventoryUI : MonoBehaviour
         FillWithPadding(_panelInnerRect, 3f);
 
         // ============================================================
-        // แถบแท็บด้านบน (World Map | Character | Blacksmith | Item Guide)
+        // แถบแท็บด้านบน (World Map | Character & Bag | Item Guide — ย้าย Blacksmith ไปที่ NPC ใน Safe Zone แล้ว)
         // ============================================================
         var navBg = MakeImage(inner.transform, "TopNavigationTabs", UITheme.ObsidianHeader);
         Place(navBg.rectTransform, 0f, 0f, PanelWidth - 6f, 54f);
@@ -247,14 +248,14 @@ public class InventoryUI : MonoBehaviour
         MakeTabButton(navBg.transform, "TabWorldMap", "[ World Map (M) ]", 14f, 166f, false, SwitchToWorldMapTab, out _, out _);
         MakeTabButton(navBg.transform, "TabCharacter", "[ Character & Bag ]", 188f, 188f, true,
             () => SetActiveTab(HubTab.Character), out _tabCharacterBg, out _tabCharacterText);
-        MakeTabButton(navBg.transform, "TabBlacksmith", "[ Blacksmith (+Gear) ]", 384f, 196f, false,
-            () => SetActiveTab(HubTab.Blacksmith), out _tabBlacksmithBg, out _tabBlacksmithText);
-        MakeTabButton(navBg.transform, "TabCompendium", "[ Item Guide ]", 588f, 164f, false,
+        MakeTabButton(navBg.transform, "TabCompendium", "[ Item Guide ]", 384f, 164f, false,
             () => SetActiveTab(HubTab.Compendium), out _tabCompendiumBg, out _tabCompendiumText);
+        MakeLabel(navBg.transform, "NpcHintLabel", "Shop & Enhance: Visit NPCs in Safe Zone [G]", 12, FontStyle.Italic,
+            TextAnchor.MiddleLeft, UITheme.JadeAccent, 560f, 10f, 270f, 34f);
         MakeTabButton(navBg.transform, "CloseBtn", "Close [I / Esc]", 1122f, 138f, false, () => SetOpen(false), out _, out _);
 
         _headerStatsText = MakeLabel(navBg.transform, "HeaderStats", "", 14, FontStyle.Bold, TextAnchor.MiddleRight,
-            UITheme.BrushedGoldBright, 760f, 10f, 350f, 34f);
+            UITheme.BrushedGoldBright, 832f, 10f, 280f, 34f);
         UITheme.AddShadow(_headerStatsText.gameObject, 1f);
 
         // ============================================================
@@ -297,10 +298,8 @@ public class InventoryUI : MonoBehaviour
         BuildStatRow(allocBox.transform, 2, PlayerStatType.END, "END", "+2 STA / +4% Reg", 156f);
         BuildStatRow(allocBox.transform, 3, PlayerStatType.AGI, "AGI", "+0.08 SPD", 210f);
 
-        // ============================================================
-        // คอลัมน์ซ้าย B: BLACKSMITH GEAR ENHANCEMENT (+1 TO +10)
-        // ============================================================
-        BuildBlacksmithColumn(inner.transform);
+        // ระบบตีบวกถูกย้ายออกจากกระเป๋าไปอยู่ที่ NPC Master Blacksmith ใน Safe Zone แล้ว (ไม่ต้องสร้างคอลัมน์ Blacksmith ในกระเป๋า)
+        _blacksmithColumn = null;
 
         // ============================================================
         // คอลัมน์ขวา: BAG GRID แบบเลื่อนได้ 48 ช่อง (ซ่อนไอเทมที่สวมใส่อยู่ + Drag ไป Hotbar 2-7 ได้)
@@ -477,9 +476,17 @@ public class InventoryUI : MonoBehaviour
         _detailBodyText = MakeLabel(detailFrame.transform, "DetailBody", "", 13, FontStyle.Normal, TextAnchor.UpperLeft,
             UITheme.TextSecondary, 16f, 38f, 594f, 86f);
 
-        _useBtn = MakeActionButton(rightCol.transform, "UseBtn", "Use", 20f, 610f, 198f, 42f, OnUseOrAutoClick, out _);
-        _equipBtn = MakeActionButton(rightCol.transform, "EquipBtn", "Equip", 233f, 610f, 198f, 42f, OnEquipOrTargetClick, out _equipBtnText);
-        _dropBtn = MakeActionButton(rightCol.transform, "DropBtn", "Drop", 446f, 610f, 198f, 42f, () =>
+        _useBtn = MakeActionButton(rightCol.transform, "UseBtn", "Use", 20f, 610f, 148f, 42f, OnUseOrAutoClick, out _);
+        _equipBtn = MakeActionButton(rightCol.transform, "EquipBtn", "Equip", 178f, 610f, 148f, 42f, OnEquipOrTargetClick, out _equipBtnText);
+        _lockBtn = MakeActionButton(rightCol.transform, "LockBtn", "Lock", 336f, 610f, 148f, 42f, () =>
+        {
+            if (_selected >= 0 && _inv.ToggleSlotLock(_selected))
+            {
+                GameAudioManager.Play(GameSfxCue.ItemLock);
+                Refresh();
+            }
+        }, out _lockBtnText);
+        _dropBtn = MakeActionButton(rightCol.transform, "DropBtn", "Drop", 494f, 610f, 150f, 42f, () =>
         {
             if (_selected >= 0) _inv.DropItem(_selected);
         }, out _);
@@ -878,6 +885,7 @@ public class InventoryUI : MonoBehaviour
         }
         else if (_open && kb.escapeKey.wasPressedThisFrame)
         {
+            GameplayInput.MarkEscapeConsumed();
             SetOpen(false);
         }
 
@@ -894,11 +902,13 @@ public class InventoryUI : MonoBehaviour
 
     public void OpenToEnhancementTab()
     {
+        // ระบบตีบวกย้ายไปที่ NPC Blacksmith ใน Safe Zone แล้ว — หากมีโค้ดเก่าเรียกเมธอดนี้จะเปิดหน้า Character แทน
+        Debug.Log("[InventoryUI] Enhancement moved to Master Blacksmith NPC in Safe Zone ([G]).");
         if (!_open && MapManager.Instance != null && MapManager.Instance.IsWorldMapOpen)
             MapManager.Instance.SetWorldMapOpen(false);
 
         if (!_open) SetOpen(true);
-        SetActiveTab(HubTab.Blacksmith);
+        SetActiveTab(HubTab.Character);
     }
 
     public void OpenToCompendiumTab()
@@ -912,7 +922,8 @@ public class InventoryUI : MonoBehaviour
 
     public void SetActiveTab(HubTab tab)
     {
-        _activeTab = tab;
+        // ไม่อนุญาตให้เปิดแท็บ Blacksmith ในกระเป๋าอีกต่อไป (ต้องไปหา NPC Blacksmith ใน Safe Zone)
+        _activeTab = tab == HubTab.Blacksmith ? HubTab.Character : tab;
         ApplyActiveTabVisuals();
         Refresh();
     }
@@ -968,11 +979,13 @@ public class InventoryUI : MonoBehaviour
         if (open)
         {
             GameplayInput.PushBlocker("InventoryUI");
+            GameAudioManager.Play(GameSfxCue.UiOpen);
             Refresh();
         }
         else
         {
             GameplayInput.PopBlocker("InventoryUI");
+            GameAudioManager.Play(GameSfxCue.UiClose);
         }
         Debug.Log("[InventoryUI] " + (open ? "Opened." : "Closed."));
     }
@@ -1358,15 +1371,12 @@ public class InventoryUI : MonoBehaviour
             }
         }
 
+        if (_activeTab == HubTab.Blacksmith)
+            _activeTab = HubTab.Character;
+
         if (_activeTab == HubTab.Character)
         {
             RefreshCharacterColumn(combat, capsule, gold);
-            RefreshInventoryGrid();
-            RefreshSelectedInspector();
-        }
-        else if (_activeTab == HubTab.Blacksmith)
-        {
-            RefreshBlacksmithColumn(gold);
             RefreshInventoryGrid();
             RefreshSelectedInspector();
         }
@@ -1712,6 +1722,11 @@ public class InventoryUI : MonoBehaviour
                 _slotQtyLabels[cell].text = "[FODDER]";
                 _slotQtyLabels[cell].color = new Color(1f, 0.62f, 0.22f);
             }
+            else if (s.isLocked)
+            {
+                _slotQtyLabels[cell].text = s.enhancementLevel > 0 ? $"[LOCK] +{s.enhancementLevel}" : "[LOCK]";
+                _slotQtyLabels[cell].color = UITheme.BrushedGoldBright;
+            }
             else if (s.enhancementLevel > 0)
             {
                 _slotQtyLabels[cell].text = $"+{s.enhancementLevel}";
@@ -1745,6 +1760,8 @@ public class InventoryUI : MonoBehaviour
                 : "Tip: Drag items to Hotbar [2-7] below or drag gear onto Equipment slots on the left. Press [1] outside Safe Zone to Draw/Sheathe weapon.";
             _useBtn.interactable = bsMode && _enhanceTargetSlot >= 0;
             _equipBtn.interactable = _dropBtn.interactable = false;
+            if (_lockBtn != null) _lockBtn.interactable = false;
+            if (_lockBtnText != null) _lockBtnText.text = "Lock";
             _equipBtnText.text = bsMode ? "Set Target" : "Equip";
             return;
         }
@@ -1755,7 +1772,8 @@ public class InventoryUI : MonoBehaviour
         _detailRarityBar.color = selTierColor;
         _detailTitleText.color = selTierColor;
         string enhSuffix = enh > 0 ? $" +{enh}" : "";
-        _detailTitleText.text = $"{item.displayName}{enhSuffix}   [{ItemData.GetTierDisplayName(item.tier)} {FormatItemCategory(item)}]";
+        string lockSuffix = sel.isLocked ? " [LOCKED]" : "";
+        _detailTitleText.text = $"{item.displayName}{enhSuffix}{lockSuffix}   [{ItemData.GetTierDisplayName(item.tier)} {FormatItemCategory(item)}]";
         _detailBodyText.text = $"Bag Slot #{_selected + 1}  |  Qty: {sel.quantity}/{item.MaxStackSize}   " +
                                BuildItemStatSummary(item, enh, includeDesc: true);
 
@@ -1764,6 +1782,7 @@ public class InventoryUI : MonoBehaviour
             _useBtn.interactable = _enhanceTargetSlot >= 0;
             _equipBtn.interactable = item.IsEquippable;
             _equipBtnText.text = "Set Target";
+            if (_lockBtn != null) _lockBtn.interactable = false;
             _dropBtn.interactable = false;
         }
         else
@@ -1771,7 +1790,9 @@ public class InventoryUI : MonoBehaviour
             _useBtn.interactable = item.IsUsable;
             _equipBtn.interactable = item.IsEquippable;
             _equipBtnText.text = _inv.IsSlotEquipped(_selected) ? "Unequip" : "Equip";
-            _dropBtn.interactable = item.droppable && !_inv.IsSlotEquipped(_selected);
+            if (_lockBtn != null) _lockBtn.interactable = true;
+            if (_lockBtnText != null) _lockBtnText.text = sel.isLocked ? "Unlock" : "Lock";
+            _dropBtn.interactable = item.droppable && !_inv.IsSlotEquipped(_selected) && !sel.isLocked;
         }
     }
 

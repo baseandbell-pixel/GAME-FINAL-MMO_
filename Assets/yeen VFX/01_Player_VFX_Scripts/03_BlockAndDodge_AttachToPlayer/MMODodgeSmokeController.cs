@@ -203,6 +203,16 @@ public class MMODodgeSmokeController : MonoBehaviour
         float dt = Time.deltaTime;
         if (dt <= 0.00001f) return;
 
+        bool isRemote = cachedPlayerCombat != null && cachedPlayerCombat.IsSpawned && !cachedPlayerCombat.IsLocallyControlled;
+        if (isRemote && !MultiplayerPerformanceManager.IsWithinDistanceAndView(
+            transform.position,
+            MultiplayerPerformanceManager.RemoteVfxDistanceSqr,
+            behindCameraGraceDistSqr: 25f))
+        {
+            if (cooldownTimer > 0f) cooldownTimer -= dt;
+            return;
+        }
+
         UpdateMoveDirectionAndAlignWindLayers(dt);
 
         if (cooldownTimer > 0f)
@@ -1174,6 +1184,7 @@ public class MMODodgeSmokeController : MonoBehaviour
         return mat;
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD || !Application.isPlaying) return;
@@ -1207,6 +1218,7 @@ public class MMODodgeSmokeController : MonoBehaviour
 
         GUI.Label(new Rect(24f, boxY + 6f, 425f, boxHeight - 12f), hudText, labelStyle);
     }
+#endif
 
     private static void DestroyChildIfExists(Transform parent, string childName)
     {

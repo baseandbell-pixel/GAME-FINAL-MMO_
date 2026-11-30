@@ -103,7 +103,7 @@ MonoBehaviour:
   SortKey: 2652170514
   SendPriority: 1
   EnableInterpolation: 1
-  Flags: 131330
+  Flags: 1179906
   NestedObjects: []
   NetworkedBehaviours:
   - {fileID: 5671322680256836529}
@@ -294,6 +294,10 @@ MonoBehaviour:
   bossSlamRadius: 4.6
   bossSlamDamageMultiplier: 1.55
   bossEnrageHpFraction: 0.5
+  bossCleaveCooldown: 10.5
+  bossCleaveTelegraphSeconds: 0.85
+  bossCleaveRadius: 5.2
+  bossCleaveDamageMultiplier: 1.3
   verboseLogs: 0
   _IsGuarding:
     RawValue: 0
@@ -436,7 +440,7 @@ Animator:
   m_Enabled: 1
   m_Avatar: {fileID: 0}
   m_Controller: {fileID: 22100000, guid: baacde0b628e6414cb2194b823603318, type: 2}
-  m_CullingMode: 0
+  m_CullingMode: 1
   m_UpdateMode: 0
   m_ApplyRootMotion: 0
   m_LinearVelocityBlending: 0

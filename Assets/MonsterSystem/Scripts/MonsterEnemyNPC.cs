@@ -577,6 +577,12 @@ public class MonsterEnemyNPC : EnemyNPC
             return;
         }
 
+        // 3.5 Hibernation (Sleep) เมื่อไม่มีผู้เล่นใดอยู่ในรัศมี 65m ช่วยลด CPU/Raycast ของเครื่อง Host ตอน 5-10 คน
+        if (CheckShouldHibernate())
+        {
+            return;
+        }
+
         // 4. Normal States
         switch (State)
         {
@@ -605,6 +611,10 @@ public class MonsterEnemyNPC : EnemyNPC
         // Keep base EnemyNPC's orange floor ring hidden every frame unless explicitly enabled
         if (!showPersonalZoneGroundRing)
             SyncPersonalZoneRingVisibility();
+
+        // Client-side LOD: ข้ามการขยับเอฟเฟกต์โล่/มึนงงสำหรับมอนสเตอร์ที่อยู่ไกลเกิน 45m
+        if (!IsBoss && MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position) > 45f * 45f)
+            return;
 
         // Animate Guard VFX pulse (properly scaled by _vfxHeightScale so Slime shield stays small and BossOgre shield stays huge!)
         if (_guardVfxRoot != null && _guardVfxRoot.activeSelf)

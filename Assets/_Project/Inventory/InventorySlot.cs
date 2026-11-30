@@ -13,16 +13,19 @@ public class InventorySlot
     public int enhancementLevel;
     // แต้มสะสม Pity (Failstack) เมื่อตีบวกพลาดบนไอเทมชิ้นนี้ (รีเซ็ตเป็น 0 เมื่อตีติด)
     public int enhanceFailStacks;
+    // ล็อกไอเทมกันเผลอขาย ทิ้งลงพื้น หรือเอาไปย่อยเป็นวัตถุดิบตีบวก
+    public bool isLocked;
 
     public bool IsEmpty => item == null || quantity <= 0;
     public int FreeSpace => IsEmpty || enhancementLevel > 0 ? 0 : item.MaxStackSize - quantity;
 
-    public void Set(ItemData newItem, int newQty, int enhanceLevel = 0, string existingInstanceId = null, int failStacks = 0)
+    public void Set(ItemData newItem, int newQty, int enhanceLevel = 0, string existingInstanceId = null, int failStacks = 0, bool locked = false)
     {
         item = newItem;
         quantity = newQty;
         enhancementLevel = enhanceLevel < 0 ? 0 : enhanceLevel;
         enhanceFailStacks = failStacks < 0 ? 0 : failStacks;
+        isLocked = locked;
         instanceId = string.IsNullOrEmpty(existingInstanceId) ? Guid.NewGuid().ToString("N") : existingInstanceId;
     }
 
@@ -44,6 +47,7 @@ public class InventorySlot
         quantity = other.quantity;
         enhancementLevel = other.enhancementLevel;
         enhanceFailStacks = other.enhanceFailStacks;
+        isLocked = other.isLocked;
     }
 
     public void Clear()
@@ -53,5 +57,6 @@ public class InventorySlot
         quantity = 0;
         enhancementLevel = 0;
         enhanceFailStacks = 0;
+        isLocked = false;
     }
 }

@@ -782,6 +782,7 @@ public class MMOTreasureChestController : MonoBehaviour
     // ================================================================================================
     // กฎเหล็กข้อที่ 2: หน้าต่าง OnGUI() แสดงสถานะกล่องสมบัติมุมซ้ายบนของหน้าจอขณะทดสอบ
     // ================================================================================================
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD || !Application.isPlaying)
@@ -827,6 +828,7 @@ public class MMOTreasureChestController : MonoBehaviour
 
         GUI.Label(new Rect(24f, 20f, 425f, 106f), hudText, labelStyle);
     }
+#endif
 
     // ================================================================================================
     // RUNTIME PROCEDURAL VFX BUILDER (สำหรับกล่องที่ Spawn ตอน Runtime เช่น LootChest)

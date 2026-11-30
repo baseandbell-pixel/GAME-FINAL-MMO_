@@ -193,7 +193,7 @@ public class TargetLockSystem : MonoBehaviour
 
     private Vector3 ReferenceForward()
     {
-        var cam = Camera.main;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         Vector3 f = cam != null ? cam.transform.forward : transform.forward;
         f.y = 0f;
         return f.sqrMagnitude < 0.0001f ? transform.forward : f.normalized;
@@ -210,7 +210,7 @@ public class TargetLockSystem : MonoBehaviour
     private void OnGUI()
     {
         if (!IsLocked || GameplayInput.IsBlocked || Event.current.type != EventType.Repaint) return;
-        var cam = Camera.main;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         var comp = CurrentTarget as Component;
         if (cam == null || comp == null) return;
 

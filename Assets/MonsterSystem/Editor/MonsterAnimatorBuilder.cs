@@ -1499,7 +1499,7 @@ public static class MonsterAnimatorBuilder
             anim.runtimeAnimatorController = overrideController;
             anim.avatar = null;
             anim.applyRootMotion = false;
-            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
 
             // Attach & wire MonsterAnimatorBridge
             MonsterAnimatorBridge bridge = root.GetComponent<MonsterAnimatorBridge>();

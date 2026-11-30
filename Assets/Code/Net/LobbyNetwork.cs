@@ -14,6 +14,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public const int MaxPlayers = 4;
 
     public static LobbyNetwork Instance { get; private set; }
+    // Fired when Photon disconnects or shuts down unexpectedly while in a gameplay scene
+    public static event Action<string> UnexpectedGameDisconnect;
 
     public LobbyPlayer lobbyPlayerPrefab;
 
@@ -148,7 +150,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         return true;
     }
 
-    /// <summary>ÊÃéÒ§ËéÍ§ãËÁè ÃÍ§ÃÑº·Ñé§ Public áÅÐ Private (¾ÃéÍÁÃËÑÊ¼èÒ¹)</summary>
+    /// <summary>ï¿½ï¿½ï¿½Ò§ï¿½ï¿½Í§ï¿½ï¿½ï¿½ï¿½ ï¿½Í§ï¿½Ñºï¿½ï¿½ï¿½ Public ï¿½ï¿½ï¿½ Private (ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ê¼ï¿½Ò¹)</summary>
     public async Task<bool> CreateRoomAsync(string customRoomName = null, bool isPrivate = false, string password = null)
     {
         if (_isLeaving) return false;
@@ -205,7 +207,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         return true;
     }
 
-    /// <summary>à¢éÒÃèÇÁËéÍ§·ÕèÁÕÍÂÙèáÅéÇ¨Ò¡ÃÒÂ¡ÒÃ</summary>
+    /// <summary>ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Í§ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ç¨Ò¡ï¿½ï¿½Â¡ï¿½ï¿½</summary>
     public async Task<bool> JoinRoomAsync(string sessionName)
     {
         if (_isLeaving || string.IsNullOrEmpty(sessionName)) return false;
@@ -335,25 +337,68 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         EnsureRoomStaysOpenInLobby();
     }
 
+    public async Task LeaveGameAndReturnToLobbyAsync(string lobbySceneName = "Lobby")
+    {
+        if (_isLeaving) return;
+        _isLeaving = true;
+        try
+        {
+            PlayerSaveManager.Instance?.SaveNow("ReturnToLobby");
+            await DestroyRunnerSafelyAsync(Runner);
+            ResetLocalLobbyCache();
+            SetState(State.Idle, "Returning to Lobby...");
+            GameplayInput.ClearAllBlockers("ReturnToLobby");
+            SceneManager.LoadScene(lobbySceneName, LoadSceneMode.Single);
+        }
+        finally
+        {
+            _isLeaving = false;
+        }
+    }
+
+    private static bool IsInGameplayScene()
+    {
+        string sceneName = SceneManager.GetActiveScene().name;
+        return !string.IsNullOrEmpty(sceneName) &&
+               !sceneName.StartsWith("Lobby", StringComparison.OrdinalIgnoreCase);
+    }
+
     public void OnShutdown(NetworkRunner runner, ShutdownReason shutdownReason)
     {
         if (_isLeaving) return;
         if (Runner != null && Runner != runner) return;
 
-        _ = HandleExternalShutdownAsync(runner, shutdownReason);
+        bool wasInGameplay = CurrentState == State.InGame || IsInGameplayScene();
+        _ = HandleExternalShutdownAsync(runner, shutdownReason, wasInGameplay);
     }
 
-    async Task HandleExternalShutdownAsync(NetworkRunner runner, ShutdownReason shutdownReason)
+    async Task HandleExternalShutdownAsync(NetworkRunner runner, ShutdownReason shutdownReason, bool wasInGameplay)
     {
+        if (wasInGameplay)
+        {
+            PlayerSaveManager.Instance?.SaveNow("NetworkShutdown");
+        }
         await DestroyRunnerSafelyAsync(runner);
         ResetLocalLobbyCache();
         SetState(State.Idle, $"Disconnected ({shutdownReason}).");
+
+        if (wasInGameplay)
+        {
+            UnexpectedGameDisconnect?.Invoke($"Disconnected from room ({shutdownReason}).");
+            return;
+        }
+
         await ConnectToPhotonAsync();
     }
 
     public void OnDisconnectedFromServer(NetworkRunner runner, NetDisconnectReason reason)
     {
         SetState(State.Failed, $"Disconnected: {reason}");
+        if (!_isLeaving && (CurrentState == State.InGame || IsInGameplayScene()))
+        {
+            PlayerSaveManager.Instance?.SaveNow("DisconnectedFromServer");
+            UnexpectedGameDisconnect?.Invoke($"Lost connection to server ({reason}).");
+        }
     }
 
     public void OnConnectFailed(NetworkRunner runner, NetAddress remoteAddress, NetConnectFailedReason reason)

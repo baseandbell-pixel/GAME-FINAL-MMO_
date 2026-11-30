@@ -880,6 +880,15 @@ public class MMOUniversalGuardSystem : MonoBehaviour
         vol2.x = new ParticleSystem.MinMaxCurve(0f, 0f);
         vol2.y = new ParticleSystem.MinMaxCurve(0.6f, 1.8f);
         vol2.z = new ParticleSystem.MinMaxCurve(1.4f, 3.2f);
+        // Unity 6 Safe: ทุกแกนใน VelocityOverLifetime ต้องเป็นโหมด TwoConstants เหมือนกันทั้งหมด
+        vol2.orbitalX = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol2.orbitalY = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol2.orbitalZ = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol2.orbitalOffsetX = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol2.orbitalOffsetY = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol2.orbitalOffsetZ = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol2.radial = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol2.speedModifier = new ParticleSystem.MinMaxCurve(1f, 1f);
 
         var rol2 = l2.rotationOverLifetime;
         rol2.enabled = true;

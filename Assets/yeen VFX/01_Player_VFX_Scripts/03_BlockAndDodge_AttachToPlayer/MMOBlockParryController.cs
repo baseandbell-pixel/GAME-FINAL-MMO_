@@ -206,6 +206,20 @@ public class MMOBlockParryController : MonoBehaviour
         bool guardInputHeld = false;
         if (syncWithPlayerCombat && cachedPlayerCombat != null && cachedPlayerCombat.IsSpawned)
         {
+            bool isRemote = !cachedPlayerCombat.IsLocallyControlled;
+            if (isRemote && !MultiplayerPerformanceManager.IsWithinDistanceAndView(
+                transform.position,
+                MultiplayerPerformanceManager.RemoteVfxDistanceSqr,
+                behindCameraGraceDistSqr: 25f))
+            {
+                if (wasGuardHeldLastFrame || isGuarding)
+                {
+                    SetGuardStanceActive(false);
+                    wasGuardHeldLastFrame = false;
+                    isGuarding = false;
+                }
+                return;
+            }
             guardInputHeld = cachedPlayerCombat.IsBlocking && !cachedPlayerCombat.IsDead;
         }
         else if (IsLocallyOwnedForFallbackInput())
@@ -729,6 +743,7 @@ public class MMOBlockParryController : MonoBehaviour
         return mat;
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD || !Application.isPlaying)
@@ -761,6 +776,7 @@ public class MMOBlockParryController : MonoBehaviour
 
         GUI.Label(new Rect(24f, 20f, 390f, 80f), hudText, labelStyle);
     }
+#endif
 
     private static Transform FindDeepChild(Transform parent, string targetName)
     {

@@ -199,6 +199,15 @@ public static class VFXGuardBreakGenerator
         vol.x = new ParticleSystem.MinMaxCurve(0f, 0f);
         vol.y = new ParticleSystem.MinMaxCurve(0.6f, 1.8f);
         vol.z = new ParticleSystem.MinMaxCurve(1.4f, 3.2f);
+        // Unity 6 Safe: ทุกแกนใน VelocityOverLifetime ต้องเป็นโหมด TwoConstants เหมือนกันทั้งหมด
+        vol.orbitalX = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol.orbitalY = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol.orbitalZ = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol.orbitalOffsetX = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol.orbitalOffsetY = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol.orbitalOffsetZ = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol.radial = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vol.speedModifier = new ParticleSystem.MinMaxCurve(1f, 1f);
 
         // Rotation over Lifetime ทุกแกน -360 ถึง +360 องศา (โหมด TwoConstants ตรงกันทั้ง 3 แกนสำหรับ Unity 6)
         var rol = ps.rotationOverLifetime;

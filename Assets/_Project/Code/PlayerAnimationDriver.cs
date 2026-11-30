@@ -140,6 +140,17 @@ public class PlayerAnimationDriver : MonoBehaviour
     private bool _hasIdleVariationParam;
     private bool _parametersChecked;
 
+    // Multiplayer LOD: cache character renderers to toggle shadows/micro-details for distant remote players & disable tiny facial shadow casters
+    private Renderer[] _shadowLodRenderers;
+    private Renderer[] _remoteCloseDetailRenderers;
+    private SkinnedMeshRenderer[] _allSkinnedMeshes;
+    private bool _shadowLodInitialized;
+    private bool _remoteShadowsEnabled = true;
+    private bool _remoteDetailsEnabled = true;
+    private bool _remoteSkinQualityApplied;
+    private float _nextRemoteLodCheckTime;
+    private bool _remoteCullingModeApplied;
+
     private void Awake()
     {
         _capsule = GetComponent<PlayerCapsule>();
@@ -301,10 +312,11 @@ public class PlayerAnimationDriver : MonoBehaviour
         if (animator == null || animator.runtimeAnimatorController == null) return;
         if (!_parametersChecked) CacheParameterAvailability();
 
-        bool isDead = _combat != null && _combat.IsDead;
-        bool isBlocking = _combat != null && _combat.IsBlocking && !isDead;
-        bool inSafeZone = _combat != null && _combat.IsInSafeZone;
-        bool armedStance = (_combat != null && _combat.IsSpawned)
+        bool combatSpawned = _combat != null && _combat.IsSpawned;
+        bool isDead = combatSpawned && _combat.IsDead;
+        bool isBlocking = combatSpawned && _combat.IsBlocking && !isDead;
+        bool inSafeZone = combatSpawned && _combat.IsInSafeZone;
+        bool armedStance = combatSpawned
             ? (_combat.IsWeaponDrawn && !inSafeZone && !isDead)
             : (alwaysArmedInSandbox && !inSafeZone && !isDead);
 
@@ -344,15 +356,47 @@ public class PlayerAnimationDriver : MonoBehaviour
 
         // หากเป็นตัวละครของผู้เล่นคนอื่น (Remote Proxy) และมี NetworkMecanimAnimator คอยซิงก์ให้อยู่แล้ว ไม่ต้องเขียนทับค่าพารามิเตอร์ซ้ำ
         bool isRemoteProxy = _combat != null && _combat.Object != null && _combat.Object.IsValid && !_combat.Object.HasStateAuthority;
+        if (!_shadowLodInitialized)
+        {
+            InitializeCharacterShadowLod(isRemoteProxy);
+        }
+        if (isRemoteProxy)
+        {
+            if (!_remoteCullingModeApplied && animator != null)
+            {
+                animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+                _remoteCullingModeApplied = true;
+            }
+            if (!_remoteSkinQualityApplied && _allSkinnedMeshes != null)
+            {
+                _remoteSkinQualityApplied = true;
+                for (int i = 0; i < _allSkinnedMeshes.Length; i++)
+                {
+                    var smr = _allSkinnedMeshes[i];
+                    if (smr == null) continue;
+                    smr.quality = SkinQuality.Bone2;
+                    string sn = smr.gameObject.name;
+                    if (sn.IndexOf("lower_mouth", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        sn.IndexOf("upper_mouth", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        sn.IndexOf("lacrimal", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        sn.IndexOf("Teeth", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        smr.enabled = false;
+                    }
+                }
+            }
+            UpdateRemoteShadowLod();
+        }
         if (isRemoteProxy && networkAnimator != null)
         {
             return;
         }
 
-        Vector2 netMove = _capsule != null ? _capsule.NetworkMove : Vector2.zero;
-        bool netSprint = _capsule != null && _capsule.NetworkSprinting;
-        bool netGrounded = _capsule == null || _capsule.IsGrounded;
-        bool netCrouch = _capsule != null && _capsule.IsCrouching;
+        bool capsuleSpawned = _capsule != null && _capsule.Object != null && _capsule.Object.IsValid;
+        Vector2 netMove = capsuleSpawned ? _capsule.NetworkMove : Vector2.zero;
+        bool netSprint = capsuleSpawned && _capsule.NetworkSprinting;
+        bool netGrounded = !capsuleSpawned || _capsule.IsGrounded;
+        bool netCrouch = capsuleSpawned && _capsule.IsCrouching;
 
         animator.SetBool(HashGrounded, netGrounded);
         animator.SetBool(HashSkipDraw, false);
@@ -405,6 +449,121 @@ public class PlayerAnimationDriver : MonoBehaviour
         if (!isRemoteProxy)
         {
             TickIdleVariations(moving, netGrounded, isBlocking, netCrouch, armedStance);
+        }
+    }
+
+    private void InitializeCharacterShadowLod(bool isRemoteProxy)
+    {
+        _shadowLodInitialized = true;
+        var allRenderers = GetComponentsInChildren<Renderer>(true);
+        var shadowList = new System.Collections.Generic.List<Renderer>(allRenderers.Length);
+        var detailList = new System.Collections.Generic.List<Renderer>(12);
+        var smrList = new System.Collections.Generic.List<SkinnedMeshRenderer>(18);
+
+        for (int i = 0; i < allRenderers.Length; i++)
+        {
+            Renderer r = allRenderers[i];
+            if (r == null) continue;
+            if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+
+            if (r is SkinnedMeshRenderer smr)
+                smrList.Add(smr);
+
+            string rn = r.gameObject.name;
+
+            // ชิ้นส่วนด้านในปากและท่อน้ำตา (lower_mouth / upper_mouth / lacrimal ~4,858 tris) ไม่จำเป็นต้องเรนเดอร์บน Remote Player
+            bool isInternalMouthPart =
+                rn.IndexOf("lower_mouth", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.IndexOf("upper_mouth", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.IndexOf("lacrimal", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.IndexOf("Teeth", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (isInternalMouthPart)
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (isRemoteProxy)
+                {
+                    r.enabled = false;
+                }
+                else
+                {
+                    detailList.Add(r);
+                }
+                continue;
+            }
+
+            // ชิ้นส่วนละเอียดขนาดเล็ก (ขนตา คิ้ว ตา ม่านตา ต่างหู กำไล สร้อยคอ) ปิดการสร้างเงาทุกตัว และซ่อนบน Remote Player เมื่ออยู่ไกลเกิน 14m
+            bool isMicroDetail =
+                rn.IndexOf("eyelash", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.IndexOf("eye_brows", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.IndexOf("eyebrow", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.IndexOf("eye_iris", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.Equals("eye", System.StringComparison.OrdinalIgnoreCase) ||
+                rn.IndexOf("earRing", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.IndexOf("Brasalet", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.IndexOf("collar", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rn.IndexOf("Name", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (isMicroDetail)
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (!rn.Equals("eye", System.StringComparison.OrdinalIgnoreCase) &&
+                    rn.IndexOf("Name", System.StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    detailList.Add(r);
+                }
+                continue;
+            }
+
+            if (r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off)
+            {
+                shadowList.Add(r);
+            }
+        }
+
+        _shadowLodRenderers = shadowList.ToArray();
+        _remoteCloseDetailRenderers = detailList.ToArray();
+        _allSkinnedMeshes = smrList.ToArray();
+        _nextRemoteLodCheckTime = Time.unscaledTime + Random.Range(0.05f, 0.35f);
+    }
+
+    private void UpdateRemoteShadowLod()
+    {
+        if (Time.unscaledTime < _nextRemoteLodCheckTime) return;
+        _nextRemoteLodCheckTime = Time.unscaledTime + 0.35f;
+
+        float distSqr = MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position);
+
+        // 1. ซ่อนชิ้นส่วนรายละเอียดเล็กๆ (ขนตา/คิ้ว/ต่างหู/สร้อย/กำไล) เมื่อเพื่อนอยู่ไกลเกิน 14m
+        if (_remoteCloseDetailRenderers != null && _remoteCloseDetailRenderers.Length > 0)
+        {
+            bool wantDetails = distSqr <= 14f * 14f;
+            if (wantDetails != _remoteDetailsEnabled)
+            {
+                _remoteDetailsEnabled = wantDetails;
+                for (int i = 0; i < _remoteCloseDetailRenderers.Length; i++)
+                {
+                    if (_remoteCloseDetailRenderers[i] != null)
+                        _remoteCloseDetailRenderers[i].enabled = wantDetails;
+                }
+            }
+        }
+
+        // 2. ปิดเงาของ Remote Player เมื่ออยู่ไกลเกินระยะ Shadow LOD
+        if (_shadowLodRenderers == null || _shadowLodRenderers.Length == 0) return;
+
+        bool wantShadows = distSqr <= MultiplayerPerformanceManager.RemoteShadowDistanceSqr;
+        if (wantShadows == _remoteShadowsEnabled) return;
+        _remoteShadowsEnabled = wantShadows;
+
+        var mode = wantShadows
+            ? UnityEngine.Rendering.ShadowCastingMode.On
+            : UnityEngine.Rendering.ShadowCastingMode.Off;
+
+        for (int i = 0; i < _shadowLodRenderers.Length; i++)
+        {
+            if (_shadowLodRenderers[i] != null)
+                _shadowLodRenderers[i].shadowCastingMode = mode;
         }
     }
 

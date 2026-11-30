@@ -45,6 +45,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
 
     // State ติดตามตัวละครทั้งหมด มอนสเตอร์ หีบสมบัติ ไอเทมจากหีบ และดาเมจคริติคอล
     private readonly HashSet<PlayerCombat> _configuredPlayers = new HashSet<PlayerCombat>();
+    private readonly HashSet<GameObject> _hiddenLegacyBlockDomes = new HashSet<GameObject>();
     private readonly Dictionary<PlayerCombat, Action> _guardBreakHandlers = new Dictionary<PlayerCombat, Action>();
     private readonly List<PlayerCombat> _playerCleanupBuffer = new List<PlayerCombat>(8);
 
@@ -103,6 +104,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             return;
         }
         _instance = this;
+        CombatHud.SuppressLegacyComboDisplay = true;
     }
 
     private void OnDestroy()
@@ -264,11 +266,12 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         for (int i = 0; i < allPlayers.Count; i++)
         {
             PlayerCombat p = allPlayers[i];
-            if (p == null || p.BlockVfxObject == null) continue;
-            if (!p.BlockVfxObject.activeSelf) continue;
+            if (p == null) continue;
+            GameObject dome = p.BlockVfxObject;
+            if (dome == null || !dome.activeSelf || _hiddenLegacyBlockDomes.Contains(dome)) continue;
 
-            // ปิดเฉพาะ Renderer ของโดมวงกลมเก่า คง activeSelf ไว้เผื่อระบบเพื่อนเช็ก IsBlockVfxActive
-            Renderer[] renderers = p.BlockVfxObject.GetComponentsInChildren<Renderer>(true);
+            // ปิดเฉพาะ Renderer ของโดมวงกลมเก่าเพียงครั้งเดียวต่อโดม (ไม่เรียก GetComponentsInChildren ทุกเฟรม)
+            Renderer[] renderers = dome.GetComponentsInChildren<Renderer>(true);
             for (int r = 0; r < renderers.Length; r++)
             {
                 if (renderers[r] != null && renderers[r].enabled)
@@ -276,6 +279,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
                     renderers[r].enabled = false;
                 }
             }
+            _hiddenLegacyBlockDomes.Add(dome);
         }
     }
 
@@ -539,17 +543,9 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
 
     private void SuppressLegacyCombatHudComboText()
     {
-        if (_boundLocalPlayer == null || CombatHudComboField == null) return;
-        if (_cachedLocalCombatHud == null)
-        {
-            _cachedLocalCombatHud = _boundLocalPlayer.GetComponent<CombatHud>();
-            if (_cachedLocalCombatHud == null) return;
-        }
-
-        if ((int)CombatHudComboField.GetValue(_cachedLocalCombatHud) > 0)
-        {
-            CombatHudComboField.SetValue(_cachedLocalCombatHud, 0);
-        }
+        // จัดการผ่าน CombatHud.SuppressLegacyComboDisplay แทนการเรียก Reflection ทุกเฟรม
+        if (!CombatHud.SuppressLegacyComboDisplay)
+            CombatHud.SuppressLegacyComboDisplay = true;
     }
 
     // ================================================================================================
@@ -757,6 +753,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     private void CleanupDestroyedTrackingEntries()
     {
         _configuredPlayers.RemoveWhere(p => p == null);
+        _hiddenLegacyBlockDomes.RemoveWhere(d => d == null);
 
         _playerCleanupBuffer.Clear();
         foreach (var kv in _guardBreakHandlers)

@@ -42,6 +42,8 @@ public sealed class ControlsGuideUI : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
+    private int _lastCornerHintState = -1;
+
     private void Update()
     {
         var kb = Keyboard.current;
@@ -54,6 +56,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
             }
             else if (IsModalOpen && kb.escapeKey.wasPressedThisFrame)
             {
+                GameplayInput.MarkEscapeConsumed();
                 SetModalOpen(false);
             }
         }
@@ -69,16 +72,21 @@ public sealed class ControlsGuideUI : MonoBehaviour
             if (showHint)
             {
                 bool inSafe = player.IsInSafeZone || SafeZone.IsPointInAnySafeZone(player.transform.position);
-                string weaponHint = inSafe
-                    ? "<color=#42F5C8>[Safe Zone]</color> Free Sprint"
-                    : (player.IsWeaponDrawn
-                        ? "<color=#FFD166>[1]</color> Sheathe  |  <color=#FFD166>[LMB/R]</color> Attack  |  <color=#FFD166>[F]</color> Block"
-                        : "<color=#FF9F43>[1] Draw GreatSword to Fight!</color>");
+                int hintState = inSafe ? 2 : (player.IsWeaponDrawn ? 1 : 0);
+                if (hintState != _lastCornerHintState)
+                {
+                    _lastCornerHintState = hintState;
+                    string weaponHint = inSafe
+                        ? "<color=#42F5C8>[Safe Zone]</color> Free Sprint  |  <color=#FFD166>[G]</color> Shop & Blacksmith NPC"
+                        : (player.IsWeaponDrawn
+                            ? "<color=#FFD166>[1]</color> Sheathe  |  <color=#FFD166>[LMB/R]</color> Attack  |  <color=#FFD166>[F]</color> Block"
+                            : "<color=#FF9F43>[1] Draw GreatSword to Fight!</color>");
 
-                cornerHintText.text =
-                    $"{weaponHint}\n" +
-                    "<color=#D0DCE8>[E]</color> Loot / Waystone   <color=#D0DCE8>[G]</color> NPC / Hold Revive\n" +
-                    "<color=#D0DCE8>[I]</color> Bag   <color=#D0DCE8>[M]</color> Map   <color=#D0DCE8>[P]</color> Party   <color=#FFD166>[H]</color> All Controls";
+                    cornerHintText.text =
+                        $"{weaponHint}\n" +
+                        "<color=#D0DCE8>[E]</color> Loot / Waystone   <color=#D0DCE8>[G]</color> NPC / Hold Revive\n" +
+                        "<color=#D0DCE8>[I]</color> Bag   <color=#D0DCE8>[M]</color> Map   <color=#D0DCE8>[P]</color> Party   <color=#FFD166>[H]</color> Help   <color=#D0DCE8>[Esc]</color> Menu   <color=#D0DCE8>[F8]</color> FPS";
+                }
             }
         }
     }

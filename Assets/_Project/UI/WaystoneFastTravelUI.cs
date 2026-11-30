@@ -51,7 +51,10 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
         if (!IsOpen) return;
         var kb = Keyboard.current;
         if (kb != null && kb.escapeKey.wasPressedThisFrame)
+        {
+            GameplayInput.MarkEscapeConsumed();
             Close();
+        }
     }
 
     public static void OpenFromWaystone(TeleportWaystone source)
@@ -77,6 +80,7 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
         _sourceWaystone = source;
         IsOpen = true;
         GameplayInput.PushBlocker("WaystoneFastTravelUI");
+        GameAudioManager.Play(GameSfxCue.UiOpen);
         if (panelRoot != null) panelRoot.SetActive(true);
         RebuildList();
     }
@@ -88,6 +92,7 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
         _sourceWaystone = null;
         if (panelRoot != null) panelRoot.SetActive(false);
         GameplayInput.PopBlocker("WaystoneFastTravelUI");
+        GameAudioManager.Play(GameSfxCue.UiClose);
     }
 
     private void RebuildList()

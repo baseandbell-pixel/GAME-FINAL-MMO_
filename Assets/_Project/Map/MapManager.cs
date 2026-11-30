@@ -16,7 +16,9 @@ public enum MarkerKind
     Waypoint,
     SafeZone,
     WaystoneLocked,
-    WaystoneUnlocked
+    WaystoneUnlocked,
+    NpcMerchant,
+    NpcBlacksmith
 }
 
 public struct MapMarker
@@ -35,9 +37,10 @@ public class MapManager : MonoBehaviour
     public static MapManager Instance { get; private set; }
 
     [Header("Camera")]
-    [SerializeField] private int textureSize = 1024;
+    [SerializeField] private int textureSize = 512;
     [SerializeField] private float cameraHeight = 165f;
-    [SerializeField] private float refreshInterval = 0.1f;
+    [SerializeField] private float refreshInterval = 0.25f;
+    [SerializeField] private float minMoveDistanceToRerender = 1.5f;
     [SerializeField] private Color backgroundColor = new Color(0.07f, 0.09f, 0.11f, 1f);
 
     [Header("Ranges (ขอบเขตแผนที่โลกขยาย 220x220 เมตร)")]
@@ -70,6 +73,9 @@ public class MapManager : MonoBehaviour
     private RenderTexture _texture;
     private float _nextRender;
     private Vector3 _focus;
+    private Vector3 _lastRenderedFocus = new Vector3(float.NaN, 0f, 0f);
+    private float _lastRenderedRadius = -1f;
+    private bool _lastRenderedWorldMode;
     private GameObject _worldWaypointBeacon;
 
     private void Awake()
@@ -99,6 +105,9 @@ public class MapManager : MonoBehaviour
         _cam.targetTexture = _texture;
         _cam.allowHDR = false;
         _cam.allowMSAA = false;
+        _cam.useOcclusionCulling = true;
+        // ตัด Layer UI (5), TransparentFX (1) และกอหญ้าเล็ก (28) ออกจากกล้อง Minimap เพื่อลดภาระเรนเดอร์ซ้ำ
+        _cam.cullingMask = ~((1 << 5) | (1 << 1) | (1 << 28));
         _cam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
 
         var urp = _cam.GetUniversalAdditionalCameraData();
@@ -142,6 +151,7 @@ public class MapManager : MonoBehaviour
             }
             else if (IsWorldMapOpen && kb.escapeKey.wasPressedThisFrame)
             {
+                GameplayInput.MarkEscapeConsumed();
                 SetWorldMapOpen(false);
             }
         }
@@ -343,9 +353,26 @@ public class MapManager : MonoBehaviour
         UpdateFocus();
 
         if (Time.unscaledTime < _nextRender) return;
-        _nextRender = Time.unscaledTime + refreshInterval;
 
-        _cam.orthographicSize = CurrentRadius;
+        // ข้ามการเรนเดอร์ซ้ำหากผู้เล่นยังไม่ขยับเกินระยะที่กำหนดและไม่ได้เปลี่ยนโหมด/ซูมแผนที่
+        float targetRadius = CurrentRadius;
+        bool modeOrZoomChanged = _lastRenderedWorldMode != IsWorldMapOpen || Mathf.Abs(_lastRenderedRadius - targetRadius) > 0.05f;
+        bool movedEnough = float.IsNaN(_lastRenderedFocus.x) ||
+            ((_focus.x - _lastRenderedFocus.x) * (_focus.x - _lastRenderedFocus.x) +
+             (_focus.z - _lastRenderedFocus.z) * (_focus.z - _lastRenderedFocus.z)) >= (minMoveDistanceToRerender * minMoveDistanceToRerender);
+
+        if (!modeOrZoomChanged && !movedEnough)
+        {
+            _nextRender = Time.unscaledTime + refreshInterval;
+            return;
+        }
+
+        _nextRender = Time.unscaledTime + (IsWorldMapOpen ? 0.35f : refreshInterval);
+        _lastRenderedFocus = _focus;
+        _lastRenderedRadius = targetRadius;
+        _lastRenderedWorldMode = IsWorldMapOpen;
+
+        _cam.orthographicSize = targetRadius;
         _cam.transform.position = new Vector3(_focus.x, cameraHeight, _focus.z);
         _cam.enabled = true;
     }
@@ -376,6 +403,20 @@ public class MapManager : MonoBehaviour
                 position = SafeZone.Instance.Center,
                 kind = MarkerKind.SafeZone,
                 label = "Comfort Zone (Safe)"
+            });
+        }
+
+        // แสดงหมุด NPC ร้านค้า (Merchant) และ NPC ช่างตีเหล็ก (Blacksmith) บน Minimap และ World Map
+        for (int i = 0; i < TownNpcInteractable.All.Count; i++)
+        {
+            var npc = TownNpcInteractable.All[i];
+            if (npc == null || !npc.isActiveAndEnabled) continue;
+            bool isMerchant = npc.Role == TownNpcRole.Merchant;
+            into.Add(new MapMarker
+            {
+                position = npc.transform.position,
+                kind = isMerchant ? MarkerKind.NpcMerchant : MarkerKind.NpcBlacksmith,
+                label = isMerchant ? "Shop (Merchant)" : "Blacksmith"
             });
         }
 

@@ -403,7 +403,7 @@ public class PlayerFollowCamera : MonoBehaviour
         var kb = Keyboard.current;
         var mouse = Mouse.current;
 
-        if (kb != null && kb.escapeKey.wasPressedThisFrame && !GameplayInput.IsBlocked) _manualUnlock = true;
+        // ให้ปุ่ม [Esc] ควบคุมผ่าน GameSystemMenuUI (ซึ่งบล็อกอินพุตและปล่อยเมาส์อัตโนมัติผ่าน GameplayInput.IsBlocked)
         if (_manualUnlock && !GameplayInput.IsBlocked && mouse != null &&
             (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
             _manualUnlock = false;

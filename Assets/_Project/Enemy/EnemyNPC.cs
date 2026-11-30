@@ -1349,6 +1349,44 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         return true;
     }
 
+    // Enemy Hibernation (Sleep) เมื่อไม่มีผู้เล่นใดอยู่ในรัศมี 65 เมตร เพื่อลดภาระ CPU/NavMesh/Raycast ของ Host ตอนมี 5-10 คน
+    private const float EnemyHibernationRadiusSqr = 65f * 65f;
+    private const float EnemyClientVisualCullRadiusSqr = 55f * 55f;
+    private float _nextHibernationCheckTime;
+    protected bool _isHibernating;
+
+    protected bool CheckShouldHibernate()
+    {
+        if (IsBoss) return false;
+        if (State != NpcState.Idle && State != NpcState.Patrol)
+        {
+            _isHibernating = false;
+            return false;
+        }
+
+        if (Time.unscaledTime < _nextHibernationCheckTime)
+            return _isHibernating;
+
+        _nextHibernationCheckTime = Time.unscaledTime + 0.5f;
+        Vector3 myPos = transform.position;
+        var players = PlayerCombat.All;
+        bool anyPlayerNear = false;
+        for (int i = 0; i < players.Count; i++)
+        {
+            var p = players[i];
+            if (p == null || !p.IsSpawned) continue;
+            Vector3 d = p.transform.position - myPos;
+            if (d.x * d.x + d.z * d.z <= EnemyHibernationRadiusSqr)
+            {
+                anyPlayerNear = true;
+                break;
+            }
+        }
+
+        _isHibernating = !anyPlayerNear;
+        return _isHibernating;
+    }
+
     private void Update()
     {
         if (!IsSpawned) return;
@@ -1357,6 +1395,12 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         if (Object != null && Object.IsValid && !Object.HasStateAuthority)
         {
             TryRecoverOrphanedAuthority();
+        }
+
+        // Client-side LOD: มอนสเตอร์ทั่วไปที่อยู่ไกลเกิน 55m ข้ามการอัปเดตวงกลมพื้นและพารามิเตอร์ Animator ทุกเฟรม
+        if (!IsBoss && MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position) > EnemyClientVisualCullRadiusSqr)
+        {
+            return;
         }
 
         // ซิงก์ตำแหน่ง/รัศมีของเส้นวงกลมโซนส่วนตัวบนพื้น (รองรับทั้ง Host และ Remote Client หลัง Network Sync)
@@ -1434,6 +1478,13 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
     public override void FixedUpdateNetwork()
     {
         if (!IsSpawned || !Object.HasStateAuthority) return;
+
+        // มอนสเตอร์ทั่วไปในค่ายที่ไม่มีผู้เล่นอยู่ในรัศมี 65m ให้พัก AI & NavMesh (เช็กซ้ำ 2 Hz)
+        if (CheckShouldHibernate())
+        {
+            StopNavAgent();
+            return;
+        }
 
         float dt = Runner.DeltaTime;
 
@@ -2956,16 +3007,34 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
 
     // ------------------------------------------------------------------ หลอดเลือดลอยเหนือหัวมอนสเตอร์และป้ายลอบสังหาร
 
+    private static GUIStyle _cachedBossStaggerStyle;
+    private static GUIStyle _cachedMobPromptStyle;
+    private static GUIStyle _cachedBossBarLabelStyle;
+    private static GUIStyle _cachedMobBarLabelStyle;
+
     private void OnGUI()
     {
         // ซ่อนหลอดเลือดมอนสเตอร์เมื่อผู้เล่นเปิดหน้าต่างเมนู (Inventory / World Map / Blacksmith) เพื่อไม่ให้วาดทับ UI
         if (!IsAlive || GameplayInput.IsBlocked || Event.current.type != EventType.Repaint) return;
-        var cam = Camera.main;
+
+        // ตัดมอนสเตอร์ที่อยู่ไกลออกก่อนเรียก WorldToScreenPoint เพื่อลดภาระ CPU เมื่อมีมอนสเตอร์หลายสิบตัว
+        float maxRange = IsBoss ? 48f : 32f;
+        if (MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position) > maxRange * maxRange) return;
+
+        bool hasWorldBar = !IsBoss && _worldHealthBar != null && _worldHealthBar.IsBarBuilt;
+        if (hasWorldBar && State != NpcState.Staggered)
+        {
+            var lp = PlayerCombat.Local;
+            if (lp == null || !lp.IsSpawned || lp.IsDead || !CanBeAssassinatedBy(lp.transform))
+                return;
+        }
+
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam == null) return;
 
         float topOffset = hasRiggedModel ? riggedOverheadBarHeight : (IsBoss ? 2.8f : 1.5f);
         Vector3 sp = cam.WorldToScreenPoint(transform.position + Vector3.up * topOffset);
-        if (sp.z <= 0f || sp.z > (IsBoss ? 48f : 32f)) return;
+        if (sp.z <= 0f || sp.z > maxRange) return;
 
         // สำหรับบอส: เมื่อ Top-Center BossHudUI แสดงผลอยู่แล้ว ไม่ต้องวาดหลอดเลือดลอยซ้อนบนหัวบอส (แสดงเฉพาะป้าย Staggered ถ้าติด Stagger)
         if (IsBoss && BossHudUI.IsDisplayingBoss(this))
@@ -2974,7 +3043,7 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
             {
                 var prevCol = GUI.color;
                 float sy = Screen.height - sp.y;
-                var stagStyle = new GUIStyle(GUI.skin.label)
+                _cachedBossStaggerStyle ??= new GUIStyle(GUI.skin.label)
                 {
                     alignment = TextAnchor.MiddleCenter,
                     fontSize = 12,
@@ -2985,18 +3054,18 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
                 Rect stagBox = new Rect(sp.x - 122f, sy - 16f, 244f, 22f);
                 GUI.DrawTexture(stagBox, Texture2D.whiteTexture);
                 GUI.color = new Color(1f, 0.88f, 0.20f, 1f);
-                GUI.Label(stagBox, "STAGGERED (COUNTER CRIT 1.75x)", stagStyle);
+                GUI.Label(stagBox, "STAGGERED (COUNTER CRIT 1.75x)", _cachedBossStaggerStyle);
                 GUI.color = prevCol;
             }
             return;
         }
 
         // สำหรับมอนสเตอร์ทั่วไปที่มี World-Space Health Bar แล้ว ให้ข้ามการวาดหลอดเลือด OnGUI เดิม (แสดงเฉพาะป้าย Staggered / Stealth Assassinate)
-        if (!IsBoss && _worldHealthBar != null && _worldHealthBar.IsBarBuilt)
+        if (hasWorldBar)
         {
             var prevCol = GUI.color;
             float sy = Screen.height - sp.y;
-            var promptStyle = new GUIStyle(GUI.skin.label)
+            _cachedMobPromptStyle ??= new GUIStyle(GUI.skin.label)
             {
                 alignment = TextAnchor.MiddleCenter,
                 fontSize = 11,
@@ -3010,7 +3079,7 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
                 Rect stagRect = new Rect(sp.x - 110f, sy - 42f, 220f, 20f);
                 GUI.DrawTexture(stagRect, Texture2D.whiteTexture);
                 GUI.color = new Color(1f, 0.88f, 0.20f, 1f);
-                GUI.Label(stagRect, "★ STAGGERED (COUNTER CRIT 1.75x)", promptStyle);
+                GUI.Label(stagRect, "★ STAGGERED (COUNTER CRIT 1.75x)", _cachedMobPromptStyle);
             }
 
             var localPlayer = PlayerCombat.Local;
@@ -3020,7 +3089,7 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
                 Rect backstabRect = new Rect(sp.x - 124f, sy - 64f, 248f, 22f);
                 GUI.DrawTexture(backstabRect, Texture2D.whiteTexture);
                 GUI.color = new Color(1f, 0.30f, 0.22f, 1f);
-                GUI.Label(backstabRect, "[LMB] STEALTH BACKSTAB (2.5x CRIT)", promptStyle);
+                GUI.Label(backstabRect, "[LMB] STEALTH BACKSTAB (2.5x CRIT)", _cachedMobPromptStyle);
             }
 
             GUI.color = prevCol;
@@ -3042,13 +3111,21 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
             : Color.Lerp(new Color(0.9f, 0.2f, 0.2f), new Color(0.2f, 0.85f, 0.3f), frac);
         GUI.DrawTexture(new Rect(x, y, w * frac, h), Texture2D.whiteTexture);
 
-        var labelStyle = new GUIStyle(GUI.skin.label)
-        {
-            alignment = TextAnchor.MiddleCenter,
-            fontSize = IsBoss ? 12 : 10,
-            fontStyle = FontStyle.Bold,
-            wordWrap = false
-        };
+        GUIStyle labelStyle = IsBoss
+            ? (_cachedBossBarLabelStyle ??= new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
+            })
+            : (_cachedMobBarLabelStyle ??= new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 10,
+                fontStyle = FontStyle.Bold,
+                wordWrap = false
+            });
         string bossTitle = string.IsNullOrWhiteSpace(name) || name == "Boss_SovereignGolem"
             ? "Sovereign Golem"
             : name.Replace("(Clone)", "").Replace("Enemy_", "").Replace("Boss_", "").Replace("_", " ").Trim();

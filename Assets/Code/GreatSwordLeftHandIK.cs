@@ -90,6 +90,7 @@ public class GreatSwordLeftHandIK : MonoBehaviour
     public float debugMoveMagnitude;
 
     Animator animator;
+    PlayerCombat cachedCombat;
     bool parametersCached;
 
     int ikWeightParamHash;
@@ -114,6 +115,7 @@ public class GreatSwordLeftHandIK : MonoBehaviour
     void Awake()
     {
         animator = GetComponent<Animator>();
+        cachedCombat = GetComponent<PlayerCombat>();
         parametersCached = false;
     }
 
@@ -207,6 +209,25 @@ public class GreatSwordLeftHandIK : MonoBehaviour
         }
 
         if (animatorLayerIndex >= animator.layerCount) return;
+
+        // Multiplayer LOD: Skip Humanoid Left-Hand IK solver for distant or off-screen remote players.
+        if (cachedCombat != null && cachedCombat.IsSpawned && !cachedCombat.IsLocallyControlled)
+        {
+            if (!MultiplayerPerformanceManager.IsWithinDistanceAndView(
+                transform.position,
+                MultiplayerPerformanceManager.RemoteIkDistanceSqr,
+                behindCameraGraceDistSqr: 25f))
+            {
+                if (currentWeight > 0f)
+                {
+                    currentWeight = 0f;
+                    animator.SetIKPositionWeight(AvatarIKGoal.LeftHand, 0f);
+                    animator.SetIKRotationWeight(AvatarIKGoal.LeftHand, 0f);
+                    animator.SetIKHintPositionWeight(AvatarIKHint.LeftElbow, 0f);
+                }
+                return;
+            }
+        }
 
         EnsureParametersCached();
 

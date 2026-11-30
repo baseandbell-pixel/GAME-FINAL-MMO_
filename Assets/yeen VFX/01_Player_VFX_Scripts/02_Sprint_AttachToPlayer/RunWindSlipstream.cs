@@ -238,6 +238,22 @@ public class RunWindSlipstream : MonoBehaviour
         float dt = Time.deltaTime;
         if (dt <= 0.00001f) return;
 
+        // Multiplayer LOD: ซ่อนเอฟเฟกต์ลมวิ่งของผู้เล่นคนอื่นเมื่ออยู่ไกลหรืออยู่นอกจอเพื่อลดภาระ Particle/Trail
+        bool isRemotePlayer = cachedPlayerCombat != null && cachedPlayerCombat.IsSpawned && !cachedPlayerCombat.IsLocallyControlled;
+        if (isRemotePlayer && !MultiplayerPerformanceManager.IsWithinDistanceAndView(
+            transform.position,
+            MultiplayerPerformanceManager.RemoteVfxDistanceSqr,
+            behindCameraGraceDistSqr: 25f))
+        {
+            if (isWindActive)
+            {
+                activeTriggerSource = "Culled (Distance)";
+                SetWindEmissionState(false);
+            }
+            graceTimer = 0f;
+            return;
+        }
+
         if (launchBurstCooldown > 0f)
         {
             launchBurstCooldown -= dt;

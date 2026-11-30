@@ -114,12 +114,7 @@ public class MinimapUI : MonoBehaviour
         {
             if (_map != null) _map.SwitchToCharacterTab();
         });
-        MakeTabButton(_topNavBar.transform, "TabBlacksmith", "[ Blacksmith (+Gear) ]", 368f, 190f, false, () =>
-        {
-            if (_map != null) _map.SwitchToCharacterTab();
-            InventoryUI.Instance?.OpenToEnhancementTab();
-        });
-        MakeTabButton(_topNavBar.transform, "TabCompendium", "[ Item Guide ]", 566f, 154f, false, () =>
+        MakeTabButton(_topNavBar.transform, "TabCompendium", "[ Item Guide ]", 368f, 164f, false, () =>
         {
             if (_map != null) _map.SwitchToCharacterTab();
             InventoryUI.Instance?.OpenToCompendiumTab();
@@ -201,13 +196,15 @@ public class MinimapUI : MonoBehaviour
             "White Arrow : You (Local Player)\n" +
             "Cyan Circle : Other Players\n" +
             "Emerald Shield : Comfort Safe Zone\n" +
+            "Gold-Jade Chest : NPC Merchant Shop\n" +
+            "Amber Sword : NPC Blacksmith Forge\n" +
             "Orange Flame : Enemy Camps\n" +
             "Crimson Crown : Boss Arena\n" +
             "Gold Chest : Camp / Boss Rewards\n" +
             "Gold Diamond : Your Personal Loot\n" +
             "Mint Beacon : Active Waypoint",
             13, FontStyle.Normal, TextAnchor.UpperLeft, UITheme.TextPrimary,
-            new Vector2(0f, 1f), new Vector2(16f, -342f), new Vector2(290f, 230f));
+            new Vector2(0f, 1f), new Vector2(16f, -342f), new Vector2(290f, 250f));
 
         // ============================================================
         // แถบด้านล่างของ Minimap (โหมดย่อ) และ World Map (โหมดเต็ม)
@@ -672,6 +669,22 @@ public class MinimapUI : MonoBehaviour
                 irt.sizeDelta = worldMode ? new Vector2(24f, 24f) : new Vector2(15f, 15f);
                 w.label.color = UITheme.JadeAccent;
                 lrt.anchoredPosition = new Vector2(0f, 26f);
+                break;
+
+            case MarkerKind.NpcMerchant:
+                w.icon.sprite = HudIcons.GetSprite("chest");
+                w.icon.color = new Color(0.28f, 0.98f, 0.72f, 1f);
+                irt.sizeDelta = worldMode ? new Vector2(18f, 18f) : new Vector2(13f, 13f);
+                w.label.color = new Color(0.36f, 1.00f, 0.78f, 1f);
+                lrt.anchoredPosition = new Vector2(0f, -17f);
+                break;
+
+            case MarkerKind.NpcBlacksmith:
+                w.icon.sprite = HudIcons.GetSprite("sword");
+                w.icon.color = new Color(1.00f, 0.68f, 0.22f, 1f);
+                irt.sizeDelta = worldMode ? new Vector2(18f, 18f) : new Vector2(13f, 13f);
+                w.label.color = new Color(1.00f, 0.76f, 0.34f, 1f);
+                lrt.anchoredPosition = new Vector2(0f, -17f);
                 break;
 
             case MarkerKind.WaystoneUnlocked:

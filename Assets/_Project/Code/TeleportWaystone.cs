@@ -137,9 +137,10 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
             floatingCrystal.Rotate(0f, spinSpeed * Time.deltaTime, 0f, Space.World);
         }
 
-        if (worldLabel != null && Camera.main != null)
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
+        if (worldLabel != null && cam != null)
         {
-            worldLabel.transform.rotation = Camera.main.transform.rotation;
+            worldLabel.transform.rotation = cam.transform.rotation;
         }
     }
 

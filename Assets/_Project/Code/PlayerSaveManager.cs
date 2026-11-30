@@ -8,6 +8,14 @@ using System.Threading.Tasks;
 using Firebase.Firestore;
 using UnityEngine;
 
+public enum CloudSaveState
+{
+    Idle = 0,
+    Saving = 1,
+    CloudSaved = 2,
+    LocalBackupOnly = 3
+}
+
 // โครงสร้างข้อมูลช่องกระเป๋าแต่ละช่องสำหรับบันทึกลงไฟล์ JSON / Firestore
 [Serializable]
 public class SavedInventorySlotData
@@ -18,6 +26,7 @@ public class SavedInventorySlotData
     public int quantity;          // จำนวนในช่อง
     public int enhancementLevel;  // ระดับการตีบวก (+0..+10)
     public int enhanceFailStacks; // แต้ม Pity (Failstack) สะสมเมื่อตีบวกพลาด
+    public bool isLocked;         // ล็อกไอเทมป้องกันเผลอขาย/ทิ้ง/ย่อยตีบวก
 }
 
 // โครงสร้างข้อมูลอุปกรณ์ที่สวมใส่อยู่ใน 4 ช่องหลัก (Sword, Shield, Armor, Pants)
@@ -99,9 +108,13 @@ public class PlayerSaveManager : MonoBehaviour
     public int CurrentSaveRevision => _currentSaveRevision;
     public string ActiveSavePath => GetSavePath(ResolveActivePlayerKey());
     public string LastSaveReason { get; private set; }
+    public CloudSaveState CurrentSaveState { get; private set; } = CloudSaveState.Idle;
+    public string LastSaveStatusText { get; private set; } = string.Empty;
+    public static event Action<CloudSaveState, string> SaveStateChanged;
 
     private const string SaveIntegritySalt = "GMMO_V1_SAVE_SEAL_94A7";
     private const int CurrentSchemaVersion = 2;
+    private const float FirestoreRetryCooldownSeconds = 30f;
 
     // พิกัด Safe Zone สำรองให้ตรงกับเมืองหลักของแผนที่ FinalTestv1 เสมอ
     private static readonly Vector3 DefaultSafeZoneCenter = new Vector3(0f, 6.0f, 0f);
@@ -114,8 +127,26 @@ public class PlayerSaveManager : MonoBehaviour
     private int _currentSaveRevision;
     private bool _cloudSyncInFlight;
     private bool _hasCompletedInitialCloudReconcile;
-    private bool _firestoreUnavailableThisSession;
+    private float _nextFirestoreRetryRealtime;
+    private bool _hasPendingCloudUpload;
+    private string _pendingCloudUid;
+    private PlayerSaveData _pendingCloudData;
+    private string _pendingCloudJson;
     private FirebaseFirestore _cachedFirestoreDb;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticEvents()
+    {
+        SaveStateChanged = null;
+        Instance = null;
+    }
+
+    private void NotifySaveState(CloudSaveState state, string statusText)
+    {
+        CurrentSaveState = state;
+        LastSaveStatusText = statusText;
+        SaveStateChanged?.Invoke(state, statusText);
+    }
 
     public static PlayerSaveManager EnsureExists()
     {
@@ -180,6 +211,16 @@ public class PlayerSaveManager : MonoBehaviour
             _nextPeriodicSaveTime = Time.unscaledTime + PeriodicAutoSaveSeconds;
             if (_dirty)
                 SaveNow("Periodic15sAutoSave");
+        }
+
+        // ลองซิงก์ขึ้น Firestore ใหม่อัตโนมัติหลังพ้นช่วง Cooldown 30 วินาที (ไม่ปิดถาวรทั้งเซสชันเมื่อเน็ตกระตุกชั่วคราว)
+        if (_hasPendingCloudUpload && !_cloudSyncInFlight && Time.unscaledTime >= _nextFirestoreRetryRealtime)
+        {
+            _hasPendingCloudUpload = false;
+            if (!string.IsNullOrEmpty(_pendingCloudUid) && _pendingCloudData != null && !string.IsNullOrEmpty(_pendingCloudJson))
+            {
+                _ = PushSaveToFirestoreAsync(_pendingCloudUid, _pendingCloudData, _pendingCloudJson);
+            }
         }
     }
 
@@ -320,7 +361,7 @@ public class PlayerSaveManager : MonoBehaviour
 
     private FirebaseFirestore TryGetFirestoreDb()
     {
-        if (_firestoreUnavailableThisSession) return null;
+        if (Time.unscaledTime < _nextFirestoreRetryRealtime) return null;
         if (_cachedFirestoreDb != null) return _cachedFirestoreDb;
         try
         {
@@ -332,8 +373,8 @@ public class PlayerSaveManager : MonoBehaviour
         }
         catch (Exception ex)
         {
-            _firestoreUnavailableThisSession = true;
-            Debug.LogWarning($"[PlayerSaveManager] Firestore unavailable (falling back cleanly to Local JSON): {ex.Message}");
+            _nextFirestoreRetryRealtime = Time.unscaledTime + FirestoreRetryCooldownSeconds;
+            Debug.LogWarning($"[PlayerSaveManager] Firestore unavailable (Local JSON active, auto-retry in {FirestoreRetryCooldownSeconds:0}s): {ex.Message}");
             return null;
         }
     }
@@ -390,8 +431,9 @@ public class PlayerSaveManager : MonoBehaviour
         catch (Exception ex)
         {
             _hasCompletedInitialCloudReconcile = true;
-            _firestoreUnavailableThisSession = true;
-            Debug.LogWarning($"[PlayerSaveManager] Firestore sync skipped (using Local JSON fallback until Firestore Rules allow players/{{uid}}/profile/save): {ex.Message}");
+            _nextFirestoreRetryRealtime = Time.unscaledTime + FirestoreRetryCooldownSeconds;
+            NotifySaveState(CloudSaveState.LocalBackupOnly, "Local Backup (Cloud Retry 30s)");
+            Debug.LogWarning($"[PlayerSaveManager] Firestore sync skipped (using Local JSON fallback, retry in {FirestoreRetryCooldownSeconds:0}s): {ex.Message}");
         }
         finally
         {
@@ -404,9 +446,20 @@ public class PlayerSaveManager : MonoBehaviour
         // รอให้การอ่าน/เทียบเวอร์ชันจาก Cloud ครั้งแรกเสร็จก่อน เพื่อป้องกันเครื่องใหม่ส่ง Rev.1 ไปชน Rev สูงกว่าบน Firestore
         if (!_hasCompletedInitialCloudReconcile) return;
         if (string.IsNullOrEmpty(firebaseUid) || data == null || string.IsNullOrEmpty(json)) return;
-        var db = TryGetFirestoreDb();
-        if (db == null) return;
 
+        var db = TryGetFirestoreDb();
+        if (db == null)
+        {
+            _hasPendingCloudUpload = true;
+            _pendingCloudUid = firebaseUid;
+            _pendingCloudData = data;
+            _pendingCloudJson = json;
+            NotifySaveState(CloudSaveState.LocalBackupOnly, "Local Backup (Retry 30s)");
+            return;
+        }
+
+        _cloudSyncInFlight = true;
+        NotifySaveState(CloudSaveState.Saving, "Saving Cloud...");
         try
         {
             DocumentReference doc = db.Collection("players").Document(firebaseUid)
@@ -423,11 +476,22 @@ public class PlayerSaveManager : MonoBehaviour
             };
             await doc.SetAsync(payload, SetOptions.MergeAll);
             LastSyncUsedFirestore = true;
+            _hasPendingCloudUpload = false;
+            NotifySaveState(CloudSaveState.CloudSaved, $"Cloud Saved (Rev.{data.saveRevision})");
         }
         catch (Exception ex)
         {
-            _firestoreUnavailableThisSession = true;
-            Debug.LogWarning($"[PlayerSaveManager] Firestore cloud save deferred (Local JSON saved safely; enable Firestore Rules for players/{{uid}}/profile/save): {ex.Message}");
+            _nextFirestoreRetryRealtime = Time.unscaledTime + FirestoreRetryCooldownSeconds;
+            _hasPendingCloudUpload = true;
+            _pendingCloudUid = firebaseUid;
+            _pendingCloudData = data;
+            _pendingCloudJson = json;
+            NotifySaveState(CloudSaveState.LocalBackupOnly, "Local Backup (Retry 30s)");
+            Debug.LogWarning($"[PlayerSaveManager] Firestore cloud save deferred (Local JSON saved safely, retry in {FirestoreRetryCooldownSeconds:0}s): {ex.Message}");
+        }
+        finally
+        {
+            _cloudSyncInFlight = false;
         }
     }
 
@@ -521,11 +585,15 @@ public class PlayerSaveManager : MonoBehaviour
             _nextPeriodicSaveTime = Time.unscaledTime + PeriodicAutoSaveSeconds;
             Debug.Log($"[PlayerSaveManager] Saved ({reason}, Rev.{data.saveRevision}) -> {path} [Lv.{data.level}, Gold={data.gold}, Avatar={data.avatarId}, Items={data.inventorySlots.Count}]");
 
-            // หากล็อกอินผ่าน Google/Firebase ให้ซิงก์ขึ้น Firestore แบบไม่บล็อกเฟรมเกม (และ Fallback อย่างปลอดภัยหาก Rules ยังไม่เปิด)
+            // หากล็อกอินผ่าน Google/Firebase ให้ซิงก์ขึ้น Firestore แบบไม่บล็อกเฟรมเกม (และ Auto-Retry ใน 30 วิหากเน็ตกระตุก)
             string firebaseUid = ResolveLoggedInFirebaseUid();
             if (!string.IsNullOrEmpty(firebaseUid))
             {
                 _ = PushSaveToFirestoreAsync(firebaseUid, data, json);
+            }
+            else
+            {
+                NotifySaveState(CloudSaveState.LocalBackupOnly, $"Saved Locally (Rev.{data.saveRevision})");
             }
             return true;
         }

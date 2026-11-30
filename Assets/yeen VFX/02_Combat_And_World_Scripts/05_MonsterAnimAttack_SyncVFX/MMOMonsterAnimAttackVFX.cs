@@ -180,6 +180,14 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
 
     private void Update()
     {
+        // Distance Culling ก่อนเช็กกฎ Animator เพื่อลดภาระ CPU บนมอนสเตอร์ที่อยู่ไกลข้ามแมป
+        if (!enableTestHotkey && maxVisualRange > 0f)
+        {
+            float maxDist = maxVisualRange + 4f;
+            if (MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position) > maxDist * maxDist)
+                return;
+        }
+
         // 1. ระบบที่ 1: ตรวจจับเปอร์เซ็นต์แอนิเมชันอัตโนมัติ (Auto-Sync Normalized Time)
         if (enableAutoAnimSync && targetAnimator != null && targetAnimator.isActiveAndEnabled && targetAnimator.runtimeAnimatorController != null)
         {
@@ -536,6 +544,7 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
     // OnGUI HUD (มุมขวาบนของจอ ไม่ทับกับหน้าต่างระบบอื่น)
     // =========================================================================
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -584,6 +593,7 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
         GUI.Label(new Rect(panel.x + 12f, panel.y + 120f, boxW - 24f, 22f),
             $"<color=#FFE066>กดปุ่ม [{testCycleKey}] สลับทดสอบครบทั้ง 4 จังหวะ (Telegraph / ขวา / ซ้าย / ทุบหนัก)</color>", bodyStyle);
     }
+#endif
 
     // =========================================================================
     // RUNTIME SELF-HEALING 4-LAYER FALLBACK (ทำงานได้ทันทีแม้ยังไม่ได้กดเมนู Generator)

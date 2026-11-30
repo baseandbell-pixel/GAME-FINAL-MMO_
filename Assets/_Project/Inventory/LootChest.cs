@@ -358,10 +358,16 @@ public class LootChest : MonoBehaviour, IWorldInteractable
             _beaconRing.localScale = new Vector3(pulse, 0.015f, pulse);
         }
 
-        var cam = Camera.main;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null && _worldLabel != null)
         {
             _worldLabel.transform.rotation = cam.transform.rotation;
+        }
+
+        if (Time.unscaledTime < _bannerUntil && !string.IsNullOrEmpty(_bannerText))
+        {
+            PlayerStatusHud.Instance?.ShowToast(_bannerText, _bannerColor, Mathf.Clamp(_bannerUntil - Time.unscaledTime, 1.5f, 4f));
+            _bannerUntil = -1f;
         }
         // การกดเปิดหีบสมบัติด้วยปุ่ม [E] ถูกรวมศูนย์ไว้ที่ InteractionManager แล้ว (ทำงานทีละ 1 เป้าหมายที่ใกล้ที่สุด)
     }
@@ -480,18 +486,5 @@ public class LootChest : MonoBehaviour, IWorldInteractable
     {
         if (this != null && gameObject != null)
             Destroy(gameObject);
-    }
-
-    // ป้ายแจ้งเตือน [E] ย้ายไปวาดรวมบน uGUI Canvas กลางที่ InteractionPromptUI แล้ว (ลดการใช้ OnGUI เก่าทั้งหมด)
-    private void OnGUI()
-    {
-        if (Event.current.type != EventType.Repaint) return;
-
-        if (Time.unscaledTime < _bannerUntil && !string.IsNullOrEmpty(_bannerText))
-        {
-            // แปลงแบนเนอร์เก่าให้ไปโชว์ผ่าน PlayerStatusHud (uGUI) เพื่อความคมชัดบนจอ 2K/4K
-            PlayerStatusHud.Instance?.ShowToast(_bannerText, _bannerColor, Mathf.Clamp(_bannerUntil - Time.unscaledTime, 1.5f, 4f));
-            _bannerUntil = -1f;
-        }
     }
 }

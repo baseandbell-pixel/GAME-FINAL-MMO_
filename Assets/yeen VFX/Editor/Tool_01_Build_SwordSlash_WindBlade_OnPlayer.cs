@@ -497,8 +497,8 @@ public static class Tool_01_Build_SwordSlash_WindBlade_OnPlayer
         var vel = ps.velocityOverLifetime;
         vel.enabled = true;
         vel.space = ParticleSystemSimulationSpace.Local;
-        vel.x = new ParticleSystem.MinMaxCurve(0f);
-        vel.y = new ParticleSystem.MinMaxCurve(0f);
+        vel.x = new ParticleSystem.MinMaxCurve(0f, AnimationCurve.Constant(0f, 1f, 0f));
+        vel.y = new ParticleSystem.MinMaxCurve(0f, AnimationCurve.Constant(0f, 1f, 0f));
         AnimationCurve forwardSpeedCurve = new AnimationCurve(
             new Keyframe(0.0f, 16.5f),
             new Keyframe(0.35f, 8.5f),

@@ -33,7 +33,34 @@ public struct EnhanceResult
     public int previousLevel;
     public int newLevel;
     public int goldSpent;
+    public int fodderConsumed;
+    public float boostBars;
+    public float finalSuccessRate;
+    public int pityGainPercent;
+    public int totalPityPercentAfter;
     public string message;
+}
+
+public struct ShopTransactionResult
+{
+    public bool succeeded;
+    public int goldDelta;      // ติดลบเมื่อซื้อ, เป็นบวกเมื่อขาย
+    public int quantityMoved;
+    public string message;
+}
+
+/// <summary>
+/// รายการสินค้าที่เพิ่งขายให้ NPC Merchant ในเซสชันปัจจุบัน (เก็บสูงสุด 5 รายการเพื่อให้ซื้อคืนในราคาเท่าทุนได้)
+/// </summary>
+public struct ShopBuybackEntry
+{
+    public string itemId;
+    public int quantity;
+    public int enhancementLevel;
+    public int enhanceFailStacks;
+    public int buybackPrice;
+
+    public ItemData ResolveItem() => string.IsNullOrEmpty(itemId) ? null : ItemRegistry.Get(itemId);
 }
 
 /// <summary>
@@ -73,6 +100,11 @@ public class InventoryManager : MonoBehaviour
     public const int HotbarCapacity = 6;
     private readonly int[] _hotbarSlotIndices = { -1, -1, -1, -1, -1, -1 };
     private readonly string[] _hotbarInstanceIds = new string[HotbarCapacity];
+
+    // ประวัติการขายล่าสุดในเซสชันนี้ (เก็บสูงสุด 5 รายการ สำหรับแท็บ Buyback ของ NPC Shop)
+    public const int MaxBuybackHistory = 5;
+    private readonly List<ShopBuybackEntry> _buybackHistory = new List<ShopBuybackEntry>(MaxBuybackHistory);
+    public IReadOnlyList<ShopBuybackEntry> BuybackHistory => _buybackHistory;
 
     public bool IsActivated => _activated;
     public IReadOnlyList<InventorySlot> Slots => _slots;
@@ -542,6 +574,11 @@ public class InventoryManager : MonoBehaviour
             Debug.LogWarning($"[Inventory] Cannot drop equipped item at slot {slotIndex} ({s.item.displayName}). Unequip first.");
             return false;
         }
+        if (s.isLocked)
+        {
+            Debug.LogWarning($"[Inventory] Cannot drop locked item at slot {slotIndex} ({s.item.displayName}). Unlock first.");
+            return false;
+        }
         if (!s.item.droppable)
         {
             Debug.LogWarning($"[Inventory] {s.item.displayName} cannot be dropped.");
@@ -601,10 +638,326 @@ public class InventoryManager : MonoBehaviour
         return WorldItem.Spawn(_combat != null ? _combat.Runner : null, worldItemPrefab, position, item, quantity, allowedLooter, isPlayerDropped, enhancementLevel);
     }
 
-    // ------------------------------------------------------------------ Equipment Enhancement (+0 to +10)
+    // ------------------------------------------------------------------ Item Lock (ล็อกของกันเผลอขาย/ทิ้ง/ย่อยตีบวก)
+
+    public bool IsSlotLocked(int slotIndex)
+    {
+        var s = GetSlot(slotIndex);
+        return s != null && !s.IsEmpty && s.isLocked;
+    }
+
+    public bool SetSlotLock(int slotIndex, bool locked)
+    {
+        var s = GetSlot(slotIndex);
+        if (s == null || s.IsEmpty || s.item == null) return false;
+        if (s.isLocked == locked) return true;
+        s.isLocked = locked;
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave(locked ? "LockItem" : "UnlockItem");
+        Debug.Log($"[Inventory] {(locked ? "Locked" : "Unlocked")} slot {slotIndex}: {s.item.displayName}.");
+        return true;
+    }
+
+    public bool ToggleSlotLock(int slotIndex)
+    {
+        var s = GetSlot(slotIndex);
+        if (s == null || s.IsEmpty) return false;
+        return SetSlotLock(slotIndex, !s.isLocked);
+    }
+
+    private void RecordBuyback(ItemData item, int quantity, int enhLvl, int failStacks, int totalGoldReceived)
+    {
+        if (item == null || quantity <= 0 || totalGoldReceived <= 0) return;
+        _buybackHistory.Insert(0, new ShopBuybackEntry
+        {
+            itemId = item.itemId,
+            quantity = quantity,
+            enhancementLevel = enhLvl,
+            enhanceFailStacks = failStacks,
+            buybackPrice = totalGoldReceived
+        });
+        while (_buybackHistory.Count > MaxBuybackHistory)
+            _buybackHistory.RemoveAt(_buybackHistory.Count - 1);
+    }
 
     /// <summary>
-    /// Enhances a target gear slot (+0 -> +10) by consuming Gold and explicitly chosen Fodder inventory slot indices.
+    /// ซื้อคืนไอเทมที่เพิ่งขายให้ NPC Merchant ในเซสชันปัจจุบันในราคาเท่าทุน (0% Arbitrage)
+    /// </summary>
+    public ShopTransactionResult TryBuybackFromShop(int buybackIndex)
+    {
+        if (_combat == null || !_combat.IsSpawned)
+            return new ShopTransactionResult { succeeded = false, message = "Player is not ready." };
+        if (buybackIndex < 0 || buybackIndex >= _buybackHistory.Count)
+            return new ShopTransactionResult { succeeded = false, message = "Buyback item is no longer available." };
+
+        var entry = _buybackHistory[buybackIndex];
+        var item = entry.ResolveItem();
+        if (item == null)
+        {
+            _buybackHistory.RemoveAt(buybackIndex);
+            return new ShopTransactionResult { succeeded = false, message = "Item definition not found." };
+        }
+
+        if (_combat.NetworkGold < entry.buybackPrice)
+        {
+            return new ShopTransactionResult
+            {
+                succeeded = false,
+                message = $"Need {entry.buybackPrice:N0} Gold to buy back {item.displayName} (have {_combat.NetworkGold:N0} G)."
+            };
+        }
+
+        if (!CanAdd(item, entry.quantity))
+        {
+            return new ShopTransactionResult { succeeded = false, message = "Inventory bag is full! Free a slot before buyback." };
+        }
+
+        if (!_combat.TrySpendGold(entry.buybackPrice))
+        {
+            return new ShopTransactionResult { succeeded = false, message = "Failed to spend Gold." };
+        }
+
+        // คืนไอเทมพร้อมระดับตีบวก (+N) และแต้ม Pity เดิมครบถ้วน
+        bool restored = false;
+        if (entry.enhancementLevel > 0 || entry.enhanceFailStacks > 0 || !item.stackable)
+        {
+            for (int i = 0; i < _slots.Count; i++)
+            {
+                if (_slots[i].IsEmpty && FreeBagSlotCount > 0)
+                {
+                    _slots[i].Set(item, Mathf.Min(item.MaxStackSize, entry.quantity), entry.enhancementLevel, null, entry.enhanceFailStacks, false);
+                    restored = true;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            restored = AddItem(item, entry.quantity, 0) == 0;
+        }
+
+        if (!restored)
+        {
+            _combat.AddGold(entry.buybackPrice, "BuybackRefund");
+            return new ShopTransactionResult { succeeded = false, message = "Inventory full — buyback refunded." };
+        }
+
+        _buybackHistory.RemoveAt(buybackIndex);
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave("ShopBuyback");
+
+        string enhTag = entry.enhancementLevel > 0 ? $" +{entry.enhancementLevel}" : "";
+        string msg = $"Bought back {entry.quantity}x {item.displayName}{enhTag} for {entry.buybackPrice:N0} G.";
+        Debug.Log($"[Shop] {msg}");
+        return new ShopTransactionResult
+        {
+            succeeded = true,
+            goldDelta = -entry.buybackPrice,
+            quantityMoved = entry.quantity,
+            message = msg
+        };
+    }
+
+    // ------------------------------------------------------------------ NPC Shop Buy / Sell Transactions
+
+    /// <summary>
+    /// ซื้อไอเทมจากร้านค้า NPC Merchant พร้อมตรวจเงื่อนไขเลเวล, ทอง และช่องกระเป๋าว่างก่อนหักเงิน (ป้องกันเงินหายหรือของล้น)
+    /// </summary>
+    public ShopTransactionResult TryBuyFromShop(string itemId, int quantity = 1)
+    {
+        if (quantity <= 0)
+            return new ShopTransactionResult { succeeded = false, message = "Invalid purchase quantity." };
+        if (_combat == null || !_combat.IsSpawned)
+            return new ShopTransactionResult { succeeded = false, message = "Player is not ready." };
+        if (!ShopCatalog.TryGetEntry(itemId, out ShopEntry entry))
+            return new ShopTransactionResult { succeeded = false, message = "This item is not sold at the Merchant." };
+
+        ItemData item = entry.ResolveItem();
+        if (item == null)
+            return new ShopTransactionResult { succeeded = false, message = "Item definition not found." };
+
+        if (!entry.allowBulkBuy && quantity > 1)
+            quantity = 1;
+
+        int playerLvl = Level;
+        if (playerLvl < entry.requiredLevel)
+        {
+            return new ShopTransactionResult
+            {
+                succeeded = false,
+                message = $"Requires Level {entry.requiredLevel} to buy {item.displayName} (You are Lv.{playerLvl})."
+            };
+        }
+
+        long totalCostLong = (long)entry.buyPrice * quantity;
+        if (totalCostLong <= 0L || totalCostLong > PlayerCombat.MaxSafeGold)
+            return new ShopTransactionResult { succeeded = false, message = "Invalid total cost." };
+
+        int totalCost = (int)totalCostLong;
+        if (_combat.NetworkGold < totalCost)
+        {
+            return new ShopTransactionResult
+            {
+                succeeded = false,
+                message = $"Need {totalCost:N0} Gold (have {_combat.NetworkGold:N0} G)."
+            };
+        }
+
+        if (!CanAdd(item, quantity))
+        {
+            return new ShopTransactionResult
+            {
+                succeeded = false,
+                message = "Inventory bag is full! Sell or use items before buying."
+            };
+        }
+
+        if (!_combat.TrySpendGold(totalCost))
+        {
+            return new ShopTransactionResult { succeeded = false, message = "Failed to spend Gold." };
+        }
+
+        int leftover = AddItem(item, quantity, 0);
+        int actuallyAdded = quantity - leftover;
+        if (leftover > 0)
+        {
+            // คืนเงินส่วนที่เพิ่มลงกระเป๋าไม่ได้ทันทีเพื่อความปลอดภัย 100%
+            int refund = leftover * entry.buyPrice;
+            if (refund > 0) _combat.AddGold(refund, "ShopRefund");
+            totalCost -= refund;
+        }
+
+        if (actuallyAdded <= 0)
+        {
+            return new ShopTransactionResult { succeeded = false, message = "Inventory full — purchase refunded." };
+        }
+
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave("ShopBuy");
+        string msg = $"Bought {actuallyAdded}x {item.displayName} for {totalCost:N0} G.";
+        Debug.Log($"[Shop] {msg}");
+        return new ShopTransactionResult
+        {
+            succeeded = true,
+            goldDelta = -totalCost,
+            quantityMoved = actuallyAdded,
+            message = msg
+        };
+    }
+
+    /// <summary>
+    /// ขายไอเทมจากช่องกระเป๋าที่ระบุให้ NPC Merchant (ห้ามขายอุปกรณ์ที่กำลังสวมใส่อยู่เด็ดขาด)
+    /// </summary>
+    public ShopTransactionResult TrySellSlotToShop(int slotIndex, int quantity = 1)
+    {
+        if (quantity <= 0)
+            return new ShopTransactionResult { succeeded = false, message = "Invalid sell quantity." };
+        if (_combat == null || !_combat.IsSpawned)
+            return new ShopTransactionResult { succeeded = false, message = "Player is not ready." };
+
+        var slot = GetSlot(slotIndex);
+        if (slot == null || slot.IsEmpty || slot.item == null)
+            return new ShopTransactionResult { succeeded = false, message = "Select an item to sell." };
+        if (IsSlotEquipped(slotIndex))
+            return new ShopTransactionResult { succeeded = false, message = "Unequip this item before selling it." };
+        if (slot.isLocked)
+            return new ShopTransactionResult { succeeded = false, message = "This item is LOCKED! Unlock it in your bag before selling." };
+
+        ItemData item = slot.item;
+        int enhLvl = slot.enhancementLevel;
+        int failStacks = slot.enhanceFailStacks;
+        int unitPrice = ShopCatalog.GetUnitSellPrice(item, enhLvl);
+        if (unitPrice <= 0)
+            return new ShopTransactionResult { succeeded = false, message = "Merchant cannot buy this item." };
+
+        int sellQty = Mathf.Min(slot.quantity, quantity);
+        int taken = ConsumeSlotAtExactIndex(slotIndex, sellQty);
+        if (taken <= 0)
+            return new ShopTransactionResult { succeeded = false, message = "Failed to remove item from bag." };
+
+        int totalEarned = unitPrice * taken;
+        RecordBuyback(item, taken, enhLvl, failStacks, totalEarned);
+        _combat.AddGold(totalEarned, "MerchantSell");
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave("ShopSell");
+
+        string enhTag = enhLvl > 0 ? $" +{enhLvl}" : "";
+        string msg = $"Sold {taken}x {item.displayName}{enhTag} for +{totalEarned:N0} G.";
+        Debug.Log($"[Shop] {msg}");
+        return new ShopTransactionResult
+        {
+            succeeded = true,
+            goldDelta = totalEarned,
+            quantityMoved = taken,
+            message = msg
+        };
+    }
+
+    /// <summary>
+    /// คำนวณสรุปจำนวนและยอด Gold ล่วงหน้าสำหรับปุ่ม "Sell All Normal (+0)" โดยไม่รวมของที่สวมใส่อยู่
+    /// </summary>
+    public void GetBulkNormalSellPreview(out int itemCount, out int totalGold)
+    {
+        itemCount = 0;
+        totalGold = 0;
+        for (int i = 0; i < _slots.Count; i++)
+        {
+            if (IsSlotEquipped(i)) continue;
+            var s = _slots[i];
+            if (s.isLocked || !ShopCatalog.IsBulkSellableNormalGear(s)) continue;
+            itemCount += s.quantity;
+            totalGold += ShopCatalog.GetUnitSellPrice(s.item, 0) * s.quantity;
+        }
+    }
+
+    /// <summary>
+    /// ขายอุปกรณ์ระดับ Normal (+0) ที่ไม่ได้สวมใส่อยู่และไม่ได้ล็อกไว้ทั้งหมดในครั้งเดียว พร้อมเซฟลง Firestore ทันที
+    /// </summary>
+    public ShopTransactionResult SellAllUnenhancedNormalItems()
+    {
+        if (_combat == null || !_combat.IsSpawned)
+            return new ShopTransactionResult { succeeded = false, message = "Player is not ready." };
+
+        int soldCount = 0;
+        int totalGold = 0;
+        for (int i = 0; i < _slots.Count; i++)
+        {
+            if (IsSlotEquipped(i)) continue;
+            var s = _slots[i];
+            if (s.isLocked || !ShopCatalog.IsBulkSellableNormalGear(s)) continue;
+            int qty = s.quantity;
+            int earned = ShopCatalog.GetUnitSellPrice(s.item, 0) * qty;
+            RecordBuyback(s.item, qty, 0, s.enhanceFailStacks, earned);
+            s.Clear();
+            soldCount += qty;
+            totalGold += earned;
+        }
+
+        if (soldCount <= 0)
+            return new ShopTransactionResult { succeeded = false, message = "No un-enhanced Normal gear in bag to sell." };
+
+        ValidateHotbarBindings();
+        RecomputeBonus();
+        _combat.AddGold(totalGold, "MerchantBulkSell");
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave("ShopBulkSell");
+
+        string msg = $"Sold {soldCount} Normal gear item(s) for +{totalGold:N0} G!";
+        Debug.Log($"[Shop] {msg}");
+        return new ShopTransactionResult
+        {
+            succeeded = true,
+            goldDelta = totalGold,
+            quantityMoved = soldCount,
+            message = msg
+        };
+    }
+
+    // ------------------------------------------------------------------ Equipment Enhancement (+0 to +10, FC Online 5-Bar Boost)
+
+    /// <summary>
+    /// ตีบวกอุปกรณ์ (+0 -> +10) ผ่าน NPC Blacksmith ด้วยระบบหลอด Boost 5 ขีด (1–5 วัตถุดิบ) + Pity กันเกลือ:
+    ///   - ตีพลาดไม่ลดขั้น (Option A) เสียเฉพาะ Gold + วัตถุดิบ และสะสม Pity ตามสัดส่วนหลอด Boost ที่เติม
     /// </summary>
     public EnhanceResult TryEnhanceItem(int targetInventorySlotIndex, List<int> fodderSlotIndices, float? forcedRoll01 = null)
     {
@@ -627,61 +980,60 @@ public class InventoryManager : MonoBehaviour
 
         if (_combat.NetworkGold < spec.goldCost)
         {
-            return new EnhanceResult { attempted = false, message = $"Need {spec.goldCost} Gold (have {_combat.NetworkGold})." };
+            return new EnhanceResult { attempted = false, message = $"Need {spec.goldCost:N0} Gold (have {_combat.NetworkGold:N0} G)." };
         }
 
-        // Validate distinct fodder slots (พร้อมป้องกันการใช้อุปกรณ์ที่กำลังสวมใส่อยู่มาเป็นวัตถุดิบย่อยตีบวก)
-        var uniqueFodder = new List<int>();
+        // คัดกรองช่องวัตถุดิบไม่ซ้ำกัน 1–5 ชิ้น (ป้องกันการเอาอุปกรณ์เป้าหมายหรือของที่สวมใส่อยู่มาเป็นวัตถุดิบ)
+        var uniqueFodder = new List<int>(EnhancementSystem.MaxFodderSlots);
+        var fodderSlots = new List<InventorySlot>(EnhancementSystem.MaxFodderSlots);
         if (fodderSlotIndices != null)
         {
-            for (int i = 0; i < fodderSlotIndices.Count; i++)
+            for (int i = 0; i < fodderSlotIndices.Count && uniqueFodder.Count < EnhancementSystem.MaxFodderSlots; i++)
             {
                 int idx = fodderSlotIndices[i];
                 if (idx == targetInventorySlotIndex || uniqueFodder.Contains(idx) || IsSlotEquipped(idx)) continue;
                 var fs = GetSlot(idx);
                 if (EnhancementSystem.IsEligibleFodder(targetSlot.item, targetSlot.instanceId, fs, spec.minFodderTier))
+                {
                     uniqueFodder.Add(idx);
+                    fodderSlots.Add(fs);
+                }
             }
         }
 
-        if (uniqueFodder.Count < spec.requiredFodderCount)
+        if (uniqueFodder.Count < EnhancementSystem.MinFodderSlots)
         {
             return new EnhanceResult
             {
                 attempted = false,
-                message = $"Select {spec.requiredFodderCount} eligible [{ItemData.GetTierDisplayName(spec.minFodderTier)}+] fodder gear item(s)."
+                message = "Add 1 to 5 spare equipment items to fill the 5-Bar Boost Gauge."
             };
         }
 
-        // รวบรวมข้อมูลวัตถุดิบก่อนหักออกจากช่อง เพื่อใช้คำนวณโอกาสตีบวกสำเร็จแบบไดนามิก (Normal..Legendary)
-        var fodderItems = new List<ItemData>(spec.requiredFodderCount);
-        for (int i = 0; i < spec.requiredFodderCount; i++)
-        {
-            var fs = GetSlot(uniqueFodder[i]);
-            if (fs != null && fs.item != null)
-                fodderItems.Add(fs.item);
-        }
-        float dynamicSuccessRate = EnhancementSystem.CalculateDynamicSuccessRate(
+        float finalRate = EnhancementSystem.CalculateFiveBarSuccessRate(
             targetSlot.item,
             targetSlot.enhancementLevel,
-            fodderItems,
-            targetSlot.enhanceFailStacks);
+            fodderSlots,
+            targetSlot.enhanceFailStacks,
+            out float boostBars,
+            out _,
+            out _);
 
-        // Spend Gold & Consume Exact Fodder Slots
+        // หัก Gold และลบวัตถุดิบที่เลือกทั้งหมด (1–5 ชิ้น)
         if (!_combat.TrySpendGold(spec.goldCost))
         {
             return new EnhanceResult { attempted = false, message = "Failed to spend Gold." };
         }
 
-        for (int i = 0; i < spec.requiredFodderCount; i++)
+        for (int i = 0; i < uniqueFodder.Count; i++)
         {
             ConsumeSlotAtExactIndex(uniqueFodder[i], 1);
         }
 
-        // Re-locate target slot in case anything changed (index stays identical because slots are fixed array)
         int prevLvl = targetSlot.enhancementLevel;
         float roll = forcedRoll01.HasValue ? Mathf.Clamp01(forcedRoll01.Value) : UnityEngine.Random.value;
-        bool success = roll <= dynamicSuccessRate;
+        bool success = roll <= finalRate;
+        int pityGain = 0;
 
         if (success)
         {
@@ -696,18 +1048,32 @@ public class InventoryManager : MonoBehaviour
         }
         else
         {
-            // สะสมแต้ม Pity Failstack (+6% ต่อครั้ง) เพื่อไม่ให้ผู้เล่นเกลือถาวร
-            targetSlot.enhanceFailStacks = Mathf.Min(15, targetSlot.enhanceFailStacks + 1);
+            // กติกา Option A (MMO Friendly): ไม่ลดขั้น + สะสม Pity แปรผันตามสัดส่วนหลอด Boost 5 ขีด (+1%..+6%)
+            if (EnhancementSystem.EnableHighLevelDowngrade && targetSlot.enhancementLevel >= 6)
+            {
+                targetSlot.enhancementLevel = Mathf.Max(5, targetSlot.enhancementLevel - 1);
+                EquipmentSlotType slotType = targetSlot.item.GetEquipmentSlot();
+                if (_equipped.TryGetValue(slotType, out var eq) && eq.instanceId == targetSlot.instanceId)
+                {
+                    eq.enhancementLevel = targetSlot.enhancementLevel;
+                }
+                RecomputeBonus();
+            }
+
+            pityGain = EnhancementSystem.CalculatePityPointsGainOnFail(boostBars);
+            targetSlot.enhanceFailStacks = Mathf.Min(
+                EnhancementSystem.MaxFailstackPercentPoints,
+                targetSlot.enhanceFailStacks + pityGain);
         }
 
         Changed?.Invoke();
         PlayerSaveManager.RequestAutoSave(success ? "EnhanceSuccess" : "EnhanceFail");
 
-        int nextPityPct = Mathf.RoundToInt(EnhancementSystem.GetFailstackBonus(targetSlot.enhanceFailStacks) * 100f);
+        int totalPityPct = Mathf.RoundToInt(EnhancementSystem.GetFailstackBonus(targetSlot.enhanceFailStacks) * 100f);
         string msg = success
-            ? $"SUCCESS! {targetSlot.item.displayName} enhanced +{prevLvl} -> +{targetSlot.enhancementLevel}!"
-            : $"FAILED! Fodder & {spec.goldCost} Gold consumed ({targetSlot.item.displayName} stays +{prevLvl}, Pity +{nextPityPct}% next try!).";
-        Debug.Log($"[Enhancement] {msg} (rate={dynamicSuccessRate * 100f:0}%, roll={roll:0.00}, failStacks={targetSlot.enhanceFailStacks})");
+            ? $"SUCCESS! {targetSlot.item.displayName} enhanced +{prevLvl} -> +{targetSlot.enhancementLevel}! ({boostBars:0.00}/5 Bars)"
+            : $"FAILED! Lost {spec.goldCost:N0} G & {uniqueFodder.Count} fodder ({targetSlot.item.displayName} stays +{targetSlot.enhancementLevel}, Pity +{pityGain}% -> +{totalPityPct}%!).";
+        Debug.Log($"[Enhancement] {msg} (bars={boostBars:0.00}/5, rate={finalRate * 100f:0.0}%, roll={roll:0.00}, pityPct={totalPityPct}%)");
 
         return new EnhanceResult
         {
@@ -716,6 +1082,11 @@ public class InventoryManager : MonoBehaviour
             previousLevel = prevLvl,
             newLevel = targetSlot.enhancementLevel,
             goldSpent = spec.goldCost,
+            fodderConsumed = uniqueFodder.Count,
+            boostBars = boostBars,
+            finalSuccessRate = finalRate,
+            pityGainPercent = pityGain,
+            totalPityPercentAfter = totalPityPct,
             message = msg
         };
     }
@@ -765,7 +1136,8 @@ public class InventoryManager : MonoBehaviour
                 itemId = s.item.itemId,
                 quantity = s.quantity,
                 enhancementLevel = s.enhancementLevel,
-                enhanceFailStacks = s.enhanceFailStacks
+                enhanceFailStacks = s.enhanceFailStacks,
+                isLocked = s.isLocked
             });
         }
 
@@ -825,8 +1197,10 @@ public class InventoryManager : MonoBehaviour
                 int clampedEnh = item.IsEquippable
                     ? Mathf.Clamp(saved.enhancementLevel, 0, EnhancementSystem.MaxEnhancementLevel)
                     : 0;
-                int clampedFailStacks = item.IsEquippable ? Mathf.Clamp(saved.enhanceFailStacks, 0, 20) : 0;
-                _slots[saved.slotIndex].Set(item, clampedQty, clampedEnh, saved.instanceId, clampedFailStacks);
+                int clampedFailStacks = item.IsEquippable
+                    ? Mathf.Clamp(saved.enhanceFailStacks, 0, EnhancementSystem.MaxFailstackPercentPoints)
+                    : 0;
+                _slots[saved.slotIndex].Set(item, clampedQty, clampedEnh, saved.instanceId, clampedFailStacks, saved.isLocked);
             }
         }
 

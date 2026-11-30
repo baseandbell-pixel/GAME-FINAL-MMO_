@@ -155,7 +155,7 @@ public class EnemyWorldHealthBar : MonoBehaviour
         if (!shouldShow) return;
 
         // หมุนหน้าป้ายเข้าหากล้องผู้เล่นตลอดเวลา (Billboard Rotation)
-        var cam = Camera.main;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null)
         {
             _canvasGo.transform.rotation = cam.transform.rotation;
@@ -163,6 +163,15 @@ public class EnemyWorldHealthBar : MonoBehaviour
 
         RefreshImmediate();
     }
+
+    private static PlayerCombat _cachedLocalCombatRef;
+    private static TargetLockSystem _cachedLocalLockSys;
+    private int _lastDisplayedHp = -1;
+    private int _lastDisplayedMaxHp = -1;
+    private int _lastDisplayedLevel = -1;
+    private bool _lastDisplayedAlerted;
+    private bool _lastDisplayedStaggered;
+    private float _lastAppliedTrailFrac = -1f;
 
     /// <summary>
     /// คำนวณเงื่อนไขการแสดงหลอดเลือด: แสดงเมื่อยังมีชีวิต, ไม่ติดหน้าต่างเมนู และ (บาดเจ็บ / ตื่นตัว / ถูกล็อกเป้า / อยู่ในระยะ 22 เมตร)
@@ -172,28 +181,28 @@ public class EnemyWorldHealthBar : MonoBehaviour
         if (_enemy == null || !_enemy.IsSpawned || !_enemy.IsAlive || _enemy.IsBoss) return false;
         if (GameplayInput.IsBlocked) return false;
 
+        // ตัดมอนสเตอร์ที่อยู่ไกลเกิน 36m ออกทันทีแม้ถูกผู้เล่นคนอื่นตีอยู่ข้ามแมป
+        float distSqr = MultiplayerPerformanceManager.GetDistanceSqrToFocus(_enemy.transform.position);
+        if (distSqr > 36f * 36f) return false;
+
         int maxHp = Mathf.Max(1, _enemy.ScaledMaxHealth);
         bool damaged = _enemy.CurrentHealth < maxHp;
         bool inCombat = _enemy.IsAlerted || _enemy.State == NpcState.Returning;
         var local = PlayerCombat.Local;
-        var lockSys = local != null ? local.GetComponent<TargetLockSystem>() : null;
-        bool isLocked = lockSys != null && ReferenceEquals(lockSys.CurrentTarget, _enemy);
+        if (local != _cachedLocalCombatRef)
+        {
+            _cachedLocalCombatRef = local;
+            _cachedLocalLockSys = local != null ? local.GetComponent<TargetLockSystem>() : null;
+        }
+        bool isLocked = _cachedLocalLockSys != null && ReferenceEquals(_cachedLocalLockSys.CurrentTarget, _enemy);
 
         if (damaged || inCombat || isLocked) return true;
 
-        if (local != null && local.IsSpawned)
-        {
-            Vector3 a = local.transform.position;
-            Vector3 b = _enemy.transform.position;
-            a.y = 0f;
-            b.y = 0f;
-            return Vector3.Distance(a, b) <= CombatVisibilityRange;
-        }
-        return false;
+        return distSqr <= CombatVisibilityRange * CombatVisibilityRange;
     }
 
     /// <summary>
-    /// อัปเดตชื่อ เลเวล ตัวเลขเลือด และสัดส่วนแถบสีแดง + แถบ Trailing Damage
+    /// อัปเดตชื่อ เลเวล ตัวเลขเลือด และสัดส่วนแถบสีแดง + แถบ Trailing Damage (อัปเดตเฉพาะเมื่อค่าเปลี่ยนเพื่อลด UI Rebuild)
     /// </summary>
     public void RefreshImmediate()
     {
@@ -208,21 +217,39 @@ public class EnemyWorldHealthBar : MonoBehaviour
         else
             _trailFrac = frac;
 
-        _hpFill.rectTransform.anchorMax = new Vector2(frac, 1f);
-        if (_hpTrailFill != null) _hpTrailFill.rectTransform.anchorMax = new Vector2(_trailFrac, 1f);
-
-        // แยกชื่อบทบาทตาม 3-Tier Zone (Lv.1–10 = โซนเริ่มต้น Camp Guard, Lv.11–22 = โซนชายแดน Frontier Marauder)
-        string roleTitle = _enemy.ScaledLevel <= 10 ? "Camp Guard" : "Frontier Marauder";
-        if (_nameLabel != null)
+        bool hpChanged = curHp != _lastDisplayedHp || maxHp != _lastDisplayedMaxHp;
+        if (hpChanged)
         {
-            _nameLabel.text = $"Lv.{_enemy.ScaledLevel}  {roleTitle}";
-            _nameLabel.color = _enemy.State == NpcState.Staggered
-                ? new Color(1f, 0.88f, 0.22f, 1f)
-                : (_enemy.IsAlerted ? new Color(1f, 0.76f, 0.62f, 1f) : new Color(0.95f, 0.96f, 0.98f, 1f));
+            _lastDisplayedHp = curHp;
+            _lastDisplayedMaxHp = maxHp;
+            _hpFill.rectTransform.anchorMax = new Vector2(frac, 1f);
+            if (_hpText != null)
+                _hpText.text = $"{curHp} / {maxHp}";
         }
 
-        if (_hpText != null)
-            _hpText.text = $"{curHp} / {maxHp}";
+        if (_hpTrailFill != null && Mathf.Abs(_trailFrac - _lastAppliedTrailFrac) > 0.002f)
+        {
+            _lastAppliedTrailFrac = _trailFrac;
+            _hpTrailFill.rectTransform.anchorMax = new Vector2(_trailFrac, 1f);
+        }
+
+        int lvl = _enemy.ScaledLevel;
+        bool staggered = _enemy.State == NpcState.Staggered;
+        bool alerted = _enemy.IsAlerted;
+        if (lvl != _lastDisplayedLevel || staggered != _lastDisplayedStaggered || alerted != _lastDisplayedAlerted)
+        {
+            _lastDisplayedLevel = lvl;
+            _lastDisplayedStaggered = staggered;
+            _lastDisplayedAlerted = alerted;
+            if (_nameLabel != null)
+            {
+                string roleTitle = lvl <= 10 ? "Camp Guard" : "Frontier Marauder";
+                _nameLabel.text = $"Lv.{lvl}  {roleTitle}";
+                _nameLabel.color = staggered
+                    ? new Color(1f, 0.88f, 0.22f, 1f)
+                    : (alerted ? new Color(1f, 0.76f, 0.62f, 1f) : new Color(0.95f, 0.96f, 0.98f, 1f));
+            }
+        }
     }
 
     private static void StretchWithPadding(RectTransform rt, float pad)

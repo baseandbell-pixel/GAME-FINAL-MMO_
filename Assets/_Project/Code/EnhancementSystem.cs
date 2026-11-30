@@ -2,18 +2,25 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// ระบบตีบวกอุปกรณ์ (+0 ถึง +10) ของช่างตีเหล็ก (Blacksmith Enhancement System - Flat Integer Rebalance):
-///   - ยกเลิกระบบคูณเปอร์เซ็นต์ (%) และเปลี่ยนเป็นโบนัสจำนวนเต็มคงที่ (+1 ถึง +2 ต่อระดับตีบวก) เพื่อไม่ให้พลังพุ่งเกินเส้นโค้ง Lv.1–30
-///   - บังคับแยกบทบาทอุปกรณ์อย่างเคร่งครัด (Role Separation):
-///       * อาวุธ (Sword): ได้โบนัส ATK แบบจำนวนเต็ม (+1/ขั้น สำหรับ Normal/Rare และ +2/ขั้น สำหรับ Epic/Legendary)
-///       * อุปกรณ์ป้องกัน (Shield, Armor, Pants): ไม่เพิ่ม ATK จากการตีบวก (คงเพดาน Role Cap: Normal/Rare = 0, Epic <= 1, Legendary <= 2)
-///         แต่เพิ่มค่าป้องกัน DEF (+1 ทุก 2 ขั้น), MaxHP (+2/ขั้น), MaxSTA (+1 ทุก 2 ขั้น) และ MoveSpeed (+0.02/ขั้น)
-///   - ปลดล็อกข้อจำกัดวัตถุดิบ: ใช้อุปกรณ์สำรองระดับใดก็ได้ (Normal..Legendary) พร้อมคำนวณโอกาสสำเร็จแบบไดนามิกตาม Tier Gap
+/// ระบบตีบวกอุปกรณ์ (+0 ถึง +10) ของ NPC ช่างตีเหล็ก (FC Online 5-Bar Boost × Action MMO Safety Hybrid):
+///   - หลอด Boost 5 ขีดสไตล์ FC Online: ใส่วัตถุดิบได้อิสระ 1–5 ชิ้น ยิ่งใส่เยอะ/ระดับสูง/มี +N เดิม หลอดยิ่งเติมเต็ม 5.0 ขีด
+///   - อัตราสำเร็จคำนวณตามสัดส่วนหลอด Boost: FinalRate = Clamp(MaxRate(+N) × (FillBars / 5.0) + PityBonus, 5%, 100%)
+///   - ปลอดภัยสไตล์ Action MMO (Option A): ตีพลาดไม่แตกและไม่ลดขั้น เสียเฉพาะ Gold + วัตถุดิบ
+///   - ระบบ Pity (Failstack) สเกลตามสัดส่วนขีด Boost (+1% ถึง +6%/ครั้ง สูงสุด +60%) ป้องกันการปั๊ม Pity ฟรีด้วยของขาว 1 ชิ้น
+///   - คงระบบ Flat Integer + Role Separation เดิม 100% เพื่อไม่ให้พลังเกินเส้นโค้ง Lv.1–30
 /// </summary>
 public static class EnhancementSystem
 {
     // ระดับการตีบวกสูงสุด (+10)
     public const int MaxEnhancementLevel = 10;
+
+    // จำนวนช่องวัตถุดิบสไตล์ FC Online (ใส่ได้อิสระ 1 ถึง 5 ชิ้น) และขนาดหลอด Boost เต็ม 5.0 ขีด
+    public const int MinFodderSlots = 1;
+    public const int MaxFodderSlots = 5;
+    public const float MaxBoostBars = 5.0f;
+
+    // ตัวเลือกกติกาเมื่อตีพลาด: false = Option A (MMO Friendly ไม่ลดขั้น), true = Option B (+6..+10 ลด -1)
+    public const bool EnableHighLevelDowngrade = false;
 
     /// <summary>
     /// ข้อมูลเงื่อนไขการตีบวกในขั้นถัดไป (ใช้ค่าเพิ่มแบบ Flat Integer ไม่มีตัวคูณ %)
@@ -22,14 +29,16 @@ public static class EnhancementSystem
     {
         public int targetLevel;         // ระดับ + ถัดไปที่จะตีบวก (1..10)
         public int goldCost;            // จำนวน Gold ที่ต้องใช้
-        public int requiredFodderCount; // จำนวนอุปกรณ์วัตถุดิบที่ต้องใช้ (1..3 ชิ้น)
+        public int requiredFodderCount; // จำนวนวัตถุดิบขั้นต่ำ (1 ชิ้น; ใส่เพิ่มได้สูงสุด 5 ชิ้นเพื่อเติมหลอด 5 ขีด)
         public ItemTier minFodderTier;  // ระดับวัตถุดิบขั้นต่ำ (ปลดล็อกเป็น Normal เสมอ)
-        public float successRate;       // อัตราสำเร็จพื้นฐาน (0..1)
+        public float successRate;       // อัตราสำเร็จสูงสุดเมื่อเติมครบ 5.0 / 5.0 ขีด (0..1)
         public float statBonusPercent;  // ฟิลด์เดิมสำหรับความเข้ากันได้ (คงค่า 0 เพื่อเลิกใช้ระบบ %)
         public int flatPrimaryGain;     // โบนัสสเตตัสหลักแบบจำนวนเต็มที่เพิ่มขึ้นต่อ 1 ขั้น (+1 ถึง +2)
     }
 
-    // โบนัส Pity (Failstack) ต่อการตีบวกพลาด 1 ครั้งบนอุปกรณ์ชิ้นนั้น (+6%/ครั้ง สูงสุด +60%) รีเซ็ตเป็น 0 เมื่อตีติด
+    // แต้ม Pity สะสมในหน่วยเปอร์เซ็นต์ (1 แต้ม = +1%, สูงสุด +60%) และโบนัสสูงสุดต่อการตีพลาดเมื่อเติมครบ 5 ขีด = +6%
+    public const int MaxFailstackPercentPoints = 60;
+    public const int MaxPityGainPerFullFail = 6;
     public const float FailstackBonusPerFail = 0.06f;
     public const float MaxFailstackBonus = 0.60f;
 
@@ -97,8 +106,8 @@ public static class EnhancementSystem
         // ตัวคูณราคาตาม Tier แบบสมดุล: Normal 1.00x, Rare 1.15x, Epic 1.30x, Legendary 1.45x
         int goldCost = Mathf.RoundToInt(GoldCostTable[idx] * (0.85f + 0.15f * tierMultiplier));
 
-        // จำนวนวัตถุดิบ: +1..+3 ใช้ 1 ชิ้น, +4..+7 ใช้ 2 ชิ้น, +8..+10 ใช้ 3 ชิ้น
-        int fodderCount = nextLvl <= 3 ? 1 : (nextLvl <= 7 ? 2 : 3);
+        // ขั้นต่ำ 1 ชิ้นเพื่อเริ่มตีบวก (ผู้เล่นใส่เพิ่มได้อิสระสูงสุด 5 ชิ้นเพื่อเติมหลอด Boost 5 ขีดแบบ FC Online)
+        int fodderCount = MinFodderSlots;
 
         // คำนวณโบนัสจำนวนเต็มหลักที่เพิ่มขึ้นในขั้นนี้ (+1 ถึง +2)
         int flatGain = 1;
@@ -122,68 +131,121 @@ public static class EnhancementSystem
     }
 
     /// <summary>
-    /// คืนค่าโบนัสโอกาสตีบวกจากระบบ Pity (Failstack) ตามจำนวนครั้งที่ตีพลาดสะสม (+6% ต่อครั้ง สูงสุด +60%)
+    /// คืนค่าโบนัสโอกาสตีบวกจากแต้ม Pity สะสม (หน่วย 1 แต้ม = +1% สูงสุด +60%)
     /// </summary>
-    public static float GetFailstackBonus(int failStacks)
+    public static float GetFailstackBonus(int failStackPoints)
     {
-        if (failStacks <= 0) return 0f;
-        return Mathf.Clamp(failStacks * FailstackBonusPerFail, 0f, MaxFailstackBonus);
+        if (failStackPoints <= 0) return 0f;
+        return Mathf.Clamp(failStackPoints * 0.01f, 0f, MaxFailstackBonus);
     }
 
     /// <summary>
-    /// คำนวณอัตราความสำเร็จ (%) แบบไดนามิกตามระดับความหายากของวัตถุดิบที่เลือกเทียบกับอุปกรณ์เป้าหมาย + โบนัส Pity Failstack
+    /// คำนวณแต้ม Pity ที่จะได้รับเพิ่มเมื่อตีบวกพลาด โดยแปรผันตามสัดส่วนหลอด Boost 5 ขีด:
+    /// เติมเต็ม 5/5 ขีด = +6%, เติมครึ่งหลอด = +3%, ใส่น้อยมาก = ขั้นต่ำ +1% (ป้องกันการปั๊ม Pity ฟรีด้วยของขาว 1 ชิ้น)
+    /// </summary>
+    public static int CalculatePityPointsGainOnFail(float boostBars)
+    {
+        float ratio = Mathf.Clamp01(boostBars / MaxBoostBars);
+        return Mathf.Clamp(Mathf.RoundToInt(MaxPityGainPerFullFail * ratio), 1, MaxPityGainPerFullFail);
+    }
+
+    /// <summary>
+    /// คำนวณจำนวนขีด Boost (หน่วย Bars) ที่วัตถุดิบ 1 ชิ้นช่วยเติมให้หลอด 5 ขีดสไตล์ FC Online:
+    ///   - อิงจากส่วนต่าง Tier ระหว่างวัตถุดิบกับเป้าหมาย (Gap = FodderTier - TargetTier)
+    ///   - วัตถุดิบที่เคยตีบวกมาแล้ว (+N) จะได้โบนัสเพิ่ม +0.25 ขีดต่อระดับ +1 เพื่อไม่ให้ของเก่าที่อัปไว้สูญเปล่า
+    /// </summary>
+    public static float GetFodderBarContribution(ItemData targetItem, ItemData fodderItem, int fodderEnhancementLevel = 0)
+    {
+        if (targetItem == null || fodderItem == null || !fodderItem.IsEquippable) return 0f;
+
+        int tierGap = (int)fodderItem.tier - (int)targetItem.tier;
+        float baseBars;
+        if (tierGap >= 2) baseBars = 3.00f;
+        else if (tierGap == 1) baseBars = 2.00f;
+        else if (tierGap == 0) baseBars = 1.25f;
+        else if (tierGap == -1) baseBars = 0.80f;
+        else if (tierGap == -2) baseBars = 0.45f;
+        else baseBars = 0.25f;
+
+        int clampedEnh = Mathf.Clamp(fodderEnhancementLevel, 0, MaxEnhancementLevel);
+        float enhBonus = clampedEnh * 0.25f;
+        return baseBars + enhBonus;
+    }
+
+    public static float GetFodderBarContribution(ItemData targetItem, InventorySlot fodderSlot)
+    {
+        if (fodderSlot == null || fodderSlot.IsEmpty || fodderSlot.item == null) return 0f;
+        return GetFodderBarContribution(targetItem, fodderSlot.item, fodderSlot.enhancementLevel);
+    }
+
+    /// <summary>
+    /// รวมจำนวนขีด Boost จากวัตถุดิบที่เลือก (1–5 ชิ้น) โดยจำกัดสูงสุดที่ 5.0 ขีดเต็ม
+    /// </summary>
+    public static float CalculateBoostBars(ItemData targetItem, IReadOnlyList<InventorySlot> selectedFodderSlots)
+    {
+        if (targetItem == null || selectedFodderSlots == null || selectedFodderSlots.Count == 0)
+            return 0f;
+
+        float total = 0f;
+        int limit = Mathf.Min(selectedFodderSlots.Count, MaxFodderSlots);
+        for (int i = 0; i < limit; i++)
+        {
+            total += GetFodderBarContribution(targetItem, selectedFodderSlots[i]);
+        }
+        return Mathf.Clamp(total, 0f, MaxBoostBars);
+    }
+
+    /// <summary>
+    /// คำนวณอัตราความสำเร็จ (%) แบบ FC Online 5-Bar Boost + Pity:
+    /// FinalRate = Clamp(MaxRate(+N) × (FillBars / 5.0) + PityBonus, 5%, 100%)
+    /// </summary>
+    public static float CalculateFiveBarSuccessRate(
+        ItemData targetItem,
+        int currentEnhancementLevel,
+        IReadOnlyList<InventorySlot> selectedFodderSlots,
+        int failStackPoints,
+        out float boostBars,
+        out float baseScaledRate,
+        out float pityBonus)
+    {
+        var spec = GetNextSpec(targetItem, currentEnhancementLevel);
+        pityBonus = GetFailstackBonus(failStackPoints);
+        boostBars = CalculateBoostBars(targetItem, selectedFodderSlots);
+
+        if (boostBars <= 0.001f)
+        {
+            baseScaledRate = 0f;
+            return 0f;
+        }
+
+        float fillRatio = Mathf.Clamp01(boostBars / MaxBoostBars);
+        baseScaledRate = spec.successRate * fillRatio;
+        return Mathf.Clamp(baseScaledRate + pityBonus, 0.05f, 1.00f);
+    }
+
+    /// <summary>
+    /// เมธอดเข้ากันได้สำหรับโค้ดเดิมที่ส่งรายการ ItemData แทน InventorySlot (คำนวณผ่านระบบ 5-Bar Boost เช่นเดียวกัน)
     /// </summary>
     public static float CalculateDynamicSuccessRate(
         ItemData targetItem,
         int currentEnhancementLevel,
         IReadOnlyList<ItemData> selectedFodderItems,
-        int failStacks = 0)
+        int failStackPoints = 0)
     {
         var spec = GetNextSpec(targetItem, currentEnhancementLevel);
-        float baseRate = spec.successRate;
-        float pityBonus = GetFailstackBonus(failStacks);
+        float pityBonus = GetFailstackBonus(failStackPoints);
         if (targetItem == null || selectedFodderItems == null || selectedFodderItems.Count == 0)
-            return Mathf.Clamp(baseRate + pityBonus, 0.05f, 1.00f);
+            return 0f;
 
-        // คำนวณตัวคูณเฉลี่ยจากส่วนต่างระดับ (Tier Gap) ของวัตถุดิบทุกชิ้นที่ใส่เข้ามา
-        float sumFactor = 0f;
-        int validCount = 0;
-
-        for (int i = 0; i < selectedFodderItems.Count; i++)
+        float bars = 0f;
+        int limit = Mathf.Min(selectedFodderItems.Count, MaxFodderSlots);
+        for (int i = 0; i < limit; i++)
         {
-            var fodder = selectedFodderItems[i];
-            if (fodder == null) continue;
-            validCount++;
-
-            int tierGap = (int)fodder.tier - (int)targetItem.tier;
-            float factor;
-            if (tierGap == 0)
-            {
-                // วัตถุดิบระดับเดียวกับเป้าหมาย = ได้โอกาสสำเร็จ 100% ของค่ามาตรฐาน
-                factor = 1.00f;
-            }
-            else if (tierGap < 0)
-            {
-                // วัตถุดิบระดับต่ำกว่าเป้าหมาย (เช่น เอา Normal มาตีบวก Epic/Legendary) -> โอกาสสำเร็จลดลงตามส่วนต่าง
-                factor = tierGap switch
-                {
-                    -1 => 0.80f, // ต่ำกว่า 1 ระดับ เหลือ 80% ของอัตราปกติ
-                    -2 => 0.62f, // ต่ำกว่า 2 ระดับ เหลือ 62% ของอัตราปกติ
-                    _  => 0.45f  // ต่ำกว่า 3 ระดับ เหลือ 45% ของอัตราปกติ
-                };
-            }
-            else
-            {
-                // วัตถุดิบระดับสูงกว่าเป้าหมาย (เช่น เอา Rare/Epic มาตีบวก Normal) -> ได้โบนัสโอกาสสำเร็จเพิ่มขึ้น
-                factor = 1.00f + tierGap * 0.18f;
-            }
-
-            sumFactor += factor;
+            bars += GetFodderBarContribution(targetItem, selectedFodderItems[i], 0);
         }
-
-        if (validCount == 0) return Mathf.Clamp(baseRate + pityBonus, 0.05f, 1.00f);
-        float avgFactor = sumFactor / validCount;
-        return Mathf.Clamp(baseRate * avgFactor + pityBonus, 0.05f, 1.00f);
+        bars = Mathf.Clamp(bars, 0f, MaxBoostBars);
+        float scaled = spec.successRate * (bars / MaxBoostBars);
+        return Mathf.Clamp(scaled + pityBonus, 0.05f, 1.00f);
     }
 
     /// <summary>
@@ -277,6 +339,7 @@ public static class EnhancementSystem
     public static bool IsEligibleFodder(ItemData targetItem, string targetInstanceId, InventorySlot candidate, ItemTier minTier = ItemTier.Normal)
     {
         if (targetItem == null || candidate == null || candidate.IsEmpty || candidate.item == null) return false;
+        if (candidate.isLocked) return false;
         if (!candidate.item.IsEquippable) return false;
         // ห้ามใช้ไอเทมชิ้นเดียวกับตัวเป้าหมายมาเป็นวัตถุดิบให้ตัวเอง
         if (!string.IsNullOrEmpty(targetInstanceId) && candidate.instanceId == targetInstanceId) return false;

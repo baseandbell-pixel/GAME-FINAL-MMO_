@@ -831,8 +831,8 @@ public static class Tool_03_Build_SwordSlash_WhiteWind_OnPlayer
         var vel = ps.velocityOverLifetime;
         vel.enabled = true;
         vel.space = ParticleSystemSimulationSpace.Local;
-        vel.x = new ParticleSystem.MinMaxCurve(0f);
-        vel.y = new ParticleSystem.MinMaxCurve(0f);
+        vel.x = new ParticleSystem.MinMaxCurve(0f, AnimationCurve.Constant(0f, 1f, 0f));
+        vel.y = new ParticleSystem.MinMaxCurve(0f, AnimationCurve.Constant(0f, 1f, 0f));
         vel.z = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
             new Keyframe(0.0f, forwardSpeed),
             new Keyframe(0.35f, forwardSpeed * 0.35f),

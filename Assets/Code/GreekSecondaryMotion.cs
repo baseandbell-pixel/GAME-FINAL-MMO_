@@ -244,17 +244,24 @@ public class GreekSecondaryMotion : MonoBehaviour
     readonly List<Chain> chains = new List<Chain>();
     readonly List<NeighborLink> neighborLinks = new List<NeighborLink>();
     Animator cachedAnimator;
+    PlayerCombat cachedCombat;
     Transform pelvisBone;
     Vector3 pelvisLocalForward = Vector3.forward;
     bool pelvisCalibrated;
     Vector3[] previousCapsuleA;
     Vector3[] previousCapsuleB;
     bool[] previousCapsuleValid;
+    // Reusable scratch buffers to eliminate per-frame GC allocations across N players
+    Vector3[] scratchSpherePositions = System.Array.Empty<Vector3>();
+    float[] scratchSphereRadii = System.Array.Empty<float>();
+    CapsuleFrame[] scratchCapsuleFrames = System.Array.Empty<CapsuleFrame>();
+    bool wasCulledLastFrame;
     bool warnedNoCapsules;
 
     void Awake()
     {
         cachedAnimator = GetComponentInChildren<Animator>();
+        cachedCombat = GetComponent<PlayerCombat>();
         if (cachedAnimator != null && cachedAnimator.updateMode == AnimatorUpdateMode.Fixed)
         {
             Debug.LogWarning("[GreekSecondaryMotion] Animated-pose preservation expects Animator Update Mode = Normal. Animate Physics may evaluate before this component's Update().", this);
@@ -526,7 +533,7 @@ public class GreekSecondaryMotion : MonoBehaviour
 
     void Update()
     {
-        if (!Application.isPlaying) return;
+        if (!Application.isPlaying || wasCulledLastFrame) return;
 
         for (int chainIndex = 0; chainIndex < chains.Count; chainIndex++)
         {
@@ -566,11 +573,61 @@ public class GreekSecondaryMotion : MonoBehaviour
     {
         float dt = Time.deltaTime;
         if (dt <= 0f || globalWeight <= 0f || chains.Count == 0) return;
-        dt = Mathf.Min(dt, 0.05f);
+        dt = Mathf.Min(dt, 0.033f);
+
+        // Multiplayer LOD & Frustum Culling:
+        // - Local player gets full cloth fidelity (with capped substeps to prevent FPS death spiral).
+        // - Remote players beyond distance or off-screen skip simulation completely (0 CPU cost).
+        // - Near on-screen remote players run in lightweight 1-step mode.
+        bool isRemotePlayer = cachedCombat != null && cachedCombat.IsSpawned && !cachedCombat.IsLocallyControlled;
+        if (isRemotePlayer)
+        {
+            bool shouldSimulateRemote = MultiplayerPerformanceManager.AllowRemoteCloth &&
+                MultiplayerPerformanceManager.IsWithinDistanceAndView(
+                    transform.position,
+                    MultiplayerPerformanceManager.RemoteClothDistanceSqr,
+                    behindCameraGraceDistSqr: 16f);
+
+            if (!shouldSimulateRemote)
+            {
+                if (!wasCulledLastFrame)
+                {
+                    for (int ci = 0; ci < chains.Count; ci++)
+                    {
+                        Chain ch = chains[ci];
+                        if (ch.hasAnimatedPose)
+                        {
+                            for (int bi = 0; bi < ch.bones.Length; bi++)
+                            {
+                                Transform b = ch.bones[bi];
+                                if (b == null) continue;
+                                b.localPosition = ch.animatedLocalPos[bi];
+                                b.localRotation = ch.animatedLocalRot[bi];
+                            }
+                            ch.hasAnimatedPose = false;
+                        }
+                    }
+                    ResetSimulation();
+                    wasCulledLastFrame = true;
+                }
+                return;
+            }
+        }
+
+        if (wasCulledLastFrame)
+        {
+            ResetSimulation();
+            wasCulledLastFrame = false;
+        }
 
         int sphereCount = useLegacySphereColliders ? colliders.Count : 0;
-        Vector3[] spherePositions = new Vector3[sphereCount];
-        float[] sphereRadii = new float[sphereCount];
+        if (scratchSpherePositions.Length != sphereCount)
+        {
+            scratchSpherePositions = sphereCount > 0 ? new Vector3[sphereCount] : System.Array.Empty<Vector3>();
+            scratchSphereRadii = sphereCount > 0 ? new float[sphereCount] : System.Array.Empty<float>();
+        }
+        Vector3[] spherePositions = scratchSpherePositions;
+        float[] sphereRadii = scratchSphereRadii;
         for (int i = 0; i < sphereCount; i++)
         {
             SphereCollider3 sphere = colliders[i];
@@ -592,13 +649,24 @@ public class GreekSecondaryMotion : MonoBehaviour
             warnedNoCapsules = true;
         }
 
+        // Cap simulation budget to prevent positive-feedback death spiral when FPS dips under load.
+        int effectiveMaxSubsteps = isRemotePlayer ? 1 : Mathf.Clamp(maxSubsteps, 1, 3);
+        float effectiveSubstepDelta = isRemotePlayer ? 0.033f : Mathf.Max(0.012f, maxSubstepDelta);
+        int effectiveCollisionPasses = isRemotePlayer ? 1 : Mathf.Clamp(collisionPasses, 1, 2);
+        int effectiveFinalPasses = isRemotePlayer ? 0 : Mathf.Clamp(finalCollisionPasses, 0, 1);
+        int effectiveRenderPasses = isRemotePlayer ? 1 : Mathf.Clamp(renderCollisionPasses, 0, 2);
+        bool effectiveSwept = !isRemotePlayer && useSweptCapsuleCollision;
+        bool effectiveBridge = !isRemotePlayer && useHorizontalBridgeCollision;
+
         // Phase 1: Physics simulation and profile.weight blending for all chains.
         for (int i = 0; i < chains.Count; i++)
-            SimulateChainPhysics(chains[i], dt, spherePositions, sphereRadii, capsuleFrames, forward);
+            SimulateChainPhysics(
+                chains[i], dt, spherePositions, sphereRadii, capsuleFrames, forward,
+                effectiveSubstepDelta, effectiveMaxSubsteps, effectiveCollisionPasses, effectiveFinalPasses, effectiveSwept);
 
         // Phase 2: Joint hard collision + horizontal bridge collision + neighbor cohesion.
-        if (renderCollisionPasses > 0)
-            ResolveAllRenderCollisions(spherePositions, sphereRadii, capsuleFrames, forward);
+        if (effectiveRenderPasses > 0)
+            ResolveAllRenderCollisions(spherePositions, sphereRadii, capsuleFrames, forward, effectiveRenderPasses, effectiveBridge);
 
         // Phase 3: Write final root offset (if any) and rotations back to bones.
         for (int i = 0; i < chains.Count; i++)
@@ -614,13 +682,20 @@ public class GreekSecondaryMotion : MonoBehaviour
             previousCapsuleB = new Vector3[count];
             previousCapsuleValid = new bool[count];
         }
+        if (scratchCapsuleFrames.Length != count)
+        {
+            scratchCapsuleFrames = count > 0 ? new CapsuleFrame[count] : System.Array.Empty<CapsuleFrame>();
+        }
 
-        CapsuleFrame[] frames = new CapsuleFrame[count];
+        CapsuleFrame[] frames = scratchCapsuleFrames;
         for (int i = 0; i < count; i++)
         {
             CapsuleCollider3 capsule = capsuleColliders[i];
             if (capsule == null || capsule.startBone == null || capsule.endBone == null)
+            {
+                frames[i] = default;
                 continue;
+            }
 
             Vector3 a = capsule.startBone.TransformPoint(capsule.startLocal);
             Vector3 b = capsule.endBone.TransformPoint(capsule.endLocal);
@@ -703,7 +778,8 @@ public class GreekSecondaryMotion : MonoBehaviour
     }
 
     void SimulateChainPhysics(Chain chain, float dt, Vector3[] spherePositions, float[] sphereRadii,
-        CapsuleFrame[] capsulesNow, Vector3 characterForward)
+        CapsuleFrame[] capsulesNow, Vector3 characterForward,
+        float substepDeltaOverride, int maxSubstepsOverride, int collisionPassesOverride, int finalPassesOverride, bool allowSwept)
     {
         chain.activeThisFrame = false;
         int boneCount = chain.bones.Length;
@@ -770,14 +846,14 @@ public class GreekSecondaryMotion : MonoBehaviour
             chain.prev[i] += bodyShift;
         }
 
-        int steps = Mathf.Clamp(Mathf.CeilToInt(dt / Mathf.Max(0.002f, maxSubstepDelta)), 1, maxSubsteps);
+        int steps = Mathf.Clamp(Mathf.CeilToInt(dt / Mathf.Max(0.008f, substepDeltaOverride)), 1, Mathf.Max(1, maxSubstepsOverride));
         float h = dt / steps;
         float omega = 2f * Mathf.PI * profile.frequency;
         float omegaSquared = omega * omega;
         float damping = 2f * profile.dampingRatio * omega;
         Vector3 gravity = Physics.gravity * profile.gravity;
-        int passes = Mathf.Clamp(collisionPasses, 1, 8);
-        int finalPasses = Mathf.Clamp(finalCollisionPasses, 0, 6);
+        int passes = Mathf.Clamp(collisionPassesOverride, 1, 8);
+        int finalPasses = Mathf.Clamp(finalPassesOverride, 0, 6);
 
         for (int step = 0; step < steps; step++)
         {
@@ -800,7 +876,7 @@ public class GreekSecondaryMotion : MonoBehaviour
                 chain.pos[i] = oldPosition + velocity * h;
             }
 
-            if (!chain.skipBodyColliders && useSweptCapsuleCollision)
+            if (!chain.skipBodyColliders && allowSwept)
             {
                 for (int i = 1; i <= boneCount; i++)
                     CollideSweptCapsuleParticle(chain, i, profile, capsulesNow, t0, t1, characterForward);
@@ -856,9 +932,9 @@ public class GreekSecondaryMotion : MonoBehaviour
     }
 
     void ResolveAllRenderCollisions(Vector3[] spherePositions, float[] sphereRadii,
-        CapsuleFrame[] capsulesNow, Vector3 characterForward)
+        CapsuleFrame[] capsulesNow, Vector3 characterForward, int renderPassesOverride, bool allowBridge)
     {
-        int passes = Mathf.Clamp(renderCollisionPasses, 1, 8);
+        int passes = Mathf.Clamp(renderPassesOverride, 1, 8);
 
         for (int pass = 0; pass < passes; pass++)
         {
@@ -869,7 +945,7 @@ public class GreekSecondaryMotion : MonoBehaviour
                 ResolveChainRenderCollisionPass(chain, spherePositions, sphereRadii, capsulesNow, characterForward);
             }
 
-            if (useHorizontalBridgeCollision && neighborLinks.Count > 0)
+            if (allowBridge && neighborLinks.Count > 0)
             {
                 ResolveHorizontalBridgeCollisions(capsulesNow, characterForward);
             }
@@ -887,7 +963,7 @@ public class GreekSecondaryMotion : MonoBehaviour
             if (!chain.activeThisFrame || chain.skipBodyColliders) continue;
             ResolveChainRenderCollisionPass(chain, spherePositions, sphereRadii, capsulesNow, characterForward);
         }
-        if (useHorizontalBridgeCollision && neighborLinks.Count > 0)
+        if (allowBridge && neighborLinks.Count > 0)
         {
             ResolveHorizontalBridgeCollisions(capsulesNow, characterForward);
         }

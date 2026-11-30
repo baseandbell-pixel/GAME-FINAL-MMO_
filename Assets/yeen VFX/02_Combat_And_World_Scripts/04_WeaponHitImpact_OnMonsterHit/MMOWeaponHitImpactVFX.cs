@@ -660,6 +660,7 @@ public class MMOWeaponHitImpactVFX : MonoBehaviour
         return created;
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -723,6 +724,7 @@ public class MMOWeaponHitImpactVFX : MonoBehaviour
             $"<color=#FFE066>กดปุ่ม [{testKey}] ทดสอบเอฟเฟกต์ หรือฟันใส่เป้าหมาย Tag \"{enemyTag}\"</color>",
             bodyStyle);
     }
+#endif
 
     // =========================================================================
     // RUNTIME SELF-HEALING 4-LAYER FALLBACK (ทำงานได้ทันทีแม้ยังไม่ได้ลาก Prefab)

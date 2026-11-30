@@ -25,6 +25,7 @@ public class SwordWindSlashVFX : MonoBehaviour
     public Vector3 waveSpawnOffset = new Vector3(0f, 1.15f, 0.75f);
 
     private Animator _anim;
+    private PlayerCombat _combat;
     private Transform _swordHand;
     private TrailRenderer _tipTrail;
     private TrailRenderer _midTrail;
@@ -33,6 +34,27 @@ public class SwordWindSlashVFX : MonoBehaviour
     private int _lastAttackStateHash;
     private int _lastAttackLoopCount = -1;
     private bool _waveFiredThisSwing;
+
+    // Shared resources & Object Pool (eliminates per-player Material creation & per-swing Resources.Load/Instantiate/Destroy)
+    private static Material _sharedWhiteTrailMaterial;
+    private static GameObject _cachedWindSlashPrefab;
+    private sealed class PooledSlashWave
+    {
+        public GameObject root;
+        public ParticleSystem[] systems;
+        public float availableAt;
+    }
+    private static readonly System.Collections.Generic.List<PooledSlashWave> _slashPool =
+        new System.Collections.Generic.List<PooledSlashWave>(12);
+    private const int MaxPooledSlashWaves = 12;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticPool()
+    {
+        _sharedWhiteTrailMaterial = null;
+        _cachedWindSlashPrefab = null;
+        _slashPool.Clear();
+    }
 
     private static readonly int HashLight1 = Animator.StringToHash("Light Attack 1");
     private static readonly int HashLight2 = Animator.StringToHash("Light Attack 2");
@@ -55,6 +77,7 @@ public class SwordWindSlashVFX : MonoBehaviour
     private void Awake()
     {
         _anim = GetComponentInChildren<Animator>();
+        _combat = GetComponent<PlayerCombat>();
         FindSwordHand();
         if (_swordHand != null)
         {
@@ -158,6 +181,7 @@ public class SwordWindSlashVFX : MonoBehaviour
 
     private static Material BuildRuntimePureWhiteTrailMaterial()
     {
+        if (_sharedWhiteTrailMaterial != null) return _sharedWhiteTrailMaterial;
         Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
         if (shader == null) shader = Shader.Find("Sprites/Default");
         var mat = new Material(shader);
@@ -169,6 +193,7 @@ public class SwordWindSlashVFX : MonoBehaviour
         mat.SetFloat("_ZWrite", 0f);
         mat.SetFloat("_Cull", 0f);
         mat.renderQueue = 3060;
+        _sharedWhiteTrailMaterial = mat;
         return mat;
     }
 
@@ -182,6 +207,19 @@ public class SwordWindSlashVFX : MonoBehaviour
     private void Update()
     {
         if (_anim == null) return;
+
+        bool isRemotePlayer = _combat != null && _combat.IsSpawned && !_combat.IsLocallyControlled;
+        if (isRemotePlayer && !MultiplayerPerformanceManager.IsWithinDistanceAndView(
+            transform.position,
+            MultiplayerPerformanceManager.RemoteVfxDistanceSqr,
+            behindCameraGraceDistSqr: 25f))
+        {
+            Set3PointTrailsEmitting(false, clear: false);
+            _lastAttackStateHash = 0;
+            _lastAttackLoopCount = -1;
+            _waveFiredThisSwing = false;
+            return;
+        }
 
         AnimatorStateInfo state = _anim.GetCurrentAnimatorStateInfo(0);
         bool inAttack = state.IsTag("Attack");
@@ -214,7 +252,11 @@ public class SwordWindSlashVFX : MonoBehaviour
         if (!_waveFiredThisSwing && normTime >= activeSlashStartNormalized)
         {
             _waveFiredThisSwing = true;
+            if (!MultiplayerPerformanceManager.TryConsumeVfxBurstBudget(transform.position, !isRemotePlayer, isBoss: false))
+                return;
             GetSwingAngleAndScale(state.shortNameHash, out float tiltAngle, out float scaleMult);
+            if (isRemotePlayer)
+                scaleMult *= Mathf.Lerp(0.75f, 1.0f, MultiplayerPerformanceManager.RemoteParticleScale);
             SpawnSyncedWhiteSlashWave(tiltAngle, scaleMult);
         }
     }
@@ -263,23 +305,69 @@ public class SwordWindSlashVFX : MonoBehaviour
         Vector3 worldPos = transform.position + transform.TransformDirection(waveSpawnOffset);
         Quaternion swingRot = transform.rotation * Quaternion.Euler(0f, 0f, rollTiltDegrees);
 
-        GameObject prefab = windSlashPrefab != null
-            ? windSlashPrefab
-            : Resources.Load<GameObject>("VFX/VFX_WindBladeSlash");
-
+        GameObject prefab = windSlashPrefab != null ? windSlashPrefab : _cachedWindSlashPrefab;
+        if (prefab == null)
+        {
+            _cachedWindSlashPrefab = Resources.Load<GameObject>("VFX/VFX_WindBladeSlash");
+            prefab = _cachedWindSlashPrefab;
+        }
         if (prefab == null) return;
 
-        GameObject instance = Instantiate(prefab, worldPos, swingRot);
-        instance.transform.localScale = Vector3.one * scaleMultiplier;
+        float now = Time.unscaledTime;
+        PooledSlashWave entry = null;
 
-        foreach (var ps in instance.GetComponentsInChildren<ParticleSystem>(true))
+        // Clean destroyed slots and find a ready pooled instance
+        for (int i = _slashPool.Count - 1; i >= 0; i--)
         {
-            var main = ps.main;
-            main.loop = false;
+            if (_slashPool[i].root == null)
+            {
+                _slashPool.RemoveAt(i);
+                continue;
+            }
+            if (entry == null && now >= _slashPool[i].availableAt)
+            {
+                entry = _slashPool[i];
+            }
+        }
+
+        if (entry == null)
+        {
+            if (_slashPool.Count < MaxPooledSlashWaves)
+            {
+                GameObject instance = Instantiate(prefab, worldPos, swingRot);
+                var systems = instance.GetComponentsInChildren<ParticleSystem>(true);
+                for (int i = 0; i < systems.Length; i++)
+                {
+                    var main = systems[i].main;
+                    main.loop = false;
+                }
+                entry = new PooledSlashWave { root = instance, systems = systems };
+                _slashPool.Add(entry);
+            }
+            else
+            {
+                // Reuse the oldest entry if all pool slots are active (caps total active slashes at 12)
+                entry = _slashPool[0];
+                for (int i = 1; i < _slashPool.Count; i++)
+                {
+                    if (_slashPool[i].availableAt < entry.availableAt)
+                        entry = _slashPool[i];
+                }
+            }
+        }
+
+        entry.root.transform.SetPositionAndRotation(worldPos, swingRot);
+        entry.root.transform.localScale = Vector3.one * scaleMultiplier;
+        if (!entry.root.activeSelf) entry.root.SetActive(true);
+        entry.availableAt = now + 1.05f;
+
+        for (int i = 0; i < entry.systems.Length; i++)
+        {
+            var ps = entry.systems[i];
+            if (ps == null) continue;
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             ps.Play(true);
         }
-        Destroy(instance, 1.2f);
     }
 }
 
@@ -290,16 +378,12 @@ public class VfxPlayerAutoBinder : MonoBehaviour
     private void Update()
     {
         if (Time.unscaledTime < _nextCheck) return;
-        _nextCheck = Time.unscaledTime + 0.4f;
+        _nextCheck = Time.unscaledTime + 0.5f;
 
-        foreach (var pc in FindObjectsByType<PlayerController>())
+        var players = PlayerCombat.All;
+        for (int i = 0; i < players.Count; i++)
         {
-            if (pc != null && pc.GetComponent<SwordWindSlashVFX>() == null)
-                pc.gameObject.AddComponent<SwordWindSlashVFX>();
-        }
-
-        foreach (var combat in PlayerCombat.All)
-        {
+            var combat = players[i];
             if (combat != null && combat.GetComponent<SwordWindSlashVFX>() == null)
                 combat.gameObject.AddComponent<SwordWindSlashVFX>();
         }

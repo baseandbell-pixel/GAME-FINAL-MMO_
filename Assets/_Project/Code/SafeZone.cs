@@ -21,6 +21,8 @@ public class SafeZone : MonoBehaviour
     [SerializeField] private Vector3 reconnectLocalOffset = new Vector3(0f, 0.05f, 0f);
     // ปิดได้เมื่อวางทับเมืองจริง (เช่น FinalTestv1) เพื่อไม่ให้เสา/แผ่นดิสก์/ป้าย Primitive โผล่เกะกะกลางลานเมือง
     [SerializeField] private bool createProceduralVisuals = true;
+    // สร้าง NPC Merchant (ร้านค้า) และ NPC Blacksmith (ช่างตีเหล็ก) ใน Safe Zone อัตโนมัติหากยังไม่ได้วางไว้ในฉาก
+    [SerializeField] private bool autoSpawnTownNpcs = true;
 
     public float Radius => radius;
     public Vector3 Center => transform.position;
@@ -63,6 +65,15 @@ public class SafeZone : MonoBehaviour
         }
         Instance = this;
         BuildVisuals();
+    }
+
+    private void Start()
+    {
+        // รอให้ NPC ที่วางไว้เองใน Scene ลงทะเบียนใน OnEnable ก่อน แล้วค่อยสร้างเฉพาะตัวที่ยังไม่มี
+        if (autoSpawnTownNpcs)
+        {
+            TownNpcInteractable.EnsureDefaultTownNpcsAtSafeZone(this);
+        }
     }
 
     private void OnDestroy()
@@ -178,7 +189,7 @@ public class SafeZone : MonoBehaviour
 
     private void Update()
     {
-        var cam = Camera.main;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null && _worldSign != null)
             _worldSign.transform.rotation = cam.transform.rotation;
 

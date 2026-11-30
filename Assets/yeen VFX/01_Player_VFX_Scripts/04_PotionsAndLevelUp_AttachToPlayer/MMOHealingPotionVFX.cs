@@ -324,6 +324,7 @@ public class MMOHealingPotionVFX : MonoBehaviour
     // ================================================================================================
     // กฎเหล็กข้อที่ 2: หน้าต่าง OnGUI() แสดงสถานะการฟื้นฟู (กำลังฟื้นฟู HP! / พร้อมใช้งาน)
     // ================================================================================================
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD || !Application.isPlaying) return;
@@ -348,6 +349,7 @@ public class MMOHealingPotionVFX : MonoBehaviour
 
         GUI.Label(new Rect(24f, Screen.height - 96f, 425f, 76f), hudText, style);
     }
+#endif
 
     // ================================================================================================
     // RUNTIME SELF-HEALING VFX BUILDER (สร้างโหนดทั้ง 4 เลเยอร์อัตโนมัติหากยังไม่มีบนตัวละคร)
