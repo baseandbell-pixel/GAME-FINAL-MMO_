@@ -18,7 +18,9 @@ public enum MarkerKind
     WaystoneLocked,
     WaystoneUnlocked,
     NpcMerchant,
-    NpcBlacksmith
+    NpcBlacksmith,
+    NpcQuestAvailable,
+    NpcQuestTurnIn
 }
 
 public struct MapMarker
@@ -125,31 +127,69 @@ public class MapManager : MonoBehaviour
         Debug.Log($"[MapManager] Ready (RT {textureSize}px, minimap {minimapRadius}m, world map {worldMapRadius}m, {1f / refreshInterval:0} Hz).");
     }
 
+    private bool _pushedMapBlocker;
+
+    private void OnDisable()
+    {
+        if (IsWorldMapOpen)
+        {
+            IsWorldMapOpen = false;
+            if (_pushedMapBlocker)
+            {
+                _pushedMapBlocker = false;
+                GameplayInput.PopBlocker("MapManager");
+            }
+        }
+    }
+
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
-        if (IsWorldMapOpen) GameplayInput.PopBlocker("MapManager");
+        if (_pushedMapBlocker)
+        {
+            _pushedMapBlocker = false;
+            GameplayInput.PopBlocker("MapManager");
+        }
         if (_texture != null) { _texture.Release(); Destroy(_texture); }
     }
 
     private void Update()
     {
+        var local = PlayerCombat.Local;
+        bool localDead = local != null && local.IsSpawned && local.IsDead;
+        if (IsWorldMapOpen && localDead)
+        {
+            SetWorldMapOpen(false);
+        }
+
         var kb = Keyboard.current;
         if (kb != null)
         {
             if (kb.mKey.wasPressedThisFrame)
             {
-                Debug.Log("[MapManager] InputSystem Key.M received; toggling world map.");
-                if (!IsWorldMapOpen && InventoryUI.Instance != null && InventoryUI.Instance.IsOpen)
+                if (InventoryUI.Instance != null)
                 {
-                    InventoryUI.Instance.SwitchToWorldMapTab();
+                    if (InventoryUI.Instance.IsOpen && InventoryUI.Instance.IsWorldMapTabActive)
+                    {
+                        InventoryUI.Instance.SetOpen(false);
+                    }
+                    else if (InventoryUI.Instance.IsOpen)
+                    {
+                        InventoryUI.Instance.SetActiveTab(InventoryUI.HubTab.WorldMap);
+                    }
+                    else if (!localDead && !GameplayInput.IsBlocked)
+                    {
+                        InventoryUI.Instance.OpenToWorldMapTab();
+                    }
                 }
                 else
                 {
+                    if (!IsWorldMapOpen && localDead)
+                        return;
                     ToggleWorldMap();
                 }
             }
-            else if (IsWorldMapOpen && kb.escapeKey.wasPressedThisFrame)
+            else if (IsWorldMapOpen && _pushedMapBlocker && kb.escapeKey.wasPressedThisFrame)
             {
                 GameplayInput.MarkEscapeConsumed();
                 SetWorldMapOpen(false);
@@ -257,6 +297,26 @@ public class MapManager : MonoBehaviour
 
     public void SetWorldMapOpen(bool open)
     {
+        // หากมีสมุด Grimoire (InventoryUI) ให้เปิด/ปิดหน้า World Map ภายในสมุดเล่มเดียวกันแทนการเปิดหน้าต่างแยก
+        if (InventoryUI.Instance != null)
+        {
+            if (open)
+            {
+                if (!InventoryUI.Instance.IsOpen)
+                    InventoryUI.Instance.OpenToWorldMapTab();
+                else if (!InventoryUI.Instance.IsWorldMapTabActive)
+                    InventoryUI.Instance.SetActiveTab(InventoryUI.HubTab.WorldMap);
+            }
+            else
+            {
+                if (InventoryUI.Instance.IsOpen && InventoryUI.Instance.IsWorldMapTabActive)
+                    InventoryUI.Instance.SetOpen(false);
+                else
+                    SetEmbeddedWorldMapCameraMode(false);
+            }
+            return;
+        }
+
         if (open == IsWorldMapOpen) return;
 
         if (open && GameplayInput.IsBlocked)
@@ -266,9 +326,35 @@ public class MapManager : MonoBehaviour
         }
 
         IsWorldMapOpen = open;
-        if (IsWorldMapOpen) GameplayInput.PushBlocker("MapManager");
-        else GameplayInput.PopBlocker("MapManager");
+        if (IsWorldMapOpen)
+        {
+            _pushedMapBlocker = true;
+            GameplayInput.PushBlocker("MapManager");
+        }
+        else if (_pushedMapBlocker)
+        {
+            _pushedMapBlocker = false;
+            GameplayInput.PopBlocker("MapManager");
+        }
 
+        ApplyMapCameraModeImmediate();
+        MinimapUI.Instance?.SyncWorldModeImmediate(IsWorldMapOpen);
+        Debug.Log($"[MapManager] World map {(IsWorldMapOpen ? "opened" : "closed")} (radius {CurrentRadius}m).");
+    }
+
+    /// <summary>
+    /// ซิงก์โหมดกล้องแผนที่ (World Map / Minimap) โดยตรงเมื่อหน้าแผนที่ฝังอยู่ในสมุด Grimoire (InventoryUI เป็นผู้ถือ Blocker)
+    /// </summary>
+    public void SetEmbeddedWorldMapCameraMode(bool worldActive)
+    {
+        if (IsWorldMapOpen == worldActive) return;
+        IsWorldMapOpen = worldActive;
+        ApplyMapCameraModeImmediate();
+        Debug.Log($"[MapManager] Embedded Grimoire World Map {(IsWorldMapOpen ? "active" : "inactive")} (radius {CurrentRadius}m).");
+    }
+
+    private void ApplyMapCameraModeImmediate()
+    {
         UpdateFocus();
         if (_cam != null)
         {
@@ -276,18 +362,19 @@ public class MapManager : MonoBehaviour
             _cam.transform.position = new Vector3(_focus.x, cameraHeight, _focus.z);
         }
         _nextRender = 0f;
-        MinimapUI.Instance?.SyncWorldModeImmediate(IsWorldMapOpen);
-        Debug.Log($"[MapManager] World map {(IsWorldMapOpen ? "opened" : "closed")} (radius {CurrentRadius}m).");
     }
 
-    /// <summary>Closes the World Map and opens the Character &amp; Upgrade window cleanly without freeing GameplayInput lock.</summary>
+    /// <summary>Switches from World Map to the Character &amp; Bag page inside the same Grimoire.</summary>
     public void SwitchToCharacterTab()
     {
-        SetWorldMapOpen(false);
         if (InventoryUI.Instance != null)
         {
-            InventoryUI.Instance.SetOpen(true);
+            if (!InventoryUI.Instance.IsOpen)
+                InventoryUI.Instance.SetOpen(true);
+            InventoryUI.Instance.SetActiveTab(InventoryUI.HubTab.Character);
+            return;
         }
+        SetWorldMapOpen(false);
     }
 
     /// <summary>
@@ -417,6 +504,25 @@ public class MapManager : MonoBehaviour
                 position = npc.transform.position,
                 kind = isMerchant ? MarkerKind.NpcMerchant : MarkerKind.NpcBlacksmith,
                 label = isMerchant ? "Shop (Merchant)" : "Blacksmith"
+            });
+        }
+
+        // แสดงหมุด NPC เควสต์ (! พร้อมรับเควสต์ / ? พร้อมส่งเควสต์) บน Minimap และแผนที่ในสมุด
+        var questMgr = QuestSystemManager.Instance;
+        for (int i = 0; i < QuestNPC.All.Count; i++)
+        {
+            var qNpc = QuestNPC.All[i];
+            if (qNpc == null || !qNpc.isActiveAndEnabled || qNpc.quest == null) continue;
+            QuestStatus qStatus = questMgr != null ? questMgr.GetProgress(qNpc.quest).status : QuestStatus.NotStarted;
+            if (qStatus == QuestStatus.Completed && !qNpc.quest.isRepeatable) continue;
+
+            bool readyTurnIn = qStatus == QuestStatus.ReadyToTurnIn;
+            string npcTitle = string.IsNullOrWhiteSpace(qNpc.npcName) ? "Quest NPC" : qNpc.npcName;
+            into.Add(new MapMarker
+            {
+                position = qNpc.transform.position,
+                kind = readyTurnIn ? MarkerKind.NpcQuestTurnIn : MarkerKind.NpcQuestAvailable,
+                label = readyTurnIn ? $"{npcTitle} [Turn In!]" : (qStatus == QuestStatus.InProgress ? $"{npcTitle} (Active)" : $"{npcTitle} (Quest)")
             });
         }
 

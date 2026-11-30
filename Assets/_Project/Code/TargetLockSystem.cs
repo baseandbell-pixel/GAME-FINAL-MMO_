@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 /// <summary>Anything the player can lock onto.</summary>
 public interface ILockTarget
@@ -40,6 +41,13 @@ public class TargetLockSystem : MonoBehaviour
     private PlayerFollowCamera _camera;
     private bool _subscribed;
 
+    // องค์ประกอบ uGUI ของเป้าล็อกศัตรู (Zero-OnGUI, Zero-GC)
+    private GameObject _reticleCanvasGo;
+    private RectTransform _reticleCanvasRt;
+    private RectTransform _reticleRoot;
+    private RectTransform _reticleDiamond;
+    private Image _reticleCoreDot;
+
     private void Awake()
     {
         _combat = GetComponent<PlayerCombat>();
@@ -50,6 +58,7 @@ public class TargetLockSystem : MonoBehaviour
     {
         if (_combat != null && _subscribed) _combat.DeathStateChanged -= OnDeathStateChanged;
         if (IsLocked) Release("component destroyed");
+        if (_reticleCanvasGo != null) Destroy(_reticleCanvasGo);
     }
 
     private void Update()
@@ -205,27 +214,93 @@ public class TargetLockSystem : MonoBehaviour
         return _camera;
     }
 
-    // ------------------------------------------------------------------ indicator
+    // ------------------------------------------------------------------ uGUI Target Lock Reticle (Zero-OnGUI)
 
-    private void OnGUI()
+    private void LateUpdate()
     {
-        if (!IsLocked || GameplayInput.IsBlocked || Event.current.type != EventType.Repaint) return;
+        if (_combat == null || !_combat.IsLocallyControlled) return;
+
+        bool shouldShow = IsLocked && !GameplayInput.IsBlocked;
         var cam = MultiplayerPerformanceManager.CachedMainCamera;
         var comp = CurrentTarget as Component;
-        if (cam == null || comp == null) return;
+        if (!shouldShow || cam == null || comp == null)
+        {
+            if (_reticleRoot != null && _reticleRoot.gameObject.activeSelf)
+                _reticleRoot.gameObject.SetActive(false);
+            return;
+        }
 
-        Vector3 sp = cam.WorldToScreenPoint(CurrentTarget.LockPoint.position + Vector3.up * 0.9f);
-        if (sp.z <= 0f) return;
+        Vector3 sp = cam.WorldToScreenPoint(CurrentTarget.LockPoint.position + Vector3.up * 0.2f);
+        if (sp.z <= 0f)
+        {
+            if (_reticleRoot != null && _reticleRoot.gameObject.activeSelf)
+                _reticleRoot.gameObject.SetActive(false);
+            return;
+        }
 
-        float x = sp.x, y = Screen.height - sp.y;
-        const float s = 16f, t = 3f;
-        var prev = GUI.color;
-        GUI.color = indicatorColor;
-        // downward-pointing chevron made of two bars + a dot
-        GUI.DrawTexture(new Rect(x - s, y - s, s * 2f, t), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(x - t * 0.5f, y - s, t, s * 1.4f), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(x - 4f, y + s * 0.6f, 8f, 8f), Texture2D.whiteTexture);
-        GUI.color = prev;
+        if (_reticleCanvasGo == null)
+            BuildReticleUi();
+
+        if (!_reticleRoot.gameObject.activeSelf)
+            _reticleRoot.gameObject.SetActive(true);
+
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_reticleCanvasRt, sp, null, out Vector2 localPt))
+            _reticleRoot.anchoredPosition = localPt;
+
+        float t = Time.unscaledTime;
+        if (_reticleDiamond != null)
+        {
+            float pulse = 1f + Mathf.Sin(t * 5.2f) * 0.08f;
+            _reticleDiamond.localScale = new Vector3(pulse, pulse, 1f);
+            _reticleDiamond.localRotation = Quaternion.Euler(0f, 0f, 45f + t * 28f);
+        }
+        if (_reticleCoreDot != null)
+        {
+            float glow = 0.80f + Mathf.Sin(t * 7.5f) * 0.20f;
+            _reticleCoreDot.color = new Color(indicatorColor.r, indicatorColor.g, indicatorColor.b, glow);
+        }
+    }
+
+    private void BuildReticleUi()
+    {
+        _reticleCanvasGo = new GameObject("TargetLockReticleCanvas");
+        _reticleCanvasGo.transform.SetParent(transform, false);
+        UITheme.ConfigureCanvas(_reticleCanvasGo, UISortOrder.CombatHud, addRaycaster: false);
+        _reticleCanvasRt = (RectTransform)_reticleCanvasGo.transform;
+
+        var rootGo = new GameObject("LockReticle", typeof(RectTransform));
+        rootGo.transform.SetParent(_reticleCanvasRt, false);
+        _reticleRoot = (RectTransform)rootGo.transform;
+        _reticleRoot.anchorMin = _reticleRoot.anchorMax = _reticleRoot.pivot = new Vector2(0.5f, 0.5f);
+        _reticleRoot.sizeDelta = new Vector2(48f, 48f);
+
+        // วงเพชรหมุนรอบจุดล็อกเป้าสไตล์ Grimoire Brass Gold
+        var diamondGo = new GameObject("OuterDiamond", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        diamondGo.transform.SetParent(_reticleRoot, false);
+        var diamondImg = diamondGo.GetComponent<Image>();
+        Sprite ringSp = GrimoireTheme.GetSlotRoundGoldSprite();
+        diamondImg.sprite = ringSp != null ? ringSp : UITheme.GetSlicedPanelSprite();
+        diamondImg.type = Image.Type.Sliced;
+        diamondImg.color = new Color(indicatorColor.r, indicatorColor.g, indicatorColor.b, 0.92f);
+        diamondImg.raycastTarget = false;
+        UITheme.AddShadow(diamondGo, 1.5f);
+        _reticleDiamond = diamondImg.rectTransform;
+        _reticleDiamond.anchorMin = _reticleDiamond.anchorMax = _reticleDiamond.pivot = new Vector2(0.5f, 0.5f);
+        _reticleDiamond.sizeDelta = new Vector2(30f, 30f);
+
+        // จุดศูนย์กลางเรืองแสงทอง
+        var dotGo = new GameObject("CoreDot", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        dotGo.transform.SetParent(_reticleRoot, false);
+        _reticleCoreDot = dotGo.GetComponent<Image>();
+        _reticleCoreDot.sprite = HudIcons.GetSprite("diamond");
+        _reticleCoreDot.color = indicatorColor;
+        _reticleCoreDot.raycastTarget = false;
+        UITheme.AddShadow(dotGo, 1.2f);
+        var drt = _reticleCoreDot.rectTransform;
+        drt.anchorMin = drt.anchorMax = drt.pivot = new Vector2(0.5f, 0.5f);
+        drt.sizeDelta = new Vector2(11f, 11f);
+
+        _reticleRoot.gameObject.SetActive(false);
     }
 
     private void OnDrawGizmos()

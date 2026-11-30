@@ -18,7 +18,7 @@ public class HotbarUI : MonoBehaviour
     private const float SlotSize = 68f;
     private const float SlotGap = 10f;
     private const float WeaponDividerGap = 10f;
-    private const float BarPadding = 12f;
+    private const float BarPadding = 10f;
     // จำนวนช่องที่แสดงผลทั้งหมดบนแถบ Hotbar (ช่อง [1] ดาบใหญ่ + 6 ช่องไอเทม [2..7] = 7 ช่อง)
     public const int TotalDisplaySlots = InventoryManager.HotbarCapacity + 1;
 
@@ -80,7 +80,7 @@ public class HotbarUI : MonoBehaviour
         canvasGo.transform.SetParent(transform, false);
         var canvas = canvasGo.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 56;
+        canvas.sortingOrder = UISortOrder.HotbarOverlay;
         var scaler = canvasGo.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -90,41 +90,75 @@ public class HotbarUI : MonoBehaviour
         float totalW = BarPadding * 2f + TotalDisplaySlots * SlotSize + (TotalDisplaySlots - 1) * SlotGap + WeaponDividerGap;
         float totalH = BarPadding * 2f + SlotSize;
 
-        // กรอบหลักแบบ 9-Sliced Dark Obsidian + Brushed Gold ปักหมุดด้านล่างกลางหน้าจอ
+        // กรอบหลักแถบ Hotbar สไตล์ไม้และทองเหลืองจากชุดที่ 5 (HotbarBarFrame) ปักหมุดด้านล่างกลางหน้าจอ
         var frameGo = new GameObject("HotbarFrame", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         frameGo.transform.SetParent(canvasGo.transform, false);
         var frameImg = frameGo.GetComponent<Image>();
-        UITheme.ApplySlicedStyle(frameImg, UITheme.BrushedGoldDark);
-        UITheme.AddShadow(frameGo, 2f);
+        Sprite barFrameSp = GrimoireTheme.GetHotbarBarFrameSprite();
+        if (barFrameSp != null)
+            GrimoireTheme.ApplySliced(frameImg, barFrameSp, Color.white);
+        else
+            UITheme.ApplySlicedStyle(frameImg, UITheme.BrushedGoldDark);
+        frameImg.raycastTarget = false;
+        UITheme.AddShadow(frameGo, 2.5f);
 
         _barRect = (RectTransform)frameGo.transform;
         _barRect.anchorMin = new Vector2(0.5f, 0f);
         _barRect.anchorMax = new Vector2(0.5f, 0f);
         _barRect.pivot = new Vector2(0.5f, 0f);
-        _barRect.anchoredPosition = new Vector2(0f, 20f);
-        _barRect.sizeDelta = new Vector2(totalW, totalH);
+        _barRect.anchoredPosition = new Vector2(0f, 16f);
+        // เว้นขอบซ้าย-ขวา 56px เพื่อให้ปลายหอกทองเหลืองประดับของ HotbarBarFrame เด่นชัดและไม่ถูกช่อง [1]/[7] ทับ
+        _barRect.sizeDelta = new Vector2(totalW + (barFrameSp != null ? 112f : 0f), totalH + (barFrameSp != null ? 16f : 0f));
 
         var innerGo = new GameObject("HotbarInner", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         innerGo.transform.SetParent(_barRect, false);
         var innerImg = innerGo.GetComponent<Image>();
-        UITheme.ApplySlicedStyle(innerImg, UITheme.ObsidianDeep);
+        UITheme.ApplySlicedStyle(innerImg, barFrameSp != null ? new Color(0.11f, 0.082f, 0.058f, 0.94f) : UITheme.ObsidianDeep);
+        innerImg.raycastTarget = false;
         var innerRt = (RectTransform)innerGo.transform;
         innerRt.anchorMin = Vector2.zero;
         innerRt.anchorMax = Vector2.one;
-        innerRt.offsetMin = new Vector2(2f, 2f);
-        innerRt.offsetMax = new Vector2(-2f, -2f);
+        innerRt.offsetMin = new Vector2(barFrameSp != null ? 56f : 2f, barFrameSp != null ? 10f : 2f);
+        innerRt.offsetMax = new Vector2(barFrameSp != null ? -56f : -2f, barFrameSp != null ? -10f : -2f);
+
+        // เฉพาะโหมด Fallback (ไม่มี HotbarBarFrame) ค่อยสร้างกรอบสีทอง Procedural รอบนอก
+        if (barFrameSp == null)
+        {
+            var topGlowGo = new GameObject("HotbarTopGlow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            topGlowGo.transform.SetParent(innerRt, false);
+            var topGlowImg = topGlowGo.GetComponent<Image>();
+            topGlowImg.sprite = UITheme.GetHeaderGradientSprite();
+            topGlowImg.color = new Color(UITheme.BrushedGold.r, UITheme.BrushedGold.g, UITheme.BrushedGold.b, 0.14f);
+            topGlowImg.raycastTarget = false;
+            var glowRt = (RectTransform)topGlowGo.transform;
+            glowRt.anchorMin = new Vector2(0f, 1f);
+            glowRt.anchorMax = new Vector2(1f, 1f);
+            glowRt.pivot = new Vector2(0.5f, 1f);
+            glowRt.anchoredPosition = Vector2.zero;
+            glowRt.sizeDelta = new Vector2(0f, 22f);
+
+            var goldOverlayGo = new GameObject("HotbarGoldBorder", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            goldOverlayGo.transform.SetParent(_barRect, false);
+            var goldOverlayImg = goldOverlayGo.GetComponent<Image>();
+            UITheme.ApplyDoubleGoldBorder(goldOverlayImg, new Color(UITheme.BrushedGold.r, UITheme.BrushedGold.g, UITheme.BrushedGold.b, 0.85f));
+            var goRt = (RectTransform)goldOverlayGo.transform;
+            goRt.anchorMin = Vector2.zero;
+            goRt.anchorMax = Vector2.one;
+            goRt.offsetMin = Vector2.zero;
+            goRt.offsetMax = Vector2.zero;
+        }
 
         // ============================================================
         // ช่อง [1] เฉพาะสำหรับชัก/เก็บดาบ GreatSword (ล็อกถาวร ไม่ให้ลากไอเทมมาทับ)
         // ============================================================
-        float weaponSlotX = BarPadding - 2f;
+        float weaponSlotX = BarPadding;
         BuildLockedWeaponSlot(innerRt, weaponSlotX);
 
         // เส้นคั่นแนวตั้งสีทองบางๆ ระหว่างช่องอาวุธ [1] กับช่องไอเทมลัด [2-7]
         var divGo = new GameObject("WeaponDivider", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         divGo.transform.SetParent(innerRt, false);
         var divImg = divGo.GetComponent<Image>();
-        divImg.color = new Color(UITheme.BrushedGold.r, UITheme.BrushedGold.g, UITheme.BrushedGold.b, 0.42f);
+        divImg.color = new Color(UITheme.BrushedGold.r, UITheme.BrushedGold.g, UITheme.BrushedGold.b, 0.48f);
         divImg.raycastTarget = false;
         var drt = (RectTransform)divGo.transform;
         drt.anchorMin = drt.anchorMax = new Vector2(0f, 0.5f);
@@ -143,7 +177,8 @@ public class HotbarUI : MonoBehaviour
             var borderGo = new GameObject($"HotbarSlot_{i + 2}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             borderGo.transform.SetParent(innerRt, false);
             var borderImg = borderGo.GetComponent<Image>();
-            UITheme.ApplySlicedStyle(borderImg, UITheme.BrushedGoldDark);
+            UITheme.ApplySlicedStyle(borderImg, new Color(0.32f, 0.25f, 0.16f, 0.92f));
+            borderImg.raycastTarget = false;
             var brt = (RectTransform)borderGo.transform;
             brt.anchorMin = brt.anchorMax = new Vector2(0f, 0.5f);
             brt.pivot = new Vector2(0f, 0.5f);
@@ -173,8 +208,8 @@ public class HotbarUI : MonoBehaviour
             var irt = (RectTransform)iconGo.transform;
             irt.anchorMin = Vector2.zero;
             irt.anchorMax = Vector2.one;
-            irt.offsetMin = new Vector2(10f, 10f);
-            irt.offsetMax = new Vector2(-10f, -10f);
+            irt.offsetMin = new Vector2(3f, 3f);
+            irt.offsetMax = new Vector2(-3f, -3f);
             iconGo.SetActive(false);
 
             // แสงแฟลชไฮไลต์เมื่อกดใช้ปุ่มลัด
@@ -189,15 +224,15 @@ public class HotbarUI : MonoBehaviour
             frt.offsetMin = Vector2.zero;
             frt.offsetMax = Vector2.zero;
 
-            // ตัวเลขปุ่มลัด 2..7 มุมซ้ายบน (เลื่อนจาก 1..6 เพื่อกันปุ่ม [1] ไว้สำหรับชัก/เก็บดาบโดยเฉพาะ)
-            var keyLbl = MakeLabel(bgrt, "Key", (i + 2).ToString(), 12, FontStyle.Bold, TextAnchor.UpperLeft,
-                UITheme.BrushedGoldBright, new Vector2(4f, -3f), new Vector2(22f, 20f), new Vector2(0f, 1f));
-            UITheme.AddShadow(keyLbl.gameObject, 1f);
+            // ตัวเลขปุ่มลัด 2..7 มุมซ้ายบน (ใช้กรอบสี Tier บาง 2.5px ไม่วาง RarityFrame หนาบังตัวเลข/ไอคอน)
+            var keyLbl = MakeLabel(brt, "Key", (i + 2).ToString(), 12, FontStyle.Bold, TextAnchor.UpperLeft,
+                UITheme.BrushedGoldBright, new Vector2(6f, -5f), new Vector2(22f, 20f), new Vector2(0f, 1f));
+            UITheme.AddOutline(keyLbl.gameObject);
 
             // จำนวนคงเหลือมุมขวาล่าง
-            var qtyLbl = MakeLabel(bgrt, "Qty", "", 12, FontStyle.Bold, TextAnchor.LowerRight,
-                new Color(1f, 0.94f, 0.56f), new Vector2(-4f, 3f), new Vector2(SlotSize - 12f, 20f), new Vector2(1f, 0f));
-            UITheme.AddShadow(qtyLbl.gameObject, 1f);
+            var qtyLbl = MakeLabel(brt, "Qty", "", 12, FontStyle.Bold, TextAnchor.LowerRight,
+                new Color(1f, 0.94f, 0.56f), new Vector2(-6f, 5f), new Vector2(SlotSize - 14f, 20f), new Vector2(1f, 0f));
+            UITheme.AddOutline(qtyLbl.gameObject);
 
             _slotBorders[i] = borderImg;
             _slotBgs[i] = bgImg;
@@ -289,8 +324,8 @@ public class HotbarUI : MonoBehaviour
         var irt = (RectTransform)iconGo.transform;
         irt.anchorMin = Vector2.zero;
         irt.anchorMax = Vector2.one;
-        irt.offsetMin = new Vector2(10f, 10f);
-        irt.offsetMax = new Vector2(-10f, -10f);
+        irt.offsetMin = new Vector2(3f, 3f);
+        irt.offsetMax = new Vector2(-3f, -3f);
 
         var flashGo = new GameObject("Flash", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         flashGo.transform.SetParent(bgrt, false);
@@ -303,13 +338,13 @@ public class HotbarUI : MonoBehaviour
         frt.offsetMin = Vector2.zero;
         frt.offsetMax = Vector2.zero;
 
-        _weaponSlotKeyLabel = MakeLabel(bgrt, "Key", "1", 12, FontStyle.Bold, TextAnchor.UpperLeft,
-            UITheme.BrushedGoldBright, new Vector2(4f, -3f), new Vector2(22f, 20f), new Vector2(0f, 1f));
-        UITheme.AddShadow(_weaponSlotKeyLabel.gameObject, 1f);
+        _weaponSlotKeyLabel = MakeLabel(brt, "Key", "1", 12, FontStyle.Bold, TextAnchor.UpperLeft,
+            UITheme.BrushedGoldBright, new Vector2(6f, -5f), new Vector2(22f, 20f), new Vector2(0f, 1f));
+        UITheme.AddOutline(_weaponSlotKeyLabel.gameObject);
 
-        _weaponSlotStateLabel = MakeLabel(bgrt, "StateTag", "OFF", 10, FontStyle.Bold, TextAnchor.LowerRight,
-            UITheme.TextMuted, new Vector2(-4f, 3f), new Vector2(SlotSize - 10f, 16f), new Vector2(1f, 0f));
-        UITheme.AddShadow(_weaponSlotStateLabel.gameObject, 1f);
+        _weaponSlotStateLabel = MakeLabel(brt, "StateTag", "OFF", 10, FontStyle.Bold, TextAnchor.LowerRight,
+            UITheme.TextMuted, new Vector2(-6f, 5f), new Vector2(SlotSize - 12f, 16f), new Vector2(1f, 0f));
+        UITheme.AddOutline(_weaponSlotStateLabel.gameObject);
     }
 
     /// <summary>
@@ -341,7 +376,7 @@ public class HotbarUI : MonoBehaviour
 
         IsWeaponSlotHighlighted = drawn;
 
-        // ใช้สี Tier ของดาบที่สวมใส่อยู่ถ้ามี (หรือสีทองสว่างเมื่อชักดาบ)
+        // ใช้สี Tier ของดาบที่สวมใส่อยู่ถ้ามี
         ItemData equippedSword = _inv != null ? _inv.GetEquippedItem(EquipmentSlotType.Sword) : null;
         Sprite swordSprite = equippedSword != null ? HudIcons.GetForItem(equippedSword) : HudIcons.GetSprite("sword");
         if (_weaponSlotIcon.sprite != swordSprite) _weaponSlotIcon.sprite = swordSprite;
@@ -352,7 +387,7 @@ public class HotbarUI : MonoBehaviour
             _weaponSlotBorder.color = Color.Lerp(UITheme.BrushedGoldBright, UITheme.JadeAccent, pulse * 0.45f);
             _weaponSlotBg.color = Color.Lerp(new Color(0.18f, 0.14f, 0.06f, 1f), new Color(0.10f, 0.22f, 0.18f, 1f), pulse * 0.4f);
             _weaponSlotIcon.color = equippedSword != null
-                ? Color.Lerp(ItemData.GetTierColor(equippedSword.tier), Color.white, 0.35f)
+                ? HudIcons.GetIconTintColor(equippedSword)
                 : UITheme.BrushedGoldBright;
             if (_weaponSlotKeyLabel != null) _weaponSlotKeyLabel.color = UITheme.BrushedGoldBright;
             if (_weaponSlotStateLabel != null)
@@ -363,9 +398,13 @@ public class HotbarUI : MonoBehaviour
         }
         else
         {
-            _weaponSlotBorder.color = new Color(0.32f, 0.28f, 0.20f, 0.85f);
+            _weaponSlotBorder.color = equippedSword != null
+                ? Color.Lerp(ItemData.GetTierColor(equippedSword.tier), new Color(0.32f, 0.28f, 0.20f, 0.9f), 0.55f)
+                : new Color(0.32f, 0.28f, 0.20f, 0.85f);
             _weaponSlotBg.color = UITheme.ObsidianSlotEmpty;
-            _weaponSlotIcon.color = new Color(0.55f, 0.58f, 0.64f, 0.58f);
+            _weaponSlotIcon.color = equippedSword != null
+                ? Color.Lerp(HudIcons.GetIconTintColor(equippedSword), new Color(0.45f, 0.45f, 0.48f, 0.78f), 0.42f)
+                : new Color(0.55f, 0.58f, 0.64f, 0.58f);
             if (_weaponSlotKeyLabel != null) _weaponSlotKeyLabel.color = UITheme.TextMuted;
             if (_weaponSlotStateLabel != null)
             {
@@ -482,7 +521,7 @@ public class HotbarUI : MonoBehaviour
             var slot = _inv.GetHotbarBoundSlot(i);
             if (slot == null || slot.IsEmpty || slot.item == null)
             {
-                _slotBorders[i].color = UITheme.BrushedGoldDark;
+                UITheme.ApplySlicedStyle(_slotBorders[i], new Color(0.32f, 0.25f, 0.16f, 0.92f));
                 _slotBgs[i].color = UITheme.ObsidianSlotEmpty;
                 _slotIcons[i].gameObject.SetActive(false);
                 _slotQtyLabels[i].text = "";
@@ -490,11 +529,11 @@ public class HotbarUI : MonoBehaviour
             else
             {
                 Color tierColor = ItemData.GetTierColor(slot.item.tier);
-                _slotBorders[i].color = tierColor;
+                UITheme.ApplySlicedStyle(_slotBorders[i], tierColor);
                 _slotBgs[i].color = Color.Lerp(UITheme.ObsidianSlot, tierColor, 0.16f);
                 _slotIcons[i].gameObject.SetActive(true);
                 _slotIcons[i].sprite = HudIcons.GetForItem(slot.item);
-                _slotIcons[i].color = tierColor;
+                _slotIcons[i].color = HudIcons.GetIconTintColor(slot.item);
 
                 if (slot.enhancementLevel > 0)
                     _slotQtyLabels[i].text = $"+{slot.enhancementLevel}";
@@ -520,7 +559,7 @@ public class HotbarUI : MonoBehaviour
         Color tc = ItemData.GetTierColor(slot.item.tier);
         _dragGhostBorder.color = tc;
         _dragGhostIcon.sprite = HudIcons.GetForItem(slot.item);
-        _dragGhostIcon.color = tc;
+        _dragGhostIcon.color = HudIcons.GetIconTintColor(slot.item);
         _dragGhostObj.SetActive(true);
         _dragGhostRect.position = eventData.position;
     }

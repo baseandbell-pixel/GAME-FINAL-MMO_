@@ -27,6 +27,14 @@ public class MinimapUI : MonoBehaviour
 
     private MapManager _map;
     private RectTransform _frameRect, _innerRect, _viewRect;
+    private Image _frameImg;
+    private Image _innerImg;
+    private RectTransform _circleMaskRect;
+    private Mask _circleMask;
+    private RectMask2D _viewRectMask;
+    private Image _bezelOverlay;
+    private Text _northBadge;
+    private bool _hasCircleBezel;
     private GameObject _topNavBar;
     private GameObject _footerBar;
     private GameObject _sidePanel;
@@ -59,6 +67,16 @@ public class MinimapUI : MonoBehaviour
         public Text label;
     }
 
+    // แคชค่าเดิมสำหรับ Zero-GC Dirty Check
+    private int _lastZoomHundredths = -1;
+    private int _lastRadiusInt = -1;
+    private bool _waypointUiInitialized;
+    private bool _lastHasWaypoint;
+    private int _lastWpX = int.MinValue;
+    private int _lastWpZ = int.MinValue;
+    private int _lastWpDistInt = -1;
+    private int _lastWpDistTenths = -1;
+
     private void Start()
     {
         Instance = this;
@@ -72,24 +90,26 @@ public class MinimapUI : MonoBehaviour
         canvasGo.transform.SetParent(transform, false);
         var canvas = canvasGo.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 45;
+        canvas.sortingOrder = UISortOrder.Minimap;
         var scaler = canvasGo.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         scaler.matchWidthOrHeight = 0.5f;
         canvasGo.AddComponent<GraphicRaycaster>();
 
-        // กรอบหลักสี Brushed Gold + เงา
+        // กรอบหลักสี Brushed Gold + เงา (ซ่อนเป็นใสอัตโนมัติในโหมดมินิแมปวงกลมเมื่อมี MinimapBezel ทองเหลือง)
         var frame = NewImage(canvasGo.transform, "MapFrame", UITheme.BrushedGold);
         UITheme.ApplySlicedStyle(frame, UITheme.BrushedGold);
         UITheme.AddShadow(frame.gameObject, 2.5f);
         frame.raycastTarget = false;
+        _frameImg = frame;
         _frameRect = frame.rectTransform;
 
         // พื้นหลังด้านในสี Dark Obsidian
         var inner = NewImage(frame.transform, "MapInner", UITheme.ObsidianDeep);
         UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
         inner.raycastTarget = false;
+        _innerImg = inner;
         _innerRect = inner.rectTransform;
         _innerRect.anchorMin = Vector2.zero;
         _innerRect.anchorMax = Vector2.one;
@@ -125,11 +145,29 @@ public class MinimapUI : MonoBehaviour
         });
 
         // ============================================================
-        // ช่องแสดงแผนที่ (รองรับ Scroll Zoom + Drag Pan + Waypoint Click)
+        // ช่องแสดงแผนที่ + หน้ากากวงกลม 128x128 & กรอบวงแหวนทองเหลือง (MinimapBezel จากชุดที่ 3)
         // ============================================================
+        Sprite bezelSp = GrimoireTheme.GetMinimapBezelSprite();
+        _hasCircleBezel = bezelSp != null;
+
+        var maskGo = new GameObject("MapCircleMask", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Mask));
+        maskGo.transform.SetParent(_innerRect, false);
+        _circleMaskRect = (RectTransform)maskGo.transform;
+        var maskImg = maskGo.GetComponent<Image>();
+        maskImg.sprite = GrimoireTheme.GetCircleMaskSprite();
+        maskImg.color = Color.white;
+        maskImg.raycastTarget = false;
+        _circleMask = maskGo.GetComponent<Mask>();
+        _circleMask.showMaskGraphic = false;
+
         var viewGo = new GameObject("MapView", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage), typeof(RectMask2D));
-        viewGo.transform.SetParent(_innerRect, false);
+        viewGo.transform.SetParent(_circleMaskRect, false);
         _viewRect = (RectTransform)viewGo.transform;
+        _viewRect.anchorMin = Vector2.zero;
+        _viewRect.anchorMax = Vector2.one;
+        _viewRect.offsetMin = Vector2.zero;
+        _viewRect.offsetMax = Vector2.zero;
+        _viewRectMask = viewGo.GetComponent<RectMask2D>();
         _view = viewGo.GetComponent<RawImage>();
         _view.texture = _map.MapTexture;
         _view.raycastTarget = false;
@@ -147,8 +185,22 @@ public class MinimapUI : MonoBehaviour
         ort.offsetMax = Vector2.zero;
         _zoneOverlayContainer = overlayRoot.transform;
 
-        MakeText(_viewRect, "North", "N", 16, FontStyle.Bold, TextAnchor.UpperCenter,
-            UITheme.BrushedGoldBright, new Vector2(0.5f, 1f), new Vector2(0f, -6f), new Vector2(36f, 24f));
+        if (_hasCircleBezel)
+        {
+            _bezelOverlay = NewImage(_frameRect, "MinimapBrassBezel", Color.white);
+            _bezelOverlay.sprite = bezelSp;
+            _bezelOverlay.preserveAspect = true;
+            _bezelOverlay.raycastTarget = false;
+            UITheme.AddShadow(_bezelOverlay.gameObject, 2.5f);
+            var brz = _bezelOverlay.rectTransform;
+            brz.anchorMin = brz.anchorMax = brz.pivot = new Vector2(0.5f, 1f);
+            brz.anchoredPosition = Vector2.zero;
+            brz.sizeDelta = new Vector2(204f, 204f);
+        }
+
+        _northBadge = MakeText(_hasCircleBezel ? (Transform)_bezelOverlay.rectTransform : _viewRect, "North", "N", 13, FontStyle.Bold, TextAnchor.MiddleCenter,
+            GrimoireTheme.BrassGoldBright, new Vector2(0.5f, 1f), new Vector2(0f, _hasCircleBezel ? -8f : -6f), new Vector2(26f, 20f));
+        UITheme.AddOutline(_northBadge.gameObject, new Color(0.05f, 0.03f, 0.01f, 0.96f), 1.1f);
 
         // ============================================================
         // แผงด้านขวาในโหมด World Map (ปุ่มซูม +/-, Reset View, คำอธิบายหมุด)
@@ -207,19 +259,26 @@ public class MinimapUI : MonoBehaviour
             new Vector2(0f, 1f), new Vector2(16f, -342f), new Vector2(290f, 250f));
 
         // ============================================================
-        // แถบด้านล่างของ Minimap (โหมดย่อ) และ World Map (โหมดเต็ม)
+        // แถบด้านล่างของ Minimap (โหมดย่อ — ใช้ป้ายไม้ขอบทองเข้ากับกรอบวงแหวนทองเหลือง) และ World Map (โหมดเต็ม)
         // ============================================================
         _miniFooter = new GameObject("MiniFooter", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        _miniFooter.transform.SetParent(_innerRect, false);
-        _miniFooter.GetComponent<Image>().color = UITheme.ObsidianHeader;
+        _miniFooter.transform.SetParent(_frameRect, false);
+        var mfImg = _miniFooter.GetComponent<Image>();
+        if (_hasCircleBezel)
+            GrimoireTheme.ApplySliced(mfImg, GrimoireTheme.GetBtnWoodNormal(), Color.white);
+        else
+            mfImg.color = UITheme.ObsidianHeader;
+        mfImg.raycastTarget = false;
         var mfrt = (RectTransform)_miniFooter.transform;
-        mfrt.anchorMin = new Vector2(0f, 0f);
-        mfrt.anchorMax = new Vector2(1f, 0f);
+        mfrt.anchorMin = new Vector2(0.5f, 0f);
+        mfrt.anchorMax = new Vector2(0.5f, 0f);
         mfrt.pivot = new Vector2(0.5f, 0f);
         mfrt.anchoredPosition = Vector2.zero;
-        mfrt.sizeDelta = new Vector2(0f, 24f);
+        mfrt.sizeDelta = new Vector2(204f, 24f);
         _miniFooterText = MakeText(_miniFooter.transform, "MiniLabel", "[M] World Map", 11, FontStyle.Bold,
-            TextAnchor.MiddleCenter, UITheme.TextSecondary, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(MiniSize - 8f, 22f));
+            TextAnchor.MiddleCenter, _hasCircleBezel ? GrimoireTheme.BrassGoldBright : UITheme.TextSecondary,
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(190f, 22f));
+        if (_hasCircleBezel) UITheme.AddOutline(_miniFooterText.gameObject);
 
         _footerBar = new GameObject("WorldFooter", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         _footerBar.transform.SetParent(_innerRect, false);
@@ -341,32 +400,82 @@ public class MinimapUI : MonoBehaviour
     {
         if (_map == null) return;
 
-        if (_worldMode != _map.IsWorldMapOpen) ApplyMode(_map.IsWorldMapOpen);
+        // เมื่อสมุด Grimoire (InventoryUI) เป็นตัวโฮสต์ World Map:
+        //   - ซ่อนมินิแมปมุมจอชั่วคราวขณะที่สมุดเปิดอยู่ เพื่อไม่ให้รกสายตา
+        //   - คงมินิแมปมุมจอไว้โหมดขนาดเล็กเสมอ ไม่ขยายเป็นหน้าต่างแยก
+        bool grimoireHostsMap = InventoryUI.Instance != null;
+        if (grimoireHostsMap)
+        {
+            bool hideCorner = InventoryUI.Instance.IsOpen || GameplayInput.IsBlocked;
+            if (_frameRect != null && _frameRect.gameObject.activeSelf == hideCorner)
+                _frameRect.gameObject.SetActive(!hideCorner);
+            if (_worldMode) ApplyMode(false);
+            if (hideCorner) return;
+        }
+        else
+        {
+            if (_frameRect != null && !_frameRect.gameObject.activeSelf)
+                _frameRect.gameObject.SetActive(true);
+            if (_worldMode != _map.IsWorldMapOpen) ApplyMode(_map.IsWorldMapOpen);
+        }
+
         if (_view != null && _view.texture != _map.MapTexture) _view.texture = _map.MapTexture;
 
         if (_zoomLabel != null && _worldMode)
         {
             float displayZoom = 1f / Mathf.Max(0.1f, _map.WorldMapZoom);
-            _zoomLabel.text = $"Zoom: {displayZoom:0.00}x  (Radius {_map.CurrentRadius:0}m)";
+            int zoomHundredths = Mathf.RoundToInt(displayZoom * 100f);
+            int radiusInt = Mathf.RoundToInt(_map.CurrentRadius);
+            if (zoomHundredths != _lastZoomHundredths || radiusInt != _lastRadiusInt)
+            {
+                _lastZoomHundredths = zoomHundredths;
+                _lastRadiusInt = radiusInt;
+                _zoomLabel.text = $"Zoom: {zoomHundredths * 0.01f:0.00}x  (Radius {radiusInt}m)";
+            }
         }
 
-        if (_map.HasActiveWaypoint)
+        bool hasWp = _map.HasActiveWaypoint;
+        if (hasWp)
         {
             float dist = _map.GetLocalPlayerDistanceToWaypoint();
-            if (_miniFooterText != null)
+            int distInt = Mathf.RoundToInt(dist);
+            int distTenths = Mathf.RoundToInt(dist * 10f);
+            int wpX = Mathf.RoundToInt(_map.ActiveWaypointPosition.x);
+            int wpZ = Mathf.RoundToInt(_map.ActiveWaypointPosition.z);
+
+            if (!_waypointUiInitialized || !_lastHasWaypoint || distInt != _lastWpDistInt)
             {
-                _miniFooterText.text = $"PIN: {dist:0}m  |  [M] Map";
-                _miniFooterText.color = UITheme.JadeAccent;
+                _lastWpDistInt = distInt;
+                if (_miniFooterText != null)
+                {
+                    _miniFooterText.text = $"PIN: {distInt}m  |  [M] Map";
+                    _miniFooterText.color = UITheme.JadeAccent;
+                }
             }
-            if (_waypointText != null)
+            if (!_waypointUiInitialized || !_lastHasWaypoint || wpX != _lastWpX || wpZ != _lastWpZ || distTenths != _lastWpDistTenths)
             {
-                _waypointText.text = $"Waypoint Pinned: ({_map.ActiveWaypointPosition.x:0}, {_map.ActiveWaypointPosition.z:0}) — {dist:0.0}m away  (Right-Click to Clear)";
-                _waypointText.color = UITheme.JadeAccent;
+                _lastWpX = wpX;
+                _lastWpZ = wpZ;
+                _lastWpDistTenths = distTenths;
+                if (_waypointText != null)
+                {
+                    _waypointText.text = $"Waypoint Pinned: ({wpX}, {wpZ}) — {distTenths * 0.1f:0.0}m away  (Right-Click to Clear)";
+                    _waypointText.color = UITheme.JadeAccent;
+                }
             }
-            if (_clearPinBtn != null) _clearPinBtn.interactable = true;
+            if (!_waypointUiInitialized || !_lastHasWaypoint)
+            {
+                if (_clearPinBtn != null) _clearPinBtn.interactable = true;
+            }
+            _waypointUiInitialized = true;
+            _lastHasWaypoint = true;
         }
-        else
+        else if (!_waypointUiInitialized || _lastHasWaypoint)
         {
+            _waypointUiInitialized = true;
+            _lastHasWaypoint = false;
+            _lastWpDistInt = -1;
+            _lastWpDistTenths = -1;
             if (_miniFooterText != null)
             {
                 _miniFooterText.text = "[M] World Map";
@@ -389,6 +498,8 @@ public class MinimapUI : MonoBehaviour
         Vector3 focus = _map.Focus;
         float limitX = halfW - 12f;
         float limitY = halfH - 12f;
+        bool circularClamp = !_worldMode && _hasCircleBezel;
+        float circleLimit = Mathf.Min(halfW, halfH) - 10f;
 
         _placedLabelRects.Clear();
         UpdateWorldZoneOverlays(focus, scale);
@@ -400,12 +511,26 @@ public class MinimapUI : MonoBehaviour
             float x = (m.position.x - focus.x) * scale;
             float y = (m.position.z - focus.z) * scale;
 
-            bool outside = Mathf.Abs(x) > limitX || Mathf.Abs(y) > limitY;
-            if (outside)
+            if (circularClamp)
             {
-                if (m.kind == MarkerKind.Enemy || m.kind == MarkerKind.Loot) continue;
-                x = Mathf.Clamp(x, -limitX, limitX);
-                y = Mathf.Clamp(y, -limitY, limitY);
+                float distSq = x * x + y * y;
+                if (distSq > circleLimit * circleLimit)
+                {
+                    if (m.kind == MarkerKind.Enemy || m.kind == MarkerKind.Loot) continue;
+                    float inv = circleLimit / Mathf.Sqrt(distSq);
+                    x *= inv;
+                    y *= inv;
+                }
+            }
+            else
+            {
+                bool outside = Mathf.Abs(x) > limitX || Mathf.Abs(y) > limitY;
+                if (outside)
+                {
+                    if (m.kind == MarkerKind.Enemy || m.kind == MarkerKind.Loot) continue;
+                    x = Mathf.Clamp(x, -limitX, limitX);
+                    y = Mathf.Clamp(y, -limitY, limitY);
+                }
             }
 
             var widget = GetWidget(used++);
@@ -540,6 +665,7 @@ public class MinimapUI : MonoBehaviour
     /// </summary>
     public void SyncWorldModeImmediate(bool world)
     {
+        if (InventoryUI.Instance != null) world = false;
         if (_worldMode != world) ApplyMode(world);
     }
 
@@ -554,26 +680,57 @@ public class MinimapUI : MonoBehaviour
 
         if (world)
         {
+            if (_frameImg != null) _frameImg.color = UITheme.BrushedGold;
+            if (_innerImg != null) _innerImg.color = UITheme.ObsidianDeep;
+            if (_bezelOverlay != null) _bezelOverlay.gameObject.SetActive(false);
+            if (_circleMask != null) _circleMask.enabled = false;
+            if (_viewRectMask != null) _viewRectMask.enabled = true;
+
             _frameRect.anchorMin = _frameRect.anchorMax = _frameRect.pivot = new Vector2(0.5f, 0.5f);
             _frameRect.anchoredPosition = new Vector2(0f, 18f);
             float totalH = HeaderHeight + WorldMapAreaSize + FooterHeight + Border * 2f;
             _frameRect.sizeDelta = new Vector2(WorldModalWidth + Border * 2f, totalH);
 
-            _viewRect.anchorMin = Vector2.zero;
-            _viewRect.anchorMax = Vector2.one;
-            _viewRect.offsetMin = new Vector2(12f, FooterHeight + 8f);
-            _viewRect.offsetMax = new Vector2(-(SideBarWidth + 24f), -(HeaderHeight + 8f));
+            _circleMaskRect.anchorMin = Vector2.zero;
+            _circleMaskRect.anchorMax = Vector2.one;
+            _circleMaskRect.pivot = new Vector2(0.5f, 0.5f);
+            _circleMaskRect.offsetMin = new Vector2(12f, FooterHeight + 8f);
+            _circleMaskRect.offsetMax = new Vector2(-(SideBarWidth + 24f), -(HeaderHeight + 8f));
+        }
+        else if (_hasCircleBezel)
+        {
+            // โหมดมินิแมปวงกลมทองเหลืองโบราณ: 204x230 (x=18..222, bottom=-246 ตรงแนว Quest Scroll พอดีเป๊ะ!)
+            if (_frameImg != null) _frameImg.color = Color.clear;
+            if (_innerImg != null) _innerImg.color = Color.clear;
+            if (_bezelOverlay != null) _bezelOverlay.gameObject.SetActive(true);
+            if (_circleMask != null) _circleMask.enabled = true;
+            if (_viewRectMask != null) _viewRectMask.enabled = false;
+
+            _frameRect.anchorMin = _frameRect.anchorMax = _frameRect.pivot = new Vector2(0f, 1f);
+            _frameRect.anchoredPosition = new Vector2(18f, -16f);
+            _frameRect.sizeDelta = new Vector2(204f, 230f);
+
+            // วงกลมแผนที่ขนาด 168x168 ซ่อนขอบพอดีใต้กรอบวงแหวนทองเหลือง 204x204
+            _circleMaskRect.anchorMin = _circleMaskRect.anchorMax = _circleMaskRect.pivot = new Vector2(0.5f, 1f);
+            _circleMaskRect.anchoredPosition = new Vector2(0f, -14f);
+            _circleMaskRect.sizeDelta = new Vector2(168f, 168f);
         }
         else
         {
+            if (_frameImg != null) _frameImg.color = UITheme.BrushedGold;
+            if (_innerImg != null) _innerImg.color = UITheme.ObsidianDeep;
+            if (_circleMask != null) _circleMask.enabled = false;
+            if (_viewRectMask != null) _viewRectMask.enabled = true;
+
             _frameRect.anchorMin = _frameRect.anchorMax = _frameRect.pivot = new Vector2(0f, 1f);
             _frameRect.anchoredPosition = new Vector2(18f, -18f);
             _frameRect.sizeDelta = new Vector2(MiniSize + Border * 2f, MiniSize + 24f + Border * 2f);
 
-            _viewRect.anchorMin = Vector2.zero;
-            _viewRect.anchorMax = Vector2.one;
-            _viewRect.offsetMin = new Vector2(0f, 24f);
-            _viewRect.offsetMax = Vector2.zero;
+            _circleMaskRect.anchorMin = Vector2.zero;
+            _circleMaskRect.anchorMax = Vector2.one;
+            _circleMaskRect.pivot = new Vector2(0.5f, 0.5f);
+            _circleMaskRect.offsetMin = new Vector2(0f, 24f);
+            _circleMaskRect.offsetMax = Vector2.zero;
         }
     }
 
@@ -686,6 +843,30 @@ public class MinimapUI : MonoBehaviour
                 w.label.color = new Color(1.00f, 0.76f, 0.34f, 1f);
                 lrt.anchoredPosition = new Vector2(0f, -17f);
                 break;
+
+            case MarkerKind.NpcQuestAvailable:
+            {
+                Sprite qPin = GrimoireTheme.GetPinQuest();
+                w.icon.sprite = qPin != null ? qPin : HudIcons.GetSprite("diamond");
+                w.icon.color = qPin != null ? Color.white : GrimoireTheme.BrassGoldBright;
+                w.icon.preserveAspect = true;
+                irt.sizeDelta = worldMode ? new Vector2(24f, 34f) : new Vector2(16f, 22f);
+                w.label.color = GrimoireTheme.BrassGoldBright;
+                lrt.anchoredPosition = new Vector2(0f, -20f);
+                break;
+            }
+
+            case MarkerKind.NpcQuestTurnIn:
+            {
+                Sprite tPin = GrimoireTheme.GetPinTurnIn();
+                w.icon.sprite = tPin != null ? tPin : HudIcons.GetSprite("diamond");
+                w.icon.color = tPin != null ? Color.white : new Color(0.32f, 0.98f, 0.68f, 1f);
+                w.icon.preserveAspect = true;
+                irt.sizeDelta = worldMode ? new Vector2(26f, 36f) : new Vector2(18f, 24f);
+                w.label.color = new Color(0.42f, 1f, 0.72f, 1f);
+                lrt.anchoredPosition = new Vector2(0f, -22f);
+                break;
+            }
 
             case MarkerKind.WaystoneUnlocked:
                 w.icon.sprite = HudIcons.GetSprite("diamond");

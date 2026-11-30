@@ -16,8 +16,8 @@ public class BossHudUI : MonoBehaviour
 
     // จำนวนแถวสูงสุดของตารางอันดับผู้ทำดาเมจใส่บอส
     private const int MaxDamageRows = 5;
-    private const float BarWidth = 760f;
-    private const float BarHeight = 18f;
+    private const float BarWidth = 840f;
+    private const float BarHeight = 29f;
 
     // คุณสมบัติสำหรับให้สคริปต์อื่นและการทดสอบอัตโนมัติตรวจสอบสถานะ HUD
     public bool IsVisible => _root != null && _root.activeSelf;
@@ -35,6 +35,13 @@ public class BossHudUI : MonoBehaviour
         public Image accentBar;
         public Text nameText;
         public Text statsText;
+        // แคชค่าเดิมสำหรับ Zero-GC Dirty Check
+        public bool initialized;
+        public string lastName;
+        public int lastDamage;
+        public int lastPct;
+        public bool lastIsTop;
+        public bool lastIsLocal;
     }
 
     private PlayerCombat _localPlayer;
@@ -50,6 +57,18 @@ public class BossHudUI : MonoBehaviour
     private Image _hpFill;
     private Image _hpTrailFill;
     private float _displayedTrailFrac = 1f;
+
+    // แคชค่าเดิมสำหรับ Zero-GC Dirty Check
+    private string _lastBossName;
+    private int _lastScaledLevel = -1;
+    private int _lastCoopMult = -1;
+    private bool _lastStaggered;
+    private bool _lastRegen;
+    private int _lastResetSec = -1;
+    private int _lastCurHp = -1;
+    private int _lastMaxHp = -1;
+    private string _lastCastName;
+    private int _lastCastTenths = -1;
 
     // แถบแสดงท่าโจมตีพิเศษ (Telegraph / Skill Cast Bar) เหนือหลอดเลือดบอส
     private GameObject _castRoot;
@@ -115,7 +134,7 @@ public class BossHudUI : MonoBehaviour
         canvasGo.transform.SetParent(transform, false);
         var canvas = canvasGo.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 36;
+        canvas.sortingOrder = UISortOrder.BossHud;
 
         var scaler = canvasGo.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -132,116 +151,115 @@ public class BossHudUI : MonoBehaviour
         rootRt.sizeDelta = new Vector2(BarWidth, 260f);
 
         // ============================================================
-        // 1. ป้ายหัวเรื่องบอสตรงกลางด้านบน (Boss Portrait Badge + Subtitle + Name)
+        // 1. ป้ายหัวเรื่องบอสตรงกลางด้านบน (Grimoire Forged Plaque + Boss Emblem + Subtitle + Name)
         // ============================================================
-        var headerBorder = MakeImage(rootRt, "BossHeaderBorder", new Color(0.76f, 0.58f, 0.26f, 0.92f));
-        UITheme.ApplySlicedStyle(headerBorder, new Color(0.76f, 0.58f, 0.26f, 0.92f));
+        Sprite headerPlaque = GrimoireTheme.GetTooltipDarkSprite();
+        var headerBorder = MakeImage(rootRt, "BossHeaderBorder", headerPlaque != null ? Color.white : GrimoireTheme.BrassGold);
+        if (headerPlaque != null)
+            GrimoireTheme.ApplySliced(headerBorder, headerPlaque, new Color(0.95f, 0.90f, 0.84f, 0.96f));
+        else
+            UITheme.ApplySlicedStyle(headerBorder, GrimoireTheme.BrassGold);
+        UITheme.AddShadow(headerBorder.gameObject, 2.5f);
         var hbrt = headerBorder.rectTransform;
         hbrt.anchorMin = hbrt.anchorMax = hbrt.pivot = new Vector2(0.5f, 1f);
         hbrt.anchoredPosition = new Vector2(0f, 0f);
-        hbrt.sizeDelta = new Vector2(360f, 56f);
+        hbrt.sizeDelta = new Vector2(376f, 54f);
 
-        var headerInner = MakeImage(hbrt, "BossHeaderBg", new Color(0.055f, 0.062f, 0.090f, 0.92f));
-        UITheme.ApplySlicedStyle(headerInner, new Color(0.055f, 0.062f, 0.090f, 0.92f));
-        FillWithPadding(headerInner.rectTransform, 2f);
+        var headerInner = MakeImage(hbrt, "BossHeaderBg", headerPlaque != null ? new Color(0.10f, 0.06f, 0.05f, 0.45f) : new Color(0.09f, 0.06f, 0.05f, 0.94f));
+        UITheme.ApplySlicedStyle(headerInner, headerInner.color);
+        FillWithPadding(headerInner.rectTransform, headerPlaque != null ? 5f : 2f);
 
         // วงกลมไอคอนบอสด้านซ้ายของป้ายหัวเรื่อง
         var badgeRing = MakeImage(headerInner.transform, "BossBadgeRing", new Color(0.86f, 0.24f, 0.18f, 1f));
         badgeRing.sprite = HudIcons.GetSprite("circle");
-        PlaceTopLeft(badgeRing.rectTransform, 12f, 6f, 40f, 40f);
+        PlaceTopLeft(badgeRing.rectTransform, 10f, 2f, 40f, 40f);
 
         var badgeInner = MakeImage(badgeRing.transform, "BossBadgeInner", new Color(0.10f, 0.05f, 0.07f, 1f));
         badgeInner.sprite = HudIcons.GetSprite("circle");
         FillWithPadding(badgeInner.rectTransform, 3f);
 
-        var badgeIcon = MakeImage(badgeInner.transform, "BossIcon", new Color(1f, 0.84f, 0.34f, 1f));
-        badgeIcon.sprite = HudIcons.GetSprite("boss");
+        var badgeIcon = MakeImage(badgeInner.transform, "BossIcon", Color.white);
+        Sprite bossIconSp = GrimoireTheme.GetPinBoss();
+        badgeIcon.sprite = bossIconSp != null ? bossIconSp : HudIcons.GetSprite("boss");
+        if (bossIconSp == null) badgeIcon.color = new Color(1f, 0.84f, 0.34f, 1f);
         badgeIcon.preserveAspect = true;
-        FillWithPadding(badgeIcon.rectTransform, 5f);
+        FillWithPadding(badgeIcon.rectTransform, 3f);
 
         // คำโปรยด้านบน (เช่น "Lv.5 World Boss  •  2x Co-op")
         _bossSubtitleText = MakeText(headerInner.transform, "BossSubtitle", "Lv.5 World Boss", 12, FontStyle.Bold,
-            TextAnchor.MiddleLeft, new Color(0.95f, 0.78f, 0.42f, 1f));
-        PlaceTopLeft(_bossSubtitleText.rectTransform, 62f, 4f, 286f, 18f);
+            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright);
+        PlaceTopLeft(_bossSubtitleText.rectTransform, 58f, 2f, 296f, 18f);
         _bossSubtitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
         UITheme.AddShadow(_bossSubtitleText.gameObject, 1.2f);
 
         // ชื่อบอสหลักขนาดใหญ่ คมชัด ไม่ตัดคำ
         _bossNameText = MakeText(headerInner.transform, "BossName", "Sovereign Golem", 21, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.TextPrimary);
-        PlaceTopLeft(_bossNameText.rectTransform, 62f, 22f, 286f, 28f);
+            TextAnchor.MiddleLeft, GrimoireTheme.WaxSealText);
+        PlaceTopLeft(_bossNameText.rectTransform, 58f, 19f, 296f, 26f);
         _bossNameText.horizontalOverflow = HorizontalWrapMode.Overflow;
         UITheme.AddShadow(_bossNameText.gameObject, 1.5f);
 
         // ============================================================
-        // 2. แถวข้อมูลเหนือหลอดเลือด: [ซ้าย: CurrentHP / MaxHP] [กลาง: Cast Bar] [ขวา: Boss Chest / Co-op Badge]
+        // 2. แถวข้อมูลเหนือหลอดเลือด: [ซ้าย: CurrentHP / MaxHP] (เว้นตรงกลางให้โล่ติดปีกของกรอบบอส) [ขวา: Boss Chest / Co-op Badge]
         // ============================================================
-        var hpPill = MakeImage(rootRt, "HpReadoutPill", new Color(0.05f, 0.055f, 0.08f, 0.78f));
-        UITheme.ApplySlicedStyle(hpPill, new Color(0.05f, 0.055f, 0.08f, 0.78f));
-        PlaceTopLeft(hpPill.rectTransform, 0f, 62f, 196f, 24f);
+        Sprite woodBarSp = GrimoireTheme.GetBtnWoodNormal();
+        var hpPill = MakeImage(rootRt, "HpReadoutPill", woodBarSp != null ? Color.white : new Color(0.12f, 0.08f, 0.06f, 0.88f));
+        if (woodBarSp != null)
+            GrimoireTheme.ApplySliced(hpPill, woodBarSp, new Color(0.92f, 0.88f, 0.84f, 0.96f));
+        else
+            UITheme.ApplySlicedStyle(hpPill, new Color(0.12f, 0.08f, 0.06f, 0.88f));
+        PlaceTopLeft(hpPill.rectTransform, 48f, 62f, 196f, 26f);
 
         _hpValueText = MakeText(hpPill.transform, "HpValueText", "1,630 / 1,630", 14, FontStyle.Bold,
-            TextAnchor.MiddleCenter, UITheme.TextPrimary);
+            TextAnchor.MiddleCenter, GrimoireTheme.WaxSealText);
         FillWithPadding(_hpValueText.rectTransform, 4f);
         _hpValueText.horizontalOverflow = HorizontalWrapMode.Overflow;
-        UITheme.AddShadow(_hpValueText.gameObject, 1.2f);
-
-        // แถบ Cast Skill / Telegraph ตรงกลางเหนือหลอดเลือดบอส (แสดงเฉพาะตอนบอสกำลังชาร์จท่า)
-        var castBg = MakeImage(rootRt, "BossCastBarBg", new Color(0.08f, 0.03f, 0.04f, 0.88f));
-        UITheme.ApplySlicedStyle(castBg, new Color(0.08f, 0.03f, 0.04f, 0.88f));
-        _castRoot = castBg.gameObject;
-        var castRt = castBg.rectTransform;
-        castRt.anchorMin = castRt.anchorMax = castRt.pivot = new Vector2(0.5f, 1f);
-        castRt.anchoredPosition = new Vector2(0f, -64f);
-        castRt.sizeDelta = new Vector2(270f, 20f);
-
-        _castFill = MakeImage(castRt, "CastFill", new Color(0.95f, 0.28f, 0.16f, 0.95f));
-        _castFill.sprite = UITheme.GetFillSprite();
-        _castFill.rectTransform.anchorMin = Vector2.zero;
-        _castFill.rectTransform.anchorMax = new Vector2(1f, 1f);
-        _castFill.rectTransform.offsetMin = new Vector2(2f, 2f);
-        _castFill.rectTransform.offsetMax = new Vector2(-2f, -2f);
-
-        _castLabelText = MakeText(castRt, "CastLabel", "Heavy Cleave  0.5s", 12, FontStyle.Bold,
-            TextAnchor.MiddleCenter, Color.white);
-        FillWithPadding(_castLabelText.rectTransform, 2f);
-        UITheme.AddShadow(_castLabelText.gameObject, 1.2f);
-        _castRoot.SetActive(false);
+        UITheme.AddOutline(_hpValueText.gameObject);
 
         // ป้ายขวาบนเหนือหลอดเลือด (เช่น "Boss Reward Chest" หรือ "Co-op 2x • Boss Chest")
-        var rightBadge = MakeImage(rootRt, "BossRightBadge", new Color(0.06f, 0.065f, 0.095f, 0.86f));
-        UITheme.ApplySlicedStyle(rightBadge, new Color(0.06f, 0.065f, 0.095f, 0.86f));
+        var rightBadge = MakeImage(rootRt, "BossRightBadge", woodBarSp != null ? Color.white : new Color(0.12f, 0.08f, 0.06f, 0.88f));
+        if (woodBarSp != null)
+            GrimoireTheme.ApplySliced(rightBadge, woodBarSp, new Color(0.92f, 0.88f, 0.84f, 0.96f));
+        else
+            UITheme.ApplySlicedStyle(rightBadge, new Color(0.12f, 0.08f, 0.06f, 0.88f));
         var rbrt = rightBadge.rectTransform;
         rbrt.anchorMin = rbrt.anchorMax = rbrt.pivot = new Vector2(1f, 1f);
-        rbrt.anchoredPosition = new Vector2(0f, -62f);
-        rbrt.sizeDelta = new Vector2(215f, 24f);
+        rbrt.anchoredPosition = new Vector2(-48f, -62f);
+        rbrt.sizeDelta = new Vector2(218f, 26f);
 
-        var chestIcon = MakeImage(rbrt, "ChestIcon", new Color(1f, 0.84f, 0.30f, 1f));
-        chestIcon.sprite = HudIcons.GetSprite("chest");
+        var chestIcon = MakeImage(rbrt, "ChestIcon", Color.white);
+        Sprite chestSp = GrimoireTheme.GetRpgIcon("Icon_TreasureChest");
+        chestIcon.sprite = chestSp != null ? chestSp : HudIcons.GetSprite("chest");
+        if (chestSp == null) chestIcon.color = new Color(1f, 0.84f, 0.30f, 1f);
         chestIcon.preserveAspect = true;
-        PlaceTopRight(chestIcon.rectTransform, 8f, 4f, 16f, 16f);
+        PlaceTopRight(chestIcon.rectTransform, 8f, 3f, 20f, 20f);
 
         _rightBadgeText = MakeText(rbrt, "RightBadgeText", "Boss Reward Chest", 12, FontStyle.Bold,
-            TextAnchor.MiddleRight, new Color(0.96f, 0.90f, 0.68f, 1f));
+            TextAnchor.MiddleRight, GrimoireTheme.BrassGoldBright);
         _rightBadgeText.rectTransform.anchorMin = Vector2.zero;
         _rightBadgeText.rectTransform.anchorMax = Vector2.one;
         _rightBadgeText.rectTransform.offsetMin = new Vector2(8f, 0f);
-        _rightBadgeText.rectTransform.offsetMax = new Vector2(-30f, 0f);
+        _rightBadgeText.rectTransform.offsetMax = new Vector2(-32f, 0f);
         _rightBadgeText.horizontalOverflow = HorizontalWrapMode.Overflow;
-        UITheme.AddShadow(_rightBadgeText.gameObject, 1.0f);
+        UITheme.AddOutline(_rightBadgeText.gameObject);
 
         // ============================================================
-        // 3. หลอดเลือดบอสสีแดงเข้มแบบกว้าง (Wide Segmented Crimson Boss HP Bar)
+        // 3. หลอดเลือดบอสสีแดงเข้มสวมกรอบเหล็กติดปีก (Grimoire_BossBarFrame 840x112 โปร่งกลาง)
         // ============================================================
-        var barBorder = MakeImage(rootRt, "BossHpBarBorder", new Color(0.18f, 0.06f, 0.07f, 0.98f));
-        UITheme.ApplySlicedStyle(barBorder, new Color(0.18f, 0.06f, 0.07f, 0.98f));
-        PlaceTopLeft(barBorder.rectTransform, 0f, 90f, BarWidth, BarHeight);
+        Sprite bossFrameSp = GrimoireTheme.GetBossBarFrameSprite();
+        bool hasBossFrame = bossFrameSp != null;
+        float trackW = hasBossFrame ? 740f : 760f;
+        float trackH = hasBossFrame ? 29f : 20f;
+        float trackY = hasBossFrame ? 100f : 92f;
 
-        var barTrack = MakeImage(barBorder.transform, "BossHpTrack", new Color(0.10f, 0.025f, 0.035f, 0.96f));
-        FillWithPadding(barTrack.rectTransform, 2f);
+        var barTrack = MakeImage(rootRt, "BossHpTrack", new Color(0.11f, 0.03f, 0.04f, 0.96f));
+        var trackRt = barTrack.rectTransform;
+        trackRt.anchorMin = trackRt.anchorMax = trackRt.pivot = new Vector2(0.5f, 1f);
+        trackRt.anchoredPosition = new Vector2(0f, -trackY);
+        trackRt.sizeDelta = new Vector2(trackW, trackH);
 
         // แถบเลือดลดตาม (Damage Trail สีส้มทอง) เพื่อความรู้สึกทรงพลังตอนทำดาเมจหนัก
-        _hpTrailFill = MakeImage(barTrack.transform, "HpTrailFill", new Color(0.98f, 0.62f, 0.22f, 0.92f));
+        _hpTrailFill = MakeImage(trackRt, "HpTrailFill", new Color(0.98f, 0.62f, 0.22f, 0.92f));
         _hpTrailFill.sprite = UITheme.GetFillSprite();
         _hpTrailFill.rectTransform.anchorMin = Vector2.zero;
         _hpTrailFill.rectTransform.anchorMax = Vector2.one;
@@ -249,19 +267,19 @@ public class BossHudUI : MonoBehaviour
         _hpTrailFill.rectTransform.offsetMax = Vector2.zero;
 
         // แถบเลือดบอสหลักสีแดงเข้ม (Crimson)
-        _hpFill = MakeImage(barTrack.transform, "HpFill", new Color(0.84f, 0.10f, 0.14f, 1f));
+        _hpFill = MakeImage(trackRt, "HpFill", new Color(0.84f, 0.10f, 0.14f, 1f));
         _hpFill.sprite = UITheme.GetFillSprite();
         _hpFill.rectTransform.anchorMin = Vector2.zero;
         _hpFill.rectTransform.anchorMax = Vector2.one;
         _hpFill.rectTransform.offsetMin = Vector2.zero;
         _hpFill.rectTransform.offsetMax = Vector2.zero;
 
-        // เส้นแบ่งหลอดเลือด 5 ส่วน (4 ขีด) ให้สัดส่วนเหมือนภาพอ้างอิงและอ่าน % เลือดได้ง่าย
+        // เส้นแบ่งหลอดเลือด 5 ส่วน (4 ขีด) เพื่ออ่าน % เลือดได้ง่าย
         const int segments = 5;
         for (int s = 1; s < segments; s++)
         {
             float anchorX = s / (float)segments;
-            var tick = MakeImage(barTrack.transform, $"SegTick_{s}", new Color(0.05f, 0.02f, 0.03f, 0.72f));
+            var tick = MakeImage(trackRt, $"SegTick_{s}", new Color(0.05f, 0.02f, 0.03f, 0.72f));
             var trt = tick.rectTransform;
             trt.anchorMin = new Vector2(anchorX, 0f);
             trt.anchorMax = new Vector2(anchorX, 1f);
@@ -270,25 +288,65 @@ public class BossHudUI : MonoBehaviour
             trt.sizeDelta = new Vector2(2f, 0f);
         }
 
+        if (hasBossFrame)
+        {
+            // กรอบเหล็กทองเหลืองพร้อมโล่ติดปีกสวมทับพอดีรอบช่องหลอดเลือด (745x99 -> 840x112 สัดส่วนเป๊ะ)
+            var frameOverlay = MakeImage(rootRt, "BossBarFrameOverlay", Color.white);
+            frameOverlay.sprite = bossFrameSp;
+            frameOverlay.type = Image.Type.Simple;
+            frameOverlay.preserveAspect = true;
+            UITheme.AddShadow(frameOverlay.gameObject, 2.5f);
+            var frt = frameOverlay.rectTransform;
+            frt.anchorMin = frt.anchorMax = frt.pivot = new Vector2(0.5f, 1f);
+            frt.anchoredPosition = new Vector2(0f, -48f);
+            frt.sizeDelta = new Vector2(840f, 112f);
+        }
+
+        // แถบ Cast Skill / Telegraph และสถานะ STAGGERED ตรงกลางใต้หลอดเลือดบอส (เว้นระยะชัด ไม่ทับโล่ปีกและไม่ชน Damage Panel ขวา)
+        Sprite castFrameSp = GrimoireTheme.GetCastBarFrameSprite();
+        var castBg = MakeImage(rootRt, "BossCastBarBg", castFrameSp != null ? Color.white : new Color(0.10f, 0.04f, 0.04f, 0.90f));
+        if (castFrameSp != null)
+            GrimoireTheme.ApplySliced(castBg, castFrameSp, Color.white);
+        else
+            UITheme.ApplySlicedStyle(castBg, new Color(0.10f, 0.04f, 0.04f, 0.90f));
+        _castRoot = castBg.gameObject;
+        var castRt = castBg.rectTransform;
+        castRt.anchorMin = castRt.anchorMax = castRt.pivot = new Vector2(0.5f, 1f);
+        castRt.anchoredPosition = new Vector2(0f, -138f);
+        castRt.sizeDelta = new Vector2(290f, 26f);
+
+        _castFill = MakeImage(castRt, "CastFill", new Color(0.95f, 0.28f, 0.16f, 0.95f));
+        _castFill.sprite = UITheme.GetFillSprite();
+        _castFill.rectTransform.anchorMin = Vector2.zero;
+        _castFill.rectTransform.anchorMax = new Vector2(1f, 1f);
+        _castFill.rectTransform.offsetMin = new Vector2(10f, 4f);
+        _castFill.rectTransform.offsetMax = new Vector2(-10f, -4f);
+
+        _castLabelText = MakeText(castRt, "CastLabel", "Heavy Cleave  0.5s", 12, FontStyle.Bold,
+            TextAnchor.MiddleCenter, Color.white);
+        FillWithPadding(_castLabelText.rectTransform, 2f);
+        UITheme.AddOutline(_castLabelText.gameObject);
+        _castRoot.SetActive(false);
+
         // ============================================================
-        // 4. ตารางอันดับดาเมจผู้มีส่วนร่วม (Bottom-Right ใต้ปลายขวาของหลอดเลือดบอส)
+        // 4. ตารางอันดับดาเมจผู้มีส่วนร่วม (Bottom-Right ใต้ปลายขวาของหลอดเลือดบอส — ธีมไม้/หนังเข้ม)
         // ============================================================
         var dmgPanelGo = new GameObject("DamageContributionPanel", typeof(RectTransform));
         dmgPanelGo.transform.SetParent(rootRt, false);
         _damagePanel = dmgPanelGo;
         var dprt = (RectTransform)dmgPanelGo.transform;
         dprt.anchorMin = dprt.anchorMax = dprt.pivot = new Vector2(1f, 1f);
-        dprt.anchoredPosition = new Vector2(0f, -114f);
-        dprt.sizeDelta = new Vector2(280f, MaxDamageRows * 28f);
+        dprt.anchoredPosition = new Vector2(0f, -142f);
+        dprt.sizeDelta = new Vector2(262f, MaxDamageRows * 28f);
 
         for (int i = 0; i < MaxDamageRows; i++)
         {
-            var rowBg = MakeImage(dprt, $"DamageRow_{i}", new Color(0.05f, 0.06f, 0.09f, 0.80f));
-            UITheme.ApplySlicedStyle(rowBg, new Color(0.05f, 0.06f, 0.09f, 0.80f));
+            var rowBg = MakeImage(dprt, $"DamageRow_{i}", new Color(0.11f, 0.08f, 0.06f, 0.86f));
+            UITheme.ApplySlicedStyle(rowBg, new Color(0.11f, 0.08f, 0.06f, 0.86f));
             var rrt = rowBg.rectTransform;
             rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(1f, 1f);
             rrt.anchoredPosition = new Vector2(0f, -i * 28f);
-            rrt.sizeDelta = new Vector2(280f, 24f);
+            rrt.sizeDelta = new Vector2(262f, 24f);
 
             // แถบสีพื้นหลังบอกสัดส่วน % ดาเมจแบบโปร่งแสง
             var shareFill = MakeImage(rrt, "ShareFill", new Color(0.86f, 0.22f, 0.18f, 0.28f));
@@ -360,6 +418,7 @@ public class BossHudUI : MonoBehaviour
             _currentBoss = boss;
             int maxInit = Mathf.Max(1, boss.ScaledMaxHealth);
             _displayedTrailFrac = Mathf.Clamp01(boss.CurrentHealth / (float)maxInit);
+            InvalidateBossDirtyCaches();
         }
 
         SetHudVisible(true);
@@ -406,6 +465,25 @@ public class BossHudUI : MonoBehaviour
         return nearestBoss;
     }
 
+    private void InvalidateBossDirtyCaches()
+    {
+        _lastBossName = null;
+        _lastScaledLevel = -1;
+        _lastCoopMult = -1;
+        _lastResetSec = -1;
+        _lastCurHp = -1;
+        _lastMaxHp = -1;
+        _lastCastName = null;
+        _lastCastTenths = -1;
+        for (int i = 0; i < _damageRows.Length; i++)
+        {
+            _damageRows[i].initialized = false;
+            _damageRows[i].lastName = null;
+            _damageRows[i].lastDamage = -1;
+            _damageRows[i].lastPct = -1;
+        }
+    }
+
     private void RefreshBossHeaderAndHp(EnemyNPC boss)
     {
         int curHp = Mathf.Max(0, boss.CurrentHealth);
@@ -413,29 +491,55 @@ public class BossHudUI : MonoBehaviour
         float hpFrac = Mathf.Clamp01(curHp / (float)maxHp);
 
         if (_displayedTrailFrac > hpFrac)
-            _displayedTrailFrac = Mathf.MoveTowards(_displayedTrailFrac, hpFrac, Time.deltaTime * 0.45f);
+            _displayedTrailFrac = Mathf.MoveTowards(_displayedTrailFrac, hpFrac, Time.unscaledDeltaTime * 0.45f);
         else
             _displayedTrailFrac = hpFrac;
 
+        int scaledLevel = boss.ScaledLevel;
         int coopMult = Mathf.Max(1, boss.CoopPeakPlayerCount);
-        string staggerSuffix = boss.IsStaggered ? "  •  STAGGERED!" : string.Empty;
-        string coopSuffix = coopMult > 1 ? $"  •  Co-op {coopMult}x" : string.Empty;
-        string regenSuffix = boss.IsBossRegenerating
-            ? "  •  REGEN +25%"
-            : (boss.BossResetCooldownRemaining > 0.05f ? $"  •  Reset {boss.BossResetCooldownRemaining:0}s" : string.Empty);
+        bool isStaggered = boss.IsStaggered;
+        bool isRegen = boss.IsBossRegenerating;
+        int resetSec = boss.BossResetCooldownRemaining > 0.05f ? Mathf.RoundToInt(boss.BossResetCooldownRemaining) : 0;
 
-        _bossSubtitleText.text = $"Lv.{boss.ScaledLevel} World Boss{coopSuffix}{staggerSuffix}{regenSuffix}";
-        _bossSubtitleText.color = boss.IsStaggered
-            ? new Color(1f, 0.90f, 0.25f, 1f)
-            : (boss.IsBossRegenerating
-                ? new Color(0.42f, 0.96f, 0.62f, 1f)
-                : (coopMult > 1 ? new Color(1f, 0.58f, 0.30f, 1f) : new Color(0.95f, 0.78f, 0.42f, 1f)));
+        if (scaledLevel != _lastScaledLevel || coopMult != _lastCoopMult || isStaggered != _lastStaggered
+            || isRegen != _lastRegen || resetSec != _lastResetSec)
+        {
+            _lastScaledLevel = scaledLevel;
+            _lastCoopMult = coopMult;
+            _lastStaggered = isStaggered;
+            _lastRegen = isRegen;
+            _lastResetSec = resetSec;
 
-        _bossNameText.text = FormatBossDisplayName(boss);
-        _hpValueText.text = $"{curHp:N0} / {maxHp:N0}";
-        _rightBadgeText.text = boss.IsBossRegenerating
-            ? "Regenerating (+25%/3s)"
-            : (coopMult > 1 ? $"Co-op {coopMult}x  •  Boss Chest" : "Boss Reward Chest");
+            string staggerSuffix = isStaggered ? "  •  STAGGERED!" : string.Empty;
+            string coopSuffix = coopMult > 1 ? $"  •  Co-op {coopMult}x" : string.Empty;
+            string regenSuffix = isRegen
+                ? "  •  REGEN +25%"
+                : (resetSec > 0 ? $"  •  Reset {resetSec}s" : string.Empty);
+
+            _bossSubtitleText.text = $"Lv.{scaledLevel} World Boss{coopSuffix}{staggerSuffix}{regenSuffix}";
+            _bossSubtitleText.color = isStaggered
+                ? new Color(1f, 0.90f, 0.25f, 1f)
+                : (isRegen
+                    ? new Color(0.42f, 0.96f, 0.62f, 1f)
+                    : (coopMult > 1 ? new Color(1f, 0.58f, 0.30f, 1f) : new Color(0.95f, 0.78f, 0.42f, 1f)));
+
+            _rightBadgeText.text = isRegen
+                ? "Regenerating (+25%/3s)"
+                : (coopMult > 1 ? $"Co-op {coopMult}x  •  Boss Chest" : "Boss Reward Chest");
+        }
+
+        if (_lastBossName == null)
+        {
+            _lastBossName = FormatBossDisplayName(boss);
+            _bossNameText.text = _lastBossName;
+        }
+
+        if (curHp != _lastCurHp || maxHp != _lastMaxHp)
+        {
+            _lastCurHp = curHp;
+            _lastMaxHp = maxHp;
+            _hpValueText.text = $"{curHp:N0} / {maxHp:N0}";
+        }
 
         _hpFill.rectTransform.anchorMax = new Vector2(hpFrac, 1f);
         _hpTrailFill.rectTransform.anchorMax = new Vector2(_displayedTrailFrac, 1f);
@@ -443,18 +547,49 @@ public class BossHudUI : MonoBehaviour
 
     private void RefreshBossCastBar(EnemyNPC boss)
     {
-        float remain = boss.ActiveTelegraphEndTime - Time.time;
-        bool showCast = remain > 0.01f && boss.ActiveTelegraphDuration > 0.01f && !string.IsNullOrEmpty(boss.ActiveTelegraphName);
-        if (_castRoot.activeSelf != showCast) _castRoot.SetActive(showCast);
-        if (!showCast) return;
+        // แสดงป้าย STAGGERED กลางใต้หลอดบอสเมื่อถูก Perfect Parry (แทนกล่อง OnGUI เก่าใน EnemyNPC)
+        if (boss.IsStaggered)
+        {
+            if (!_castRoot.activeSelf) _castRoot.SetActive(true);
+            _castFill.rectTransform.anchorMax = new Vector2(1f, 1f);
+            _castFill.color = new Color(0.95f, 0.72f, 0.14f, 0.92f);
+            if (!string.Equals(_lastCastName, "__STAGGERED__", System.StringComparison.Ordinal))
+            {
+                _lastCastName = "__STAGGERED__";
+                _lastCastTenths = -1;
+                _castLabelText.text = "★ STAGGERED • COUNTER CRIT 1.75x";
+                _castLabelText.color = new Color(1f, 0.96f, 0.72f, 1f);
+            }
+            return;
+        }
 
+        float remain = boss.ActiveTelegraphEndTime - Time.time;
+        string castName = boss.ActiveTelegraphName;
+        bool showCast = remain > 0.01f && boss.ActiveTelegraphDuration > 0.01f && !string.IsNullOrEmpty(castName);
+        if (_castRoot.activeSelf != showCast) _castRoot.SetActive(showCast);
+        if (!showCast)
+        {
+            _lastCastTenths = -1;
+            _lastCastName = null;
+            return;
+        }
+
+        _castFill.color = new Color(0.95f, 0.28f, 0.16f, 0.95f);
+        _castLabelText.color = Color.white;
         float frac = Mathf.Clamp01(1f - (remain / boss.ActiveTelegraphDuration));
         _castFill.rectTransform.anchorMax = new Vector2(frac, 1f);
-        _castLabelText.text = $"{boss.ActiveTelegraphName}   {remain:0.0}s";
+
+        int tenths = Mathf.Max(0, Mathf.RoundToInt(remain * 10f));
+        if (tenths != _lastCastTenths || !string.Equals(castName, _lastCastName, System.StringComparison.Ordinal))
+        {
+            _lastCastTenths = tenths;
+            _lastCastName = castName;
+            _castLabelText.text = $"{castName}   {tenths * 0.1f:0.0}s";
+        }
     }
 
     /// <summary>
-    /// อัปเดตรายชื่อและสัดส่วนดาเมจผู้มีส่วนร่วมแบบเรียลไทม์ใต้ปลายขวาของหลอดเลือดบอส
+    /// อัปเดตรายชื่อและสัดส่วนดาเมจผู้มีส่วนร่วมแบบเรียลไทม์ใต้ปลายขวาของหลอดเลือดบอส (Zero-GC Dirty Check)
     /// </summary>
     private void RefreshDamageContributionList(EnemyNPC boss)
     {
@@ -467,26 +602,42 @@ public class BossHudUI : MonoBehaviour
 
         for (int i = 0; i < MaxDamageRows; i++)
         {
-            var row = _damageRows[i];
+            ref DamageRowUI row = ref _damageRows[i];
             if (i < count)
             {
                 EnemyNPC.BossDamageEntry entry = entries[i];
-                row.root.SetActive(true);
+                if (!row.root.activeSelf) row.root.SetActive(true);
                 int pct = Mathf.RoundToInt(entry.damageShare * 100f);
 
-                row.nameText.text = entry.playerName;
-                row.statsText.text = $"{entry.damageDealt:N0} ({pct}%)";
-                row.shareFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(entry.damageShare), 1f);
+                if (!string.Equals(entry.playerName, row.lastName, System.StringComparison.Ordinal))
+                {
+                    row.lastName = entry.playerName;
+                    row.nameText.text = entry.playerName;
+                }
+
+                if (entry.damageDealt != row.lastDamage || pct != row.lastPct)
+                {
+                    row.lastDamage = entry.damageDealt;
+                    row.lastPct = pct;
+                    row.statsText.text = $"{entry.damageDealt:N0} ({pct}%)";
+                    row.shareFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(entry.damageShare), 1f);
+                }
 
                 bool isTop = i == 0;
-                Color accent = isTop
-                    ? UITheme.BrushedGoldBright
-                    : (entry.isLocalPlayer ? UITheme.JadeAccent : new Color(0.60f, 0.68f, 0.80f, 0.9f));
-                row.accentBar.color = accent;
-                row.nameText.color = entry.isLocalPlayer ? new Color(0.45f, 0.98f, 0.76f, 1f) : (isTop ? UITheme.BrushedGoldBright : UITheme.TextPrimary);
-                row.shareFill.color = isTop
-                    ? new Color(0.95f, 0.68f, 0.16f, 0.28f)
-                    : (entry.isLocalPlayer ? new Color(0.18f, 0.84f, 0.64f, 0.26f) : new Color(0.86f, 0.22f, 0.18f, 0.24f));
+                if (!row.initialized || isTop != row.lastIsTop || entry.isLocalPlayer != row.lastIsLocal)
+                {
+                    row.initialized = true;
+                    row.lastIsTop = isTop;
+                    row.lastIsLocal = entry.isLocalPlayer;
+                    Color accent = isTop
+                        ? UITheme.BrushedGoldBright
+                        : (entry.isLocalPlayer ? UITheme.JadeAccent : new Color(0.60f, 0.68f, 0.80f, 0.9f));
+                    row.accentBar.color = accent;
+                    row.nameText.color = entry.isLocalPlayer ? new Color(0.45f, 0.98f, 0.76f, 1f) : (isTop ? UITheme.BrushedGoldBright : UITheme.TextPrimary);
+                    row.shareFill.color = isTop
+                        ? new Color(0.95f, 0.68f, 0.16f, 0.28f)
+                        : (entry.isLocalPlayer ? new Color(0.18f, 0.84f, 0.64f, 0.26f) : new Color(0.86f, 0.22f, 0.18f, 0.24f));
+                }
             }
             else if (row.root.activeSelf)
             {

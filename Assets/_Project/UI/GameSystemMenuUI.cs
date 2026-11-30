@@ -19,7 +19,7 @@ public sealed class GameSystemMenuUI : MonoBehaviour
     private const float MenuW = 560f;
     private const float MenuH = 660f;
 
-    public bool IsMenuOpen => _menuOpen;
+    public bool IsMenuOpen => _menuOpen || (InventoryUI.Instance != null && InventoryUI.Instance.IsSystemMenuTabActive);
     public bool IsDisconnectModalOpen => _disconnectOpen;
     public bool IsUsingEditableCanvas => _menuOverlay != null && _usingPrefabReferences;
 
@@ -192,6 +192,24 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         if (_bgmSlider != null) { _bgmSlider.onValueChanged.RemoveAllListeners(); _bgmSlider.onValueChanged.AddListener(v => { if (!_suppressSliderEvents) { GameAudioManager.SetBgmVolume(v); UpdateVolumeLabels(); } }); }
     }
 
+    private void OnDisable()
+    {
+        if (_pushedMenuBlocker)
+        {
+            _pushedMenuBlocker = false;
+            _menuOpen = false;
+            if (_menuOverlay != null) _menuOverlay.SetActive(false);
+            GameplayInput.PopBlocker("SystemMenuUI");
+        }
+        if (_pushedDisconnectBlocker)
+        {
+            _pushedDisconnectBlocker = false;
+            _disconnectOpen = false;
+            if (_disconnectOverlay != null) _disconnectOverlay.SetActive(false);
+            GameplayInput.PopBlocker("DisconnectModalUI");
+        }
+    }
+
     private void OnDestroy()
     {
         PlayerSaveManager.SaveStateChanged -= OnSaveStateChanged;
@@ -235,7 +253,7 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         // หากมี UI อื่นเพิ่งใช้ [Esc] ปิดตัวเองในเฟรมนี้ ห้ามเด้ง System Menu ซ้อนเด็ดขาด!
         if (GameplayInput.WasEscapeConsumedThisFrame) return;
 
-        if (_menuOpen)
+        if (IsMenuOpen)
         {
             GameplayInput.MarkEscapeConsumed();
             SetMenuOpen(false);
@@ -252,6 +270,22 @@ public sealed class GameSystemMenuUI : MonoBehaviour
 
     public void SetMenuOpen(bool open, bool silent = false)
     {
+        // เมื่อสมุด Grimoire (InventoryUI) พร้อมใช้งาน ให้เปิด/ปิดหน้า Settings & Options 2 หน้าภายในสมุดแทนกล่องแยก!
+        if (InventoryUI.Instance != null && !_disconnectOpen)
+        {
+            if (open)
+            {
+                if (GameplayInput.IsBlocked) return;
+                InventoryUI.Instance.OpenToSystemMenuTab();
+                return;
+            }
+            else if (InventoryUI.Instance.IsSystemMenuTabActive)
+            {
+                InventoryUI.Instance.SetOpen(false);
+                if (!_menuOpen) return;
+            }
+        }
+
         if (open == _menuOpen) return;
         if (open && (_disconnectOpen || GameplayInput.IsBlocked)) return;
 
@@ -404,7 +438,7 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         canvasGo.transform.SetParent(transform, false);
         var canvas = canvasGo.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 85;
+        canvas.sortingOrder = UISortOrder.SystemMenu;
         var scaler = canvasGo.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -442,29 +476,39 @@ public sealed class GameSystemMenuUI : MonoBehaviour
 
     private void BuildPauseMenuOverlay(Transform canvasRoot)
     {
-        var dim = MakeImage(canvasRoot, "SystemMenuOverlay", new Color(0.02f, 0.02f, 0.04f, 0.72f));
+        var dim = MakeImage(canvasRoot, "SystemMenuOverlay", GrimoireTheme.DeskScrim);
         FillWithPadding(dim.rectTransform, 0f);
         _menuOverlay = dim.gameObject;
 
-        var frame = MakeImage(dim.transform, "MenuFrame", UITheme.BrushedGold);
-        UITheme.ApplySlicedStyle(frame, UITheme.BrushedGold);
-        UITheme.AddShadow(frame.gameObject, 3f);
+        // กรอบเมนูระบบสไตล์ปกหนังโบราณขอบทอง (LeatherCover + BgLeatherTile จากชุดที่ 1 & 5)
+        var frame = MakeImage(dim.transform, "MenuFrame", Color.white);
+        GrimoireTheme.ApplySliced(frame, GrimoireTheme.GetLeatherCoverSprite(), Color.white);
+        UITheme.AddShadow(frame.gameObject, 5f);
         var fr = frame.rectTransform;
         fr.anchorMin = fr.anchorMax = fr.pivot = new Vector2(0.5f, 0.5f);
         fr.sizeDelta = new Vector2(MenuW, MenuH);
         fr.anchoredPosition = Vector2.zero;
 
-        var inner = MakeImage(frame.transform, "Inner", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
-        FillWithPadding(inner.rectTransform, 3f);
+        var inner = MakeImage(frame.transform, "Inner", new Color(0.75f, 0.68f, 0.62f, 0.92f));
+        Sprite leatherTile = GrimoireTheme.GetBgLeatherTileSprite();
+        if (leatherTile != null)
+        {
+            inner.sprite = leatherTile;
+            inner.type = Image.Type.Simple;
+        }
+        else
+        {
+            UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
+        }
+        FillWithPadding(inner.rectTransform, 14f);
 
-        var header = MakeImage(inner.transform, "Header", UITheme.ObsidianHeader);
-        Place(header.rectTransform, 0f, 0f, MenuW - 6f, 52f);
+        var header = MakeImage(inner.transform, "Header", new Color(0.10f, 0.07f, 0.05f, 0.86f));
+        Place(header.rectTransform, 0f, 0f, MenuW - 28f, 52f);
         MakeLabel(header.transform, "Title", "SYSTEM MENU  •  OPTIONS & SAFETY", 16, FontStyle.Bold,
-            TextAnchor.MiddleCenter, UITheme.BrushedGoldBright, 12f, 8f, MenuW - 30f, 36f);
+            TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright, 12f, 8f, MenuW - 52f, 36f);
 
-        float contentW = MenuW - 46f;
-        float y = 66f;
+        float contentW = MenuW - 68f;
+        float y = 64f;
 
         // 1. ปุ่ม Resume & Graphics [F8]
         _resumeBtn = MakeButton(inner.transform, "ResumeBtn", "Resume Game  [Esc]", 20f, y, contentW, 44f,
@@ -598,14 +642,14 @@ public sealed class GameSystemMenuUI : MonoBehaviour
     private Button MakeButton(Transform parent, string name, string text, float x, float y, float w, float h,
         Color color, UnityEngine.Events.UnityAction onClick, out Text label)
     {
-        var bg = MakeImage(parent, name, color);
-        UITheme.ApplySlicedStyle(bg, color);
+        var bg = MakeImage(parent, name, Color.white);
         Place(bg.rectTransform, x, y, w, h);
         var btn = bg.gameObject.AddComponent<Button>();
-        btn.targetGraphic = bg;
+        GrimoireTheme.ApplySpriteSwapWoodButton(btn, bg);
         btn.onClick.AddListener(onClick);
         label = MakeLabel(bg.transform, "Label", text, 14, FontStyle.Bold, TextAnchor.MiddleCenter,
-            Color.white, 8f, 0f, w - 16f, h);
+            GrimoireTheme.WaxSealText, 8f, 0f, w - 16f, h);
+        UITheme.AddShadow(label.gameObject, 1f);
         return btn;
     }
 

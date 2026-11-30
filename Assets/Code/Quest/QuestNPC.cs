@@ -741,6 +741,8 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
 
     private GameObject _trackerRoot;
     private Text _trackerBodyText;
+    private bool _hasQuestScrollArt;
+    private bool _hasTrackedQuests;
 
     private QuestNPC _activeNpc;
     private NpcQuestConfig _activeQuest;
@@ -784,6 +786,8 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
     {
         if (QuestSystemManager.Instance != null)
             QuestSystemManager.Instance.QuestStateChanged -= RefreshQuestTracker;
+        if (IsDialogOpen)
+            CloseDialog();
     }
 
     private void OnDestroy()
@@ -797,16 +801,37 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
     {
         UpdateInteractionPrompt();
 
+        // ซ่อนม้วนกระดาษ Quest Tracker ชั่วคราวระหว่างเปิดหน้าต่าง Modal เพื่อไม่ให้ทับริบบิ้นสมุด Grimoire
+        if (_trackerRoot != null)
+        {
+            bool showTracker = _hasTrackedQuests && !GameplayInput.IsBlocked;
+            if (_trackerRoot.activeSelf != showTracker)
+                _trackerRoot.SetActive(showTracker);
+        }
+
         if (!IsDialogOpen) return;
+
+        var local = PlayerCombat.Local;
+        if (local == null || !local.IsSpawned || local.IsDead)
+        {
+            CloseDialog();
+            return;
+        }
+
         if (Time.unscaledTime - _openedAtTime < 0.15f) return;
 
         var kb = Keyboard.current;
         if (kb != null)
         {
             if (kb.escapeKey.wasPressedThisFrame)
+            {
+                GameplayInput.MarkEscapeConsumed();
                 CloseDialog();
+            }
             else if (kb[InteractionManager.NpcTalkKey].wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame)
+            {
                 OnClickPrimaryAction();
+            }
         }
     }
 
@@ -895,7 +920,8 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         {
             _primaryBtn.interactable = true;
             _primaryBtnText.text = "ถัดไป [G]";
-            _primaryBtnBg.color = UITheme.BrushedGoldDark;
+            _primaryBtnText.color = GrimoireTheme.BrassGoldBright;
+            _primaryBtnBg.color = Color.white;
             _closeBtnText.text = "ปิด [Esc]";
         }
         else
@@ -908,7 +934,8 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
                         string activeName = activeQuest != null ? activeQuest.questTitle : "ภารกิจอื่น";
                         _primaryBtn.interactable = false;
                         _primaryBtnText.text = "ติดเควสต์อื่นอยู่";
-                        _primaryBtnBg.color = UITheme.ObsidianSlotEmpty;
+                        _primaryBtnText.color = GrimoireTheme.ParchmentMid;
+                        _primaryBtnBg.color = Color.white;
                         _closeBtnText.text = "ปิด [Esc]";
                         if (_errorNoticeText)
                             _errorNoticeText.text = $"รับได้ทีละ 1 เควสต์ (กำลังทำ: {activeName})";
@@ -917,7 +944,8 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
                     {
                         _primaryBtn.interactable = true;
                         _primaryBtnText.text = "รับเควสต์ [G]";
-                        _primaryBtnBg.color = UITheme.JadeButton;
+                        _primaryBtnText.color = GrimoireTheme.BrassGoldBright;
+                        _primaryBtnBg.color = Color.white;
                         _closeBtnText.text = "ปฏิเสธ [Esc]";
                         if (_errorNoticeText) _errorNoticeText.text = "";
                     }
@@ -926,14 +954,16 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
                 case QuestStatus.ReadyToTurnIn:
                     _primaryBtn.interactable = true;
                     _primaryBtnText.text = "รับรางวัล [G]";
-                    _primaryBtnBg.color = UITheme.JadeButton;
+                    _primaryBtnText.color = GrimoireTheme.BrassGoldBright;
+                    _primaryBtnBg.color = Color.white;
                     _closeBtnText.text = "ไว้ทีหลัง [Esc]";
                     break;
 
                 default:
                     _primaryBtn.interactable = true;
                     _primaryBtnText.text = "ตกลง [G]";
-                    _primaryBtnBg.color = UITheme.BrushedGoldDark;
+                    _primaryBtnText.color = GrimoireTheme.WaxSealText;
+                    _primaryBtnBg.color = Color.white;
                     _closeBtnText.text = "ปิด [Esc]";
                     break;
             }
@@ -1021,23 +1051,27 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         if (_trackerRoot == null || QuestSystemManager.Instance == null) return;
 
         var activeList = QuestSystemManager.Instance.GetActiveTrackedQuests();
-        if (activeList.Count == 0)
+        _hasTrackedQuests = activeList.Count > 0;
+        if (!_hasTrackedQuests)
         {
             _trackerRoot.SetActive(false);
             return;
         }
 
-        _trackerRoot.SetActive(true);
+        _trackerRoot.SetActive(!GameplayInput.IsBlocked);
+        // ปรับสีข้อความ RichText ให้ตัดกับพื้นกระดาษม้วนสว่าง (หมึกแดงเข้ม/เขียวมรกตเข้ม) หรือพื้นดำ (ทอง/เขียวมินต์)
+        string titleHex = _hasQuestScrollArt ? "#7A1816" : "#FFD166";
+        string doneHex = _hasQuestScrollArt ? "#0F6A44" : "#38E59E";
         var sb = new StringBuilder();
         for (int i = 0; i < activeList.Count; i++)
         {
             var (config, prog) = activeList[i];
             if (i > 0) sb.AppendLine();
 
-            sb.AppendLine($"<color=#FFD166>◆ {config.questTitle}</color>");
+            sb.AppendLine($"<color={titleHex}>◆ {config.questTitle}</color>");
             if (prog.status == QuestStatus.ReadyToTurnIn)
             {
-                sb.AppendLine($"  <color=#38E59E>✔ กำจัดครบแล้ว ({prog.currentKills}/{config.requiredKillCount}) - กลับไปส่งเควสต์กับ NPC!</color>");
+                sb.AppendLine($"  <color={doneHex}>✔ กำจัดครบแล้ว ({prog.currentKills}/{config.requiredKillCount}) - กลับไปส่งเควสต์กับ NPC!</color>");
             }
             else
             {
@@ -1054,7 +1088,7 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         canvasGo.transform.SetParent(transform, false);
         var canvas = canvasGo.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 60;
+        canvas.sortingOrder = UISortOrder.NpcModal;
 
         var scaler = canvasGo.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -1091,85 +1125,140 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
 
     private void BuildDialogUI(Transform parent)
     {
-        var border = MakeImage(parent, "NpcDialogBorder", UITheme.BrushedGold);
-        UITheme.ApplySlicedStyle(border, UITheme.BrushedGold);
-        UITheme.AddShadow(border.gameObject, 3f);
-        _dialogPanel = border.gameObject;
+        // กล่องบทสนทนาพาร์ชเมนต์พร้อมแถบชื่อไม้ขอบทอง (ใช้ Simple สัดส่วนแท้ 3.4:1 เพื่อไม่ให้ป้ายชื่อไม้กลางบนยืดเบี้ยว!)
+        Sprite dialogSp = GrimoireTheme.GetDialogBoxSprite();
+        var dialogImg = MakeImage(parent, "NpcDialogParchment", Color.white);
+        if (dialogSp != null)
+        {
+            dialogImg.sprite = dialogSp;
+            dialogImg.type = Image.Type.Simple;
+        }
+        else
+        {
+            UITheme.ApplySlicedStyle(dialogImg, UITheme.ObsidianDeep);
+        }
+        UITheme.AddShadow(dialogImg.gameObject, 4f);
+        _dialogPanel = dialogImg.gameObject;
 
-        var rt = border.rectTransform;
+        var rt = dialogImg.rectTransform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0f);
-        rt.anchoredPosition = new Vector2(0f, 45f);
-        rt.sizeDelta = new Vector2(880f, 290f);
+        rt.anchoredPosition = new Vector2(0f, 38f);
+        rt.sizeDelta = new Vector2(900f, 266f);
 
-        var inner = MakeImage(rt, "NpcDialogInner", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
-        Stretch(inner.rectTransform, 3f);
+        // ชื่อ NPC วางตรงกลางแถบไม้ด้านบนของกล่อง Dialogue
+        _npcNameText = MakeText(rt, "NpcName", "NPC Name", 20, FontStyle.Bold, TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright);
+        var nameRt = _npcNameText.rectTransform;
+        nameRt.anchorMin = nameRt.anchorMax = nameRt.pivot = new Vector2(0.5f, 1f);
+        nameRt.anchoredPosition = new Vector2(0f, -18f);
+        nameRt.sizeDelta = new Vector2(310f, 34f);
 
-        _npcNameText = MakeText(inner.transform, "NpcName", "NPC Name", 24, FontStyle.Bold, TextAnchor.MiddleLeft, UITheme.BrushedGoldBright);
-        PlaceTopLeft(_npcNameText.rectTransform, 24f, 14f, 420f, 34f);
+        // ตราประทับครั่งสีแดงประดับมุมขวาบนบนแผ่นพาร์ชเมนต์
+        Sprite wax = GrimoireTheme.GetWaxSealSprite();
+        if (wax != null)
+        {
+            var waxImg = MakeImage(rt, "QuestWaxSeal", Color.white);
+            waxImg.sprite = wax;
+            waxImg.preserveAspect = true;
+            waxImg.raycastTarget = false;
+            PlaceTopRight(waxImg.rectTransform, 34f, 44f, 44f, 44f);
+        }
 
-        _questTitleText = MakeText(inner.transform, "QuestTitle", "[Quest]", 16, FontStyle.Bold, TextAnchor.MiddleRight, UITheme.JadeAccent);
-        PlaceTopRight(_questTitleText.rectTransform, 24f, 16f, 420f, 30f);
+        _questTitleText = MakeText(rt, "QuestTitle", "[Quest]", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkCrimson);
+        RemoveShadowForInk(_questTitleText.gameObject);
+        PlaceTopLeft(_questTitleText.rectTransform, 44f, 52f, 760f, 24f);
 
-        _dialogBodyText = MakeText(inner.transform, "DialogBody", "...", 20, FontStyle.Normal, TextAnchor.UpperLeft, UITheme.TextPrimary);
-        PlaceTopLeft(_dialogBodyText.rectTransform, 24f, 58f, 826f, 115f);
+        _dialogBodyText = MakeText(rt, "DialogBody", "...", 18, FontStyle.Bold, TextAnchor.UpperLeft, GrimoireTheme.InkPrimary);
+        RemoveShadowForInk(_dialogBodyText.gameObject);
+        PlaceTopLeft(_dialogBodyText.rectTransform, 44f, 80f, 800f, 88f);
 
-        var rewBg = MakeImage(inner.transform, "RewardBox", UITheme.ObsidianPanel);
-        UITheme.ApplySlicedStyle(rewBg, UITheme.ObsidianPanel);
+        var rewBg = MakeImage(rt, "RewardBox", Color.white);
+        GrimoireTheme.ApplySliced(rewBg, GrimoireTheme.GetParchmentInsetSprite(), Color.white);
+        rewBg.raycastTarget = false;
         _rewardBox = rewBg.gameObject;
-        PlaceBottomLeft(rewBg.rectTransform, 24f, 66f, 460f, 44f);
+        PlaceBottomLeft(rewBg.rectTransform, 42f, 68f, 480f, 44f);
 
         _rewardIcon = MakeImage(rewBg.transform, "RewardIcon", Color.white);
         _rewardIcon.preserveAspect = true;
+        _rewardIcon.raycastTarget = false;
         PlaceTopLeft(_rewardIcon.rectTransform, 8f, 5f, 34f, 34f);
 
-        _rewardLabelText = MakeText(rewBg.transform, "RewardLabel", "รางวัล:", 16, FontStyle.Bold, TextAnchor.MiddleLeft, UITheme.BrushedGoldBright);
-        PlaceTopLeft(_rewardLabelText.rectTransform, 50f, 4f, 400f, 36f);
+        _rewardLabelText = MakeText(rewBg.transform, "RewardLabel", "รางวัล:", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkPrimary);
+        RemoveShadowForInk(_rewardLabelText.gameObject);
+        PlaceTopLeft(_rewardLabelText.rectTransform, 50f, 4f, 420f, 36f);
 
-        _errorNoticeText = MakeText(inner.transform, "ErrorNotice", "", 15, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.38f, 0.38f, 1f));
-        PlaceBottomLeft(_errorNoticeText.rectTransform, 24f, 18f, 480f, 34f);
+        _errorNoticeText = MakeText(rt, "ErrorNotice", "", 14, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkCrimson);
+        RemoveShadowForInk(_errorNoticeText.gameObject);
+        PlaceBottomLeft(_errorNoticeText.rectTransform, 42f, 22f, 480f, 34f);
 
         var closeGo = new GameObject("CloseButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
-        closeGo.transform.SetParent(inner.transform, false);
+        closeGo.transform.SetParent(rt, false);
         var closeImg = closeGo.GetComponent<Image>();
-        UITheme.ApplySlicedStyle(closeImg, UITheme.ObsidianHeader);
-        PlaceBottomRight((RectTransform)closeGo.transform, 195f, 16f, 150f, 44f);
+        PlaceBottomRight((RectTransform)closeGo.transform, 212f, 22f, 152f, 44f);
         _closeBtn = closeGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(_closeBtn, closeImg);
         _closeBtn.onClick.AddListener(CloseDialog);
-        _closeBtnText = MakeText(closeGo.transform, "Label", "ปิด [Esc]", 17, FontStyle.Bold, TextAnchor.MiddleCenter, UITheme.TextSecondary);
+        _closeBtnText = MakeText(closeGo.transform, "Label", "ปิด [Esc]", 16, FontStyle.Bold, TextAnchor.MiddleCenter, GrimoireTheme.WaxSealText);
         Stretch(_closeBtnText.rectTransform, 2f);
 
         var primGo = new GameObject("PrimaryButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
-        primGo.transform.SetParent(inner.transform, false);
+        primGo.transform.SetParent(rt, false);
         _primaryBtnBg = primGo.GetComponent<Image>();
-        UITheme.ApplySlicedStyle(_primaryBtnBg, UITheme.JadeButton);
-        PlaceBottomRight((RectTransform)primGo.transform, 24f, 16f, 160f, 44f);
+        PlaceBottomRight((RectTransform)primGo.transform, 42f, 22f, 160f, 44f);
         _primaryBtn = primGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(_primaryBtn, _primaryBtnBg);
         _primaryBtn.onClick.AddListener(OnClickPrimaryAction);
-        _primaryBtnText = MakeText(primGo.transform, "Label", "รับเควสต์ [G]", 17, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        _primaryBtnText = MakeText(primGo.transform, "Label", "รับเควสต์ [G]", 16, FontStyle.Bold, TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright);
         Stretch(_primaryBtnText.rectTransform, 2f);
 
         _dialogPanel.SetActive(false);
     }
 
+    private static void RemoveShadowForInk(GameObject go)
+    {
+        var sh = go.GetComponent<Shadow>();
+        if (sh != null) sh.enabled = false;
+    }
+
     private void BuildTrackerUI(Transform parent)
     {
-        var border = MakeImage(parent, "QuestTrackerBorder", UITheme.BrushedGoldDark);
-        UITheme.ApplySlicedStyle(border, UITheme.BrushedGoldDark);
-        UITheme.AddShadow(border.gameObject, 2f);
+        // ม้วนกระดาษ Quest Scroll แขวนมุมซ้ายบนใต้ Minimap (ชุดที่ 5)
+        Sprite scrollSp = GrimoireTheme.GetQuestScrollSprite();
+        _hasQuestScrollArt = scrollSp != null;
+        var border = MakeImage(parent, "QuestTrackerBorder", _hasQuestScrollArt ? Color.white : UITheme.BrushedGoldDark);
+        if (scrollSp != null)
+            GrimoireTheme.ApplySliced(border, scrollSp, Color.white);
+        else
+            UITheme.ApplySlicedStyle(border, UITheme.BrushedGoldDark);
+        border.raycastTarget = false;
+        UITheme.AddShadow(border.gameObject, 3f);
         _trackerRoot = border.gameObject;
 
+        // จัดความกว้างและตำแหน่งให้พอดีขอบซ้าย-ขวาของมินิแมป (Minimap: x=18..222, bottom=-246) และเว้นระยะห่างลงมา 18px ไม่ให้ซ้อนกัน
         var rt = border.rectTransform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
-        rt.anchoredPosition = new Vector2(18f, -235f);
-        rt.sizeDelta = new Vector2(360f, 110f);
+        rt.anchoredPosition = new Vector2(_hasQuestScrollArt ? 10f : 18f, -264f);
+        rt.sizeDelta = new Vector2(_hasQuestScrollArt ? 220f : 204f, _hasQuestScrollArt ? 124f : 96f);
 
-        var inner = MakeImage(rt, "QuestTrackerInner", new Color(0.05f, 0.06f, 0.09f, 0.88f));
-        UITheme.ApplySlicedStyle(inner, new Color(0.05f, 0.06f, 0.09f, 0.88f));
-        Stretch(inner.rectTransform, 2f);
+        if (_hasQuestScrollArt)
+        {
+            _trackerBodyText = MakeText(rt, "TrackerText", "", 12, FontStyle.Bold, TextAnchor.UpperLeft, GrimoireTheme.InkPrimary);
+            RemoveShadowForInk(_trackerBodyText.gameObject);
+            _trackerBodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _trackerBodyText.verticalOverflow = VerticalWrapMode.Truncate;
+            _trackerBodyText.rectTransform.anchorMin = Vector2.zero;
+            _trackerBodyText.rectTransform.anchorMax = Vector2.one;
+            _trackerBodyText.rectTransform.offsetMin = new Vector2(24f, 22f);
+            _trackerBodyText.rectTransform.offsetMax = new Vector2(-24f, -24f);
+        }
+        else
+        {
+            var inner = MakeImage(rt, "QuestTrackerInner", new Color(0.05f, 0.06f, 0.09f, 0.88f));
+            UITheme.ApplySlicedStyle(inner, new Color(0.05f, 0.06f, 0.09f, 0.88f));
+            Stretch(inner.rectTransform, 2f);
 
-        _trackerBodyText = MakeText(inner.transform, "TrackerText", "", 15, FontStyle.Bold, TextAnchor.UpperLeft, UITheme.TextPrimary);
-        Stretch(_trackerBodyText.rectTransform, 10f);
+            _trackerBodyText = MakeText(inner.transform, "TrackerText", "", 15, FontStyle.Bold, TextAnchor.UpperLeft, UITheme.TextPrimary);
+            Stretch(_trackerBodyText.rectTransform, 10f);
+        }
 
         _trackerRoot.SetActive(false);
     }

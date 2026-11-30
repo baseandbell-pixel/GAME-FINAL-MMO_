@@ -20,6 +20,8 @@ public class EnemyWorldHealthBar : MonoBehaviour
     private Text _hpText;
     private Image _hpFill;
     private Image _hpTrailFill;
+    private GameObject _staggerBanner;
+    private GameObject _backstabBanner;
     private float _trailFrac = 1f;
     private float _verticalOffset = 1.65f;
 
@@ -44,7 +46,9 @@ public class EnemyWorldHealthBar : MonoBehaviour
     private void Initialize(EnemyNPC enemy)
     {
         _enemy = enemy;
-        _verticalOffset = enemy.HasRiggedModel ? 2.55f : 1.62f;
+        _verticalOffset = enemy.HasRiggedModel
+            ? Mathf.Clamp(enemy.RiggedOverheadBarHeight * 0.72f, 2.2f, 3.6f)
+            : 1.62f;
         BuildWorldCanvas();
         RefreshImmediate();
     }
@@ -63,7 +67,7 @@ public class EnemyWorldHealthBar : MonoBehaviour
 
         _canvas = _canvasGo.AddComponent<Canvas>();
         _canvas.renderMode = RenderMode.WorldSpace;
-        _canvas.sortingOrder = 12;
+        _canvas.sortingOrder = UISortOrder.WorldHealthBar;
 
         var rt = (RectTransform)_canvasGo.transform;
         rt.sizeDelta = new Vector2(180f, 46f);
@@ -88,11 +92,11 @@ public class EnemyWorldHealthBar : MonoBehaviour
         nameRt.offsetMax = Vector2.zero;
         UITheme.AddShadow(nameGo, 1.4f);
 
-        // กรอบหลอดเลือดสีเข้มพร้อมเส้นขอบบาง
+        // กรอบหลอดเลือดทองเหลืองรมดำเข้าธีม Grimoire
         var borderGo = new GameObject("HpBorder", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         borderGo.transform.SetParent(_canvasGo.transform, false);
         var borderImg = borderGo.GetComponent<Image>();
-        borderImg.color = new Color(0.05f, 0.05f, 0.07f, 0.90f);
+        borderImg.color = GrimoireTheme.BrassGoldDark;
         borderImg.raycastTarget = false;
         var borderRt = borderImg.rectTransform;
         borderRt.anchorMin = new Vector2(0.04f, 0.08f);
@@ -104,7 +108,7 @@ public class EnemyWorldHealthBar : MonoBehaviour
         var trackGo = new GameObject("HpTrack", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         trackGo.transform.SetParent(borderGo.transform, false);
         var trackImg = trackGo.GetComponent<Image>();
-        trackImg.color = new Color(0.16f, 0.04f, 0.05f, 0.94f);
+        trackImg.color = new Color(0.14f, 0.05f, 0.04f, 0.96f);
         trackImg.raycastTarget = false;
         StretchWithPadding(trackImg.rectTransform, 2f);
 
@@ -137,6 +141,52 @@ public class EnemyWorldHealthBar : MonoBehaviour
         _hpText.raycastTarget = false;
         StretchWithPadding(_hpText.rectTransform, 0f);
         UITheme.AddShadow(hpTextGo, 1.0f);
+
+        // ป้ายสถานะ uGUI เหนือหลอดเลือด (แทน OnGUI เดิมใน EnemyNPC): Staggered และ Stealth Backstab
+        _staggerBanner = BuildOverheadPromptPill(_canvasGo.transform, font, "StaggerPrompt",
+            "★ STAGGERED (COUNTER CRIT 1.75x)", 246f, 22f, 54f,
+            new Color(0.16f, 0.10f, 0.04f, 0.92f), GrimoireTheme.BrassGoldBright, new Color(1f, 0.88f, 0.24f, 1f));
+        _backstabBanner = BuildOverheadPromptPill(_canvasGo.transform, font, "BackstabPrompt",
+            "[LMB] STEALTH BACKSTAB (2.5x CRIT)", 266f, 22f, 79f,
+            new Color(0.16f, 0.04f, 0.05f, 0.94f), new Color(0.95f, 0.28f, 0.22f, 1f), new Color(1f, 0.36f, 0.28f, 1f));
+    }
+
+    private static GameObject BuildOverheadPromptPill(Transform parent, Font font, string name, string label,
+        float w, float h, float yOffset, Color bgCol, Color borderCol, Color textCol)
+    {
+        var outer = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        outer.transform.SetParent(parent, false);
+        var outerImg = outer.GetComponent<Image>();
+        UITheme.ApplySlicedStyle(outerImg, borderCol);
+        outerImg.raycastTarget = false;
+        var rt = outerImg.rectTransform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(0f, yOffset);
+        rt.sizeDelta = new Vector2(w, h);
+
+        var inner = new GameObject("Bg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        inner.transform.SetParent(outer.transform, false);
+        var innerImg = inner.GetComponent<Image>();
+        UITheme.ApplySlicedStyle(innerImg, bgCol);
+        innerImg.raycastTarget = false;
+        StretchWithPadding(innerImg.rectTransform, 1.5f);
+
+        var txtGo = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        txtGo.transform.SetParent(inner.transform, false);
+        var txt = txtGo.GetComponent<Text>();
+        txt.font = font;
+        txt.fontSize = 11;
+        txt.fontStyle = FontStyle.Bold;
+        txt.alignment = TextAnchor.MiddleCenter;
+        txt.color = textCol;
+        txt.text = label;
+        txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+        txt.raycastTarget = false;
+        StretchWithPadding(txt.rectTransform, 0f);
+        UITheme.AddOutline(txtGo);
+
+        outer.SetActive(false);
+        return outer;
     }
 
     private void LateUpdate()
@@ -249,6 +299,18 @@ public class EnemyWorldHealthBar : MonoBehaviour
                     ? new Color(1f, 0.88f, 0.22f, 1f)
                     : (alerted ? new Color(1f, 0.76f, 0.62f, 1f) : new Color(0.95f, 0.96f, 0.98f, 1f));
             }
+        }
+
+        // อัปเดตป้าย uGUI สถานะ Staggered และ Stealth Backstab เหนือหัวมอนสเตอร์ (แทน OnGUI เก่า)
+        if (_staggerBanner != null && _staggerBanner.activeSelf != staggered)
+            _staggerBanner.SetActive(staggered);
+
+        if (_backstabBanner != null)
+        {
+            var local = PlayerCombat.Local;
+            bool canBackstab = local != null && local.IsSpawned && !local.IsDead && _enemy.CanBeAssassinatedBy(local.transform);
+            if (_backstabBanner.activeSelf != canBackstab)
+                _backstabBanner.SetActive(canBackstab);
         }
     }
 

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Fusion;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 /// <summary>
 /// ตัวเลขความเสียหายและข้อความแจ้งเตือนแบบ 3D ลอยบนโลกเกม (World-space Floating Damage &amp; Combat Warning Popup)
@@ -130,7 +131,7 @@ public sealed class FloatingDamagePopup : MonoBehaviour
             : 1.0f;
         transform.localScale = Vector3.one * scale;
 
-        var cam = Camera.main;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null)
             transform.rotation = cam.transform.rotation;
 
@@ -144,33 +145,73 @@ public sealed class FloatingDamagePopup : MonoBehaviour
 }
 
 /// <summary>
-/// หน้าจอ HUD การต่อสู้ฝั่งผู้เล่น (Crosshair, ตัวนับ Combo และ Popup ดาเมจ/Parry/Gold บนหน้าจอ)
-/// แยกออกจาก PlayerCombat.cs อย่างสมบูรณ์และฟังสัญญาณผ่าน C# Events เพื่อความเป็นโมดูลาร์
+/// หน้าจอ HUD การต่อสู้ฝั่งผู้เล่นแบบ uGUI 100% Zero-OnGUI + Object Pool:
+///   1. Tactical Crosshair กลางจอพร้อมแอนิเมชันล็อกเป้าสีทอง (Brushed Gold) และ Hit-Marker Flash
+///   2. Pooled Screen-Space Combat Popups (ดาเมจ / CRIT / PERFECT PARRY / GUARD BROKEN / +GOLD)
+///   3. แผง Combo Counter พร้อมแถบเวลาและจังหวะ Punch Scale เมื่อต่อคอมโบ
 /// </summary>
 public sealed class CombatHud : MonoBehaviour
 {
-    private struct Popup
+    private struct PooledPopup
     {
+        public bool active;
         public Transform target;
-        public string label;
-        public Color color;
+        public Vector3 fallbackWorldPos;
+        public Vector2 screenJitter;
+        public Color baseColor;
         public bool isCrit;
         public float startedAt;
         public float maxVisibleDistance;
+        public RectTransform rect;
+        public Text text;
     }
 
     public const float NormalDamageVisualRange = 30f;
     public const float BossDamageVisualRange = 65f;
 
+    public static bool SuppressLegacyComboDisplay;
+
+    private const int PopupPoolSize = 24;
     private const float PopupLifetime = 1.05f;
     private const float ComboTimeout = 2.5f;
+    private const float HitMarkerDuration = 0.16f;
+
     private static CombatHud _localHud;
-    private readonly List<Popup> _popups = new List<Popup>(16);
+
     private PlayerCombat _combat;
     private TargetLockSystem _lock;
     private int _lastHealth = -1;
     private int _combo;
+    private int _lastDisplayedCombo = -1;
     private float _lastComboTime = -100f;
+    private float _comboPunchTimer;
+    private float _hitMarkerTimer;
+    private bool _hitMarkerWasCrit;
+    private float _currentCrosshairRadius = 10f;
+
+    // องค์ประกอบ uGUI ของ CombatHud (Zero Raycast Overhead)
+    private GameObject _canvasGo;
+    private RectTransform _canvasRect;
+    private GameObject _crosshairRoot;
+    private RectTransform _armLeft;
+    private RectTransform _armRight;
+    private RectTransform _armTop;
+    private RectTransform _armBottom;
+    private Image[] _crosshairImages;
+    private CanvasGroup _hitMarkerGroup;
+    private Image[] _hitMarkerArms;
+
+    private GameObject _comboRoot;
+    private RectTransform _comboRect;
+    private CanvasGroup _comboGroup;
+    private Text _comboCountText;
+    private Image _comboTimerFill;
+
+    private PooledPopup[] _popupPool;
+    private int _popupCursor;
+
+    public static bool IsCrosshairVisible =>
+        (MapManager.Instance == null || !MapManager.Instance.IsWorldMapOpen) && !GameplayInput.IsBlocked;
 
     /// <summary>
     /// ตรวจสอบว่าจุดเกิดดาเมจอยู่ในระยะมองเห็นของผู้เล่นเครื่องนี้หรือไม่ (ป้องกันเห็น UI ดาเมจเพื่อนที่อยู่ห่าง 500–800 เมตร)
@@ -189,7 +230,7 @@ public sealed class CombatHud : MonoBehaviour
             return diff.sqrMagnitude <= maxDist * maxDist;
         }
 
-        var cam = Camera.main;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null)
         {
             Vector3 diff = worldPos - cam.transform.position;
@@ -216,7 +257,7 @@ public sealed class CombatHud : MonoBehaviour
         if (_localHud == null || amount <= 0) return;
         var local = PlayerCombat.Local;
         if (local != null)
-            _localHud.AddTextPopup(local.transform, $"+{amount} GOLD", new Color(1f, 0.86f, 0.18f), isCrit: true);
+            _localHud.SpawnPooledPopup(local.transform, $"+{amount} GOLD", new Color(1f, 0.86f, 0.18f), isCrit: true);
         PlayerStatusHud.Instance?.ShowToast($"+{amount} Gold ({source})", new Color(1f, 0.86f, 0.22f));
     }
 
@@ -226,7 +267,7 @@ public sealed class CombatHud : MonoBehaviour
     public static void NotifyParrySuccess(Transform playerTransform)
     {
         if (_localHud == null || playerTransform == null) return;
-        _localHud.AddTextPopup(playerTransform, "PERFECT PARRY!", new Color(0.28f, 0.96f, 1.0f), isCrit: true);
+        _localHud.SpawnPooledPopup(playerTransform, "PERFECT PARRY!", new Color(0.28f, 0.96f, 1.0f), isCrit: true);
     }
 
     /// <summary>
@@ -245,13 +286,16 @@ public sealed class CombatHud : MonoBehaviour
             : new Color(1f, 0.94f, 0.72f);
 
         float maxVis = enemy.IsBoss ? BossDamageVisualRange : NormalDamageVisualRange;
-        _localHud.AddTextPopup(anchor, isCrit ? $"CRIT! -{amount}" : $"-{amount}", c, isCrit, maxVis);
+        _localHud.SpawnPooledPopup(anchor, isCrit ? $"CRIT! -{amount}" : $"-{amount}", c, isCrit, maxVis);
 
         var local = PlayerCombat.Local;
         if (local != null && local.Runner != null && local.Runner.LocalPlayer == attacker)
         {
             _localHud._combo = Time.unscaledTime - _localHud._lastComboTime <= ComboTimeout ? _localHud._combo + 1 : 1;
             _localHud._lastComboTime = Time.unscaledTime;
+            _localHud._comboPunchTimer = 0.18f;
+            _localHud._hitMarkerTimer = HitMarkerDuration;
+            _localHud._hitMarkerWasCrit = isCrit;
             Debug.Log($"[CombatHud] Damage dealt: {amount}{(isCrit ? " (CRIT!)" : "")}; combo {_localHud._combo}.");
         }
     }
@@ -260,6 +304,7 @@ public sealed class CombatHud : MonoBehaviour
     {
         _combat = GetComponent<PlayerCombat>();
         _lock = GetComponent<TargetLockSystem>();
+        BuildHud();
     }
 
     private void OnEnable()
@@ -276,7 +321,7 @@ public sealed class CombatHud : MonoBehaviour
     {
         _localHud = this;
         if (_combat != null) _lastHealth = _combat.NetworkHealth;
-        Debug.Log("[CombatHud] Local tactical crosshair, HP & Stamina bars, and combat text enabled.");
+        Debug.Log("[CombatHud] Local uGUI tactical crosshair, pooled damage popups, and combo HUD enabled.");
     }
 
     private void OnDisable()
@@ -290,11 +335,25 @@ public sealed class CombatHud : MonoBehaviour
         if (_localHud == this) _localHud = null;
     }
 
-    private void Update()
+    private void OnDestroy()
     {
-        if (_combo > 0 && Time.unscaledTime - _lastComboTime > ComboTimeout) _combo = 0;
-        for (int i = _popups.Count - 1; i >= 0; i--)
-            if (_popups[i].target == null || Time.unscaledTime - _popups[i].startedAt > PopupLifetime) _popups.RemoveAt(i);
+        if (_localHud == this) _localHud = null;
+        if (_canvasGo != null) Destroy(_canvasGo);
+    }
+
+    private void LateUpdate()
+    {
+        if (_localHud != this) return;
+
+        float dt = Time.unscaledDeltaTime;
+        float now = Time.unscaledTime;
+
+        if (_combo > 0 && now - _lastComboTime > ComboTimeout)
+            _combo = 0;
+
+        UpdateCrosshair(dt);
+        UpdateComboWidget(dt, now);
+        UpdatePooledPopups(now);
     }
 
     private void OnHealthChanged(int current, int max)
@@ -302,7 +361,7 @@ public sealed class CombatHud : MonoBehaviour
         if (_lastHealth >= 0 && current < _lastHealth)
         {
             int damage = _lastHealth - current;
-            AddTextPopup(transform, $"-{damage}", new Color(1f, 0.25f, 0.25f), isCrit: false);
+            SpawnPooledPopup(transform, $"-{damage}", new Color(1f, 0.25f, 0.25f), isCrit: false);
             Debug.Log($"[CombatHud] Local player received {damage} damage ({current}/{max}).");
         }
         _lastHealth = current;
@@ -310,118 +369,370 @@ public sealed class CombatHud : MonoBehaviour
 
     private void OnParrySucceeded(EnemyNPC attacker)
     {
-        AddTextPopup(transform, "PERFECT PARRY!", new Color(0.28f, 0.96f, 1.0f), isCrit: true);
+        SpawnPooledPopup(transform, "PERFECT PARRY!", new Color(0.28f, 0.96f, 1.0f), isCrit: true);
+        _hitMarkerTimer = HitMarkerDuration;
+        _hitMarkerWasCrit = true;
     }
 
     private void OnGuardBroken()
     {
-        AddTextPopup(transform, "GUARD BROKEN!", new Color(1f, 0.28f, 0.14f), isCrit: true);
+        SpawnPooledPopup(transform, "GUARD BROKEN!", new Color(1f, 0.28f, 0.14f), isCrit: true);
     }
 
-    private void AddTextPopup(Transform target, string label, Color color, bool isCrit, float maxVisibleDistance = NormalDamageVisualRange)
+    private void SpawnPooledPopup(Transform target, string label, Color color, bool isCrit, float maxVisibleDistance = NormalDamageVisualRange)
     {
-        _popups.Add(new Popup
+        if (_popupPool == null || _popupPool.Length == 0) return;
+
+        // หาช่องว่างใน Pool ก่อน หากเต็มให้วนทับช่องเก่าที่สุด (Zero-Allocation)
+        int chosen = -1;
+        for (int i = 0; i < _popupPool.Length; i++)
         {
-            target = target,
-            label = label,
-            isCrit = isCrit,
-            color = color,
-            startedAt = Time.unscaledTime,
-            maxVisibleDistance = maxVisibleDistance
-        });
-    }
-
-    // ตรวจสอบว่าควรแสดงเป้าเล็งกลางจอหรือไม่ (ซ่อนอัตโนมัติเมื่อเปิดแผนที่โลกหรือหน้าต่าง UI)
-    public static bool SuppressLegacyComboDisplay;
-    private static GUIStyle _popupNormalStyle;
-    private static GUIStyle _popupCritStyle;
-    private static GUIStyle _comboStyle;
-
-    public static bool IsCrosshairVisible =>
-        (MapManager.Instance == null || !MapManager.Instance.IsWorldMapOpen) && !GameplayInput.IsBlocked;
-
-    private void OnGUI()
-    {
-        if (_localHud != this || Event.current.type != EventType.Repaint) return;
-        DrawCrosshair();
-        if (!GameplayInput.IsBlocked)
-        {
-            DrawPopups();
-            DrawCombo();
+            int idx = (_popupCursor + i) % _popupPool.Length;
+            if (!_popupPool[idx].active)
+            {
+                chosen = idx;
+                break;
+            }
         }
+        if (chosen < 0) chosen = _popupCursor;
+        _popupCursor = (chosen + 1) % _popupPool.Length;
+
+        ref PooledPopup slot = ref _popupPool[chosen];
+        slot.active = true;
+        slot.target = target;
+        slot.fallbackWorldPos = target != null ? target.position : Vector3.zero;
+        slot.screenJitter = new Vector2(Random.Range(-28f, 28f), Random.Range(-8f, 16f));
+        slot.baseColor = color;
+        slot.isCrit = isCrit;
+        slot.startedAt = Time.unscaledTime;
+        slot.maxVisibleDistance = maxVisibleDistance;
+
+        slot.text.text = label;
+        slot.text.fontSize = isCrit ? 26 : 20;
+        slot.text.color = color;
+        slot.rect.localScale = Vector3.one;
+        if (!slot.rect.gameObject.activeSelf)
+            slot.rect.gameObject.SetActive(true);
     }
 
-    private void DrawCrosshair()
+    // ------------------------------------------------------------------ uGUI Update Loops (Zero-GC)
+
+    private void UpdateCrosshair(float dt)
     {
-        if (!IsCrosshairVisible) return;
+        if (_crosshairRoot == null) return;
+        bool visible = IsCrosshairVisible;
+        if (_crosshairRoot.activeSelf != visible)
+            _crosshairRoot.SetActive(visible);
+        if (!visible) return;
 
         bool locked = _lock != null && _lock.IsLocked;
-        Color color = locked ? new Color(1f, 0.72f, 0.12f) : new Color(0.9f, 0.95f, 1f);
-        float radius = locked ? 15f : 10f;
+        float targetRadius = locked ? 15f : 10f;
         float thickness = locked ? 3f : 2f;
-        float x = Screen.width * .5f, y = Screen.height * .5f;
-        var old = GUI.color;
-        GUI.color = color;
-        GUI.DrawTexture(new Rect(x - radius - 7f, y - thickness * .5f, 6f, thickness), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(x + radius + 1f, y - thickness * .5f, 6f, thickness), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(x - thickness * .5f, y - radius - 7f, thickness, 6f), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(x - thickness * .5f, y + radius + 1f, thickness, 6f), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(x - 1.5f, y - 1.5f, 3f, 3f), Texture2D.whiteTexture);
-        GUI.color = old;
+        float armLen = locked ? 9f : 7f;
+        _currentCrosshairRadius = Mathf.Lerp(_currentCrosshairRadius, targetRadius, Mathf.Clamp01(dt * 18f));
+
+        Color color = locked ? UITheme.BrushedGoldBright : new Color(0.92f, 0.96f, 1.0f, 0.90f);
+        for (int i = 0; i < _crosshairImages.Length; i++)
+            _crosshairImages[i].color = color;
+
+        float offset = _currentCrosshairRadius + armLen * 0.5f;
+        _armLeft.anchoredPosition = new Vector2(-offset, 0f);
+        _armLeft.sizeDelta = new Vector2(armLen, thickness);
+        _armRight.anchoredPosition = new Vector2(offset, 0f);
+        _armRight.sizeDelta = new Vector2(armLen, thickness);
+        _armTop.anchoredPosition = new Vector2(0f, offset);
+        _armTop.sizeDelta = new Vector2(thickness, armLen);
+        _armBottom.anchoredPosition = new Vector2(0f, -offset);
+        _armBottom.sizeDelta = new Vector2(thickness, armLen);
+
+        if (_hitMarkerGroup != null)
+        {
+            if (_hitMarkerTimer > 0f)
+            {
+                _hitMarkerTimer = Mathf.Max(0f, _hitMarkerTimer - dt);
+                float alpha = Mathf.Clamp01(_hitMarkerTimer / HitMarkerDuration);
+                _hitMarkerGroup.alpha = alpha;
+                Color hmColor = _hitMarkerWasCrit ? UITheme.BrushedGoldBright : new Color(1f, 0.36f, 0.24f, 1f);
+                for (int i = 0; i < _hitMarkerArms.Length; i++)
+                    _hitMarkerArms[i].color = hmColor;
+            }
+            else if (_hitMarkerGroup.alpha > 0.001f)
+            {
+                _hitMarkerGroup.alpha = 0f;
+            }
+        }
     }
 
-    private void DrawPopups()
+    private void UpdateComboWidget(float dt, float now)
     {
-        if (_popups.Count == 0) return;
+        if (_comboRoot == null) return;
+        bool show = !SuppressLegacyComboDisplay && !GameplayInput.IsBlocked && _combo > 1;
+        if (_comboRoot.activeSelf != show)
+            _comboRoot.SetActive(show);
+        if (!show) return;
+
+        if (_combo != _lastDisplayedCombo)
+        {
+            _lastDisplayedCombo = _combo;
+            _comboCountText.text = $"x{_combo}";
+            _comboCountText.color = _combo >= 10
+                ? new Color(1.0f, 0.48f, 0.16f, 1f)
+                : (_combo >= 5 ? UITheme.BrushedGoldBright : UITheme.TextPrimary);
+        }
+
+        float remainFrac = Mathf.Clamp01(1f - (now - _lastComboTime) / ComboTimeout);
+        if (_comboTimerFill != null)
+            _comboTimerFill.rectTransform.anchorMax = new Vector2(remainFrac, 1f);
+
+        if (_comboGroup != null)
+            _comboGroup.alpha = remainFrac < 0.25f ? Mathf.Clamp01(remainFrac / 0.25f) : 1f;
+
+        if (_comboPunchTimer > 0f)
+        {
+            _comboPunchTimer = Mathf.Max(0f, _comboPunchTimer - dt);
+            float punchT = _comboPunchTimer / 0.18f;
+            float s = Mathf.Lerp(1f, 1.24f, punchT);
+            _comboRect.localScale = new Vector3(s, s, 1f);
+        }
+        else if (_comboRect.localScale.x != 1f)
+        {
+            _comboRect.localScale = Vector3.one;
+        }
+    }
+
+    private void UpdatePooledPopups(float now)
+    {
+        if (_popupPool == null) return;
+        bool blocked = GameplayInput.IsBlocked;
         var cam = MultiplayerPerformanceManager.CachedMainCamera;
-        if (cam == null) return;
-        if (_popupNormalStyle == null)
-        {
-            _popupNormalStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = 21,
-                fontStyle = FontStyle.Bold
-            };
-            _popupCritStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = 26,
-                fontStyle = FontStyle.Bold
-            };
-        }
 
-        var old = GUI.color;
-        for (int i = 0; i < _popups.Count; i++)
+        for (int i = 0; i < _popupPool.Length; i++)
         {
-            Popup popup = _popups[i];
-            if (popup.target == null) continue;
-            float t = Mathf.Clamp01((Time.unscaledTime - popup.startedAt) / PopupLifetime);
-            Vector3 screen = cam.WorldToScreenPoint(popup.target.position + Vector3.up * (1.5f + t * .9f));
-            float maxVis = popup.maxVisibleDistance > 0f ? popup.maxVisibleDistance : NormalDamageVisualRange;
-            if (screen.z <= 0f || screen.z > maxVis) continue;
+            ref PooledPopup slot = ref _popupPool[i];
+            if (!slot.active) continue;
 
-            GUI.color = new Color(popup.color.r, popup.color.g, popup.color.b, 1f - t);
-            GUI.Label(new Rect(screen.x - 105f, Screen.height - screen.y - 20f, 210f, 36f), popup.label, popup.isCrit ? _popupCritStyle : _popupNormalStyle);
+            float age = now - slot.startedAt;
+            if (age >= PopupLifetime)
+            {
+                slot.active = false;
+                slot.target = null;
+                slot.rect.gameObject.SetActive(false);
+                continue;
+            }
+
+            if (blocked || cam == null)
+            {
+                if (slot.rect.gameObject.activeSelf) slot.rect.gameObject.SetActive(false);
+                continue;
+            }
+
+            Vector3 worldBase = slot.target != null ? slot.target.position : slot.fallbackWorldPos;
+            if (slot.target != null) slot.fallbackWorldPos = worldBase;
+
+            float t = Mathf.Clamp01(age / PopupLifetime);
+            Vector3 screen = cam.WorldToScreenPoint(worldBase + Vector3.up * (1.55f + t * 0.95f));
+            float maxVis = slot.maxVisibleDistance > 0f ? slot.maxVisibleDistance : NormalDamageVisualRange;
+            if (screen.z <= 0f || screen.z > maxVis)
+            {
+                if (slot.rect.gameObject.activeSelf) slot.rect.gameObject.SetActive(false);
+                continue;
+            }
+
+            if (!slot.rect.gameObject.activeSelf) slot.rect.gameObject.SetActive(true);
+
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screen, null, out Vector2 localPt);
+            slot.rect.anchoredPosition = localPt + slot.screenJitter + new Vector2(0f, t * 24f);
+
+            float scale = slot.isCrit
+                ? (t < 0.16f ? Mathf.Lerp(0.65f, 1.32f, t / 0.16f) : Mathf.Lerp(1.32f, 1.0f, (t - 0.16f) / 0.84f))
+                : (t < 0.12f ? Mathf.Lerp(0.85f, 1.08f, t / 0.12f) : 1.0f);
+            slot.rect.localScale = new Vector3(scale, scale, 1f);
+
+            float alpha = t > 0.62f ? Mathf.Clamp01(1f - (t - 0.62f) / 0.38f) : 1f;
+            Color c = slot.baseColor;
+            c.a = alpha;
+            slot.text.color = c;
         }
-        GUI.color = old;
     }
 
-    private void DrawCombo()
+    // ------------------------------------------------------------------ uGUI Construction
+
+    private void BuildHud()
     {
-        if (SuppressLegacyComboDisplay || _combo <= 1) return;
-        if (_comboStyle == null)
+        Font font = UITheme.GetFont();
+
+        _canvasGo = new GameObject("CombatHudCanvas");
+        _canvasGo.transform.SetParent(transform, false);
+        UITheme.ConfigureCanvas(_canvasGo, UISortOrder.CombatHud, addRaycaster: false);
+        _canvasRect = (RectTransform)_canvasGo.transform;
+
+        BuildCrosshair(_canvasRect);
+        BuildComboWidget(_canvasRect, font);
+        BuildPopupPool(_canvasRect, font);
+    }
+
+    private void BuildCrosshair(Transform parent)
+    {
+        _crosshairRoot = new GameObject("TacticalCrosshair", typeof(RectTransform));
+        _crosshairRoot.transform.SetParent(parent, false);
+        var crt = (RectTransform)_crosshairRoot.transform;
+        crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0.5f, 0.5f);
+        crt.anchoredPosition = Vector2.zero;
+        crt.sizeDelta = new Vector2(64f, 64f);
+
+        Image left = MakeHudImage(crt, "ArmLeft", Color.white, Vector2.zero, new Vector2(7f, 2f));
+        Image right = MakeHudImage(crt, "ArmRight", Color.white, Vector2.zero, new Vector2(7f, 2f));
+        Image top = MakeHudImage(crt, "ArmTop", Color.white, Vector2.zero, new Vector2(2f, 7f));
+        Image bottom = MakeHudImage(crt, "ArmBottom", Color.white, Vector2.zero, new Vector2(2f, 7f));
+        Image dot = MakeHudImage(crt, "CenterDot", Color.white, Vector2.zero, new Vector2(3f, 3f));
+
+        _armLeft = left.rectTransform;
+        _armRight = right.rectTransform;
+        _armTop = top.rectTransform;
+        _armBottom = bottom.rectTransform;
+        _crosshairImages = new[] { left, right, top, bottom, dot };
+
+        for (int i = 0; i < _crosshairImages.Length; i++)
+            UITheme.AddShadow(_crosshairImages[i].gameObject, 1f);
+
+        // Hit-Marker X-flash (เอียง 45 องศา แสดงวาบ 0.16s เมื่อตีโดนศัตรู)
+        var hmGo = new GameObject("HitMarker", typeof(RectTransform), typeof(CanvasGroup));
+        hmGo.transform.SetParent(crt, false);
+        var hmRt = (RectTransform)hmGo.transform;
+        hmRt.anchorMin = hmRt.anchorMax = hmRt.pivot = new Vector2(0.5f, 0.5f);
+        hmRt.anchoredPosition = Vector2.zero;
+        hmRt.sizeDelta = new Vector2(36f, 36f);
+        _hitMarkerGroup = hmGo.GetComponent<CanvasGroup>();
+        _hitMarkerGroup.alpha = 0f;
+
+        _hitMarkerArms = new Image[4];
+        Vector2[] dirs = { new Vector2(-1f, 1f), new Vector2(1f, 1f), new Vector2(-1f, -1f), new Vector2(1f, -1f) };
+        float[] angles = { 45f, -45f, -45f, 45f };
+        for (int i = 0; i < 4; i++)
         {
-            _comboStyle = new GUIStyle(GUI.skin.label)
+            var arm = MakeHudImage(hmRt, $"HitArm_{i}", UITheme.BrushedGoldBright, dirs[i] * 8f, new Vector2(8f, 2.2f));
+            arm.rectTransform.localEulerAngles = new Vector3(0f, 0f, angles[i]);
+            _hitMarkerArms[i] = arm;
+        }
+    }
+
+    private void BuildComboWidget(Transform parent, Font font)
+    {
+        var go = new GameObject("ComboCounter", typeof(RectTransform), typeof(CanvasGroup));
+        go.transform.SetParent(parent, false);
+        _comboRoot = go;
+        _comboRect = (RectTransform)go.transform;
+        _comboGroup = go.GetComponent<CanvasGroup>();
+        _comboRect.anchorMin = _comboRect.anchorMax = _comboRect.pivot = new Vector2(0.5f, 0.5f);
+        _comboRect.anchoredPosition = new Vector2(0f, -72f);
+        _comboRect.sizeDelta = new Vector2(168f, 52f);
+
+        var bg = MakeHudImage(_comboRect, "Bg", new Color(0.042f, 0.048f, 0.070f, 0.82f), Vector2.zero, Vector2.zero);
+        UITheme.ApplySlicedStyle(bg, new Color(0.042f, 0.048f, 0.070f, 0.82f));
+        StretchFull(bg.rectTransform);
+
+        var border = MakeHudImage(_comboRect, "GoldBorder", UITheme.BrushedGold, Vector2.zero, Vector2.zero);
+        UITheme.ApplyDoubleGoldBorder(border, new Color(UITheme.BrushedGold.r, UITheme.BrushedGold.g, UITheme.BrushedGold.b, 0.75f));
+        StretchFull(border.rectTransform);
+
+        var caption = MakeHudText(_comboRect, "Caption", "COMBO", font, 11, FontStyle.Bold, TextAnchor.MiddleLeft,
+            UITheme.BrushedGoldBright, new Vector2(14f, 4f), new Vector2(68f, 24f), new Vector2(0f, 0.5f));
+        UITheme.AddShadow(caption.gameObject, 1f);
+
+        _comboCountText = MakeHudText(_comboRect, "Count", "x2", font, 24, FontStyle.Bold, TextAnchor.MiddleRight,
+            UITheme.TextPrimary, new Vector2(-14f, 4f), new Vector2(84f, 32f), new Vector2(1f, 0.5f));
+        UITheme.AddOutline(_comboCountText.gameObject);
+
+        // แถบเวลาคงเหลือของคอมโบด้านล่างสุด
+        var barBg = MakeHudImage(_comboRect, "TimerBg", new Color(0.12f, 0.14f, 0.20f, 0.9f), Vector2.zero, Vector2.zero);
+        barBg.rectTransform.anchorMin = new Vector2(0f, 0f);
+        barBg.rectTransform.anchorMax = new Vector2(1f, 0f);
+        barBg.rectTransform.pivot = new Vector2(0.5f, 0f);
+        barBg.rectTransform.offsetMin = new Vector2(10f, 6f);
+        barBg.rectTransform.offsetMax = new Vector2(-10f, 10f);
+
+        _comboTimerFill = MakeHudImage(barBg.rectTransform, "TimerFill", UITheme.BrushedGoldBright, Vector2.zero, Vector2.zero);
+        _comboTimerFill.sprite = UITheme.GetFillSprite();
+        StretchFull(_comboTimerFill.rectTransform);
+
+        _comboRoot.SetActive(false);
+    }
+
+    private void BuildPopupPool(Transform parent, Font font)
+    {
+        var poolRoot = new GameObject("DamagePopupPool", typeof(RectTransform));
+        poolRoot.transform.SetParent(parent, false);
+        StretchFull((RectTransform)poolRoot.transform);
+
+        _popupPool = new PooledPopup[PopupPoolSize];
+        for (int i = 0; i < PopupPoolSize; i++)
+        {
+            var go = new GameObject($"Popup_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            go.transform.SetParent(poolRoot.transform, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(260f, 42f);
+
+            var txt = go.GetComponent<Text>();
+            txt.font = font;
+            txt.fontSize = 20;
+            txt.fontStyle = FontStyle.Bold;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            txt.verticalOverflow = VerticalWrapMode.Overflow;
+            txt.raycastTarget = false;
+            UITheme.AddOutline(go, new Color(0f, 0f, 0f, 0.88f), 1.25f);
+            UITheme.AddShadow(go, 1.8f);
+
+            go.SetActive(false);
+            _popupPool[i] = new PooledPopup
             {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = 23,
-                fontStyle = FontStyle.Bold
+                active = false,
+                rect = rt,
+                text = txt
             };
         }
-        float age = Time.unscaledTime - _lastComboTime;
-        GUI.color = new Color(1f, 0.85f, .2f, Mathf.Clamp01(1f - age / ComboTimeout));
-        GUI.Label(new Rect(Screen.width * .5f - 110f, Screen.height * .5f + 45f, 220f, 35f), $"COMBO x{_combo}", _comboStyle);
-        GUI.color = Color.white;
+    }
+
+    private static Image MakeHudImage(Transform parent, string name, Color color, Vector2 pos, Vector2 size)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
+        var img = go.GetComponent<Image>();
+        img.color = color;
+        img.raycastTarget = false;
+        return img;
+    }
+
+    private static Text MakeHudText(Transform parent, string name, string content, Font font, int size, FontStyle style,
+        TextAnchor align, Color color, Vector2 pos, Vector2 sizeDelta, Vector2 anchorPivot)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        go.transform.SetParent(parent, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = anchorPivot;
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = sizeDelta;
+        var txt = go.GetComponent<Text>();
+        txt.font = font;
+        txt.fontSize = size;
+        txt.fontStyle = style;
+        txt.alignment = align;
+        txt.color = color;
+        txt.text = content;
+        txt.raycastTarget = false;
+        return txt;
+    }
+
+    private static void StretchFull(RectTransform rt)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
     }
 }
