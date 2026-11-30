@@ -313,8 +313,10 @@ MonoBehaviour:
     \u2022  <b>[P]</b> \u2014 Co-op Party Roster & Invite (Accept [Y] / Decline [N])\n 
     \u2022  <b>[I] / [Tab]</b> \u2014 Inventory, Stats & Blacksmith   |   <b>[M]</b>
     \u2014 World Map (Click Unlocked Waystone to Warp)\n  \u2022  <b>[J]</b> \u2014
-    Item Guide   |   <b>[H]</b> \u2014 Toggle This Guide   |   <color=#9EB0C4>(Q
-    / E reserved for future Skills)</color>"
+    Item Guide   |   <b>[H]</b> \u2014 Toggle This Guide   |   <color=#9EB0C4></color>\n<color=#FF6B6B>[Q]</color>
+    Aurelia Skill 1: Crimson Cyclone (360\xB0 Cleave, 28 STA)\n<color=#FFB347>[X]</color>
+    Aurelia Skill 2: Sovereign Breaker (Leap Slam + Sunder +15%, 35 STA)\n<color=#FFD166>[Passive]</color>
+    Aegis Valor (50 = Poise & Block -20% STA | 100 = Empowered CRIT!)"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}

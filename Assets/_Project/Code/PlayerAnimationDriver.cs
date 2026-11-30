@@ -102,6 +102,8 @@ public class PlayerAnimationDriver : MonoBehaviour
     private static readonly int HashSpellCast = Animator.StringToHash("SpellCast");
     private static readonly int HashIdleVariant = Animator.StringToHash("IdleVariant");
     private static readonly int HashIdleVariation = Animator.StringToHash("IdleVariation");
+    private static readonly int HashSkillCyclone = Animator.StringToHash("SkillCyclone");
+    private static readonly int HashSkillBreaker = Animator.StringToHash("SkillBreaker");
 
     // แคชค่า Hash ของ State ใน Base Layer
     private static readonly int StateLightAttack1 = Animator.StringToHash("Base Layer.Light Attack 1");
@@ -122,6 +124,8 @@ public class PlayerAnimationDriver : MonoBehaviour
     private static readonly int StateGuardBreak = Animator.StringToHash("Base Layer.Guard Break");
     private static readonly int StateBuff = Animator.StringToHash("Base Layer.Buff");
     private static readonly int StateSpellCast = Animator.StringToHash("Base Layer.Spell Cast");
+    private static readonly int StateSkillCyclone = Animator.StringToHash("Base Layer.Skill_CrimsonCyclone");
+    private static readonly int StateSkillBreaker = Animator.StringToHash("Base Layer.Skill_SovereignBreaker");
 
     // ตัวแปรตรวจสอบว่ามีพารามิเตอร์นั้นๆ อยู่ใน Animator Controller หรือไม่
     private bool _hasSpeedParam;
@@ -138,6 +142,8 @@ public class PlayerAnimationDriver : MonoBehaviour
     private bool _hasBuffParam;
     private bool _hasSpellCastParam;
     private bool _hasIdleVariationParam;
+    private bool _hasSkillCycloneParam;
+    private bool _hasSkillBreakerParam;
     private bool _parametersChecked;
 
     // Multiplayer LOD: cache character renderers to toggle shadows/micro-details for distant remote players & disable tiny facial shadow casters
@@ -212,6 +218,8 @@ public class PlayerAnimationDriver : MonoBehaviour
         _hasBuffParam = HasParam(HashBuff);
         _hasSpellCastParam = HasParam(HashSpellCast);
         _hasIdleVariationParam = HasParam(HashIdleVariation);
+        _hasSkillCycloneParam = HasParam(HashSkillCyclone);
+        _hasSkillBreakerParam = HasParam(HashSkillBreaker);
         _parametersChecked = true;
     }
 
@@ -710,6 +718,57 @@ public class PlayerAnimationDriver : MonoBehaviour
         }
 
         animator.CrossFadeInFixedTime(targetState, 0.09f, 0, 0f);
+    }
+
+    /// <summary>
+    /// สั่งเล่นอนิเมชันสกิลประจำตัวละคร Aurelia ([Q] Crimson Cyclone / [X] Sovereign Breaker)
+    /// ซิงก์ผ่าน NetworkMecanimAnimator ไปยังทุกเครื่อง และมี Fallback ไปท่า Heavy/RunJump หาก Controller เดิมยังไม่มี State
+    /// </summary>
+    public void PlaySkillAnimation(SkillSlotIndex slot)
+    {
+        if (animator == null || animator.runtimeAnimatorController == null) return;
+        if (!_parametersChecked) CacheParameterAvailability();
+
+        animator.SetBool(HashSkipDraw, true);
+        animator.SetBool(HashInCombat, true);
+        _swordSwapAtTime = -1f;
+        _swordCurrentlyInHand = true;
+        _lastArmedStance = true;
+        UpdateSwordVisuals(true);
+
+        animator.ResetTrigger(HashRoll);
+        if (_hasDodgeParam) animator.ResetTrigger(HashDodge);
+
+        if (slot == SkillSlotIndex.Skill1)
+        {
+            if (_hasSkillCycloneParam && animator.HasState(0, StateSkillCyclone))
+            {
+                FireSyncedTrigger(HashSkillCyclone);
+                LastPlayedActionState = "Skill_CrimsonCyclone";
+                animator.CrossFadeInFixedTime(StateSkillCyclone, 0.07f, 0, 0f);
+            }
+            else
+            {
+                FireSyncedTrigger(HashHeavyAttack);
+                LastPlayedActionState = "Heavy Slash 3";
+                animator.CrossFadeInFixedTime(StateHeavySlash3, 0.07f, 0, 0f);
+            }
+        }
+        else
+        {
+            if (_hasSkillBreakerParam && animator.HasState(0, StateSkillBreaker))
+            {
+                FireSyncedTrigger(HashSkillBreaker);
+                LastPlayedActionState = "Skill_SovereignBreaker";
+                animator.CrossFadeInFixedTime(StateSkillBreaker, 0.07f, 0, 0f);
+            }
+            else
+            {
+                FireSyncedTrigger(HashRunJumpHeavyAttack);
+                LastPlayedActionState = "Run Jump Heavy Attack";
+                animator.CrossFadeInFixedTime(StateRunJumpHeavyAttack, 0.07f, 0, 0f);
+            }
+        }
     }
 
     /// <summary>

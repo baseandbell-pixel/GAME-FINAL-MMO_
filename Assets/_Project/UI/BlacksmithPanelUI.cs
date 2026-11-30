@@ -464,11 +464,13 @@ public class BlacksmithPanelUI : MonoBehaviour
                 GameplayInput.PushBlocker("BlacksmithPanelUI");
                 _pushedBlocker = true;
             }
+            _activeNpc?.NotifyConversationState(true, PlayerCombat.Local != null ? PlayerCombat.Local.transform : null);
             GameAudioManager.Play(GameSfxCue.UiOpen);
             Refresh();
         }
         else
         {
+            _activeNpc?.NotifyConversationState(false, null);
             if (_pushedBlocker)
             {
                 GameplayInput.PopBlocker("BlacksmithPanelUI");

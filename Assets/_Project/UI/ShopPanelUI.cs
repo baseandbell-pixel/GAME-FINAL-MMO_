@@ -363,6 +363,7 @@ public class ShopPanelUI : MonoBehaviour
                 GameplayInput.PushBlocker("ShopPanelUI");
                 _pushedBlocker = true;
             }
+            _activeNpc?.NotifyConversationState(true, PlayerCombat.Local != null ? PlayerCombat.Local.transform : null);
             GameAudioManager.Play(GameSfxCue.UiOpen);
             ApplyTabVisuals();
             Refresh();
@@ -370,6 +371,7 @@ public class ShopPanelUI : MonoBehaviour
         else
         {
             HideConfirm();
+            _activeNpc?.NotifyConversationState(false, null);
             if (_pushedBlocker)
             {
                 GameplayInput.PopBlocker("ShopPanelUI");

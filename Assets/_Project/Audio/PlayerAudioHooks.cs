@@ -22,9 +22,17 @@ public sealed class PlayerAudioHooks : MonoBehaviour
     [SerializeField] private AudioClip overrideLevelUp;
     [SerializeField] private AudioClip overridePlayerDeath;
 
+    [Header("Optional Aurelia Skill Clip Overrides (ปล่อยว่างเพื่อใช้ไฟล์จาก GameAudioLibrary.asset)")]
+    [SerializeField] private AudioClip overrideSkill1Swing;
+    [SerializeField] private AudioClip overrideSkill2Slam;
+    [SerializeField] private AudioClip overrideSkillEmpoweredCast;
+    [SerializeField] private AudioClip overrideValorFullReady;
+    [SerializeField] private AudioClip overrideSunderApply;
+
     public AudioSource PlayerSfxSource => playerSfxSource;
 
     private PlayerCombat _combat;
+    private PlayerSkillController _skills;
     private bool _boundToLocal;
     private bool _wasDodging;
     private int _lastKnownLevel = -1;
@@ -32,6 +40,7 @@ public sealed class PlayerAudioHooks : MonoBehaviour
     private void Awake()
     {
         _combat = GetComponent<PlayerCombat>();
+        _skills = GetComponent<PlayerSkillController>();
         EnsureAudioSource();
         SyncVolumeFromSettings();
     }
@@ -116,6 +125,14 @@ public sealed class PlayerAudioHooks : MonoBehaviour
         _combat.ParrySucceeded += OnParrySucceeded;
         _combat.ProgressionChanged += OnProgressionChanged;
         _combat.DeathStateChanged += OnDeathStateChanged;
+
+        if (_skills == null) _skills = GetComponent<PlayerSkillController>();
+        if (_skills != null)
+        {
+            _skills.SkillCastStarted += OnSkillCastStarted;
+            _skills.ValorOverdriveReady += OnValorOverdriveReady;
+            _skills.SunderApplied += OnSunderApplied;
+        }
     }
 
     private void UnbindCombatEvents()
@@ -129,6 +146,13 @@ public sealed class PlayerAudioHooks : MonoBehaviour
         _combat.ParrySucceeded -= OnParrySucceeded;
         _combat.ProgressionChanged -= OnProgressionChanged;
         _combat.DeathStateChanged -= OnDeathStateChanged;
+
+        if (_skills != null)
+        {
+            _skills.SkillCastStarted -= OnSkillCastStarted;
+            _skills.ValorOverdriveReady -= OnValorOverdriveReady;
+            _skills.SunderApplied -= OnSunderApplied;
+        }
     }
 
     private void OnAttackPerformed(PlayerAttackKind kind, int comboStep)
@@ -168,6 +192,32 @@ public sealed class PlayerAudioHooks : MonoBehaviour
         {
             PlayActionClip(overridePlayerDeath, GameSfxCue.PlayerDeath);
         }
+    }
+
+    private void OnSkillCastStarted(SkillSlotIndex slot, bool empowered)
+    {
+        if (empowered)
+        {
+            PlayActionClip(overrideSkillEmpoweredCast, GameSfxCue.SkillEmpoweredCast);
+        }
+        if (slot == SkillSlotIndex.Skill1)
+        {
+            PlayActionClip(overrideSkill1Swing, GameSfxCue.Skill1Swing);
+        }
+        else
+        {
+            PlayActionClip(overrideSkill2Slam, GameSfxCue.Skill2Slam);
+        }
+    }
+
+    private void OnValorOverdriveReady()
+    {
+        PlayActionClip(overrideValorFullReady, GameSfxCue.ValorFullReady);
+    }
+
+    private void OnSunderApplied(EnemyNPC target)
+    {
+        PlayActionClip(overrideSunderApply, GameSfxCue.SunderApply);
     }
 
     private void PlayActionClip(AudioClip overrideClip, GameSfxCue fallbackCue)

@@ -291,6 +291,16 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
     private float _staggerEndTime;
     // ป้องกันการสแปม RPC_ApplyParryStagger รัวๆ เพื่อขังบอส/มอนสเตอร์ให้อยู่ในสถานะ Stagger ตลอดเวลา
     private float _nextParryStaggerAllowedTime;
+    // ป้องกันการสแปม Skill Stagger รัวๆ ในห้อง Co-op 4-10 คน (แยกคูลดาวน์จาก Parry)
+    private float _nextSkillStaggerAllowedTime;
+    // สถานะ Sundered (เกราะแตก +15% ดาเมจขาเข้า — รีเฟรชเวลาเท่านั้น ไม่ Stack % ทับซ้อน)
+    private float _sunderedUntilTime = -100f;
+    private float _localSunderFxUntil = -100f;
+    private readonly Dictionary<PlayerRef, float> _lastSkillDamageTime = new Dictionary<PlayerRef, float>();
+    private readonly Dictionary<PlayerRef, float> _lastEmpoweredSkillTime = new Dictionary<PlayerRef, float>();
+
+    public bool IsSundered => Time.time < _sunderedUntilTime || Time.time < _localSunderFxUntil;
+    public float SunderedRemainingSeconds => Mathf.Max(0f, Mathf.Max(_sunderedUntilTime, _localSunderFxUntil) - Time.time);
     private float _patrolMoveElapsed;
     private float _deathTime;
     private bool _hasPatrolPoint;
@@ -2491,6 +2501,169 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         ApplyIncomingDamage(damage, isCrit, comboStep, info);
     }
 
+    /// <summary>
+    /// รับดาเมจจากสกิลประจำตัวละคร (เช่น Aurelia Crimson Cyclone [Q] / Sovereign Breaker [X]) บนฝั่ง StateAuthority:
+    ///   - ตรวจ SafeZone, อาวุธที่ชักอยู่, ระยะ, และอัตราการส่งแพ็กเก็ตแยกจากตีปกติ
+    ///   - คุมเพดานตัวคูณสกิล (ปกติ ≤ 2.25x, Empowered ≤ 3.65x พร้อมคูลดาวน์ขั้นต่ำ 4.5 วิ/ผู้เล่น กันปลอม Empowered รัวๆ)
+    ///   - ใช้โบนัส Sundered (+15% Refresh ไม่ Stack) ร่วมกับเพื่อนทั้งปาร์ตี้โดยอัตโนมัติ
+    /// </summary>
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_TakeSkillDamage(int damage, NetworkBool isCrit, byte skillSlotByte, NetworkBool isEmpowered, RpcInfo info = default)
+    {
+        if (!IsSpawned || !Object.HasStateAuthority || !IsAlive) return;
+
+        PlayerRef sourceRef = info.Source;
+        if (sourceRef == PlayerRef.None && Runner != null)
+            sourceRef = Runner.LocalPlayer;
+
+        PlayerCombat attacker = FindPlayerBySource(sourceRef);
+        if (attacker == null || attacker.IsDead) return;
+        if (SafeZone.IsPlayerInAnySafeZone(attacker)) return;
+        if (!attacker.IsWeaponDrawn) return;
+
+        float dist = PlanarDistance(transform.position, attacker.transform.position);
+        float limit = IsBoss ? maxHitDistance + 2.5f : maxHitDistance + 1.5f;
+        if (dist > limit) return;
+
+        float now = Time.time;
+        if (_lastSkillDamageTime.TryGetValue(sourceRef, out float lastSkillHit) && now - lastSkillHit < 0.14f)
+            return;
+        _lastSkillDamageTime[sourceRef] = now;
+
+        // ป้องกันการปลอมแพ็กเก็ต isEmpowered = true รัวทุกวินาที (ยอมรับ Empowered สูงสุด 1 ชุดทุก 4.0 วิ ต่อผู้เล่น)
+        bool allowEmpoweredCeiling = false;
+        if (isEmpowered)
+        {
+            if (!_lastEmpoweredSkillTime.TryGetValue(sourceRef, out float lastEmp) || (now - lastEmp >= 4.0f) || (now - lastEmp <= 0.65f))
+            {
+                allowEmpoweredCeiling = true;
+                if (!_lastEmpoweredSkillTime.TryGetValue(sourceRef, out float prevEmp) || now - prevEmp >= 4.0f)
+                    _lastEmpoweredSkillTime[sourceRef] = now;
+            }
+        }
+
+        if (IsBoss)
+        {
+            RegisterBossAttackerOnHit(sourceRef);
+        }
+
+        int attackerCeilingAtk = attacker.TotalAttackDamage + (attacker.IsLocallyControlled ? 0 : 12);
+        float maxSkillMult = allowEmpoweredCeiling ? 3.65f : 2.30f;
+        int authoritativeMaxDamage = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(1, attackerCeilingAtk) * maxSkillMult) + 5, 1, maxDamagePerHit);
+
+        int raw = Mathf.Clamp(damage, 1, authoritativeMaxDamage);
+        int applied = Defense > 0 ? Mathf.Max(1, raw - Defense) : raw;
+
+        // หากเป้าหมายติดสถานะ Sundered (เกราะแตก) จะโดนดาเมจแรงขึ้น +15% คงที่ (ไม่ Stack ซ้อน)
+        if (Time.time < _sunderedUntilTime)
+        {
+            applied = Mathf.Max(1, Mathf.RoundToInt(applied * (1f + AureliaSkillCatalog.Skill2SunderDamageBonus)));
+        }
+
+        RecordPlayerDamage(sourceRef, applied);
+
+        int before = CurrentHealth;
+        CurrentHealth = Mathf.Max(0, before - applied);
+        int visualStep = skillSlotByte == (byte)SkillSlotIndex.Skill2 ? 4 : 3;
+        Debug.Log($"[EnemyNPC] {name} takes SKILL(slot={skillSlotByte}, emp={allowEmpoweredCeiling}) {applied}{(isCrit ? " (CRIT!)" : "")}{(Time.time < _sunderedUntilTime ? " [SUNDERED]" : "")} from {attacker.name}: {before} -> {CurrentHealth}/{MaxHealth}.");
+
+        RPC_HitFeedback(applied, isCrit, visualStep, sourceRef);
+
+        if (CurrentHealth <= 0)
+        {
+            Die(sourceRef);
+            return;
+        }
+
+        if (State == NpcState.Returning)
+        {
+            if (!IsBoss) return;
+            SetTarget(attacker);
+            ChangeState(NpcState.Chasing, "boss re-engaged by skill while returning");
+            return;
+        }
+
+        if (!TargetId.IsValid) SetTarget(attacker);
+        if (State == NpcState.Idle || State == NpcState.Patrol)
+        {
+            ChangeState(NpcState.Chasing, "attacked by skill");
+            BroadcastCampAggro(attacker);
+        }
+    }
+
+    /// <summary>
+    /// แปะสถานะ Sundered (เกราะแตก +15% ดาเมจขาเข้าให้ทั้งปาร์ตี้) บนฝั่ง StateAuthority — รีเฟรชเวลาเท่านั้น ไม่ Stack %
+    /// </summary>
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_ApplySunder(float durationSeconds, RpcInfo info = default)
+    {
+        if (!IsSpawned || !Object.HasStateAuthority || !IsAlive) return;
+
+        PlayerRef sourceRef = info.Source;
+        if (sourceRef == PlayerRef.None && Runner != null)
+            sourceRef = Runner.LocalPlayer;
+
+        PlayerCombat attacker = FindPlayerBySource(sourceRef);
+        if (attacker == null || attacker.IsDead || !attacker.IsWeaponDrawn) return;
+        if (SafeZone.IsPlayerInAnySafeZone(attacker)) return;
+
+        float limit = IsBoss ? maxHitDistance + 2.5f : maxHitDistance + 1.5f;
+        if (PlanarDistance(transform.position, attacker.transform.position) > limit) return;
+
+        float dur = Mathf.Clamp(durationSeconds, 1.0f, 5.5f);
+        // รีเฟรชเวลาให้ไม่สั้นลง แต่ไม่มีวันบวก % ทับซ้อนแม้มีผู้เล่น 10 คนกดพร้อมกัน
+        _sunderedUntilTime = Mathf.Max(_sunderedUntilTime, Time.time + dur);
+        RPC_PlaySunderFx(dur);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_PlaySunderFx(float durationSeconds)
+    {
+        _localSunderFxUntil = Mathf.Max(_localSunderFxUntil, Time.time + Mathf.Clamp(durationSeconds, 1.0f, 5.5f));
+        Vector3 popupPos = LockPoint != null ? LockPoint.position + Vector3.up * 0.95f : transform.position + Vector3.up * 2.25f;
+        FloatingDamagePopup.SpawnWarning(popupPos, "SUNDERED +15% DMG", new Color(1f, 0.56f, 0.16f, 1f), isBoss: IsBoss);
+    }
+
+    /// <summary>
+    /// สั่งชะงักจากสกิล (มอนทั่วไปชะงักได้ทันทีพร้อมคูลดาวน์กัน Stunlock 2.5 วิ, บอสชะงักได้เฉพาะ Empowered Skill 2 พร้อมคูลดาวน์ 6.0 วิ)
+    /// </summary>
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_ApplySkillStagger(float durationSeconds, NetworkBool allowBossStagger, RpcInfo info = default)
+    {
+        if (!IsSpawned || !Object.HasStateAuthority || !IsAlive) return;
+        if (IsBoss && !allowBossStagger) return;
+        if (State == NpcState.Staggered || State == NpcState.Dead || State == NpcState.Returning) return;
+        if (Time.time < _nextSkillStaggerAllowedTime) return;
+
+        PlayerRef sourceRef = info.Source;
+        if (sourceRef == PlayerRef.None && Runner != null)
+            sourceRef = Runner.LocalPlayer;
+
+        PlayerCombat attacker = FindPlayerBySource(sourceRef);
+        if (attacker == null || attacker.IsDead || !attacker.IsWeaponDrawn) return;
+        if (SafeZone.IsPlayerInAnySafeZone(attacker)) return;
+
+        float limit = IsBoss ? maxHitDistance + 2.5f : maxHitDistance + 1.5f;
+        if (PlanarDistance(transform.position, attacker.transform.position) > limit) return;
+
+        float maxDur = IsBoss ? 0.90f : 1.0f;
+        float dur = Mathf.Clamp(durationSeconds, 0.25f, maxDur);
+        _nextSkillStaggerAllowedTime = Time.time + dur + (IsBoss ? 6.0f : 2.5f);
+
+        if (_bossAttackRoutine != null)
+        {
+            StopCoroutine(_bossAttackRoutine);
+            _bossAttackRoutine = null;
+        }
+        _isTelegraphing = false;
+        StopNavAgent();
+
+        _staggerEndTime = Time.time + dur;
+        _nextAttackTime = Mathf.Max(_nextAttackTime, _staggerEndTime + 0.30f);
+        ChangeState(NpcState.Staggered, $"skill staggered ({dur:0.00}s)");
+        RPC_PlayStaggerFx(dur);
+    }
+
     private void ApplyIncomingDamage(int damage, bool isCrit, int comboStep, RpcInfo info)
     {
         if (!IsSpawned || !Object.HasStateAuthority || !IsAlive) return;
@@ -2530,6 +2703,12 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
 
         int raw = Mathf.Clamp(damage, 1, authoritativeMaxDamage);
         int applied = Defense > 0 ? Mathf.Max(1, raw - Defense) : raw;
+
+        // หากเป้าหมายติดสถานะ Sundered (เกราะแตก) เพื่อนทั้งปาร์ตี้จะตีแรงขึ้น +15% คงที่ (ไม่ Stack ทับซ้อน)
+        if (Time.time < _sunderedUntilTime)
+        {
+            applied = Mathf.Max(1, Mathf.RoundToInt(applied * (1f + AureliaSkillCatalog.Skill2SunderDamageBonus)));
+        }
 
         // บันทึกดาเมจของผู้เล่นคนนี้ลงในตารางเพื่อคำนวณโอกาสได้ของตอนตาย
         RecordPlayerDamage(sourceRef, applied);
@@ -2640,6 +2819,8 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
     private void Die(PlayerRef killer)
     {
         TargetId = default;
+        _sunderedUntilTime = -100f;
+        _localSunderFxUntil = -100f;
         if (_bossAttackRoutine != null) { StopCoroutine(_bossAttackRoutine); _bossAttackRoutine = null; }
         _isTelegraphing = false;
         if (_navAgent != null) _navAgent.enabled = false;

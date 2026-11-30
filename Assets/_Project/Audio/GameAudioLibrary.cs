@@ -30,7 +30,14 @@ public enum GameSfxCue
     PerfectParry = 15,
     DodgeRoll = 16,
     LevelUp = 17,
-    PlayerDeath = 18
+    PlayerDeath = 18,
+
+    // Aurelia Skill SFX Channel (คุมระดับเสียงด้วย SFX Slider × Master Slider)
+    Skill1Swing = 19,
+    Skill2Slam = 20,
+    SkillEmpoweredCast = 21,
+    ValorFullReady = 22,
+    SunderApply = 23
 }
 
 [Serializable]
@@ -83,6 +90,13 @@ public sealed class GameAudioLibrary : ScriptableObject
     public GameSfxEntry levelUp = GameSfxEntry.Default;
     public GameSfxEntry playerDeath = GameSfxEntry.Default;
 
+    [Header("3B. Aurelia Skill SFX (Controlled by SFX Volume × Master)")]
+    public GameSfxEntry skill1Swing = GameSfxEntry.Default;
+    public GameSfxEntry skill2Slam = GameSfxEntry.Default;
+    public GameSfxEntry skillEmpoweredCast = GameSfxEntry.Default;
+    public GameSfxEntry valorFullReady = GameSfxEntry.Default;
+    public GameSfxEntry sunderApply = GameSfxEntry.Default;
+
     [Header("4. Zone Background Music — BGM (Controlled by BGM Volume × Master)")]
     public AudioClip bgmLobby;
     public AudioClip bgmTown;
@@ -113,6 +127,11 @@ public sealed class GameAudioLibrary : ScriptableObject
             GameSfxCue.DodgeRoll => dodgeRoll,
             GameSfxCue.LevelUp => levelUp,
             GameSfxCue.PlayerDeath => playerDeath,
+            GameSfxCue.Skill1Swing => skill1Swing,
+            GameSfxCue.Skill2Slam => skill2Slam,
+            GameSfxCue.SkillEmpoweredCast => skillEmpoweredCast,
+            GameSfxCue.ValorFullReady => valorFullReady,
+            GameSfxCue.SunderApply => sunderApply,
             _ => GameSfxEntry.Default
         };
     }

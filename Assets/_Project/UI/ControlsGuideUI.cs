@@ -79,7 +79,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
                     string weaponHint = inSafe
                         ? "<color=#42F5C8>[Safe Zone]</color> Free Sprint  |  <color=#FFD166>[G]</color> Shop & Blacksmith NPC"
                         : (player.IsWeaponDrawn
-                            ? "<color=#FFD166>[1]</color> Sheathe  |  <color=#FFD166>[LMB/R]</color> Attack  |  <color=#FFD166>[F]</color> Block"
+                            ? "<color=#FFD166>[1]</color> Sheathe  |  <color=#FFD166>[LMB/R]</color> Attack  |  <color=#FF6B6B>[Q]</color> Cyclone  |  <color=#FFB347>[X]</color> Breaker  |  <color=#FFD166>[F]</color> Block"
                             : "<color=#FF9F43>[1] Draw GreatSword to Fight!</color>");
 
                     cornerHintText.text =

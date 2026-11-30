@@ -349,6 +349,12 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public bool IsDead => _isSpawned && NetworkHealth <= 0;
     public bool IsHitWindowOpen { get; private set; }
     public bool IsDodging => Time.time < _dodgeInvulnerableUntil;
+    /// <summary>True ขณะที่กำลังร่าย/ออกท่าสกิลประจำตัวละคร (ล็อกป้องกันการแคนเซิลท่าเพื่อยิงดาเมจเบิ้ล)</summary>
+    public bool IsSkillCasting { get; set; }
+    /// <summary>ตัวคูณลดการใช้ Stamina ขณะตั้งการ์ดจาก Passive (เช่น Oath of the Sunblade: 0.80f เมื่อ Valor ≥ 50)</summary>
+    public float SkillBlockStaminaMultiplier { get; set; } = 1f;
+    /// <summary>True เมื่อตัวละครได้รับ Light Poise จาก Passive (ไม่เสียจังหวะสกิลจากฮิตเบาของมอนสเตอร์ทั่วไป)</summary>
+    public bool HasSkillLightPoise { get; set; }
     public Collider WeaponHitbox => weaponHitbox;
     public GameObject BlockVfxObject => _blockVfxRoot;
     public bool IsBlockVfxActive => _blockVfxRoot != null && _blockVfxRoot.activeSelf;
@@ -406,6 +412,8 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public event Action<PlayerAttackKind, int> AttackPerformed;
     // ยิงเมื่อดาบฟันโดนมอนสเตอร์/บอส (เป้าหมาย, ดาเมจสุทธิ, ติดคริหรือไม่)
     public event Action<EnemyNPC, int, bool> HitLanded;
+    /// <summary>เหมือน HitLanded แต่ส่ง ComboStep ไปด้วย เพื่อให้ระบบ Aegis Valor แยกฮิตปกติ (+8) กับ Combo Finisher (+20) ได้แม่นยำ</summary>
+    public event Action<EnemyNPC, int, bool, int> DetailedHitLanded;
     // ยิงบนทุก Peer เมื่อทำ Perfect Parry สำเร็จ (ส่งศัตรูผู้โจมตีมาด้วยถ้ามี)
     public event Action<EnemyNPC> ParrySucceeded;
     // ยิงบนทุก Peer เมื่อตั้งการ์ดรับดาเมจปกติสำเร็จ (ดาเมจหลังหักลดแล้ว)
@@ -1206,7 +1214,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (Application.isFocused && Time.time >= _overrideBlockUntil)
         {
             bool blockPressedNow = PollBlockJustPressed();
-            bool wantBlock = !IsDodging && !inSafeNow && IsWeaponDrawn && CurrentStamina > 0f && PollBlockHeld();
+            bool wantBlock = !IsDodging && !IsSkillCasting && !inSafeNow && IsWeaponDrawn && CurrentStamina > 0f && PollBlockHeld();
             if (blockPressedNow && !inSafeNow && !IsWeaponDrawn)
             {
                 NotifyWeaponMustBeDrawn();
@@ -1248,7 +1256,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             }
         }
 
-        if (_bufferedUntil >= Time.time && Time.time >= _nextLocalAttackTime && !IsDodging)
+        if (_bufferedUntil >= Time.time && Time.time >= _nextLocalAttackTime && !IsDodging && !IsSkillCasting)
         {
             _bufferedUntil = -1f;
             if (CanAttack)
@@ -1269,7 +1277,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         bool sprinting = _capsule != null && _capsule.NetworkSprinting;
         bool freeSprint = IsFreeExplorationSprintActive;
         // ในโหมดสำรวจนอกต่อสู้หรือ SafeZone การวิ่ง Sprint ไม่เสีย Stamina และยังฟื้น Stamina กลับเต็มได้ปกติ
-        if ((sprinting && !freeSprint) || IsDodging || IsHitWindowOpen) return;
+        if ((sprinting && !freeSprint) || IsDodging || IsHitWindowOpen || IsSkillCasting) return;
         if (Time.time < _nextStaminaRegenTime && !freeSprint) return;
 
         float cap = MaxStamina;
@@ -1327,6 +1335,28 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             _sprintExhaustedCooldown = true;
         }
         return true;
+    }
+
+    public bool TryConsumeStaminaForSkill(float cost)
+    {
+        if (!_isSpawned || !Object.HasStateAuthority || IsDead) return false;
+        if (cost <= 0f) return true;
+        if (NetworkStamina + 0.01f < cost) return false;
+        return TryConsumeAuthorityStamina(cost);
+    }
+
+    public void MarkCombatActivity()
+    {
+        _lastCombatActivityTime = Time.time;
+    }
+
+    public void TriggerLocalHitFeedback(float hitStopDur, float shakeAmp, float shakeDur)
+    {
+        if (!IsLocallyControlled) return;
+        if (enableCombatHitStop && hitStopDur > 0f)
+            _animationDriver?.TriggerHitStop(hitStopDur, 0.08f);
+        if (enableCameraShake && shakeAmp > 0f)
+            PlayerFollowCamera.ShakeActive(shakeAmp, shakeDur);
     }
 
     public void SetStamina(float value)
@@ -1463,7 +1493,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         Debug.Log($"[PlayerCombat] Combat action blocked while sheathed: {DrawWeaponPromptMessage}");
     }
 
-    private void NotifySafeZoneWeaponsDisabled()
+    public void NotifySafeZoneWeaponsDisabled()
     {
         if (Time.unscaledTime - _lastSafeZonePromptTime < 1.4f) return;
         _lastSafeZonePromptTime = Time.unscaledTime;
@@ -1483,7 +1513,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     /// </summary>
     public bool TrySetWeaponDrawn(bool drawn)
     {
-        if (!_isSpawned || !IsLocallyControlled || IsDead) return false;
+        if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting) return false;
         if (Time.time < _nextWeaponToggleTime) return false;
 
         bool inSafe = IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position);
@@ -1632,7 +1662,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     /// </summary>
     public bool TryRequestAttackKind(PlayerAttackKind kind)
     {
-        if (!_isSpawned || !IsLocallyControlled || IsDead) return false;
+        if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting) return false;
         if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position))
         {
             Debug.Log("[PlayerCombat] Attack prevented: Inside Comfort Zone (Safe Haven).");
@@ -1722,7 +1752,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
     public bool TryRequestDodge()
     {
-        if (!_isSpawned || !IsLocallyControlled || IsDead) return false;
+        if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting) return false;
         if (CurrentStamina <= 0f)
         {
             Debug.Log("[PlayerCombat] Dodge prevented: Stamina depleted.");
@@ -2265,6 +2295,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         Debug.Log($"[PlayerCombat] Swing #{CurrentSequence} ({CurrentAttackKind}, Combo {ComboStep}, x{appliedMult:0.00}{(isCrit ? " CRIT!" : "")}{(isParryCounter ? " PARRY-COUNTER!" : "")}) hit NPC {npc.name} (id={id}) for {finalDamage} (TotalATK={totalAtk}).");
         npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, ComboStep);
         HitLanded?.Invoke(npc, finalDamage, isCrit);
+        DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, ComboStep);
 
         // ตอบสนองความหนักแน่นของการฟันฝั่งเครื่องผู้เล่น (Network-Safe Hit-Stop & Camera Shake)
         if (IsLocallyControlled)
@@ -2398,7 +2429,8 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (IsBlocking && NetworkStamina > 0f)
         {
             damage = Mathf.Max(1, Mathf.RoundToInt(damage * (1f - blockDamageReduction)));
-            TryConsumeAuthorityStamina(blockHitStaminaCost * EndStaminaCostMultiplier);
+            float blockMult = Mathf.Clamp(SkillBlockStaminaMultiplier, 0.5f, 1f);
+            TryConsumeAuthorityStamina(blockHitStaminaCost * EndStaminaCostMultiplier * blockMult);
             if (NetworkStamina <= 0f)
             {
                 IsBlocking = false;
@@ -2575,7 +2607,8 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
         if (!forceNotify && health < _lastHealthValue && !dead)
         {
-            _animationDriver?.PlayHitReaction();
+            if (!(IsSkillCasting && HasSkillLightPoise))
+                _animationDriver?.PlayHitReaction();
             if (enableCameraShake && IsLocallyControlled)
                 PlayerFollowCamera.ShakeActive(0.13f, 0.11f);
         }

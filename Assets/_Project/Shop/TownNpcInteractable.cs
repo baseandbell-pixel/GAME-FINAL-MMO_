@@ -32,13 +32,16 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
     [SerializeField] private bool snapToGroundOnStart = true;
 
     [Header("Visuals (Optional Custom 3D Model Override)")]
-    [Tooltip("ลากโมเดล 3D NPC ที่ต้องการมาใส่ที่นี่ หากว่างไว้ระบบจะสร้างโมเดลเบื้องต้น + แผงร้าน/ทั่งตีเหล็กให้อัตโนมัติ")]
+    [Tooltip("ลากโมเดล 3D NPC ที่ต้องการมาใส่ที่นี่ (ระบบจะซ่อนหุ่นจำลองตัวคน แต่ยังคงแผงร้านค้า/ทั่งตีเหล็กไว้ด้านหน้า!)")]
     [SerializeField] private GameObject customVisualRoot;
+    [Tooltip("ติ๊กถูกหากต้องการซ่อนแผงร้านค้า/ทั่งตีเหล็กด้านหน้าด้วย")]
+    [SerializeField] private bool hideStationProps;
     [SerializeField] private bool showOverheadLabel = true;
     [SerializeField] private float overheadLabelHeight = 2.55f;
     [SerializeField] private float overheadCullDistance = 24f;
 
     public TownNpcRole Role => role;
+    public GameObject CustomVisualRoot => customVisualRoot;
     public string NpcName => string.IsNullOrEmpty(npcName)
         ? (role == TownNpcRole.Merchant ? "Town Merchant" : "Master Blacksmith")
         : npcName;
@@ -88,7 +91,15 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
     // ---- Runtime State ----
     private TextMeshPro _overheadLabel;
     private Transform _labelTransform;
+    private NpcAmbientAnimator _ambientAnimator;
     private float _cullDistSq;
+
+    public void NotifyConversationState(bool talking, Transform playerTransform)
+    {
+        if (_ambientAnimator == null)
+            _ambientAnimator = GetComponent<NpcAmbientAnimator>();
+        _ambientAnimator?.SetTalking(talking, playerTransform);
+    }
 
     private void OnEnable()
     {
@@ -105,15 +116,26 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
     private void Start()
     {
         _cullDistSq = overheadCullDistance * overheadCullDistance;
+        _ambientAnimator = GetComponent<NpcAmbientAnimator>();
 
         if (snapToGroundOnStart)
         {
             SnapToGround();
         }
 
-        if (customVisualRoot == null && transform.Find("ProceduralNpcVisual") == null)
+        // สร้าง Collider พื้นฐานกันเดินทะลุตัว NPC เสมอ
+        EnsureBodyCollider();
+
+        // หากยังไม่มีโมเดล 3D จริง ให้สร้างหุ่นจำลองตัวคนเบื้องต้น
+        if (customVisualRoot == null && transform.Find("ProceduralNpcBody") == null)
         {
-            BuildProceduralVisual();
+            BuildProceduralHumanoidBody();
+        }
+
+        // แผงร้านค้า (Merchant) และทั่งตีเหล็ก+เตาหลอม (Blacksmith) สร้างไว้ด้านหน้าเสมอ (เว้นแต่ตั้ง hideStationProps=true)
+        if (!hideStationProps && transform.Find("NpcStationProps") == null)
+        {
+            BuildStationProps();
         }
 
         if (showOverheadLabel && _overheadLabel == null)
@@ -242,11 +264,23 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
         _overheadLabel.text = $"{tag}\n<size=68%>{NpcName} • {subText}</size>\n<size=62%>[G] Interact</size>";
     }
 
-    // ------------------------------------------------------------------ โมเดลเบื้องต้นสไตล์ URP-Safe (Zero Lights, Zero Heavy Particles)
+    // ------------------------------------------------------------------ โมเดลเบื้องต้น & แผงร้าน/ทั่งตีเหล็ก (URP-Safe, Zero Lights)
 
-    private void BuildProceduralVisual()
+    private void EnsureBodyCollider()
     {
-        var root = new GameObject("ProceduralNpcVisual");
+        var bodyCol = gameObject.GetComponent<CapsuleCollider>();
+        if (bodyCol == null)
+        {
+            bodyCol = gameObject.AddComponent<CapsuleCollider>();
+            bodyCol.center = new Vector3(0f, 0.95f, 0f);
+            bodyCol.radius = 0.45f;
+            bodyCol.height = 1.90f;
+        }
+    }
+
+    private void BuildProceduralHumanoidBody()
+    {
+        var root = new GameObject("ProceduralNpcBody");
         root.transform.SetParent(transform, false);
 
         Color skin = new Color(0.86f, 0.72f, 0.58f, 1f);
@@ -257,51 +291,59 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
         Color primaryCoat = isMerchant ? new Color(0.11f, 0.42f, 0.34f, 1f) : new Color(0.30f, 0.18f, 0.14f, 1f);
         Color accentTrim = isMerchant ? new Color(0.92f, 0.76f, 0.28f, 1f) : new Color(0.96f, 0.50f, 0.14f, 1f);
 
-        // 1. ฐานยืนและตัวละคร NPC เบื้องต้น (มี Collider เดียวที่ฐานเพื่อไม่ให้เดินทะลุตัว)
-        var bodyCol = gameObject.GetComponent<CapsuleCollider>();
-        if (bodyCol == null)
-        {
-            bodyCol = gameObject.AddComponent<CapsuleCollider>();
-            bodyCol.center = new Vector3(0f, 0.95f, 0f);
-            bodyCol.radius = 0.45f;
-            bodyCol.height = 1.90f;
-        }
-
-        // แผ่นวงแหวนพื้นใต้เท้า NPC
         CreatePart(root.transform, "BaseRing", PrimitiveType.Cylinder,
             new Vector3(0f, 0.03f, 0f), new Vector3(1.5f, 0.03f, 1.5f), Quaternion.identity,
             accentTrim, unlit: true);
 
-        // ลำตัว + เสื้อคลุม
         CreatePart(root.transform, "Torso", PrimitiveType.Capsule,
             new Vector3(0f, 0.95f, 0f), new Vector3(0.62f, 0.78f, 0.52f), Quaternion.identity, primaryCoat);
 
-        // ผ้าคลุมไหล่/สายสะพายสีประจำบทบาท
         CreatePart(root.transform, "Mantle", PrimitiveType.Cube,
             new Vector3(0f, 1.32f, 0f), new Vector3(0.74f, 0.18f, 0.44f), Quaternion.identity, accentTrim);
 
-        // ศีรษะ
         CreatePart(root.transform, "Head", PrimitiveType.Sphere,
             new Vector3(0f, 1.66f, 0f), new Vector3(0.38f, 0.40f, 0.38f), Quaternion.identity, skin);
 
         if (isMerchant)
         {
-            // หมวกพ่อค้า
             CreatePart(root.transform, "MerchantHatBrim", PrimitiveType.Cylinder,
                 new Vector3(0f, 1.84f, 0f), new Vector3(0.64f, 0.03f, 0.64f), Quaternion.identity, primaryCoat);
             CreatePart(root.transform, "MerchantHatTop", PrimitiveType.Cylinder,
                 new Vector3(0f, 1.96f, 0f), new Vector3(0.36f, 0.12f, 0.36f), Quaternion.identity, accentTrim);
+        }
+        else
+        {
+            CreatePart(root.transform, "SmithBand", PrimitiveType.Cylinder,
+                new Vector3(0f, 1.76f, 0f), new Vector3(0.42f, 0.06f, 0.42f), Quaternion.identity, accentTrim);
+            CreatePart(root.transform, "HammerHandle", PrimitiveType.Cube,
+                new Vector3(0.46f, 1.04f, 0.34f), new Vector3(0.08f, 0.65f, 0.08f), Quaternion.Euler(35f, 0f, -18f), darkWood);
+            CreatePart(root.transform, "HammerHead", PrimitiveType.Cube,
+                new Vector3(0.55f, 1.30f, 0.50f), new Vector3(0.24f, 0.18f, 0.34f), Quaternion.Euler(35f, 0f, -18f), ironDark);
+        }
+    }
 
-            // แผงขายของด้านข้าง (ไม่บังหน้า NPC)
+    private void BuildStationProps()
+    {
+        var root = new GameObject("NpcStationProps");
+        root.transform.SetParent(transform, false);
+
+        Color darkWood = new Color(0.28f, 0.18f, 0.11f, 1f);
+        Color ironDark = new Color(0.22f, 0.25f, 0.30f, 1f);
+        bool isMerchant = role == TownNpcRole.Merchant;
+        Color primaryCoat = isMerchant ? new Color(0.11f, 0.42f, 0.34f, 1f) : new Color(0.30f, 0.18f, 0.14f, 1f);
+        Color accentTrim = isMerchant ? new Color(0.92f, 0.76f, 0.28f, 1f) : new Color(0.96f, 0.50f, 0.14f, 1f);
+
+        if (isMerchant)
+        {
+            // แผงขายของด้านหน้า NPC (เว้นระยะ 1.15m ให้ตัวละคร 3D ยืนและขยับแขนคุยได้ไม่ทะลุโต๊ะ)
             var stall = new GameObject("MerchantStall");
             stall.transform.SetParent(root.transform, false);
-            stall.transform.localPosition = new Vector3(0f, 0f, 1.05f);
+            stall.transform.localPosition = new Vector3(0f, 0f, 1.15f);
 
             var counter = CreatePart(stall.transform, "Counter", PrimitiveType.Cube,
                 new Vector3(0f, 0.50f, 0f), new Vector3(1.85f, 0.96f, 0.72f), Quaternion.identity, darkWood, keepCollider: true);
             AddNavObstacle(counter, new Vector3(1.85f, 1.0f, 0.72f));
 
-            // ผ้าปูโต๊ะและขวดยาโชว์
             CreatePart(stall.transform, "CounterCloth", PrimitiveType.Cube,
                 new Vector3(0f, 1.00f, 0f), new Vector3(1.90f, 0.05f, 0.76f), Quaternion.identity, primaryCoat);
             CreatePart(stall.transform, "HpPotionProp", PrimitiveType.Cylinder,
@@ -311,43 +353,33 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
             CreatePart(stall.transform, "GoldPouchProp", PrimitiveType.Sphere,
                 new Vector3(0.42f, 1.14f, 0.02f), new Vector3(0.26f, 0.22f, 0.26f), Quaternion.identity, accentTrim);
 
-            // เสาและกันสาดแผงค้า
             CreatePart(stall.transform, "PostL", PrimitiveType.Cube,
-                new Vector3(-0.84f, 1.55f, -0.28f), new Vector3(0.10f, 1.30f, 0.10f), Quaternion.identity, darkWood);
+                new Vector3(-0.84f, 1.62f, -0.28f), new Vector3(0.10f, 1.44f, 0.10f), Quaternion.identity, darkWood);
             CreatePart(stall.transform, "PostR", PrimitiveType.Cube,
-                new Vector3(0.84f, 1.55f, -0.28f), new Vector3(0.10f, 1.30f, 0.10f), Quaternion.identity, darkWood);
+                new Vector3(0.84f, 1.62f, -0.28f), new Vector3(0.10f, 1.44f, 0.10f), Quaternion.identity, darkWood);
             CreatePart(stall.transform, "Awning", PrimitiveType.Cube,
-                new Vector3(0f, 2.22f, -0.05f), new Vector3(2.05f, 0.09f, 0.96f), Quaternion.Euler(12f, 0f, 0f), accentTrim);
+                new Vector3(0f, 2.34f, -0.05f), new Vector3(2.05f, 0.09f, 0.96f), Quaternion.Euler(12f, 0f, 0f), accentTrim);
         }
         else
         {
-            // ผ้าคาดหน้าผากช่างตีเหล็ก + ค้อนในมือ
-            CreatePart(root.transform, "SmithBand", PrimitiveType.Cylinder,
-                new Vector3(0f, 1.76f, 0f), new Vector3(0.42f, 0.06f, 0.42f), Quaternion.identity, accentTrim);
-            CreatePart(root.transform, "HammerHandle", PrimitiveType.Cube,
-                new Vector3(0.46f, 1.04f, 0.34f), new Vector3(0.08f, 0.65f, 0.08f), Quaternion.Euler(35f, 0f, -18f), darkWood);
-            CreatePart(root.transform, "HammerHead", PrimitiveType.Cube,
-                new Vector3(0.55f, 1.30f, 0.50f), new Vector3(0.24f, 0.18f, 0.34f), Quaternion.Euler(35f, 0f, -18f), ironDark);
-
-            // ทั่งตีเหล็ก (Anvil) ด้านหน้าช่าง
+            // ทั่งตีเหล็ก (Anvil) + เตาหลอมถ่านเรืองแสงด้านหน้าช่าง (เว้นระยะ 1.18m ไม่ชนมือตอนขยับตัว)
             var station = new GameObject("BlacksmithStation");
             station.transform.SetParent(root.transform, false);
-            station.transform.localPosition = new Vector3(0f, 0f, 1.05f);
+            station.transform.localPosition = new Vector3(0f, 0f, 1.18f);
 
             var anvilBase = CreatePart(station.transform, "AnvilStump", PrimitiveType.Cylinder,
-                new Vector3(-0.35f, 0.34f, 0f), new Vector3(0.62f, 0.34f, 0.62f), Quaternion.identity, darkWood, keepCollider: true);
+                new Vector3(-0.38f, 0.34f, 0f), new Vector3(0.62f, 0.34f, 0.62f), Quaternion.identity, darkWood, keepCollider: true);
             AddNavObstacle(anvilBase, new Vector3(0.75f, 0.9f, 0.75f));
             CreatePart(station.transform, "AnvilBody", PrimitiveType.Cube,
-                new Vector3(-0.35f, 0.78f, 0f), new Vector3(0.78f, 0.28f, 0.40f), Quaternion.identity, ironDark);
+                new Vector3(-0.38f, 0.78f, 0f), new Vector3(0.78f, 0.28f, 0.40f), Quaternion.identity, ironDark);
             CreatePart(station.transform, "AnvilHorn", PrimitiveType.Cube,
-                new Vector3(-0.82f, 0.80f, 0f), new Vector3(0.32f, 0.16f, 0.22f), Quaternion.Euler(0f, 0f, 8f), ironDark);
+                new Vector3(-0.85f, 0.80f, 0f), new Vector3(0.32f, 0.16f, 0.22f), Quaternion.Euler(0f, 0f, 8f), ironDark);
 
-            // เตาหลอมถ่านเรืองแสง (ใช้ URP Unlit Emissive สีส้ม ไม่ใส่ Point Light เพื่อประหยัด FPS!)
             var forge = CreatePart(station.transform, "ForgeHearth", PrimitiveType.Cube,
-                new Vector3(0.65f, 0.56f, -0.10f), new Vector3(0.86f, 1.10f, 0.80f), Quaternion.identity, new Color(0.24f, 0.22f, 0.25f, 1f), keepCollider: true);
+                new Vector3(0.68f, 0.56f, -0.10f), new Vector3(0.86f, 1.10f, 0.80f), Quaternion.identity, new Color(0.24f, 0.22f, 0.25f, 1f), keepCollider: true);
             AddNavObstacle(forge, new Vector3(0.9f, 1.15f, 0.85f));
             CreatePart(station.transform, "ForgeEmbers", PrimitiveType.Cube,
-                new Vector3(0.65f, 1.14f, -0.10f), new Vector3(0.62f, 0.10f, 0.56f), Quaternion.identity, new Color(1.00f, 0.44f, 0.08f, 1f), unlit: true);
+                new Vector3(0.68f, 1.14f, -0.10f), new Vector3(0.62f, 0.10f, 0.56f), Quaternion.identity, new Color(1.00f, 0.44f, 0.08f, 1f), unlit: true);
         }
     }
 

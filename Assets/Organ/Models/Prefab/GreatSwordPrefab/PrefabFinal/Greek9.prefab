@@ -797,6 +797,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: c9ec54b8b0404734c8554ee8bc7d42ba, type: 3}
       insertIndex: -1
       addedObject: {fileID: 227500003735411926}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: c9ec54b8b0404734c8554ee8bc7d42ba, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8259260090977178638}
   m_SourcePrefab: {fileID: 100100000, guid: c9ec54b8b0404734c8554ee8bc7d42ba, type: 3}
 --- !u!4 &2715123017088168189 stripped
 Transform:
@@ -1045,6 +1048,7 @@ MonoBehaviour:
   - {fileID: 470351951942395167}
   - {fileID: 3928268731809552476}
   - {fileID: 1220064287289342698}
+  - {fileID: 8259260090977178638}
   ForceRemoteRenderTimeframe: 0
 --- !u!114 &4780239075294385287
 MonoBehaviour:
@@ -1148,9 +1152,9 @@ MonoBehaviour:
   Animator: {fileID: 3524459002899825399}
   ApplyTiming: 2
   SyncSettings: 79
-  StateHashes: 0000000007a349a024134a06e41446bd0a768ec8325a708301e955b4f09d878ea2c7f8a719be0650c7154733d92d2b2e20b4d168c23997a21c92d6c13270625b602a1d72e67a3208b4204d21649496e85727b3dfc3e5a5982d876ded79b4ac0197d66474ef84ab7601e6630383d2a95ca062aafa22ba2d1f110908280af96f70afbd88cf55b2f3237602f0852afa8626a8b5caa3c547dd451bec9c26acfee7c3d440efa2472b3256e8ab15c5fdd02bba13b2e3cf47812223a9e3ea56d1b125543fd3ed21722441ca9c4689bfb4736c0d0482d3530e226594bed3daca981262e328e3ddbd3b87067d8b76b923a95c0524222f5a8329d284b58bf2ac382ec77b5cb855dd4edc2144568eec5e6f
-  TriggerHashes: 00000000f09d878e28a981070d286c40d497bb99bc5c3a746a950e86a1609f624e205a8348c5428bca17a9239ae45b75
-  TotalWords: 11
+  StateHashes: 0000000007a349a024134a06e41446bd0a768ec8325a708301e955b4f09d878ea2c7f8a719be0650c7154733d92d2b2e20b4d168c23997a21c92d6c13270625b602a1d72e67a3208b4204d21649496e85727b3dfc3e5a5982d876ded79b4ac0197d66474ef84ab7601e6630383d2a95ca062aafa22ba2d1f110908280af96f70afbd88cf55b2f3237602f0852afa8626a8b5caa3c547dd451bec9c26acfee7c3d440efa2472b3256e8ab15c5fdd02bba13b2e3cf47812223a9e3ea56d1b125543fd3ed21722441ca9c4689bfb4736c0d0482d3530e226594bed3daca981262e328e3ddbd3b87067d8b76b9236a37f1e8e7058ec6c54b778e3cd28dc8a95c0524222f5a8329d284b58bf2ac382ec77b5cb855dd4edc2144568eec5e6f
+  TriggerHashes: 00000000f09d878e28a981070d286c40d497bb99bc5c3a746a950e86a1609f624e205a8348c5428bca17a9239ae45b75399ea520e3bc11f6
+  TotalWords: 12
 --- !u!114 &9185569547334002238
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1421,6 +1425,11 @@ MonoBehaviour:
   overrideDodgeRoll: {fileID: 0}
   overrideLevelUp: {fileID: 0}
   overridePlayerDeath: {fileID: 0}
+  overrideSkill1Swing: {fileID: 0}
+  overrideSkill2Slam: {fileID: 0}
+  overrideSkillEmpoweredCast: {fileID: 0}
+  overrideValorFullReady: {fileID: 0}
+  overrideSunderApply: {fileID: 0}
 --- !u!82 &227500003735411926
 AudioSource:
   m_ObjectHideFlags: 0
@@ -1518,6 +1527,29 @@ AudioSource:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
+--- !u!114 &8259260090977178638
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7873022989716423223}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 85a8eed7e2b86744c8c7ae2c0e9d67e6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerSkillController
+  characterIdentity: 0
+  characterName: Aurelia
+  characterTitle: The Crimson Vanguard
+  skill1Key: 31
+  skill2Key: 38
+  leapObstacleMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  _NetworkValor: 0
+  _NetworkIsCastingSkill:
+    RawValue: 0
 --- !u!4 &8782628096375460683 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -7466448270209438675, guid: c9ec54b8b0404734c8554ee8bc7d42ba, type: 3}
