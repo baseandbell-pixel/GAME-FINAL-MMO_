@@ -34,10 +34,42 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
             return;
         }
         Instance = this;
+        ApplyGrimoireTheme();
 
         if (closeButton != null) closeButton.onClick.AddListener(Close);
         if (rowTemplate != null) rowTemplate.SetActive(false);
         if (panelRoot != null) panelRoot.SetActive(false);
+    }
+
+    private void ApplyGrimoireTheme()
+    {
+        if (panelRoot != null)
+        {
+            var bg = panelRoot.GetComponent<Image>();
+            Sprite leather = GrimoireTheme.GetLeatherCoverSprite();
+            if (bg != null && leather != null)
+                GrimoireTheme.ApplySliced(bg, leather, Color.white);
+
+            var headerBar = panelRoot.transform.Find("HeaderBar")?.GetComponent<Image>();
+            if (headerBar != null)
+                headerBar.color = new Color(0.16f, 0.11f, 0.07f, 0.95f);
+        }
+
+        if (headerTitleText != null) headerTitleText.color = GrimoireTheme.BrassGoldBright;
+        if (subtitleText != null) subtitleText.color = GrimoireTheme.ParchmentMid;
+
+        if (closeButton != null)
+        {
+            var img = closeButton.GetComponent<Image>();
+            if (img != null) GrimoireTheme.ApplySpriteSwapWoodButton(closeButton, img);
+            var lbl = closeButton.GetComponentInChildren<TMP_Text>();
+            if (lbl != null) lbl.color = GrimoireTheme.WaxSealText;
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (IsOpen) Close();
     }
 
     private void OnDestroy()
@@ -49,6 +81,14 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
     private void Update()
     {
         if (!IsOpen) return;
+
+        var local = PlayerCombat.Local;
+        if (local == null || !local.IsSpawned || local.IsDead)
+        {
+            Close();
+            return;
+        }
+
         var kb = Keyboard.current;
         if (kb != null && kb.escapeKey.wasPressedThisFrame)
         {
@@ -81,7 +121,11 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
         IsOpen = true;
         GameplayInput.PushBlocker("WaystoneFastTravelUI");
         GameAudioManager.Play(GameSfxCue.UiOpen);
-        if (panelRoot != null) panelRoot.SetActive(true);
+        if (panelRoot != null)
+        {
+            panelRoot.SetActive(true);
+            UIModalAnimator.PlayOpen(panelRoot);
+        }
         RebuildList();
     }
 
@@ -129,6 +173,7 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
 
         Vector3 playerPos = PlayerCombat.Local != null ? PlayerCombat.Local.transform.position : Vector3.zero;
 
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
         for (int i = 0; i < sorted.Count; i++)
         {
             TeleportWaystone ws = sorted[i];
@@ -138,6 +183,10 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
             row.name = $"WaystoneRow_{ws.WaystoneId}";
             row.SetActive(true);
             _spawnedRows.Add(row);
+
+            var rowBg = row.GetComponent<Image>();
+            if (rowBg != null && plaque != null)
+                GrimoireTheme.ApplySliced(rowBg, plaque, new Color(0.95f, 0.90f, 0.84f, 0.95f));
 
             bool isUnlocked = ws.IsUnlocked;
             bool isHere = _sourceWaystone == ws;
@@ -151,17 +200,23 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
             if (titleTmp != null)
             {
                 titleTmp.text = isUnlocked ? $"•  {ws.DisplayName}" : $"-  {ws.DisplayName}  (Locked)";
-                titleTmp.color = isUnlocked ? new Color(0.32f, 0.98f, 0.80f) : new Color(0.60f, 0.65f, 0.72f);
+                titleTmp.color = isUnlocked ? GrimoireTheme.BrassGoldBright : new Color(0.68f, 0.64f, 0.58f);
             }
             if (subTmp != null)
             {
                 subTmp.text = $"{ws.RegionSubtitle}  •  {dist:0}m away";
+                subTmp.color = GrimoireTheme.ParchmentMid;
             }
             if (btn != null)
             {
+                var btnImg = btn.GetComponent<Image>();
+                if (btnImg != null) GrimoireTheme.ApplySpriteSwapWoodButton(btn, btnImg);
                 btn.interactable = isUnlocked && !isHere;
                 if (btnTmp != null)
+                {
                     btnTmp.text = isHere ? "HERE" : (isUnlocked ? "WARP" : "LOCKED");
+                    btnTmp.color = isUnlocked && !isHere ? GrimoireTheme.BrassGoldBright : new Color(0.76f, 0.72f, 0.66f, 0.85f);
+                }
 
                 TeleportWaystone captured = ws;
                 btn.onClick.RemoveAllListeners();

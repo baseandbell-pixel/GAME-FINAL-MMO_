@@ -29,11 +29,56 @@ public sealed class ControlsGuideUI : MonoBehaviour
             return;
         }
         Instance = this;
+        ApplyGrimoireTheme();
 
         if (closeButton != null)
             closeButton.onClick.AddListener(() => SetModalOpen(false));
         if (fullGuideModalRoot != null)
             fullGuideModalRoot.SetActive(false);
+    }
+
+    private void ApplyGrimoireTheme()
+    {
+        if (cornerHintRoot != null)
+        {
+            var hintImg = cornerHintRoot.GetComponent<Image>();
+            Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+            if (hintImg != null && plaque != null)
+                GrimoireTheme.ApplySliced(hintImg, plaque, new Color(0.94f, 0.90f, 0.84f, 0.92f));
+            var topAccent = cornerHintRoot.transform.Find("TopAccent")?.GetComponent<Image>();
+            if (topAccent != null) topAccent.color = GrimoireTheme.BrassGold;
+        }
+
+        if (fullGuideModalRoot != null)
+        {
+            var modalImg = fullGuideModalRoot.GetComponent<Image>();
+            Sprite leather = GrimoireTheme.GetLeatherCoverSprite();
+            if (modalImg != null && leather != null)
+                GrimoireTheme.ApplySliced(modalImg, leather, Color.white);
+
+            var headerBar = fullGuideModalRoot.transform.Find("HeaderBar")?.GetComponent<Image>();
+            if (headerBar != null)
+                headerBar.color = new Color(0.16f, 0.11f, 0.07f, 0.95f);
+
+            var titleTmp = fullGuideModalRoot.transform.Find("HeaderBar/TitleText")?.GetComponent<TMP_Text>();
+            if (titleTmp != null) titleTmp.color = GrimoireTheme.BrassGoldBright;
+
+            var bodyTmp = fullGuideModalRoot.transform.Find("BodyText")?.GetComponent<TMP_Text>();
+            if (bodyTmp != null) bodyTmp.color = GrimoireTheme.ParchmentLight;
+        }
+
+        if (closeButton != null)
+        {
+            var closeImg = closeButton.GetComponent<Image>();
+            if (closeImg != null) GrimoireTheme.ApplySpriteSwapWoodButton(closeButton, closeImg);
+            var closeLbl = closeButton.GetComponentInChildren<TMP_Text>();
+            if (closeLbl != null) closeLbl.color = GrimoireTheme.WaxSealText;
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (IsModalOpen) SetModalOpen(false);
     }
 
     private void OnDestroy()
@@ -46,13 +91,20 @@ public sealed class ControlsGuideUI : MonoBehaviour
 
     private void Update()
     {
+        var local = PlayerCombat.Local;
+        bool localDead = local != null && local.IsSpawned && local.IsDead;
+        if (IsModalOpen && localDead)
+            SetModalOpen(false);
+
         var kb = Keyboard.current;
         if (kb != null)
         {
             if (kb[toggleKey].wasPressedThisFrame)
             {
-                if (IsModalOpen || !GameplayInput.IsBlocked)
-                    SetModalOpen(!IsModalOpen);
+                if (IsModalOpen)
+                    SetModalOpen(false);
+                else if (!GameplayInput.IsBlocked && !localDead)
+                    SetModalOpen(true);
             }
             else if (IsModalOpen && kb.escapeKey.wasPressedThisFrame)
             {
@@ -61,11 +113,11 @@ public sealed class ControlsGuideUI : MonoBehaviour
             }
         }
 
-        // อัปเดตป้ายมุมจอแบบเรียลไทม์: เตือนให้กด [1] ชักดาบเมื่ออยู่นอกเขตปลอดภัยแต่ยังเก็บดาบอยู่
+        // อัปเดตป้ายมุมจอแบบเรียลไทม์: ซ่อนอัตโนมัติเมื่อเปิดหน้าต่าง Modal ใดๆ (สมุด / ร้านค้า / ตีบวก / เมนู) เพื่อไม่ให้ลอยทับ
         if (cornerHintRoot != null && cornerHintText != null)
         {
             var player = PlayerCombat.Local;
-            bool showHint = player != null && player.IsSpawned && !IsModalOpen;
+            bool showHint = player != null && player.IsSpawned && !IsModalOpen && !GameplayInput.IsBlocked;
             if (cornerHintRoot.activeSelf != showHint)
                 cornerHintRoot.SetActive(showHint);
 
@@ -98,7 +150,10 @@ public sealed class ControlsGuideUI : MonoBehaviour
 
         IsModalOpen = open;
         if (fullGuideModalRoot != null)
+        {
             fullGuideModalRoot.SetActive(open);
+            if (open) UIModalAnimator.PlayOpen(fullGuideModalRoot);
+        }
 
         if (open) GameplayInput.PushBlocker("ControlsGuideUI");
         else GameplayInput.PopBlocker("ControlsGuideUI");

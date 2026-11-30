@@ -371,6 +371,102 @@ public class InventoryManager : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// รวมกองไอเทมที่ซ้อนกันได้และจัดเรียงช่องในกระเป๋าอัตโนมัติ (ไม่แตะต้องช่องอุปกรณ์ที่กำลังสวมใส่อยู่)
+    /// เรียงอุปกรณ์ก่อนยา -> ระดับ Tier สูงก่อน -> ค่าตีบวกสูงก่อน -> ชื่อ และอัปเดตตำแหน่ง Hotbar ตาม instanceId เดิม
+    /// </summary>
+    public bool SortBag()
+    {
+        if (_slots == null || _slots.Count == 0) return false;
+
+        // เก็บเฉพาะดัชนีช่องในกระเป๋าจริง (ข้ามช่องที่สวมใส่อยู่ใน _equipped เพื่อคงการอ้างอิงให้ปลอดภัย 100%)
+        var bagIndices = new List<int>(_slots.Count);
+        for (int i = 0; i < _slots.Count; i++)
+        {
+            if (!IsSlotEquipped(i))
+                bagIndices.Add(i);
+        }
+        if (bagIndices.Count == 0) return false;
+
+        // 1. รวมกองไอเทมซ้อนได้ (เฉพาะชิ้นที่ไม่ได้ตีบวก) ให้เต็มกองก่อนเรียง
+        for (int aIdx = 0; aIdx < bagIndices.Count; aIdx++)
+        {
+            var a = _slots[bagIndices[aIdx]];
+            if (a == null || a.IsEmpty || a.item == null || !a.item.stackable || a.enhancementLevel > 0) continue;
+            for (int bIdx = aIdx + 1; bIdx < bagIndices.Count && a.FreeSpace > 0; bIdx++)
+            {
+                var b = _slots[bagIndices[bIdx]];
+                if (b == null || b.IsEmpty || b.item != a.item || b.enhancementLevel > 0) continue;
+                int move = Mathf.Min(b.quantity, a.FreeSpace);
+                a.quantity += move;
+                b.quantity -= move;
+                if (b.quantity <= 0) b.Clear();
+            }
+        }
+
+        // 2. เก็บรายการช่องที่มีของและจัดเรียงตามหมวดหมู่ -> ช่องอุปกรณ์ -> Tier -> ตีบวก -> ล็อก -> ชื่อ
+        var filled = new List<InventorySlot>(bagIndices.Count);
+        for (int k = 0; k < bagIndices.Count; k++)
+        {
+            var s = _slots[bagIndices[k]];
+            if (s != null && !s.IsEmpty && s.item != null)
+            {
+                var copy = new InventorySlot();
+                copy.CopyFrom(s);
+                filled.Add(copy);
+            }
+        }
+
+        if (filled.Count == 0) return false;
+
+        filled.Sort((a, b) =>
+        {
+            int typeA = a.item.IsEquippable ? 0 : (a.item.IsUsable ? 1 : 2);
+            int typeB = b.item.IsEquippable ? 0 : (b.item.IsUsable ? 1 : 2);
+            if (typeA != typeB) return typeA.CompareTo(typeB);
+
+            EquipmentSlotType eqA = a.item.GetEquipmentSlot();
+            EquipmentSlotType eqB = b.item.GetEquipmentSlot();
+            if (eqA != eqB) return eqA.CompareTo(eqB);
+
+            int tierCmp = b.item.tier.CompareTo(a.item.tier);
+            if (tierCmp != 0) return tierCmp;
+
+            int enhCmp = b.enhancementLevel.CompareTo(a.enhancementLevel);
+            if (enhCmp != 0) return enhCmp;
+
+            int lockCmp = b.isLocked.CompareTo(a.isLocked);
+            if (lockCmp != 0) return lockCmp;
+
+            return string.Compare(a.item.displayName, b.item.displayName, System.StringComparison.OrdinalIgnoreCase);
+        });
+
+        // 3. เขียนกลับลงเฉพาะช่องในกระเป๋าจริง (bagIndices) และเคลียร์ช่องว่างด้านท้าย
+        for (int k = 0; k < bagIndices.Count; k++)
+        {
+            int slotIdx = bagIndices[k];
+            if (k < filled.Count)
+                _slots[slotIdx].CopyFrom(filled[k]);
+            else
+                _slots[slotIdx].Clear();
+        }
+
+        // 4. อัปเดต index ที่ Hotbar ผูกไว้ตาม instanceId เดิม
+        for (int h = 0; h < HotbarCapacity; h++)
+        {
+            if (!string.IsNullOrEmpty(_hotbarInstanceIds[h]))
+            {
+                int newIdx = FindSlotIndexByInstanceId(_hotbarInstanceIds[h]);
+                _hotbarSlotIndices[h] = newIdx;
+            }
+        }
+        ValidateHotbarBindings();
+
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave("SortBag");
+        return true;
+    }
+
     /// <summary>Equips an item dragged directly from inventory slotIndex onto an Equipment slot card.</summary>
     public bool EquipFromDrag(int fromSlotIndex, EquipmentSlotType targetSlotType)
     {

@@ -21,6 +21,13 @@ public sealed class InteractionPromptUI : MonoBehaviour
     [SerializeField] private GameObject holdProgressRoot;
     [SerializeField] private Image holdProgressFill;
 
+    // แคชค่าเดิมสำหรับ Zero-GC Dirty Check
+    private IWorldInteractable _lastTarget;
+    private Key _lastKey = Key.None;
+    private bool _lastRequiresHold;
+    private string _lastLabel;
+    private Color _lastAccent;
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -29,8 +36,28 @@ public sealed class InteractionPromptUI : MonoBehaviour
             return;
         }
         Instance = this;
+        ApplyGrimoireTheme();
         if (promptRoot != null) promptRoot.SetActive(false);
         if (holdProgressRoot != null) holdProgressRoot.SetActive(false);
+    }
+
+    private void ApplyGrimoireTheme()
+    {
+        if (promptRoot != null)
+        {
+            var bg = promptRoot.GetComponent<Image>();
+            Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+            if (bg != null && plaque != null)
+                GrimoireTheme.ApplySliced(bg, plaque, new Color(0.96f, 0.92f, 0.86f, 0.96f));
+        }
+        if (keyBadgeBackground != null)
+        {
+            Sprite slotSp = GrimoireTheme.GetSlotGoldSprite();
+            if (slotSp != null)
+                GrimoireTheme.ApplySliced(keyBadgeBackground, slotSp, Color.white);
+        }
+        if (keyBadgeText != null)
+            keyBadgeText.color = GrimoireTheme.BrassGoldBright;
     }
 
     private void OnDestroy()
@@ -45,36 +72,58 @@ public sealed class InteractionPromptUI : MonoBehaviour
         var player = PlayerCombat.Local;
         if (player == null || !player.IsSpawned || player.IsDead || GameplayInput.IsBlocked)
         {
-            if (promptRoot.activeSelf) promptRoot.SetActive(false);
+            if (promptRoot.activeSelf)
+            {
+                promptRoot.SetActive(false);
+                _lastTarget = null;
+            }
             return;
         }
 
         IWorldInteractable target = InteractionManager.GetPrimaryDisplayTarget(out Key key);
         if (target == null)
         {
-            if (promptRoot.activeSelf) promptRoot.SetActive(false);
+            if (promptRoot.activeSelf)
+            {
+                promptRoot.SetActive(false);
+                _lastTarget = null;
+            }
             return;
         }
 
         if (!promptRoot.activeSelf) promptRoot.SetActive(true);
 
-        string keyText = target.RequiresHold ? $"Hold {key}" : key.ToString();
-        Color accent = target.GetPromptAccentColor(player);
-
-        if (keyBadgeText != null) keyBadgeText.text = keyText;
-        if (actionLabelText != null)
+        bool requiresHold = target.RequiresHold;
+        bool targetOrKeyChanged = !ReferenceEquals(target, _lastTarget) || key != _lastKey || requiresHold != _lastRequiresHold;
+        if (targetOrKeyChanged)
         {
-            actionLabelText.text = target.GetPromptLabel(player);
-            actionLabelText.color = accent;
+            _lastTarget = target;
+            _lastKey = key;
+            _lastRequiresHold = requiresHold;
+            if (keyBadgeText != null)
+                keyBadgeText.text = requiresHold ? $"Hold {key}" : key.ToString();
         }
-        if (borderImage != null) borderImage.color = accent;
-        if (keyBadgeBackground != null) keyBadgeBackground.color = new Color(accent.r * 0.25f, accent.g * 0.25f, accent.b * 0.25f, 0.95f);
 
-        bool showHold = target.RequiresHold;
-        if (holdProgressRoot != null && holdProgressRoot.activeSelf != showHold)
-            holdProgressRoot.SetActive(showHold);
+        string label = target.GetPromptLabel(player);
+        if (actionLabelText != null && !string.Equals(label, _lastLabel, System.StringComparison.Ordinal))
+        {
+            _lastLabel = label;
+            actionLabelText.text = label;
+        }
 
-        if (showHold && holdProgressFill != null)
+        Color accent = target.GetPromptAccentColor(player);
+        if (targetOrKeyChanged || accent != _lastAccent)
+        {
+            _lastAccent = accent;
+            if (actionLabelText != null) actionLabelText.color = Color.Lerp(GrimoireTheme.ParchmentLight, accent, 0.55f);
+            if (borderImage != null) borderImage.color = accent;
+            if (keyBadgeBackground != null) keyBadgeBackground.color = Color.Lerp(Color.white, accent, 0.25f);
+        }
+
+        if (holdProgressRoot != null && holdProgressRoot.activeSelf != requiresHold)
+            holdProgressRoot.SetActive(requiresHold);
+
+        if (requiresHold && holdProgressFill != null)
         {
             float progress = ReferenceEquals(InteractionManager.HoldingTarget, target)
                 ? InteractionManager.CurrentHoldProgress01

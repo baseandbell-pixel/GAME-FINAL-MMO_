@@ -79,8 +79,53 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         {
             BuildUi();
         }
+        ApplyGrimoireTheme();
         RefreshSelectionVisuals();
         MultiplayerPerformanceManager.SettingsChanged += RefreshSelectionVisuals;
+    }
+
+    private void ApplyGrimoireTheme()
+    {
+        if (_fpsPill != null)
+        {
+            // ย้ายแถบ FPS ไปมุมซ้ายล่าง (พื้นที่โล่งถาวร ไม่ทับ BossHudUI หรือแบนเนอร์ตรงกลางบน)
+            var pillRt = _fpsPill.GetComponent<RectTransform>();
+            if (pillRt != null)
+            {
+                pillRt.anchorMin = Vector2.zero;
+                pillRt.anchorMax = Vector2.zero;
+                pillRt.pivot = Vector2.zero;
+                pillRt.anchoredPosition = new Vector2(18f, 18f);
+            }
+            var pillBg = _fpsPill.GetComponent<Image>();
+            Sprite wood = GrimoireTheme.GetBtnWoodNormal();
+            if (pillBg != null && wood != null)
+                GrimoireTheme.ApplySliced(pillBg, wood, new Color(0.88f, 0.84f, 0.80f, 0.92f));
+        }
+
+        if (_modalRoot != null)
+        {
+            var modalImg = _modalRoot.GetComponent<Image>();
+            Sprite leather = GrimoireTheme.GetLeatherCoverSprite();
+            if (modalImg != null && leather != null)
+                GrimoireTheme.ApplySliced(modalImg, leather, Color.white);
+        }
+
+        StyleGrimoireBtn(_btnLow);
+        StyleGrimoireBtn(_btnMed);
+        StyleGrimoireBtn(_btnHigh);
+        StyleGrimoireBtn(_btnFps60);
+        StyleGrimoireBtn(_btnFps120);
+        StyleGrimoireBtn(_btnFpsUnlim);
+        StyleGrimoireBtn(_btnToggleFps);
+        StyleGrimoireBtn(_btnClose);
+    }
+
+    private static void StyleGrimoireBtn(Button btn)
+    {
+        if (btn == null) return;
+        var img = btn.GetComponent<Image>();
+        if (img != null) GrimoireTheme.ApplySpriteSwapWoodButton(btn, img);
     }
 
     /// <summary>
@@ -106,6 +151,16 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         if (_btnFpsUnlim != null) { _btnFpsUnlim.onClick.RemoveAllListeners(); _btnFpsUnlim.onClick.AddListener(() => { GameAudioManager.Play(GameSfxCue.UiClick); MultiplayerPerformanceManager.SetTargetFps(0); }); }
         if (_btnToggleFps != null) { _btnToggleFps.onClick.RemoveAllListeners(); _btnToggleFps.onClick.AddListener(() => { GameAudioManager.Play(GameSfxCue.UiClick); MultiplayerPerformanceManager.SetShowFpsCounter(!MultiplayerPerformanceManager.ShowFpsCounter); }); }
         if (_btnClose != null) { _btnClose.onClick.RemoveAllListeners(); _btnClose.onClick.AddListener(() => SetOpen(false)); }
+    }
+
+    private void OnDisable()
+    {
+        if (IsOpen)
+        {
+            IsOpen = false;
+            if (_modalRoot != null) _modalRoot.SetActive(false);
+            GameplayInput.PopBlocker("PerformanceSettingsUI");
+        }
     }
 
     private void OnDestroy()
@@ -164,6 +219,7 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         {
             GameplayInput.PushBlocker("PerformanceSettingsUI");
             GameAudioManager.Play(GameSfxCue.UiOpen);
+            UIModalAnimator.PlayOpen(_modalRoot);
             RefreshSelectionVisuals();
         }
         else
@@ -180,7 +236,7 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         canvasGo.transform.SetParent(transform, false);
         _canvas = canvasGo.AddComponent<Canvas>();
         _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        _canvas.sortingOrder = 120;
+        _canvas.sortingOrder = UISortOrder.PerformanceSettings;
 
         var scaler = canvasGo.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -188,7 +244,7 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
         canvasGo.AddComponent<GraphicRaycaster>();
 
-        Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        Font font = UITheme.GetFont();
 
         // 1. Compact FPS Pill (Top-Center-Right, out of the way of Minimap & Status HUD)
         _fpsPill = new GameObject("FpsCounterPill");
@@ -300,7 +356,11 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
     {
         if (btn == null) return;
         var img = btn.GetComponent<Image>();
-        if (img != null) img.color = active ? ColActive : ColIdle;
+        if (img != null)
+            img.color = active ? new Color(1.22f, 1.06f, 0.72f, 1f) : new Color(0.68f, 0.62f, 0.56f, 0.92f);
+        var txt = btn.GetComponentInChildren<Text>();
+        if (txt != null)
+            txt.color = active ? GrimoireTheme.BrassGoldBright : GrimoireTheme.WaxSealText;
     }
 
     private static Text CreateLabel(Transform parent, Font font, string text, int size, FontStyle style, Color color, Vector2 pos, Vector2 sizeDelta)

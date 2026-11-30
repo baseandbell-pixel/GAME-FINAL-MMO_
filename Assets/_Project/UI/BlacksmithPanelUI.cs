@@ -6,26 +6,34 @@ using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 /// <summary>
-/// หน้าต่างตีบวกอุปกรณ์ของ NPC Master Blacksmith ใน Safe Zone (FC Online 5-Bar Boost × Action MMO Safety Hybrid):
-///   - หลอด Boost 5 ขีดชัดเจน (Bar 1..5): ใส่วัตถุดิบได้อิสระ 1–5 ชิ้น เห็นอัตราสำเร็จรวม Pity แบบเรียลไทม์
-///   - กติกา Option A (MMO Friendly): ตีพลาดไม่แตก ไม่ลดขั้น เสียเฉพาะ Gold + วัตถุดิบ และได้แต้ม Pity สเกลตามขีด Boost
-///   - ปุ่ม Auto-Fill 5 Bars เลือกวัตถุดิบ Normal/Rare อัตโนมัติ (ข้าม Epic/Legendary เพื่อกันเผลอย่อยของแรร์!)
-///   - Zero OnGUI(), ใช้ GameplayInput Blocker และปิดอัตโนมัติเมื่อเดินห่าง NPC หรือกด [Esc]
+/// หน้าต่างตีบวกอุปกรณ์ระดับ AAA ของ NPC Master Blacksmith (5-Bar Molten Forge × Studio Grimoire Kit):
+///   - ใช้ชุด Asset วาดมือครบทุกชุด: ปกหนังเย็บขอบทอง + พื้นผิวหนัง Seamless + หน้าพาร์ชเมนต์ฝั่งกระเป๋า + กรอบ Rarity 5 ระดับ
+///     + ปุ่มไม้เปล่า 4 สถานะ (SpriteSwap) + ไอคอนทั่งเหล็ก/เหล็กหลอม/ไฟ/ดาว Level-Up + ตราครั่งแดง + คลิปทองเหลือง
+///   - หลอด Boost 5 ขีดแบบ FC Online ไหลสมูทด้วย Time.unscaledDeltaTime + ช่อง Fodder 5 ช่องโชว์ไอคอนจริงและกรอบ Rarity
+///   - กติกา Option A (Safe Forge): ตีพลาดไม่แตก ไม่ลดขั้น เสียเฉพาะ Gold + วัตถุดิบ และสะสมแต้ม Pity สูงสุด +60%
+///   - ปุ่มกรองเกียร์วงกลม 4 หมวด (All / Weapons / Armor &amp; Shield / Pants) + Hover Tooltip + เอฟเฟกต์แฟลช/สั่นทั่งเมื่อตีบวก
+///   - Zero OnGUI(), ล็อกอินพุตผ่าน GameplayInput, ปิดอัตโนมัติเมื่อตาย / เดินห่าง NPC / กด [Esc]
 /// </summary>
 public class BlacksmithPanelUI : MonoBehaviour
 {
     public static BlacksmithPanelUI Instance { get; private set; }
 
-    private const float PanelW = 1240f;
-    private const float PanelH = 750f;
+    private enum ForgeGearFilter { All = 0, Weapons = 1, ArmorShield = 2, Pants = 3 }
+
+    private const float PanelW = 1320f;
+    private const float PanelH = 770f;
     private static readonly Color ForgeAmber = new Color(1.00f, 0.64f, 0.18f, 1f);
-    private static readonly Color ForgeButton = new Color(0.76f, 0.36f, 0.10f, 1f);
+    private static readonly Color MoltenCrimson = new Color(0.95f, 0.30f, 0.16f, 1f);
+    private static readonly Color ForgeEmerald = new Color(0.24f, 0.94f, 0.64f, 1f);
 
     public bool IsOpen => _open;
     public bool IsUsingEditableCanvas => _panel != null && _usingPrefabReferences;
     public int TargetSlotIndex => _targetSlotIndex;
     public IReadOnlyList<int> SelectedFodderIndices => _fodderIndices;
     public string LastFeedback => _feedbackText != null ? _feedbackText.text : string.Empty;
+
+    [Header("Studio Forge Grimoire Theme")]
+    [SerializeField] private bool useGrimoireForgeTheme = true;
 
     private InventoryManager _inv;
     private TownNpcInteractable _activeNpc;
@@ -37,8 +45,17 @@ public class BlacksmithPanelUI : MonoBehaviour
 
     private int _targetSlotIndex = -1;
     private readonly List<int> _fodderIndices = new List<int>(EnhancementSystem.MaxFodderSlots);
+    private ForgeGearFilter _gearFilter = ForgeGearFilter.All;
 
-    [Header("Editable Unity Canvas References — Header (UI Team)")]
+    // แอนิเมชันหลอด Boost 5 ขีด + เอฟเฟกต์แฟลชตอนตีบวกสำเร็จ/พลาด (Time.unscaledDeltaTime)
+    private float _targetBoostBars;
+    private float _displayedBoostBars;
+    private float _forgeFxTimer;
+    private bool _forgeFxWasSuccess;
+    private bool _canForgeReady;
+    private Vector2 _targetPedestalBasePos;
+
+    [Header("Editable Unity Canvas References — Header")]
     [SerializeField] private GameObject _panel;
     [SerializeField] private Text _titleText;
     [SerializeField] private Text _headerStatsText;
@@ -75,6 +92,25 @@ public class BlacksmithPanelUI : MonoBehaviour
     [SerializeField] private Transform _bagListContent;
     private readonly List<GameObject> _bagRows = new List<GameObject>();
 
+    // องค์ประกอบเสริมเฉพาะธีม AAA Forge (สร้างใน Init)
+    private GameObject _forgeFrameRoot;
+    private Text _headerGoldText;
+    private readonly Image[] _eqQuickIcons = new Image[4];
+    private RectTransform _targetPedestalRt;
+    private Image _targetFlashOverlay;
+    private RectTransform _successStarRt;
+    private Image _successStarImg;
+    private Image _rateBannerImg;
+    private readonly Image[] _fodderIcons = new Image[5];
+    private readonly Text[] _fodderBarTags = new Text[5];
+    private readonly Image[] _filterRings = new Image[4];
+    private Image _feedbackIcon;
+
+    // Hover Tooltip สีเข้มสำหรับส่องสเตตัสก่อนย่อย Fodder
+    private RectTransform _tooltipRect;
+    private Text _tooltipTitle;
+    private Text _tooltipBody;
+
     public static void OpenForNpc(TownNpcInteractable npc, InventoryManager inv)
     {
         if (inv == null) return;
@@ -96,11 +132,23 @@ public class BlacksmithPanelUI : MonoBehaviour
         }
         Instance = this;
         _font = UITheme.GetFont();
+
         if (_panel != null)
         {
-            _usingPrefabReferences = true;
-            BindSerializedListeners();
-            _panel.SetActive(false);
+            if (useGrimoireForgeTheme)
+            {
+                // ซ่อน Prefab รุ่นเก่าแล้วสร้างหน้าต่าง Forge ระดับ AAA อัตโนมัติเพื่อให้แสดงผลเหมือนกันทุกฉาก
+                _panel.SetActive(false);
+                _panel = null;
+                _listenersBound = false;
+                Init(null);
+            }
+            else
+            {
+                _usingPrefabReferences = true;
+                BindSerializedListeners();
+                _panel.SetActive(false);
+            }
         }
     }
 
@@ -169,6 +217,8 @@ public class BlacksmithPanelUI : MonoBehaviour
         }
     }
 
+    // ------------------------------------------------------------------ สร้างหน้าต่าง Forge ระดับ AAA
+
     private void Init(InventoryManager inv)
     {
         Instance = this;
@@ -176,150 +226,312 @@ public class BlacksmithPanelUI : MonoBehaviour
         _font = UITheme.GetFont();
         EnsureEventSystem();
 
-        var canvasGo = new GameObject("Canvas");
+        var canvasGo = new GameObject("BlacksmithForgeCanvas");
         canvasGo.transform.SetParent(transform, false);
-        var canvas = canvasGo.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 60;
-        var scaler = canvasGo.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
-        canvasGo.AddComponent<GraphicRaycaster>();
+        UITheme.ConfigureCanvas(canvasGo, UISortOrder.NpcModal, addRaycaster: true);
 
-        var frame = MakeImage(canvasGo.transform, "BlacksmithOuterFrame", UITheme.BrushedGold);
-        UITheme.ApplySlicedStyle(frame, UITheme.BrushedGold);
-        UITheme.AddShadow(frame.gameObject, 3f);
-        _panel = frame.gameObject;
-        var pr = frame.rectTransform;
+        // ฉากหลัง Desk Scrim เต็มจอ
+        var scrim = MakeImage(canvasGo.transform, "ForgeDeskScrim", GrimoireTheme.DeskScrim);
+        _panel = scrim.gameObject;
+        FillWithPadding(scrim.rectTransform, 0f);
+
+        // ============================================================
+        // ตัวกรอบหลักสไตล์ปกหนังโบราณ + พื้นหนังเข้ม (1320 x 770)
+        // ============================================================
+        var outerFrame = MakeImage(scrim.transform, "BlacksmithLeatherFrame", Color.white);
+        GrimoireTheme.ApplySliced(outerFrame, GrimoireTheme.GetLeatherCoverSprite(), Color.white);
+        UITheme.AddShadow(outerFrame.gameObject, 6f);
+        _forgeFrameRoot = outerFrame.gameObject;
+        var pr = outerFrame.rectTransform;
         pr.anchorMin = pr.anchorMax = pr.pivot = new Vector2(0.5f, 0.5f);
         pr.sizeDelta = new Vector2(PanelW, PanelH);
-        pr.anchoredPosition = new Vector2(0f, 14f);
+        pr.anchoredPosition = new Vector2(0f, 12f);
 
-        var inner = MakeImage(_panel.transform, "PanelInner", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
-        FillWithPadding(inner.rectTransform, 3f);
+        var inner = MakeImage(outerFrame.transform, "ForgeLeatherInner", new Color(0.84f, 0.76f, 0.70f, 0.96f));
+        Sprite leatherTile = GrimoireTheme.GetBgLeatherTileSprite();
+        if (leatherTile != null)
+        {
+            inner.sprite = leatherTile;
+            inner.type = Image.Type.Simple;
+        }
+        else
+        {
+            UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
+        }
+        inner.raycastTarget = false;
+        FillWithPadding(inner.rectTransform, 14f);
 
-        // ============================================================
-        // แถบหัวด้านบน
-        // ============================================================
-        var header = MakeImage(inner.transform, "HeaderBar", UITheme.ObsidianHeader);
-        Place(header.rectTransform, 0f, 0f, PanelW - 6f, 56f);
-
-        _titleText = MakeLabel(header.transform, "Title", "MASTER BLACKSMITH  •  5-BAR BOOST FORGE", 16, FontStyle.Bold,
-            TextAnchor.MiddleLeft, ForgeAmber, 18f, 10f, 520f, 36f);
-        UITheme.AddShadow(_titleText.gameObject, 1f);
-
-        _headerStatsText = MakeLabel(header.transform, "HeaderStats", "", 14, FontStyle.Bold,
-            TextAnchor.MiddleRight, UITheme.BrushedGoldBright, 560f, 10f, 520f, 36f);
-
-        _closeBtn = MakeActionButton(header.transform, "CloseBtn", "Close [Esc]", 1096f, 9f, 124f, 38f,
-            new Color(0.16f, 0.19f, 0.27f), true, () => { });
+        float innerW = PanelW - 28f;
 
         // ============================================================
-        // คอลัมน์ซ้าย: เลือกอุปกรณ์เป้าหมาย + แสดงสเตตัสก่อน/หลัง (396px)
+        // แถบหัวด้านบน: ทั่งเหล็ก + เหล็กหลอม + ชื่อ + ป้ายเหรียญทอง + ตราครั่ง + ปุ่มปิด X
         // ============================================================
-        var leftCol = MakeImage(inner.transform, "TargetColumn", UITheme.ObsidianPanel);
-        UITheme.ApplySlicedStyle(leftCol, UITheme.ObsidianPanel);
-        Place(leftCol.rectTransform, 14f, 66f, 396f, 610f);
+        var header = MakeImage(inner.transform, "HeaderBar", new Color(0.10f, 0.065f, 0.045f, 0.88f));
+        header.raycastTarget = false;
+        Place(header.rectTransform, 0f, 0f, innerW, 60f);
 
-        MakeLabel(leftCol.transform, "EqTitle", "1. SELECT TARGET EQUIPMENT", 14, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.BrushedGoldBright, 14f, 12f, 368f, 24f);
-        MakeLabel(leftCol.transform, "EqSub", "Pick Equipped Gear below or click [Target] from your Bag:", 12, FontStyle.Normal,
-            TextAnchor.MiddleLeft, UITheme.TextSecondary, 14f, 36f, 368f, 20f);
+        var anvilIcon = MakeImage(header.transform, "AnvilIcon", Color.white);
+        Sprite anvilSp = GrimoireTheme.GetRpgIcon("Icon_Anvil");
+        anvilIcon.sprite = anvilSp != null ? anvilSp : HudIcons.GetSprite("sword");
+        anvilIcon.preserveAspect = true;
+        anvilIcon.raycastTarget = false;
+        Place(anvilIcon.rectTransform, 14f, 8f, 44f, 44f);
 
+        var ingotIcon = MakeImage(header.transform, "IngotIcon", Color.white);
+        Sprite ingotSp = GrimoireTheme.GetRpgIcon("Icon_Ingot");
+        if (ingotSp != null)
+        {
+            ingotIcon.sprite = ingotSp;
+            ingotIcon.preserveAspect = true;
+            ingotIcon.raycastTarget = false;
+            Place(ingotIcon.rectTransform, 62f, 12f, 36f, 36f);
+        }
+        else
+        {
+            ingotIcon.gameObject.SetActive(false);
+        }
+
+        _titleText = MakeLabel(header.transform, "Title", "MASTER BLACKSMITH  •  5-BAR MOLTEN FORGE", 18, FontStyle.Bold,
+            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright, 106f, 10f, 520f, 40f);
+        UITheme.AddOutline(_titleText.gameObject, new Color(0.05f, 0.03f, 0.01f, 0.92f), 1.2f);
+
+        _headerStatsText = MakeLabel(header.transform, "HeaderStats", "", 13, FontStyle.Bold,
+            TextAnchor.MiddleRight, GrimoireTheme.ParchmentLight, 632f, 12f, 326f, 36f);
+        UITheme.AddShadow(_headerStatsText.gameObject, 1.2f);
+
+        // ถุงเหรียญทอง
+        var goldPill = MakeImage(header.transform, "GoldPill", Color.white);
+        GrimoireTheme.ApplySliced(goldPill, GrimoireTheme.GetBtnWoodNormal(), Color.white);
+        goldPill.raycastTarget = false;
+        Place(goldPill.rectTransform, 972f, 11f, 198f, 38f);
+
+        var coinImg = MakeImage(goldPill.transform, "CoinIcon", Color.white);
+        Sprite coinSp = GrimoireTheme.GetIconCoinGold();
+        coinImg.sprite = coinSp != null ? coinSp : HudIcons.GetSprite("circle");
+        coinImg.preserveAspect = true;
+        coinImg.raycastTarget = false;
+        Place(coinImg.rectTransform, 10f, 5f, 28f, 28f);
+
+        _headerGoldText = MakeLabel(goldPill.transform, "GoldValue", "0 G", 15, FontStyle.Bold,
+            TextAnchor.MiddleRight, GrimoireTheme.BrassGoldBright, 42f, 4f, 144f, 30f);
+        UITheme.AddOutline(_headerGoldText.gameObject);
+
+        // ตราครั่งแดง + ปุ่มวงกลมปิด X (Gold → Red)
+        Sprite waxSp = GrimoireTheme.GetWaxSealSprite();
+        if (waxSp != null)
+        {
+            var wax = MakeImage(header.transform, "ForgeWaxSeal", Color.white);
+            wax.sprite = waxSp;
+            wax.preserveAspect = true;
+            wax.raycastTarget = false;
+            Place(wax.rectTransform, 1180f, 7f, 46f, 46f);
+        }
+
+        var closeImg = MakeImage(header.transform, "CloseBtn", Color.white);
+        Place(closeImg.rectTransform, innerW - 56f, 7f, 46f, 46f);
+        _closeBtn = closeImg.gameObject.AddComponent<Button>();
+        GrimoireTheme.ApplyCloseIconButton(_closeBtn, closeImg);
+
+        MakeGoldDivider(inner.transform, 10f, 58f, innerW - 20f);
+
+        // ============================================================
+        // คอลัมน์ซ้าย (404px): เลือกอุปกรณ์ + แท่นพรีวิวเป้าหมาย + เทียบสเตตัสพาร์ชเมนต์
+        // ============================================================
+        var leftCol = MakeImage(inner.transform, "TargetColumn", Color.white);
+        GrimoireTheme.ApplySliced(leftCol, GrimoireTheme.GetWoodFrameSprite(), new Color(0.90f, 0.84f, 0.78f, 0.96f));
+        leftCol.raycastTarget = false;
+        Place(leftCol.rectTransform, 14f, 72f, 404f, 610f);
+
+        var leftBg = MakeImage(leftCol.transform, "LeftInner", new Color(0.11f, 0.075f, 0.055f, 0.88f));
+        leftBg.raycastTarget = false;
+        FillWithPadding(leftBg.rectTransform, 8f);
+
+        MakeLabel(leftBg.transform, "EqTitle", "1. SELECT TARGET EQUIPMENT", 14, FontStyle.Bold,
+            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright, 12f, 10f, 364f, 24f);
+        UITheme.AddShadow(leftBg.transform.Find("EqTitle").gameObject, 1f);
+
+        // ปุ่มลัด 4 ช่องอุปกรณ์ที่สวมใส่อยู่ พร้อมไอคอนเงา/ไอคอนจริง
         EquipmentSlotType[] eqTypes = { EquipmentSlotType.Sword, EquipmentSlotType.Shield, EquipmentSlotType.Armor, EquipmentSlotType.Pants };
         string[] eqNames = { "WEAPON", "SHIELD", "ARMOR", "PANTS" };
         for (int i = 0; i < 4; i++)
         {
-            int idx = i;
-            float bx = (i % 2) == 0 ? 14f : 204f;
-            float by = i < 2 ? 62f : 112f;
-            var bg = MakeImage(leftCol.transform, $"EqQuick_{i}", UITheme.ObsidianSlot);
-            UITheme.ApplySlicedStyle(bg, UITheme.ObsidianSlot);
-            Place(bg.rectTransform, bx, by, 178f, 44f);
+            float bx = (i % 2) == 0 ? 10f : 198f;
+            float by = i < 2 ? 40f : 94f;
+            var bg = MakeImage(leftBg.transform, $"EqQuick_{i}", Color.white);
+            Place(bg.rectTransform, bx, by, 180f, 48f);
             var btn = bg.gameObject.AddComponent<Button>();
-            btn.targetGraphic = bg;
-            btn.onClick.AddListener(() => SelectEquippedAsTarget(eqTypes[idx]));
+            GrimoireTheme.ApplySpriteSwapWoodButton(btn, bg);
+
+            var qIcon = MakeImage(bg.transform, "Icon", Color.white);
+            Sprite sil = GrimoireTheme.GetEmptyEquipmentSilhouette(eqTypes[i]);
+            qIcon.sprite = sil != null ? sil : HudIcons.GetForEquipmentSlot(eqTypes[i]);
+            qIcon.preserveAspect = true;
+            qIcon.raycastTarget = false;
+            Place(qIcon.rectTransform, 8f, 6f, 34f, 36f);
+            _eqQuickIcons[i] = qIcon;
+
             _eqQuickBtns[i] = btn;
             _eqQuickBgs[i] = bg;
-            _eqQuickTexts[i] = MakeLabel(bg.transform, "Txt", eqNames[i], 12, FontStyle.Bold,
-                TextAnchor.MiddleCenter, UITheme.TextPrimary, 6f, 2f, 166f, 40f);
+            _eqQuickTexts[i] = MakeLabel(bg.transform, "Txt", eqNames[i], 11, FontStyle.Bold,
+                TextAnchor.MiddleLeft, GrimoireTheme.WaxSealText, 46f, 4f, 128f, 40f);
+            UITheme.AddShadow(_eqQuickTexts[i].gameObject, 1f);
         }
 
-        // กล่องแสดงไอเทมเป้าหมาย
-        var targetBox = MakeImage(leftCol.transform, "TargetBox", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(targetBox, UITheme.ObsidianDeep);
-        Place(targetBox.rectTransform, 14f, 168f, 368f, 134f);
+        // แท่นพรีวิวอุปกรณ์เป้าหมาย (กรอบ PortraitFrame + กรอบ Rarity เรืองแสง + แฟลชตอนตีบวก)
+        var targetBox = MakeImage(leftBg.transform, "TargetPedestal", Color.white);
+        GrimoireTheme.ApplySliced(targetBox, GrimoireTheme.GetTooltipDarkSprite(), Color.white);
+        targetBox.raycastTarget = false;
+        Place(targetBox.rectTransform, 10f, 152f, 368f, 152f);
+        _targetPedestalRt = targetBox.rectTransform;
+        _targetPedestalBasePos = _targetPedestalRt.anchoredPosition;
 
-        _targetBorder = MakeImage(targetBox.transform, "TargetIconBorder", UITheme.BrushedGoldDark);
-        UITheme.ApplySlicedStyle(_targetBorder, UITheme.BrushedGoldDark);
-        Place(_targetBorder.rectTransform, 14f, 18f, 82f, 82f);
-        var tInner = MakeImage(_targetBorder.transform, "IconBg", UITheme.ObsidianSlot);
-        FillWithPadding(tInner.rectTransform, 3f);
+        _targetBorder = MakeImage(targetBox.transform, "TargetRarityFrame", Color.white);
+        GrimoireTheme.ApplySliced(_targetBorder, GrimoireTheme.GetSlotGoldSprite(), GrimoireTheme.BrassGold);
+        _targetBorder.raycastTarget = false;
+        Place(_targetBorder.rectTransform, 16f, 16f, 92f, 92f);
+
+        var tInner = MakeImage(_targetBorder.transform, "IconBg", new Color(0.10f, 0.08f, 0.06f, 0.90f));
+        tInner.raycastTarget = false;
+        FillWithPadding(tInner.rectTransform, 7f);
+
         _targetIcon = MakeImage(tInner.transform, "Icon", Color.white);
         _targetIcon.preserveAspect = true;
-        FillWithPadding(_targetIcon.rectTransform, 8f);
+        _targetIcon.raycastTarget = false;
+        FillWithPadding(_targetIcon.rectTransform, 6f);
+
+        // เลเยอร์แฟลชตอนตีบวกสำเร็จ (ทอง) / พลาด (แดง) + ดาว Level-Up
+        _targetFlashOverlay = MakeImage(targetBox.transform, "ForgeFlashOverlay", new Color(1f, 0.88f, 0.35f, 0f));
+        _targetFlashOverlay.raycastTarget = false;
+        FillWithPadding(_targetFlashOverlay.rectTransform, 4f);
+
+        Sprite starSp = GrimoireTheme.GetIconLevelStar();
+        if (starSp != null)
+        {
+            _successStarImg = MakeImage(targetBox.transform, "SuccessStarBurst", new Color(1f, 1f, 1f, 0f));
+            _successStarImg.sprite = starSp;
+            _successStarImg.preserveAspect = true;
+            _successStarImg.raycastTarget = false;
+            _successStarRt = _successStarImg.rectTransform;
+            _successStarRt.anchorMin = _successStarRt.anchorMax = _successStarRt.pivot = new Vector2(0f, 1f);
+            _successStarRt.anchoredPosition = new Vector2(62f, -62f);
+            _successStarRt.sizeDelta = new Vector2(88f, 88f);
+        }
 
         _targetTitleText = MakeLabel(targetBox.transform, "TargetTitle", "No Target Selected", 16, FontStyle.Bold,
-            TextAnchor.UpperLeft, UITheme.TextPrimary, 108f, 18f, 248f, 46f);
-        _targetSubtitleText = MakeLabel(targetBox.transform, "TargetSub", "Choose equipment to forge (+1..+10)", 13, FontStyle.Normal,
-            TextAnchor.UpperLeft, UITheme.TextSecondary, 108f, 66f, 248f, 34f);
+            TextAnchor.UpperLeft, GrimoireTheme.BrassGoldBright, 118f, 16f, 236f, 48f);
+        UITheme.AddOutline(_targetTitleText.gameObject);
 
-        _clearTargetBtn = MakeActionButton(targetBox.transform, "ClearTarget", "Change / Clear Target", 14f, 104f, 340f, 24f,
-            new Color(0.18f, 0.21f, 0.29f), true, ClearTarget);
+        _targetSubtitleText = MakeLabel(targetBox.transform, "TargetSub", "Pick equipment to forge (+1..+10)", 12, FontStyle.Normal,
+            TextAnchor.UpperLeft, GrimoireTheme.ParchmentLight, 118f, 66f, 236f, 36f);
 
-        // กล่องเทียบสเตตัสก่อน / หลังตีบวก
-        var statBox = MakeImage(leftCol.transform, "StatCompareBox", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(statBox, UITheme.ObsidianDeep);
-        Place(statBox.rectTransform, 14f, 314f, 368f, 182f);
+        _clearTargetBtn = MakeWoodButton(targetBox.transform, "ClearTarget", "Change / Clear Target", 16f, 114f, 336f, 28f, ClearTarget, out Text clrTxt);
+        clrTxt.fontSize = 11;
 
-        MakeLabel(statBox.transform, "StatTitle", "UPGRADE STAT PREVIEW (FLAT INTEGER)", 13, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.JadeAccent, 12f, 10f, 344f, 22f);
+        // การ์ดเทียบสเตตัสก่อน / หลังตีบวกบนแผ่นพาร์ชเมนต์อบอุ่น
+        var statBox = MakeImage(leftBg.transform, "StatCompareParchment", Color.white);
+        GrimoireTheme.ApplySliced(statBox, GrimoireTheme.GetParchmentPageSprite(), Color.white);
+        statBox.raycastTarget = false;
+        Place(statBox.rectTransform, 10f, 314f, 368f, 180f);
+
+        MakeLabel(statBox.transform, "StatTitle", "UPGRADE STAT PREVIEW (FLAT)", 13, FontStyle.Bold,
+            TextAnchor.MiddleLeft, GrimoireTheme.InkCrimson, 22f, 18f, 324f, 22f);
         _statCompareText = MakeLabel(statBox.transform, "StatBody",
-            "Select an item to preview exact +1 level stat gains.", 14, FontStyle.Normal,
-            TextAnchor.UpperLeft, UITheme.TextPrimary, 12f, 38f, 344f, 134f);
+            "Select equipment to preview exact +1 level stat gains.", 13, FontStyle.Bold,
+            TextAnchor.UpperLeft, GrimoireTheme.InkPrimary, 22f, 44f, 324f, 120f);
 
-        // กล่องอธิบายกฎปลอดภัย Option A
-        var ruleBox = MakeImage(leftCol.transform, "SafetyNoteBox", new Color(0.08f, 0.16f, 0.15f, 0.95f));
-        UITheme.ApplySlicedStyle(ruleBox, new Color(0.08f, 0.16f, 0.15f, 0.95f));
-        Place(ruleBox.rectTransform, 14f, 508f, 368f, 88f);
-        MakeLabel(ruleBox.transform, "RuleTitle", "SAFE FORGE GUARANTEE (NO DOWNGRADE)", 12, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.JadeAccent, 12f, 8f, 344f, 20f);
-        MakeLabel(ruleBox.transform, "RuleBody",
-            "• Failed attempts NEVER break or downgrade gear.\n" +
-            "• Pity (+1%..+6% based on Boost Bars) stacks up to +60%.\n" +
-            "• Enhanced fodder (+N) adds +0.25 Bars per +level!",
-            12, FontStyle.Normal, TextAnchor.UpperLeft, UITheme.TextSecondary, 12f, 30f, 344f, 54f);
+        // กล่องรับประกันตีพลาดไม่แตก (Safe Forge Option A — พื้นมืดตัดขอบเขียวมรกตอ่านชัด)
+        var ruleBox = MakeImage(leftBg.transform, "SafetyNoteBox", new Color(0.16f, 0.56f, 0.40f, 0.90f));
+        UITheme.ApplySlicedStyle(ruleBox, new Color(0.16f, 0.56f, 0.40f, 0.90f));
+        ruleBox.raycastTarget = false;
+        Place(ruleBox.rectTransform, 10f, 502f, 368f, 84f);
+
+        var ruleInner = MakeImage(ruleBox.transform, "RuleInner", new Color(0.05f, 0.12f, 0.09f, 0.96f));
+        UITheme.ApplySlicedStyle(ruleInner, new Color(0.05f, 0.12f, 0.09f, 0.96f));
+        ruleInner.raycastTarget = false;
+        FillWithPadding(ruleInner.rectTransform, 2f);
+
+        var shieldBadge = MakeImage(ruleInner.transform, "SafeShield", Color.white);
+        Sprite buffDef = GrimoireTheme.GetIconBuffDef();
+        shieldBadge.sprite = buffDef != null ? buffDef : HudIcons.GetSprite("shield");
+        shieldBadge.preserveAspect = true;
+        shieldBadge.raycastTarget = false;
+        Place(shieldBadge.rectTransform, 10f, 16f, 46f, 46f);
+
+        MakeLabel(ruleInner.transform, "RuleTitle", "SAFE FORGE  •  NO BREAK / NO DOWNGRADE", 11, FontStyle.Bold,
+            TextAnchor.MiddleLeft, ForgeEmerald, 62f, 7f, 294f, 20f);
+        MakeLabel(ruleInner.transform, "RuleBody",
+            "• Fail never breaks or drops +level.\n" +
+            "• Pity (+1%..+6% per bar) stacks to +60%.\n" +
+            "• Enhanced fodder (+N) adds +0.25 Bars/lv!",
+            11, FontStyle.Normal, TextAnchor.UpperLeft, GrimoireTheme.ParchmentLight, 62f, 27f, 294f, 50f);
 
         // ============================================================
-        // คอลัมน์กลาง: FC ONLINE 5-BAR BOOST GAUGE + 5 FODDER SLOTS (412px)
+        // คอลัมน์กลาง (440px): แท่นหลอม 5-BAR BOOST GAUGE + 5 ช่อง FODDER โชว์ไอคอนจริง
         // ============================================================
-        var midCol = MakeImage(inner.transform, "ForgeColumn", UITheme.ObsidianPanel);
-        UITheme.ApplySlicedStyle(midCol, UITheme.ObsidianPanel);
-        Place(midCol.rectTransform, 420f, 66f, 412f, 610f);
+        var midCol = MakeImage(inner.transform, "ForgeColumn", Color.white);
+        GrimoireTheme.ApplySliced(midCol, GrimoireTheme.GetWoodFrameSprite(), new Color(0.92f, 0.84f, 0.76f, 0.98f));
+        midCol.raycastTarget = false;
+        Place(midCol.rectTransform, 428f, 72f, 440f, 610f);
 
-        MakeLabel(midCol.transform, "BoostHeader", "2. 5-BAR BOOST GAUGE  (FC ONLINE STYLE)", 14, FontStyle.Bold,
-            TextAnchor.MiddleLeft, ForgeAmber, 14f, 12f, 384f, 24f);
+        var midBg = MakeImage(midCol.transform, "MidInner", new Color(0.12f, 0.07f, 0.05f, 0.90f));
+        midBg.raycastTarget = false;
+        FillWithPadding(midBg.rectTransform, 8f);
+
+        var fireIcon = MakeImage(midBg.transform, "FireEmblem", Color.white);
+        Sprite fireSp = GrimoireTheme.GetRpgIcon("Icon_Fireball");
+        if (fireSp != null)
+        {
+            fireIcon.sprite = fireSp;
+            fireIcon.preserveAspect = true;
+            fireIcon.raycastTarget = false;
+            Place(fireIcon.rectTransform, 12f, 6f, 30f, 30f);
+        }
+        else fireIcon.gameObject.SetActive(false);
+
+        MakeLabel(midBg.transform, "BoostHeader", "2. 5-BAR MOLTEN BOOST GAUGE", 15, FontStyle.Bold,
+            TextAnchor.MiddleLeft, ForgeAmber, 48f, 9f, 364f, 26f);
+        UITheme.AddOutline(midBg.transform.Find("BoostHeader").gameObject);
+
+        // แบนเนอร์ริบบิ้นแสดง % สำเร็จขนาดใหญ่ (BannerCrimson สัดส่วน 3.70:1 ข้อความกึ่งกลางโค้งริบบิ้น)
+        Sprite rateBannerSp = GrimoireTheme.GetBannerCrimsonSprite();
+        _rateBannerImg = MakeImage(midBg.transform, "SuccessRateBanner", rateBannerSp != null ? Color.white : new Color(0.26f, 0.08f, 0.06f, 0.95f));
+        if (rateBannerSp != null)
+        {
+            _rateBannerImg.sprite = rateBannerSp;
+            _rateBannerImg.type = Image.Type.Simple;
+            _rateBannerImg.preserveAspect = true;
+        }
+        else
+        {
+            UITheme.ApplySlicedStyle(_rateBannerImg, new Color(0.26f, 0.08f, 0.06f, 0.95f));
+        }
+        _rateBannerImg.raycastTarget = false;
+        UITheme.AddShadow(_rateBannerImg.gameObject, 2.5f);
+        Place(_rateBannerImg.rectTransform, 14f, 36f, 396f, 106f);
+
+        _successRateLabel = MakeLabel(_rateBannerImg.transform, "RateLabel", "SUCCESS CHANCE: —", 17, FontStyle.Bold,
+            TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright, 76f, 12f, 244f, 42f);
+        UITheme.AddOutline(_successRateLabel.gameObject, new Color(0.05f, 0.02f, 0.01f, 0.95f), 1.4f);
 
         // กล่องหลอด Boost 5 ขีด
-        var gaugeBox = MakeImage(midCol.transform, "FiveBarGaugeBox", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(gaugeBox, UITheme.ObsidianDeep);
-        Place(gaugeBox.rectTransform, 14f, 42f, 384f, 152f);
+        var gaugeBox = MakeImage(midBg.transform, "FiveBarGaugeBox", Color.white);
+        GrimoireTheme.ApplySliced(gaugeBox, GrimoireTheme.GetTooltipDarkSprite(), Color.white);
+        gaugeBox.raycastTarget = false;
+        Place(gaugeBox.rectTransform, 12f, 136f, 400f, 112f);
 
         _boostBarsLabel = MakeLabel(gaugeBox.transform, "BarsLabel", "BOOST:  0.00 / 5.00 BARS", 13, FontStyle.Bold,
-            TextAnchor.MiddleCenter, UITheme.BrushedGoldBright, 8f, 10f, 368f, 24f);
+            TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright, 12f, 12f, 376f, 22f);
 
-        // วาด 5 ช่องหลอดเรียงต่อกัน
-        float barStartX = 16f;
-        float barW = 66f;
+        float barStartX = 18f;
+        float barW = 68f;
         float barGap = 6f;
         for (int b = 0; b < 5; b++)
         {
             float bx = barStartX + b * (barW + barGap);
-            var segBg = MakeImage(gaugeBox.transform, $"BarBg_{b + 1}", new Color(0.14f, 0.16f, 0.22f, 1f));
-            UITheme.ApplySlicedStyle(segBg, new Color(0.14f, 0.16f, 0.22f, 1f));
-            Place(segBg.rectTransform, bx, 40f, barW, 34f);
+            var segBg = MakeImage(gaugeBox.transform, $"BarBg_{b + 1}", Color.white);
+            GrimoireTheme.ApplySliced(segBg, GrimoireTheme.GetSlotBronzeSprite(), new Color(0.28f, 0.22f, 0.18f, 1f));
+            segBg.raycastTarget = false;
+            Place(segBg.rectTransform, bx, 38f, barW, 36f);
 
             var fill = MakeImage(segBg.transform, "Fill", ForgeAmber);
             fill.sprite = UITheme.GetFillSprite();
@@ -327,91 +539,238 @@ public class BlacksmithPanelUI : MonoBehaviour
             fill.fillMethod = Image.FillMethod.Horizontal;
             fill.fillOrigin = (int)Image.OriginHorizontal.Left;
             fill.fillAmount = 0f;
-            FillWithPadding(fill.rectTransform, 2f);
+            fill.raycastTarget = false;
+            FillWithPadding(fill.rectTransform, 4f);
             _barFills[b] = fill;
 
             var numLbl = MakeLabel(segBg.transform, "Num", $"{b + 1}", 14, FontStyle.Bold,
-                TextAnchor.MiddleCenter, Color.white, 0f, 0f, barW, 34f);
-            UITheme.AddShadow(numLbl.gameObject, 1.5f);
+                TextAnchor.MiddleCenter, Color.white, 0f, 0f, barW, 36f);
+            UITheme.AddOutline(numLbl.gameObject);
         }
 
-        _successRateLabel = MakeLabel(gaugeBox.transform, "RateLabel", "SUCCESS CHANCE:  0%", 18, FontStyle.Bold,
-            TextAnchor.MiddleCenter, UITheme.TextPrimary, 10f, 82f, 364f, 30f);
-        _pityInfoLabel = MakeLabel(gaugeBox.transform, "PityLabel", "Add 1–5 spare gear items from the right panel.", 12, FontStyle.Normal,
-            TextAnchor.MiddleCenter, UITheme.TextSecondary, 10f, 114f, 364f, 32f);
+        _pityInfoLabel = MakeLabel(gaugeBox.transform, "PityLabel", "Attach 1–5 spare gear items from the parchment list.", 11, FontStyle.Bold,
+            TextAnchor.MiddleCenter, GrimoireTheme.ParchmentLight, 14f, 80f, 372f, 28f);
 
-        // ช่องใส่วัตถุดิบ 5 ช่อง (คลิกเพื่อถอดออก)
-        MakeLabel(midCol.transform, "FodderHeader", "3. FODDER SLOTS  (1–5 Items • Click to Remove)", 12, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.BrushedGoldBright, 14f, 206f, 384f, 22f);
+        // ช่องใส่วัตถุดิบ 5 ช่องแบบ Square Medallions โชว์ไอคอนจริง + กรอบ Rarity + ค่า +Bar!
+        MakeLabel(midBg.transform, "FodderHeader", "3. SACRIFICE FODDER SLOTS  (1–5 Items • Click to Remove)", 12, FontStyle.Bold,
+            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright, 14f, 254f, 396f, 20f);
 
+        float fSlotSize = 74f;
+        float fGap = 7f;
+        float fStartX = 14f;
         for (int f = 0; f < EnhancementSystem.MaxFodderSlots; f++)
         {
-            int slotIdx = f;
-            float fy = 232f + f * 44f;
-            var fBorder = MakeImage(midCol.transform, $"FodderSlot_{f + 1}", new Color(0.24f, 0.27f, 0.34f));
-            UITheme.ApplySlicedStyle(fBorder, new Color(0.24f, 0.27f, 0.34f));
-            Place(fBorder.rectTransform, 14f, fy, 384f, 38f);
+            float fx = fStartX + f * (fSlotSize + fGap);
+            var fBorder = MakeImage(midBg.transform, $"FodderSlot_{f + 1}", Color.white);
+            GrimoireTheme.ApplySliced(fBorder, GrimoireTheme.GetSlotGoldSprite(), GrimoireTheme.BrassGoldDark);
+            Place(fBorder.rectTransform, fx, 280f, fSlotSize, fSlotSize);
 
-            var fInner = MakeImage(fBorder.transform, "Inner", UITheme.ObsidianSlot);
-            FillWithPadding(fInner.rectTransform, 2f);
+            var fInner = MakeImage(fBorder.transform, "Inner", new Color(0.12f, 0.09f, 0.07f, 0.94f));
+            FillWithPadding(fInner.rectTransform, 5f);
 
             var btn = fBorder.gameObject.AddComponent<Button>();
             btn.targetGraphic = fInner;
-            btn.onClick.AddListener(() => RemoveFodderAt(slotIdx));
+            UITheme.ApplyButtonColors(btn,
+                new Color(0.14f, 0.10f, 0.08f, 0.94f),
+                new Color(0.28f, 0.18f, 0.12f, 1f),
+                new Color(0.08f, 0.05f, 0.04f, 1f),
+                new Color(0.10f, 0.08f, 0.07f, 0.72f));
+
+            var fIcon = MakeImage(fInner.transform, "Icon", new Color(0.55f, 0.45f, 0.35f, 0.35f));
+            fIcon.sprite = ingotSp != null ? ingotSp : HudIcons.GetSprite("empty");
+            fIcon.preserveAspect = true;
+            fIcon.raycastTarget = false;
+            Place(fIcon.rectTransform, 11f, 6f, 42f, 42f);
+
+            var fBarTag = MakeLabel(fInner.transform, "BarTag", $"#{f + 1}", 10, FontStyle.Bold,
+                TextAnchor.LowerCenter, GrimoireTheme.ParchmentMid, 2f, 46f, fSlotSize - 14f, 16f);
+            UITheme.AddOutline(fBarTag.gameObject);
+
+            // ข้อความซ่อนไว้สำหรับ Compatibility (และ tooltip hover)
+            var fTxt = MakeLabel(fInner.transform, "Txt", "", 9, FontStyle.Bold,
+                TextAnchor.UpperRight, GrimoireTheme.BrassGoldBright, 2f, 2f, fSlotSize - 14f, 14f);
+            UITheme.AddOutline(fTxt.gameObject);
 
             _fodderBtns[f] = btn;
             _fodderBorders[f] = fBorder;
-            _fodderTexts[f] = MakeLabel(fInner.transform, "Txt", $"[ Slot {f + 1} ]  Empty — click bag item on right", 13, FontStyle.Normal,
-                TextAnchor.MiddleLeft, UITheme.TextMuted, 10f, 0f, 360f, 34f);
+            _fodderIcons[f] = fIcon;
+            _fodderBarTags[f] = fBarTag;
+            _fodderTexts[f] = fTxt;
         }
 
-        // ปุ่มลัด Auto-Fill 5 Bars & Clear Fodder
-        _autoFillBtn = MakeActionButton(midCol.transform, "AutoFillBtn", "Auto-Fill 5 Bars (Normal/Rare)", 14f, 460f, 248f, 38f,
-            UITheme.JadeButton, true, AutoFillFiveBars);
-        _clearFodderBtn = MakeActionButton(midCol.transform, "ClearFodderBtn", "Clear All", 270f, 460f, 128f, 38f,
-            new Color(0.22f, 0.24f, 0.32f), true, ClearFodder);
+        // สรุปรายละเอียด Fodder + ปุ่มลัด Auto-Fill 5 Bars & Clear All
+        MakeGoldDivider(midBg.transform, 14f, 366f, 396f);
 
-        // ค่าใช้จ่าย Gold & ปุ่ม ENHANCE หลัก
-        _goldCostText = MakeLabel(midCol.transform, "GoldCost", "Forge Cost:  —", 15, FontStyle.Bold,
-            TextAnchor.MiddleCenter, UITheme.BrushedGoldBright, 14f, 506f, 384f, 28f);
+        _autoFillBtn = MakeWoodButton(midBg.transform, "AutoFillBtn", "Auto-Fill 5 Bars (Normal/Rare)", 14f, 386f, 260f, 40f, AutoFillFiveBars, out Text afTxt);
+        afTxt.fontSize = 12;
+        afTxt.color = GrimoireTheme.BrassGoldBright;
 
-        _enhanceBtnBg = MakeImage(midCol.transform, "EnhanceBtn", ForgeButton);
-        UITheme.ApplySlicedStyle(_enhanceBtnBg, ForgeButton);
-        Place(_enhanceBtnBg.rectTransform, 14f, 538f, 384f, 56f);
+        _clearFodderBtn = MakeWoodButton(midBg.transform, "ClearFodderBtn", "Clear All", 282f, 386f, 128f, 40f, ClearFodder, out Text cfTxt);
+        cfTxt.fontSize = 12;
+
+        // กล่องค่าใช้จ่าย Gold (ใช้แผ่นป้าย TooltipDark ให้เหรียญทองและตัวเลขเด่นชัด)
+        var costWell = MakeImage(midBg.transform, "GoldCostBox", Color.white);
+        GrimoireTheme.ApplySliced(costWell, GrimoireTheme.GetTooltipDarkSprite(), Color.white);
+        costWell.raycastTarget = false;
+        Place(costWell.rectTransform, 14f, 440f, 396f, 44f);
+
+        var costCoin = MakeImage(costWell.transform, "CostCoin", Color.white);
+        costCoin.sprite = coinSp != null ? coinSp : HudIcons.GetSprite("circle");
+        costCoin.preserveAspect = true;
+        costCoin.raycastTarget = false;
+        Place(costCoin.rectTransform, 14f, 8f, 28f, 28f);
+
+        _goldCostText = MakeLabel(costWell.transform, "GoldCost", "Forge Cost: —", 14, FontStyle.Bold,
+            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright, 50f, 6f, 336f, 32f);
+        UITheme.AddShadow(_goldCostText.gameObject, 1f);
+
+        // ปุ่ม ENHANCE หลักขนาดใหญ่พร้อมไอคอนทั่งเหล็ก + ลูกไฟ 2 ข้าง (4-State SpriteSwap)
+        _enhanceBtnBg = MakeImage(midBg.transform, "EnhanceBtn", Color.white);
+        Place(_enhanceBtnBg.rectTransform, 14f, 500f, 396f, 76f);
         _enhanceBtn = _enhanceBtnBg.gameObject.AddComponent<Button>();
-        _enhanceBtn.targetGraphic = _enhanceBtnBg;
-        _enhanceBtn.onClick.AddListener(OnEnhanceClicked);
+        GrimoireTheme.ApplySpriteSwapWoodButton(_enhanceBtn, _enhanceBtnBg);
+
+        var eAnvil = MakeImage(_enhanceBtnBg.transform, "LeftAnvil", Color.white);
+        eAnvil.sprite = anvilSp != null ? anvilSp : HudIcons.GetSprite("sword");
+        eAnvil.preserveAspect = true;
+        eAnvil.raycastTarget = false;
+        Place(eAnvil.rectTransform, 16f, 18f, 40f, 40f);
+
+        if (fireSp != null)
+        {
+            var eFire = MakeImage(_enhanceBtnBg.transform, "RightFire", Color.white);
+            eFire.sprite = fireSp;
+            eFire.preserveAspect = true;
+            eFire.raycastTarget = false;
+            Place(eFire.rectTransform, 340f, 18f, 40f, 40f);
+        }
+
         _enhanceBtnText = MakeLabel(_enhanceBtnBg.transform, "EnhanceTxt", "SELECT TARGET & FODDER", 16, FontStyle.Bold,
-            TextAnchor.MiddleCenter, Color.white, 8f, 0f, 368f, 56f);
-        UITheme.AddShadow(_enhanceBtnText.gameObject, 1.5f);
+            TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright, 60f, 6f, 276f, 64f);
+        UITheme.AddOutline(_enhanceBtnText.gameObject, new Color(0.05f, 0.02f, 0.01f, 0.95f), 1.3f);
 
         // ============================================================
-        // คอลัมน์ขวา: รายการอุปกรณ์ในกระเป๋า (386px)
+        // คอลัมน์ขวา (410px): แผ่นพาร์ชเมนต์รายการเกียร์ในกระเป๋า + ปุ่ม Filter วงกลม 4 หมวด
         // ============================================================
-        var rightCol = MakeImage(inner.transform, "BagColumn", UITheme.ObsidianPanel);
-        UITheme.ApplySlicedStyle(rightCol, UITheme.ObsidianPanel);
-        Place(rightCol.rectTransform, 842f, 66f, 378f, 610f);
+        var rightCol = MakeImage(inner.transform, "BagParchmentColumn", Color.white);
+        GrimoireTheme.ApplySliced(rightCol, GrimoireTheme.GetParchmentPageSprite(), Color.white);
+        rightCol.raycastTarget = false;
+        Place(rightCol.rectTransform, 876f, 72f, 404f, 610f);
 
-        MakeLabel(rightCol.transform, "BagHeader", "SPARE EQUIPMENT IN BAG", 14, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.BrushedGoldBright, 14f, 12f, 350f, 24f);
-        MakeLabel(rightCol.transform, "BagSub", "Use [+Bar] as Fodder or [Target] to enhance bag gear:", 12, FontStyle.Normal,
-            TextAnchor.MiddleLeft, UITheme.TextSecondary, 14f, 36f, 350f, 20f);
+        MakeLabel(rightCol.transform, "BagHeader", "SPARE GEAR IN BAG", 16, FontStyle.Bold,
+            TextAnchor.MiddleLeft, GrimoireTheme.InkCrimson, 26f, 20f, 352f, 26f);
+        MakeLabel(rightCol.transform, "BagSub", "Click [+Bar] as Fodder or [Target] to enhance:", 11, FontStyle.Italic,
+            TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 26f, 44f, 352f, 18f);
 
-        _bagListContent = BuildScrollList(rightCol.transform, "BagScroll", 10f, 62f, 358f, 536f);
+        // ปุ่มกรองเกียร์วงกลม 4 หมวด (ชุดที่ 4: All / Weapons / Armor & Shield / Pants)
+        Sprite[] fIcons =
+        {
+            GrimoireTheme.GetFilterAll(),
+            GrimoireTheme.GetFilterWeapons(),
+            GrimoireTheme.GetFilterArmor(),
+            GrimoireTheme.GetIconBoots()
+        };
+        string[] fLabels = { "All", "Sword", "Gear", "Pants" };
+        for (int i = 0; i < 4; i++)
+        {
+            ForgeGearFilter capturedFilter = (ForgeGearFilter)i;
+            float fx = 24f + i * 89f;
+            var ring = MakeImage(rightCol.transform, "FilterRing_" + i, i == 0 ? GrimoireTheme.BrassGoldBright : new Color(0.45f, 0.35f, 0.22f, 0.5f));
+            ring.sprite = HudIcons.GetSprite("circle");
+            ring.raycastTarget = false;
+            Place(ring.rectTransform, fx, 66f, 34f, 34f);
+            _filterRings[i] = ring;
+
+            var fBtnImg = MakeImage(rightCol.transform, "FilterBtn_" + i, Color.white);
+            fBtnImg.sprite = fIcons[i] != null ? fIcons[i] : HudIcons.GetSprite("circle");
+            fBtnImg.preserveAspect = true;
+            Place(fBtnImg.rectTransform, fx + 2f, 68f, 30f, 30f);
+            var fBtn = fBtnImg.gameObject.AddComponent<Button>();
+            fBtn.targetGraphic = fBtnImg;
+            GrimoireTheme.ApplyWoodButtonColors(fBtn);
+            fBtn.onClick.AddListener(() =>
+            {
+                _gearFilter = capturedFilter;
+                GameAudioManager.Play(GameSfxCue.UiClick);
+                Refresh();
+            });
+
+            MakeLabel(rightCol.transform, "FilterLbl_" + i, fLabels[i], 10, FontStyle.Bold,
+                TextAnchor.MiddleLeft, GrimoireTheme.InkPrimary, fx + 36f, 71f, 52f, 24f);
+        }
+
+        _bagListContent = BuildScrollList(rightCol.transform, "BagScroll", 20f, 108f, 364f, 478f);
 
         // ============================================================
-        // แถบข้อความผลลัพธ์ด้านล่าง
+        // แถบข้อความผลลัพธ์ด้านล่าง (TooltipDark + ไอคอนทั่ง/ดาว)
         // ============================================================
-        var fbBg = MakeImage(inner.transform, "FeedbackBar", UITheme.ObsidianHeader);
-        UITheme.ApplySlicedStyle(fbBg, UITheme.ObsidianHeader);
-        Place(fbBg.rectTransform, 14f, 686f, PanelW - 34f, 44f);
+        var fbBg = MakeImage(inner.transform, "FeedbackBar", Color.white);
+        GrimoireTheme.ApplySliced(fbBg, GrimoireTheme.GetTooltipDarkSprite(), Color.white);
+        fbBg.raycastTarget = false;
+        Place(fbBg.rectTransform, 14f, 688f, innerW - 28f, 48f);
+
+        _feedbackIcon = MakeImage(fbBg.transform, "FeedbackIcon", Color.white);
+        _feedbackIcon.sprite = anvilSp != null ? anvilSp : HudIcons.GetSprite("sword");
+        _feedbackIcon.preserveAspect = true;
+        _feedbackIcon.raycastTarget = false;
+        Place(_feedbackIcon.rectTransform, 16f, 9f, 30f, 30f);
+
         _feedbackText = MakeLabel(fbBg.transform, "FeedbackTxt",
-            "Select equipment on the left, fill up to 5 Boost Bars, then forge!", 14, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.JadeAccent, 16f, 4f, PanelW - 66f, 36f);
+            "Select equipment on the left, fill up to 5 Molten Boost Bars, then forge!", 14, FontStyle.Bold,
+            TextAnchor.MiddleLeft, ForgeEmerald, 56f, 6f, innerW - 96f, 36f);
+        UITheme.AddShadow(_feedbackText.gameObject, 1f);
+
+        // Hover Tooltip สีเข้มสำหรับส่องสเตตัสก่อนย่อย
+        BuildHoverTooltip(scrim.transform);
 
         BindSerializedListeners();
         _panel.SetActive(false);
     }
+
+    private void BuildHoverTooltip(Transform scrimParent)
+    {
+        var tip = MakeImage(scrimParent, "ForgeHoverTooltip", Color.white);
+        GrimoireTheme.ApplySliced(tip, GrimoireTheme.GetTooltipDarkSprite(), Color.white);
+        UITheme.AddShadow(tip.gameObject, 4f);
+        tip.raycastTarget = false;
+        _tooltipRect = tip.rectTransform;
+        _tooltipRect.anchorMin = _tooltipRect.anchorMax = new Vector2(0.5f, 0.5f);
+        _tooltipRect.pivot = new Vector2(1f, 1f);
+        _tooltipRect.sizeDelta = new Vector2(310f, 142f);
+
+        _tooltipTitle = MakeLabel(tip.transform, "TipTitle", "", 14, FontStyle.Bold, TextAnchor.UpperLeft,
+            GrimoireTheme.BrassGoldBright, 18f, 14f, 274f, 36f);
+        UITheme.AddShadow(_tooltipTitle.gameObject, 1f);
+        _tooltipBody = MakeLabel(tip.transform, "TipBody", "", 12, FontStyle.Normal, TextAnchor.UpperLeft,
+            GrimoireTheme.ParchmentLight, 18f, 52f, 274f, 78f);
+        _tooltipRect.gameObject.SetActive(false);
+    }
+
+    private void ShowForgeTooltip(InventorySlot slot, Vector2 screenPos)
+    {
+        if (_tooltipRect == null || slot == null || slot.IsEmpty || slot.item == null) return;
+        var item = slot.item;
+        string enh = slot.enhancementLevel > 0 ? $" +{slot.enhancementLevel}" : "";
+        _tooltipTitle.color = ItemData.GetTierColor(item.tier);
+        _tooltipTitle.text = $"{item.displayName}{enh}\n[{ItemData.GetTierDisplayName(item.tier)}]";
+        _tooltipBody.text = item.GetFormattedStatsSummary(slot.enhancementLevel);
+
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)_panel.transform, screenPos, null, out Vector2 local))
+        {
+            local.x = Mathf.Clamp(local.x - 16f, -320f, 620f);
+            local.y = Mathf.Clamp(local.y + 12f, -240f, 340f);
+            _tooltipRect.localPosition = local;
+        }
+        _tooltipRect.gameObject.SetActive(true);
+    }
+
+    private void HideForgeTooltip()
+    {
+        if (_tooltipRect != null && _tooltipRect.gameObject.activeSelf)
+            _tooltipRect.gameObject.SetActive(false);
+    }
+
+    // ------------------------------------------------------------------ Lifecycle & Open / Close
 
     private void OpenInternal(TownNpcInteractable npc, InventoryManager inv)
     {
@@ -436,16 +795,13 @@ public class BlacksmithPanelUI : MonoBehaviour
         if (_titleText != null)
         {
             string nName = npc != null ? npc.NpcName.ToUpperInvariant() : "MASTER BLACKSMITH";
-            _titleText.text = $"{nName}  •  5-BAR BOOST FORGE";
+            _titleText.text = $"{nName}  •  5-BAR MOLTEN FORGE";
         }
 
-        // ถ้ายังไม่ได้เลือกเป้าหมาย ให้เลือกอาวุธที่สวมใส่อยู่เป็นค่าเริ่มต้นเพื่อความสะดวก
         if (_targetSlotIndex < 0)
-        {
             AutoSelectInitialTarget();
-        }
 
-        SetFeedback("Select gear and fill 1–5 Boost Bars to raise your success rate!", UITheme.JadeAccent);
+        SetFeedback("Select gear and fill 1–5 Molten Boost Bars to maximize your forge success rate!", ForgeEmerald);
         SetOpen(true);
     }
 
@@ -465,10 +821,14 @@ public class BlacksmithPanelUI : MonoBehaviour
                 _pushedBlocker = true;
             }
             GameAudioManager.Play(GameSfxCue.UiOpen);
+            if (_forgeFrameRoot != null) UIModalAnimator.PlayOpen(_forgeFrameRoot);
+            _displayedBoostBars = 0f;
+            _forgeFxTimer = 0f;
             Refresh();
         }
         else
         {
+            HideForgeTooltip();
             if (_pushedBlocker)
             {
                 GameplayInput.PopBlocker("BlacksmithPanelUI");
@@ -480,6 +840,7 @@ public class BlacksmithPanelUI : MonoBehaviour
 
     private void OnDisable()
     {
+        HideForgeTooltip();
         if (_pushedBlocker)
         {
             GameplayInput.PopBlocker("BlacksmithPanelUI");
@@ -503,6 +864,56 @@ public class BlacksmithPanelUI : MonoBehaviour
     {
         if (!_open) return;
 
+        float dt = Time.unscaledDeltaTime;
+
+        // 1. แอนิเมชันหลอด Boost 5 ขีดไหลสมูท
+        if (!Mathf.Approximately(_displayedBoostBars, _targetBoostBars))
+        {
+            _displayedBoostBars = Mathf.MoveTowards(_displayedBoostBars, _targetBoostBars, dt * 8.5f);
+            ApplyFiveBarFillVisuals(_displayedBoostBars);
+        }
+
+        // 2. แอนิเมชันแฟลชผลลัพธ์ตีบวก (Success = แสงทอง+ดาวระเบิด | Fail = แฟลชแดง+สั่นแท่น)
+        if (_forgeFxTimer > 0f)
+        {
+            _forgeFxTimer = Mathf.Max(0f, _forgeFxTimer - dt);
+            float t = Mathf.Clamp01(_forgeFxTimer / 0.55f);
+
+            if (_targetFlashOverlay != null)
+            {
+                Color c = _forgeFxWasSuccess ? GrimoireTheme.BrassGoldBright : MoltenCrimson;
+                c.a = t * 0.55f;
+                _targetFlashOverlay.color = c;
+            }
+
+            if (_forgeFxWasSuccess && _successStarImg != null && _successStarRt != null)
+            {
+                float pop = 1f + (1f - t) * 0.45f;
+                _successStarRt.localScale = new Vector3(pop, pop, 1f);
+                _successStarImg.color = new Color(1f, 0.96f, 0.72f, t);
+            }
+            else if (!_forgeFxWasSuccess && _targetPedestalRt != null)
+            {
+                float shake = Mathf.Sin(Time.unscaledTime * 68f) * 7f * t;
+                _targetPedestalRt.anchoredPosition = _targetPedestalBasePos + new Vector2(shake, 0f);
+            }
+
+            if (_forgeFxTimer <= 0.001f)
+            {
+                if (_targetFlashOverlay != null) _targetFlashOverlay.color = new Color(1f, 1f, 1f, 0f);
+                if (_successStarImg != null) _successStarImg.color = new Color(1f, 1f, 1f, 0f);
+                if (_targetPedestalRt != null) _targetPedestalRt.anchoredPosition = _targetPedestalBasePos;
+            }
+        }
+
+        // 3. ชีพจรสีทองนุ่ม ๆ บนปุ่ม FORGE เมื่อพร้อมกดตีบวก
+        if (_enhanceBtnText != null && _canForgeReady)
+        {
+            float glow = 0.88f + Mathf.Sin(Time.unscaledTime * 5.2f) * 0.12f;
+            _enhanceBtnText.color = new Color(1f, 0.84f * glow + 0.14f, 0.42f * glow, 1f);
+        }
+
+        // 4. ปุ่ม [Esc], ตาย, หรือเดินห่าง NPC
         var kb = Keyboard.current;
         if (kb != null && kb.escapeKey.wasPressedThisFrame)
         {
@@ -522,9 +933,7 @@ public class BlacksmithPanelUI : MonoBehaviour
         {
             float dist = Vector3.Distance(player.transform.position, _activeNpc.transform.position);
             if (dist > _activeNpc.AutoCloseDistance)
-            {
                 SetOpen(false);
-            }
         }
     }
 
@@ -557,7 +966,7 @@ public class BlacksmithPanelUI : MonoBehaviour
         if (s == null || s.IsEmpty || s.item == null || !s.item.IsEquippable) return;
         _targetSlotIndex = slotIndex;
         _fodderIndices.Clear();
-        SetFeedback($"Selected {s.item.displayName} +{s.enhancementLevel} as Forge Target.", UITheme.BrushedGoldBright);
+        SetFeedback($"Selected {s.item.displayName} +{s.enhancementLevel} as Forge Target.", GrimoireTheme.BrassGoldBright);
         Refresh();
     }
 
@@ -567,7 +976,7 @@ public class BlacksmithPanelUI : MonoBehaviour
         var eq = _inv.GetEquippedRef(slotType);
         if (eq == null || eq.IsEmpty)
         {
-            SetFeedback($"No item equipped in [{slotType}] slot.", new Color(1f, 0.55f, 0.35f));
+            SetFeedback($"No item equipped in [{slotType}] slot.", ForgeAmber);
             return;
         }
         int idx = _inv.FindSlotIndexByInstanceId(eq.instanceId);
@@ -593,7 +1002,7 @@ public class BlacksmithPanelUI : MonoBehaviour
 
         if (_fodderIndices.Count >= EnhancementSystem.MaxFodderSlots)
         {
-            SetFeedback($"All {EnhancementSystem.MaxFodderSlots} fodder slots are full.", UITheme.BrushedGoldBright);
+            SetFeedback($"All {EnhancementSystem.MaxFodderSlots} fodder slots are full.", GrimoireTheme.BrassGoldBright);
             return;
         }
 
@@ -604,7 +1013,7 @@ public class BlacksmithPanelUI : MonoBehaviour
 
         if (!EnhancementSystem.IsEligibleFodder(target.item, target.instanceId, cand))
         {
-            SetFeedback("This item cannot be used as fodder.", new Color(1f, 0.45f, 0.35f));
+            SetFeedback("This item cannot be used as fodder.", MoltenCrimson);
             return;
         }
 
@@ -625,15 +1034,11 @@ public class BlacksmithPanelUI : MonoBehaviour
         Refresh();
     }
 
-    /// <summary>
-    /// เลือกวัตถุดิบอัตโนมัติ (เฉพาะ Normal และ Rare ที่ไม่ได้สวมใส่อยู่ เรียงจากระดับต่ำและ +0 ก่อน)
-    /// เพื่อเติมหลอดให้ใกล้/ครบ 5.0 ขีด โดยข้าม Epic/Legendary เสมอเพื่อกันเผลอย่อยของแรร์!
-    /// </summary>
     public void AutoFillFiveBars()
     {
         if (_inv == null || _targetSlotIndex < 0)
         {
-            SetFeedback("Select target equipment first.", new Color(1f, 0.55f, 0.35f));
+            SetFeedback("Select target equipment first.", ForgeAmber);
             return;
         }
         var target = _inv.GetSlot(_targetSlotIndex);
@@ -648,12 +1053,10 @@ public class BlacksmithPanelUI : MonoBehaviour
             if (i == _targetSlotIndex || _inv.IsSlotEquipped(i)) continue;
             var s = _inv.Slots[i];
             if (!EnhancementSystem.IsEligibleFodder(target.item, target.instanceId, s)) continue;
-            // ป้องกันการเผลอย่อยของ Epic / Legendary โดยอัตโนมัติ (ผู้เล่นต้องกดเลือกเองถ้าจะใช้)
             if (s.item.tier >= ItemTier.Epic) continue;
             candidates.Add(i);
         }
 
-        // เรียงจาก Tier ต่ำสุดและ +0 ก่อน เพื่อให้ประหยัดของมีค่า
         candidates.Sort((a, b) =>
         {
             var sa = _inv.Slots[a];
@@ -673,14 +1076,10 @@ public class BlacksmithPanelUI : MonoBehaviour
         }
 
         if (_fodderIndices.Count == 0)
-        {
-            SetFeedback("No spare Normal/Rare gear in bag (Epic/Legendary must be added manually).", new Color(1f, 0.65f, 0.32f));
-        }
+            SetFeedback("No spare Normal/Rare gear in bag (Epic/Legendary must be added manually).", ForgeAmber);
         else
-        {
-            float clamped = Mathf.Min(EnhancementSystem.MaxBoostBars, accBars);
-            SetFeedback($"Auto-filled {_fodderIndices.Count} fodder item(s) -> {clamped:0.00} / 5.00 Bars.", UITheme.JadeAccent);
-        }
+            SetFeedback($"Auto-filled {_fodderIndices.Count} fodder item(s) -> {Mathf.Min(EnhancementSystem.MaxBoostBars, accBars):0.00} / 5.00 Bars.", ForgeEmerald);
+
         Refresh();
     }
 
@@ -694,17 +1093,31 @@ public class BlacksmithPanelUI : MonoBehaviour
         if (!res.attempted)
         {
             GameAudioManager.Play(GameSfxCue.Warning);
-            SetFeedback(res.message, new Color(1f, 0.45f, 0.35f));
+            SetFeedback(res.message, MoltenCrimson);
         }
         else if (res.succeeded)
         {
             GameAudioManager.Play(GameSfxCue.ForgeSuccess);
-            SetFeedback(res.message, UITheme.BrushedGoldBright);
+            _forgeFxWasSuccess = true;
+            _forgeFxTimer = 0.55f;
+            if (_feedbackIcon != null)
+            {
+                Sprite star = GrimoireTheme.GetIconLevelStar();
+                if (star != null) _feedbackIcon.sprite = star;
+            }
+            SetFeedback($"★ FORGE SUCCESS!  {res.message}", GrimoireTheme.BrassGoldBright);
         }
         else
         {
             GameAudioManager.Play(GameSfxCue.ForgeFail);
-            SetFeedback(res.message, new Color(1f, 0.65f, 0.25f));
+            _forgeFxWasSuccess = false;
+            _forgeFxTimer = 0.45f;
+            if (_feedbackIcon != null)
+            {
+                Sprite anvil = GrimoireTheme.GetRpgIcon("Icon_Anvil");
+                if (anvil != null) _feedbackIcon.sprite = anvil;
+            }
+            SetFeedback($"FORGE FAILED (Safe — No Downgrade!)  {res.message}", ForgeAmber);
         }
         Refresh();
     }
@@ -744,9 +1157,7 @@ public class BlacksmithPanelUI : MonoBehaviour
             }
             var fs = _inv.GetSlot(idx);
             if (!EnhancementSystem.IsEligibleFodder(target.item, target.instanceId, fs))
-            {
                 _fodderIndices.RemoveAt(i);
-            }
         }
     }
 
@@ -754,11 +1165,12 @@ public class BlacksmithPanelUI : MonoBehaviour
     {
         if (!_open || _inv == null) return;
         SanitizeSelection();
+        HideForgeTooltip();
 
+        if (_headerGoldText != null)
+            _headerGoldText.text = $"{_inv.Gold:N0} G";
         if (_headerStatsText != null)
-        {
-            _headerStatsText.text = $"Gold: {_inv.Gold:N0} G   |   Lv.{_inv.Level}   |   Bag: {_inv.OccupiedBagSlotCount}/{_inv.Capacity}";
-        }
+            _headerStatsText.text = $"Lv.{_inv.Level}   •   Bag: {_inv.OccupiedBagSlotCount}/{_inv.Capacity}";
 
         // 1. ปุ่มลัด Equipped 4 ช่อง
         EquipmentSlotType[] eqTypes = { EquipmentSlotType.Sword, EquipmentSlotType.Shield, EquipmentSlotType.Armor, EquipmentSlotType.Pants };
@@ -770,20 +1182,35 @@ public class BlacksmithPanelUI : MonoBehaviour
             int eqSlotIdx = hasItem ? _inv.FindSlotIndexByInstanceId(eq.instanceId) : -1;
             bool isSelectedTarget = hasItem && eqSlotIdx == _targetSlotIndex;
 
-            if (_eqQuickBgs[i] != null)
-                _eqQuickBgs[i].color = isSelectedTarget ? UITheme.BrushedGoldDark : UITheme.ObsidianSlot;
+            if (_eqQuickIcons[i] != null)
+            {
+                if (hasItem)
+                {
+                    var item = eq.ResolveItem();
+                    _eqQuickIcons[i].sprite = item != null ? HudIcons.GetForItem(item) : HudIcons.GetForEquipmentSlot(eqTypes[i]);
+                    _eqQuickIcons[i].color = item != null ? HudIcons.GetIconTintColor(item) : Color.white;
+                }
+                else
+                {
+                    Sprite sil = GrimoireTheme.GetEmptyEquipmentSilhouette(eqTypes[i]);
+                    _eqQuickIcons[i].sprite = sil != null ? sil : HudIcons.GetForEquipmentSlot(eqTypes[i]);
+                    _eqQuickIcons[i].color = new Color(0.85f, 0.80f, 0.72f, 0.72f);
+                }
+            }
+
             if (_eqQuickTexts[i] != null)
             {
                 if (hasItem)
                 {
                     var item = eq.ResolveItem();
                     string enh = eq.enhancementLevel > 0 ? $" +{eq.enhancementLevel}" : "";
-                    _eqQuickTexts[i].text = $"{eqShort[i]}: {(item != null ? ShortName(item.displayName, 14) : "")}{enh}";
-                    _eqQuickTexts[i].color = item != null ? ItemData.GetTierColor(item.tier) : UITheme.TextPrimary;
+                    string prefix = isSelectedTarget ? "▶ " : "";
+                    _eqQuickTexts[i].text = $"{prefix}{eqShort[i]}\n{(item != null ? ShortName(item.displayName, 14) : "")}{enh}";
+                    _eqQuickTexts[i].color = isSelectedTarget ? GrimoireTheme.BrassGoldBright : (item != null ? ItemData.GetTierColor(item.tier) : GrimoireTheme.WaxSealText);
                 }
                 else
                 {
-                    _eqQuickTexts[i].text = $"{eqShort[i]}: (Empty)";
+                    _eqQuickTexts[i].text = $"{eqShort[i]}\n(Empty)";
                     _eqQuickTexts[i].color = UITheme.TextMuted;
                 }
             }
@@ -793,34 +1220,38 @@ public class BlacksmithPanelUI : MonoBehaviour
         var target = _targetSlotIndex >= 0 ? _inv.GetSlot(_targetSlotIndex) : null;
         bool hasTarget = target != null && !target.IsEmpty && target.item != null;
         bool isMax = hasTarget && target.enhancementLevel >= EnhancementSystem.MaxEnhancementLevel;
+        _canForgeReady = false;
 
         if (!hasTarget)
         {
-            _targetBorder.color = UITheme.BrushedGoldDark;
-            _targetIcon.sprite = HudIcons.GetSprite("empty");
+            UITheme.ApplySlicedStyle(_targetBorder, GrimoireTheme.BrassGoldDark);
+            Sprite anvil = GrimoireTheme.GetRpgIcon("Icon_Anvil");
+            _targetIcon.sprite = anvil != null ? anvil : HudIcons.GetSprite("empty");
+            _targetIcon.color = new Color(0.70f, 0.62f, 0.52f, 0.65f);
             _targetTitleText.text = "No Target Selected";
-            _targetTitleText.color = UITheme.TextMuted;
+            _targetTitleText.color = GrimoireTheme.ParchmentMid;
             _targetSubtitleText.text = "Pick Equipped Gear above or [Target] in Bag";
-            _statCompareText.text = "Select equipment to preview exact stat upgrades.";
+            _statCompareText.text = "Select equipment to preview exact Flat Integer stat gains.";
             _clearTargetBtn.interactable = false;
 
-            UpdateFiveBarVisuals(0f);
+            SetTargetBoostBars(0f);
             _boostBarsLabel.text = "BOOST GAUGE:  0.00 / 5.00 BARS";
             _successRateLabel.text = "SUCCESS CHANCE:  —";
-            _successRateLabel.color = UITheme.TextMuted;
+            _successRateLabel.color = GrimoireTheme.ParchmentMid;
             _pityInfoLabel.text = "Select a target equipment item first.";
             _goldCostText.text = "Forge Cost:  —";
             _enhanceBtn.interactable = false;
-            _enhanceBtnBg.color = new Color(0.20f, 0.22f, 0.28f);
             _enhanceBtnText.text = "SELECT TARGET EQUIPMENT";
+            _enhanceBtnText.color = GrimoireTheme.ParchmentMid;
         }
         else
         {
             ItemData item = target.item;
             int curLvl = target.enhancementLevel;
             Color tierCol = ItemData.GetTierColor(item.tier);
-            _targetBorder.color = tierCol;
+            UITheme.ApplySlicedStyle(_targetBorder, tierCol);
             _targetIcon.sprite = HudIcons.GetForItem(item);
+            _targetIcon.color = HudIcons.GetIconTintColor(item);
             _targetTitleText.text = $"{item.displayName}  +{curLvl}";
             _targetTitleText.color = tierCol;
             _targetSubtitleText.text = $"[{ItemData.GetTierDisplayName(item.tier)}]  •  {(_inv.IsSlotEquipped(_targetSlotIndex) ? "Currently Equipped" : "In Bag")}";
@@ -829,15 +1260,15 @@ public class BlacksmithPanelUI : MonoBehaviour
             if (isMax)
             {
                 _statCompareText.text = $"MAXIMUM ENHANCEMENT (+{EnhancementSystem.MaxEnhancementLevel}) REACHED!\n\nCurrent Stats:\n{item.GetFormattedStatsSummary(curLvl)}";
-                UpdateFiveBarVisuals(EnhancementSystem.MaxBoostBars);
+                SetTargetBoostBars(EnhancementSystem.MaxBoostBars);
                 _boostBarsLabel.text = "BOOST GAUGE:  MAX (+10)";
-                _successRateLabel.text = "FULLY ENHANCED!";
-                _successRateLabel.color = UITheme.BrushedGoldBright;
-                _pityInfoLabel.text = "This equipment is already at maximum power.";
+                _successRateLabel.text = "★ FULLY ENHANCED +10! ★";
+                _successRateLabel.color = GrimoireTheme.BrassGoldBright;
+                _pityInfoLabel.text = "This equipment has reached its maximum forge power.";
                 _goldCostText.text = "Forge Cost:  MAX";
                 _enhanceBtn.interactable = false;
-                _enhanceBtnBg.color = new Color(0.22f, 0.30f, 0.24f);
                 _enhanceBtnText.text = "MAXIMUM +10 REACHED";
+                _enhanceBtnText.color = GrimoireTheme.BrassGoldBright;
             }
             else
             {
@@ -855,7 +1286,7 @@ public class BlacksmithPanelUI : MonoBehaviour
                     item, curLvl, fodderSlots, target.enhanceFailStacks,
                     out float boostBars, out float baseScaled, out float pityBonus);
 
-                UpdateFiveBarVisuals(boostBars);
+                SetTargetBoostBars(boostBars);
 
                 int finalPct = Mathf.RoundToInt(finalRate * 100f);
                 int basePct = Mathf.RoundToInt(baseScaled * 100f);
@@ -866,31 +1297,32 @@ public class BlacksmithPanelUI : MonoBehaviour
                 _boostBarsLabel.text = $"BOOST:  {boostBars:0.00} / 5.00 BARS   (Max Rate: {maxPct}%)";
                 _successRateLabel.text = fodderSlots.Count > 0
                     ? $"SUCCESS CHANCE:  {finalPct}%"
-                    : "ADD 1–5 FODDER TO FILL GAUGE";
+                    : "ADD 1–5 FODDER TO FILL";
                 _successRateLabel.color = fodderSlots.Count == 0
-                    ? UITheme.TextMuted
-                    : (finalPct >= 75 ? UITheme.JadeAccent : (finalPct >= 45 ? UITheme.BrushedGoldBright : ForgeAmber));
+                    ? GrimoireTheme.ParchmentLight
+                    : (finalPct >= 75 ? ForgeEmerald : (finalPct >= 45 ? GrimoireTheme.BrassGoldBright : ForgeAmber));
 
                 _pityInfoLabel.text = fodderSlots.Count > 0
-                    ? $"Base ({boostBars:0.00} Bars): {basePct}%  +  Pity Bonus: +{pityPct}%  |  On Fail: +{failPityGain}% Pity"
-                    : $"Saved Pity on this item: +{pityPct}% / +60%  •  No downgrade on fail";
+                    ? $"Base ({boostBars:0.00}B): {basePct}%  +  Pity: +{pityPct}%  •  On Fail: +{failPityGain}% Pity"
+                    : $"Saved Pity: +{pityPct}% / +60%  •  Safe Forge (No Downgrade)";
 
                 bool enoughGold = _inv.Gold >= spec.goldCost;
-                _goldCostText.text = $"Forge Cost:  {spec.goldCost:N0} Gold   (You have {_inv.Gold:N0} G)";
-                _goldCostText.color = enoughGold ? UITheme.BrushedGoldBright : new Color(1f, 0.40f, 0.34f);
+                _goldCostText.text = $"Forge Cost:  {spec.goldCost:N0} Gold   (Have {_inv.Gold:N0} G)";
+                _goldCostText.color = enoughGold ? GrimoireTheme.BrassGoldBright : MoltenCrimson;
 
-                bool canForge = enoughGold && fodderSlots.Count >= EnhancementSystem.MinFodderSlots;
-                _enhanceBtn.interactable = canForge;
-                _enhanceBtnBg.color = canForge ? ForgeButton : new Color(0.20f, 0.22f, 0.28f);
+                _canForgeReady = enoughGold && fodderSlots.Count >= EnhancementSystem.MinFodderSlots;
+                _enhanceBtn.interactable = _canForgeReady;
                 _enhanceBtnText.text = !enoughGold
                     ? $"NEED {spec.goldCost:N0} GOLD"
                     : (fodderSlots.Count == 0
                         ? "ATTACH 1–5 FODDER ITEMS"
-                        : $"ENHANCE  +{curLvl} -> +{curLvl + 1}   ({finalPct}%)");
+                        : $"FORGE  +{curLvl} → +{curLvl + 1}   ({finalPct}%)");
+                _enhanceBtnText.color = _canForgeReady ? GrimoireTheme.BrassGoldBright : GrimoireTheme.ParchmentMid;
             }
         }
 
-        // 3. อัปเดตช่องวัตถุดิบ 5 ช่อง
+        // 3. อัปเดตช่อง Fodder 5 ช่อง (โชว์ไอคอนจริง + กรอบ Rarity + ค่า +Bar)
+        Sprite ingotSp = GrimoireTheme.GetRpgIcon("Icon_Ingot");
         for (int f = 0; f < EnhancementSystem.MaxFodderSlots; f++)
         {
             if (f < _fodderIndices.Count)
@@ -900,34 +1332,64 @@ public class BlacksmithPanelUI : MonoBehaviour
                 {
                     float contrib = EnhancementSystem.GetFodderBarContribution(target.item, fs);
                     Color c = ItemData.GetTierColor(fs.item.tier);
-                    string enhTag = fs.enhancementLevel > 0 ? $" +{fs.enhancementLevel}" : "";
-                    _fodderBorders[f].color = c;
-                    _fodderTexts[f].text = $"[{f + 1}] {fs.item.displayName}{enhTag}   (+{contrib:0.00} Bars)   [x]";
-                    _fodderTexts[f].color = c;
+                    UITheme.ApplySlicedStyle(_fodderBorders[f], c);
+
+                    if (_fodderIcons[f] != null)
+                    {
+                        _fodderIcons[f].sprite = HudIcons.GetForItem(fs.item);
+                        _fodderIcons[f].color = HudIcons.GetIconTintColor(fs.item);
+                    }
+                    if (_fodderBarTags[f] != null)
+                    {
+                        _fodderBarTags[f].text = $"+{contrib:0.00}B";
+                        _fodderBarTags[f].color = ForgeEmerald;
+                    }
+                    _fodderTexts[f].text = fs.enhancementLevel > 0 ? $"+{fs.enhancementLevel}" : "×";
+                    _fodderTexts[f].color = GrimoireTheme.BrassGoldBright;
                     _fodderBtns[f].interactable = true;
                     continue;
                 }
             }
 
-            _fodderBorders[f].color = new Color(0.24f, 0.27f, 0.34f);
-            _fodderTexts[f].text = $"[ Slot {f + 1} ]  Empty — click bag item on right";
-            _fodderTexts[f].color = UITheme.TextMuted;
+            UITheme.ApplySlicedStyle(_fodderBorders[f], GrimoireTheme.BrassGoldDark);
+            if (_fodderIcons[f] != null)
+            {
+                _fodderIcons[f].sprite = ingotSp != null ? ingotSp : HudIcons.GetSprite("empty");
+                _fodderIcons[f].color = new Color(0.55f, 0.45f, 0.35f, 0.32f);
+            }
+            if (_fodderBarTags[f] != null)
+            {
+                _fodderBarTags[f].text = $"Slot {f + 1}";
+                _fodderBarTags[f].color = UITheme.TextMuted;
+            }
+            _fodderTexts[f].text = "";
             _fodderBtns[f].interactable = false;
         }
 
         if (_autoFillBtn != null) _autoFillBtn.interactable = hasTarget && !isMax;
         if (_clearFodderBtn != null) _clearFodderBtn.interactable = _fodderIndices.Count > 0;
 
-        // 4. สร้างรายการอุปกรณ์ในกระเป๋าฝั่งขวา
+        // 4. ไฮไลต์ปุ่ม Filter วงกลมและสร้างรายการเกียร์ฝั่งพาร์ชเมนต์ขวา
+        for (int i = 0; i < _filterRings.Length; i++)
+        {
+            if (_filterRings[i] != null)
+                _filterRings[i].color = (int)_gearFilter == i ? GrimoireTheme.BrassGoldBright : new Color(0.35f, 0.27f, 0.18f, 0.45f);
+        }
         RebuildBagRows(target, hasTarget && !isMax);
     }
 
-    private void UpdateFiveBarVisuals(float boostBars)
+    private void SetTargetBoostBars(float boostBars)
+    {
+        _targetBoostBars = Mathf.Clamp(boostBars, 0f, EnhancementSystem.MaxBoostBars);
+        ApplyFiveBarFillVisuals(_displayedBoostBars);
+    }
+
+    private void ApplyFiveBarFillVisuals(float boostBars)
     {
         float clamped = Mathf.Clamp(boostBars, 0f, EnhancementSystem.MaxBoostBars);
         Color barCol = clamped >= 4.99f
-            ? UITheme.JadeAccent
-            : (clamped >= 3.0f ? UITheme.BrushedGoldBright : ForgeAmber);
+            ? ForgeEmerald
+            : (clamped >= 3.0f ? GrimoireTheme.BrassGoldBright : ForgeAmber);
 
         for (int i = 0; i < 5; i++)
         {
@@ -938,6 +1400,19 @@ public class BlacksmithPanelUI : MonoBehaviour
                 _barFills[i].color = barCol;
             }
         }
+    }
+
+    private static bool MatchesForgeFilter(ItemData item, ForgeGearFilter filter)
+    {
+        if (filter == ForgeGearFilter.All || item == null) return true;
+        EquipmentSlotType slot = item.GetEquipmentSlot();
+        return filter switch
+        {
+            ForgeGearFilter.Weapons => slot == EquipmentSlotType.Sword,
+            ForgeGearFilter.ArmorShield => slot == EquipmentSlotType.Armor || slot == EquipmentSlotType.Shield,
+            ForgeGearFilter.Pants => slot == EquipmentSlotType.Pants,
+            _ => true
+        };
     }
 
     private void RebuildBagRows(InventorySlot target, bool canAttachFodder)
@@ -954,75 +1429,95 @@ public class BlacksmithPanelUI : MonoBehaviour
             if (_inv.IsSlotEquipped(i)) continue;
             var s = _inv.Slots[i];
             if (s == null || s.IsEmpty || s.item == null || !s.item.IsEquippable) continue;
+            if (!MatchesForgeFilter(s.item, _gearFilter)) continue;
 
             count++;
             int capturedIdx = i;
             bool isTarget = i == _targetSlotIndex;
             bool isAttached = _fodderIndices.Contains(i);
             Color tierCol = ItemData.GetTierColor(s.item.tier);
+            Color inkTier = GrimoireTheme.GetInkTierColor(s.item.tier);
 
-            var rowBg = MakeImage(_bagListContent, $"BagGear_{i}", isAttached ? new Color(0.11f, 0.24f, 0.20f) : UITheme.ObsidianSlot);
-            UITheme.ApplySlicedStyle(rowBg, isAttached ? new Color(0.11f, 0.24f, 0.20f) : UITheme.ObsidianSlot);
+            Color rowTint = isAttached
+                ? new Color(0.84f, 0.96f, 0.84f, 0.98f)
+                : (isTarget ? new Color(1.00f, 0.94f, 0.78f, 0.98f) : Color.white);
+            var rowBg = MakeImage(_bagListContent, $"BagGear_{i}", rowTint);
+            GrimoireTheme.ApplySliced(rowBg, GrimoireTheme.GetParchmentInsetSprite(), rowTint);
             var le = rowBg.gameObject.AddComponent<LayoutElement>();
             le.preferredHeight = 64f;
             le.minHeight = 64f;
             _bagRows.Add(rowBg.gameObject);
 
-            // ไอคอนเล็ก
+            // Hover Tooltip เพื่อดูสเตตัสก่อนกดย่อย
+            var hover = rowBg.gameObject.AddComponent<ForgeRowHoverRelay>();
+            hover.owner = this;
+            hover.slot = s;
+
+            // ไอคอนพร้อมกรอบสี Tier คมบาง 2.5px (ไม่ใช้ RarityFrame หนา 22px ที่กลบไอคอน 48x48!)
             var ib = MakeImage(rowBg.transform, "IconB", tierCol);
-            Place(ib.rectTransform, 8f, 10f, 44f, 44f);
-            var ii = MakeImage(ib.transform, "Icon", Color.white);
+            UITheme.ApplySlicedStyle(ib, tierCol);
+            ib.raycastTarget = false;
+            Place(ib.rectTransform, 8f, 8f, 48f, 48f);
+
+            var ibInner = MakeImage(ib.transform, "Bg", new Color(0.14f, 0.11f, 0.08f, 0.92f));
+            UITheme.ApplySlicedStyle(ibInner, new Color(0.14f, 0.11f, 0.08f, 0.92f));
+            ibInner.raycastTarget = false;
+            FillWithPadding(ibInner.rectTransform, 2.5f);
+
+            var ii = MakeImage(ibInner.transform, "Icon", HudIcons.GetIconTintColor(s.item));
             ii.sprite = HudIcons.GetForItem(s.item);
             ii.preserveAspect = true;
-            FillWithPadding(ii.rectTransform, 4f);
+            ii.raycastTarget = false;
+            FillWithPadding(ii.rectTransform, 1.5f);
 
             string enhTag = s.enhancementLevel > 0 ? $" +{s.enhancementLevel}" : "";
-            MakeLabel(rowBg.transform, "Name", $"{ShortName(s.item.displayName, 20)}{enhTag}", 13, FontStyle.Bold,
-                TextAnchor.MiddleLeft, tierCol, 58f, 6f, 162f, 22f);
+            MakeLabel(rowBg.transform, "Name", $"{ShortName(s.item.displayName, 18)}{enhTag}", 13, FontStyle.Bold,
+                TextAnchor.MiddleLeft, inkTier, 62f, 6f, 152f, 22f);
 
             string tierSub = $"[{ItemData.GetTierDisplayName(s.item.tier)}]";
             if (canAttachFodder && !isTarget)
             {
                 float contrib = EnhancementSystem.GetFodderBarContribution(target.item, s);
-                tierSub += $"  +{contrib:0.00} Bar";
+                tierSub += $"  +{contrib:0.00}B";
             }
-            MakeLabel(rowBg.transform, "Sub", tierSub, 12, FontStyle.Normal,
-                TextAnchor.MiddleLeft, UITheme.TextSecondary, 58f, 32f, 162f, 22f);
+            MakeLabel(rowBg.transform, "Sub", tierSub, 11, FontStyle.Bold,
+                TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 62f, 32f, 152f, 22f);
 
             if (isTarget)
             {
-                MakeLabel(rowBg.transform, "TargetTag", "TARGET", 12, FontStyle.Bold,
-                    TextAnchor.MiddleCenter, UITheme.BrushedGoldBright, 224f, 16f, 114f, 32f);
+                MakeLabel(rowBg.transform, "TargetTag", "★ TARGET", 12, FontStyle.Bold,
+                    TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 218f, 16f, 120f, 32f);
             }
             else if (s.isLocked)
             {
-                MakeActionButton(rowBg.transform, "SetTarget", "Target", 222f, 16f, 54f, 32f,
-                    new Color(0.24f, 0.26f, 0.34f), true, () => SelectTargetSlot(capturedIdx));
-                MakeLabel(rowBg.transform, "LockTag", "LOCKED", 11, FontStyle.Bold,
-                    TextAnchor.MiddleCenter, UITheme.BrushedGoldBright, 280f, 16f, 58f, 32f);
+                MakeWoodButton(rowBg.transform, "SetTarget", "Target", 216f, 16f, 58f, 32f, () => SelectTargetSlot(capturedIdx), out Text tTxt);
+                tTxt.fontSize = 11;
+                MakeLabel(rowBg.transform, "LockTag", "LOCKED", 10, FontStyle.Bold,
+                    TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 278f, 16f, 60f, 32f);
             }
             else
             {
-                MakeActionButton(rowBg.transform, "SetTarget", "Target", 222f, 16f, 54f, 32f,
-                    new Color(0.24f, 0.26f, 0.34f), true, () => SelectTargetSlot(capturedIdx));
+                MakeWoodButton(rowBg.transform, "SetTarget", "Target", 216f, 16f, 58f, 32f, () => SelectTargetSlot(capturedIdx), out Text tTxt);
+                tTxt.fontSize = 11;
 
-                string addLbl = isAttached ? "Added" : "+Bar";
-                Color addCol = isAttached ? new Color(0.62f, 0.28f, 0.16f) : (canAttachFodder ? UITheme.JadeButton : new Color(0.20f, 0.22f, 0.28f));
-                var addBtn = MakeActionButton(rowBg.transform, "ToggleFodder", addLbl, 280f, 16f, 58f, 32f,
-                    addCol, canAttachFodder || isAttached, () => ToggleFodderSlot(capturedIdx));
+                string addLbl = isAttached ? "Remove" : "+Bar";
+                var addBtn = MakeWoodButton(rowBg.transform, "ToggleFodder", addLbl, 278f, 16f, 62f, 32f, () => ToggleFodderSlot(capturedIdx), out Text aTxt);
+                aTxt.fontSize = 11;
+                aTxt.color = isAttached ? ForgeAmber : GrimoireTheme.BrassGoldBright;
                 addBtn.interactable = canAttachFodder || isAttached;
             }
         }
 
         if (count == 0)
         {
-            var emptyBg = MakeImage(_bagListContent, "NoSpareGear", UITheme.ObsidianSlot);
+            var emptyBg = MakeImage(_bagListContent, "NoSpareGear", GrimoireTheme.ParchmentSlotEmpty);
+            emptyBg.raycastTarget = false;
             var le = emptyBg.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = 76f;
+            le.preferredHeight = 82f;
             _bagRows.Add(emptyBg.gameObject);
             MakeLabel(emptyBg.transform, "Txt",
-                "No spare equipment in your bag.\nHunt Camps/Bosses or buy gear from Merchant!",
-                13, FontStyle.Italic, TextAnchor.MiddleCenter, UITheme.TextMuted, 10f, 8f, 326f, 60f);
+                "No spare equipment matches this filter.\nHunt Monster Camps/Bosses or buy gear from Town Merchant!",
+                12, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkSecondary, 10f, 8f, 328f, 64f);
         }
     }
 
@@ -1046,7 +1541,7 @@ public class BlacksmithPanelUI : MonoBehaviour
         {
             float d = spd1 - spd0;
             lines.Add(d > 0.001f
-                ? $"Move Speed :  +{spd0:0.00}  ->  +{spd1:0.00}  (+{d:0.00})"
+                ? $"Move Speed :  +{spd0:0.00} → +{spd1:0.00}  (+{d:0.00})"
                 : $"Move Speed :  +{spd0:0.00}");
         }
 
@@ -1057,7 +1552,7 @@ public class BlacksmithPanelUI : MonoBehaviour
     {
         int delta = next - cur;
         return delta > 0
-            ? $"{label} :  +{cur}  ->  +{next}  (+{delta})"
+            ? $"{label} :  +{cur} → +{next}  (+{delta})"
             : $"{label} :  +{cur}";
     }
 
@@ -1071,8 +1566,8 @@ public class BlacksmithPanelUI : MonoBehaviour
 
     private Transform BuildScrollList(Transform parent, string name, float x, float y, float w, float h)
     {
-        var bg = MakeImage(parent, name, UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(bg, UITheme.ObsidianDeep);
+        var bg = MakeImage(parent, name, new Color(0.76f, 0.66f, 0.48f, 0.55f));
+        GrimoireTheme.ApplySliced(bg, GrimoireTheme.GetWoodFrameSprite(), new Color(0.86f, 0.77f, 0.60f, 0.85f));
         Place(bg.rectTransform, x, y, w, h);
 
         var scroll = bg.gameObject.AddComponent<ScrollRect>();
@@ -1081,13 +1576,11 @@ public class BlacksmithPanelUI : MonoBehaviour
         scroll.movementType = ScrollRect.MovementType.Clamped;
         scroll.scrollSensitivity = 32f;
 
-        var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
+        var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
         viewport.transform.SetParent(bg.transform, false);
-        var vpImg = viewport.GetComponent<Image>();
-        vpImg.color = new Color(1f, 1f, 1f, 0.01f);
-        viewport.GetComponent<Mask>().showMaskGraphic = false;
+        viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f);
         var vpRt = (RectTransform)viewport.transform;
-        FillWithPadding(vpRt, 5f);
+        FillWithPadding(vpRt, 8f);
         scroll.viewport = vpRt;
 
         var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -1101,35 +1594,42 @@ public class BlacksmithPanelUI : MonoBehaviour
 
         var vlg = content.GetComponent<VerticalLayoutGroup>();
         vlg.spacing = 6f;
-        vlg.padding = new RectOffset(3, 3, 3, 6);
+        vlg.padding = new RectOffset(2, 2, 2, 6);
         vlg.childControlWidth = true;
         vlg.childControlHeight = false;
         vlg.childForceExpandWidth = true;
         vlg.childForceExpandHeight = false;
 
-        var fitter = content.GetComponent<ContentSizeFitter>();
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
         scroll.content = crt;
         return content.transform;
     }
 
-    private Button MakeActionButton(Transform parent, string name, string text, float x, float y, float w, float h,
-        Color color, bool enabled, UnityEngine.Events.UnityAction onClick)
+    private static void MakeGoldDivider(Transform parent, float x, float y, float w)
     {
-        var bg = MakeImage(parent, name, color);
-        UITheme.ApplySlicedStyle(bg, color);
+        var div = MakeImage(parent, "GoldDivider", Color.white);
+        Sprite goldDiv = GrimoireTheme.GetDividerGoldSprite();
+        div.sprite = goldDiv != null ? goldDiv : GrimoireTheme.GetParchmentDividerSprite();
+        div.raycastTarget = false;
+        Place(div.rectTransform, x, y, w, goldDiv != null ? 14f : 3f);
+    }
+
+    private Button MakeWoodButton(Transform parent, string name, string text, float x, float y, float w, float h,
+        UnityEngine.Events.UnityAction onClick, out Text label)
+    {
+        var bg = MakeImage(parent, name, Color.white);
         Place(bg.rectTransform, x, y, w, h);
         var btn = bg.gameObject.AddComponent<Button>();
-        btn.targetGraphic = bg;
-        btn.interactable = enabled;
+        GrimoireTheme.ApplySpriteSwapWoodButton(btn, bg);
         btn.onClick.AddListener(onClick);
-        MakeLabel(bg.transform, "Label", text, 12, FontStyle.Bold, TextAnchor.MiddleCenter,
-            enabled ? Color.white : UITheme.TextMuted, 4f, 0f, w - 8f, h);
+        label = MakeLabel(bg.transform, "Label", text, 12, FontStyle.Bold, TextAnchor.MiddleCenter,
+            GrimoireTheme.WaxSealText, 4f, 0f, w - 8f, h);
+        UITheme.AddShadow(label.gameObject, 1f);
         return btn;
     }
 
-    private Image MakeImage(Transform parent, string name, Color color)
+    private static Image MakeImage(Transform parent, string name, Color color)
     {
         var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         go.transform.SetParent(parent, false);
@@ -1176,9 +1676,18 @@ public class BlacksmithPanelUI : MonoBehaviour
 
     private static void EnsureEventSystem()
     {
-        if (FindAnyObjectByType<EventSystem>() != null) return;
+        if (EventSystem.current != null || FindAnyObjectByType<EventSystem>() != null) return;
         var es = new GameObject("EventSystem");
         es.AddComponent<EventSystem>();
-        es.AddComponent<InputSystemUIInputModule>();
+        var module = es.AddComponent<InputSystemUIInputModule>();
+        module.AssignDefaultActions();
+    }
+
+    private class ForgeRowHoverRelay : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        public BlacksmithPanelUI owner;
+        public InventorySlot slot;
+        public void OnPointerEnter(PointerEventData eventData) => owner?.ShowForgeTooltip(slot, eventData.position);
+        public void OnPointerExit(PointerEventData eventData) => owner?.HideForgeTooltip();
     }
 }

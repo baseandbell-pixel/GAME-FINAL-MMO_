@@ -9,12 +9,14 @@ public static class HudIcons
 {
     private static readonly Dictionary<string, Sprite> _cache = new Dictionary<string, Sprite>();
     private static readonly Dictionary<int, Sprite> _lobbyAvatars = new Dictionary<int, Sprite>();
+    private static readonly Dictionary<string, Sprite> _paintedItemIcons = new Dictionary<string, Sprite>(32);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetCache()
     {
         _cache.Clear();
         _lobbyAvatars.Clear();
+        _paintedItemIcons.Clear();
     }
 
     /// <summary>
@@ -47,12 +49,16 @@ public static class HudIcons
     }
 
     /// <summary>
-    /// คืนค่าไอคอนสำหรับแสดงผลไอเทมแต่ละประเภท
+    /// คืนค่าไอคอนวาดมือสีเต็ม (Hand-Painted Studio Icons) สำหรับไอเทมทุกชิ้นในเกม
+    /// โดยคง fallback เป็นไอคอนเรขาคณิตอัตโนมัติหากไฟล์ PNG ไม่มีในโปรเจกต์
     /// </summary>
     public static Sprite GetForItem(ItemData item)
     {
         if (item == null) return GetSprite("empty");
         if (item.icon != null) return item.icon;
+
+        Sprite painted = ResolvePaintedItemSprite(item);
+        if (painted != null) return painted;
 
         return item.type switch
         {
@@ -63,6 +69,113 @@ public static class HudIcons
             ItemType.Pants => GetSprite("pants"),
             ItemType.Consumable => GetSprite("potion"),
             _ => GetSprite("material")
+        };
+    }
+
+    /// <summary>
+    /// คืนสีที่ควรตั้งให้ Image.color ของไอคอนไอเทม:
+    ///   - ไอคอนวาดมือสีเต็ม (หรือ custom item.icon) -> Color.white เพื่อรักษาสีงานวาดให้สดคมชัด
+    ///   - ไอคอน Fallback สีขาว -> ใช้สีประจำ Tier
+    /// </summary>
+    public static Color GetIconTintColor(ItemData item)
+    {
+        if (item == null) return Color.white;
+        if (item.icon != null || ResolvePaintedItemSprite(item) != null)
+            return Color.white;
+        return ItemData.GetTierColor(item.tier);
+    }
+
+    private static Sprite ResolvePaintedItemSprite(ItemData item)
+    {
+        if (item == null) return null;
+        string assetName = MapItemToPaintedAsset(item);
+        if (string.IsNullOrEmpty(assetName)) return null;
+
+        if (_paintedItemIcons.TryGetValue(assetName, out Sprite cached))
+            return cached;
+
+        Texture2D tex = Resources.Load<Texture2D>("UI/Grimoire/ItemIcons/" + assetName);
+        if (tex == null)
+        {
+            _paintedItemIcons[assetName] = null;
+            return null;
+        }
+
+        Sprite sp = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+        sp.name = assetName;
+        _paintedItemIcons[assetName] = sp;
+        return sp;
+    }
+
+    private static string MapItemToPaintedAsset(ItemData item)
+    {
+        // จับคู่เจาะจงตาม itemId เพื่อให้ทุกชิ้นมีไอคอนเฉพาะตัวชัดเจน
+        switch (item.itemId)
+        {
+            case "health_potion": return "Item_HealthPotion";
+            case "stamina_elixir": return "Item_StaminaElixir";
+            case "reinforced_greatsword_oil": return "Item_BladeOil";
+
+            case "iron_sword": return "Item_IronSword";
+            case "steel_claymore": return "Item_SteelClaymore";
+            case "runed_whetstone": return "Item_RunedSword";
+            case "sovereign_greatsword_shard": return "Item_SovereignSword";
+
+            case "wooden_buckler": return "Item_BucklerShield";
+            case "guardian_kite_shield": return "Item_KiteShield";
+            case "aegis_tower_shield": return "Item_AegisShield";
+            case "dragonscale_bulwark": return "Item_DragonShield";
+
+            case "hunter_vest": return "Item_HunterArmor";
+            case "chainmail_cuirass": return "Item_ChainmailArmor";
+            case "knights_crest": return "Item_RoyalArmor";
+            case "dragon_slayer_relic": return "Item_DragonArmor";
+
+            case "leather_greaves": return "Item_LeatherGreaves";
+            case "plated_greaves": return "Item_PlatedGreaves";
+            case "valkyrie_greaves": return "Item_ValkyrieGreaves";
+            case "sovereign_war_greaves": return "Item_SovereignGreaves";
+        }
+
+        // จับคู่อัตโนมัติสำหรับไอเทมใหม่ในอนาคตตามประเภทและระดับความหายาก
+        if (item.type == ItemType.Consumable)
+        {
+            if (item.healAmount > 0) return "Item_HealthPotion";
+            if (item.attackBuffBonus > 0) return "Item_BladeOil";
+            return "Item_StaminaElixir";
+        }
+
+        return item.GetEquipmentSlot() switch
+        {
+            EquipmentSlotType.Sword => item.tier switch
+            {
+                ItemTier.Legendary => "Item_SovereignSword",
+                ItemTier.Epic => "Item_RunedSword",
+                ItemTier.Rare => "Item_SteelClaymore",
+                _ => "Item_IronSword"
+            },
+            EquipmentSlotType.Shield => item.tier switch
+            {
+                ItemTier.Legendary => "Item_DragonShield",
+                ItemTier.Epic => "Item_AegisShield",
+                ItemTier.Rare => "Item_KiteShield",
+                _ => "Item_BucklerShield"
+            },
+            EquipmentSlotType.Armor => item.tier switch
+            {
+                ItemTier.Legendary => "Item_DragonArmor",
+                ItemTier.Epic => "Item_RoyalArmor",
+                ItemTier.Rare => "Item_ChainmailArmor",
+                _ => "Item_HunterArmor"
+            },
+            EquipmentSlotType.Pants => item.tier switch
+            {
+                ItemTier.Legendary => "Item_SovereignGreaves",
+                ItemTier.Epic => "Item_ValkyrieGreaves",
+                ItemTier.Rare => "Item_PlatedGreaves",
+                _ => "Item_LeatherGreaves"
+            },
+            _ => "Item_Material"
         };
     }
 

@@ -7,10 +7,12 @@ using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 /// <summary>
-/// หน้าต่างร้านค้าของ NPC Merchant ใน Safe Zone (ธีม Dark Obsidian + Brushed Gold + Jade Accent):
+/// หน้าต่างร้านค้าของ NPC Merchant ใน Safe Zone (Studio Grimoire Merchant Ledger Theme):
+///   - กรอบปกหนังเย็บขอบทอง + พื้นหนังเข้ม + หน้ากระดาษพาร์ชเมนต์สว่าง + ปุ่มไม้เปล่า 4 สถานะ (SpriteSwap) + ไอคอนวาดมือเต็มสี
 ///   - แท็บ [BUY]: ซื้อ Consumables, Normal Gear (Lv.1+), Rare Gear (Lv.8+) — ไม่มีขาย Epic/Legendary
 ///   - แท็บ [SELL]: ขายของในกระเป๋า (บล็อกของที่สวมใส่อยู่), ปุ่ม Sell All Normal (+0), และกล่องยืนยันสำหรับของ Rare+ หรือ +1 ขึ้นไป
-///   - Zero OnGUI(), อัปเดตเฉพาะตอนเปิด/เกิด Event, ใช้ GameplayInput Blocker และปิดอัตโนมัติเมื่อเดินห่าง NPC หรือกด [Esc]
+///   - แท็บ [BUYBACK]: ซื้อคืน 5 ชิ้นล่าสุดในเซสชันนี้ราคาเท่าทุน (คงค่า +Enhance และแต้ม Pity)
+///   - Zero OnGUI(), ใช้ GameplayInput Blocker และปิดอัตโนมัติเมื่อตาย / เดินห่าง NPC / กด [Esc]
 /// </summary>
 public class ShopPanelUI : MonoBehaviour
 {
@@ -18,11 +20,14 @@ public class ShopPanelUI : MonoBehaviour
 
     private enum ShopTab { Buy = 0, Sell = 1, Buyback = 2 }
 
-    private const float PanelW = 1180f;
-    private const float PanelH = 720f;
+    private const float PanelW = 1240f;
+    private const float PanelH = 748f;
 
     public bool IsOpen => _open;
     public bool IsUsingEditableCanvas => _panel != null && _usingPrefabReferences;
+
+    [Header("Studio Grimoire Merchant Theme")]
+    [SerializeField] private bool useGrimoireShopTheme = true;
 
     private InventoryManager _inv;
     private TownNpcInteractable _activeNpc;
@@ -34,7 +39,7 @@ public class ShopPanelUI : MonoBehaviour
     private ShopCategory _buyFilter = ShopCategory.All;
     private Font _font;
 
-    [Header("Editable Unity Canvas References — Shop Header & Tabs (UI Team)")]
+    [Header("Editable Unity Canvas References — Shop Header & Tabs")]
     [SerializeField] private GameObject _panel;
     [SerializeField] private Text _titleText;
     [SerializeField] private Text _headerStatsText;
@@ -49,7 +54,7 @@ public class ShopPanelUI : MonoBehaviour
     [SerializeField] private Text _tabBuybackText;
     [SerializeField] private Button _closeBtn;
 
-    [Header("Editable Unity Canvas References — Sections & Lists (UI Team)")]
+    [Header("Editable Unity Canvas References — Sections & Lists")]
     [SerializeField] private GameObject _buySection;
     [SerializeField] private GameObject _sellSection;
     [SerializeField] private GameObject _buybackSection;
@@ -64,7 +69,7 @@ public class ShopPanelUI : MonoBehaviour
     private readonly List<GameObject> _sellRows = new List<GameObject>();
     private readonly List<GameObject> _buybackRows = new List<GameObject>();
 
-    [Header("Editable Unity Canvas References — Bulk Sell, Feedback & Confirm (UI Team)")]
+    [Header("Editable Unity Canvas References — Bulk Sell, Feedback & Confirm")]
     [SerializeField] private Button _bulkSellBtn;
     [SerializeField] private Text _bulkSellBtnText;
     [SerializeField] private Text _sellSummaryText;
@@ -76,6 +81,10 @@ public class ShopPanelUI : MonoBehaviour
     [SerializeField] private Button _confirmYesBtn;
     [SerializeField] private Button _confirmNoBtn;
     private Action _pendingConfirmAction;
+
+    // องค์ประกอบเสริมเฉพาะธีม Grimoire Merchant
+    private GameObject _shopFrameRoot;
+    private Text _headerGoldText;
 
     public static void OpenForNpc(TownNpcInteractable npc, InventoryManager inv)
     {
@@ -98,12 +107,24 @@ public class ShopPanelUI : MonoBehaviour
         }
         Instance = this;
         _font = UITheme.GetFont();
+
         if (_panel != null)
         {
-            _usingPrefabReferences = true;
-            BindSerializedListeners();
-            _panel.SetActive(false);
-            if (_confirmOverlay != null) _confirmOverlay.SetActive(false);
+            if (useGrimoireShopTheme)
+            {
+                // ซ่อน Prefab รุ่นเก่าแล้วสร้างหน้าต่างร้านค้า Grimoire Merchant ระดับ AAA อัตโนมัติ
+                _panel.SetActive(false);
+                _panel = null;
+                _listenersBound = false;
+                Init(null);
+            }
+            else
+            {
+                _usingPrefabReferences = true;
+                BindSerializedListeners();
+                _panel.SetActive(false);
+                if (_confirmOverlay != null) _confirmOverlay.SetActive(false);
+            }
         }
     }
 
@@ -176,6 +197,8 @@ public class ShopPanelUI : MonoBehaviour
         }
     }
 
+    // ------------------------------------------------------------------ สร้างหน้าต่างร้านค้าธีม Grimoire Merchant
+
     private void Init(InventoryManager inv)
     {
         Instance = this;
@@ -183,134 +206,194 @@ public class ShopPanelUI : MonoBehaviour
         _font = UITheme.GetFont();
         EnsureEventSystem();
 
-        var canvasGo = new GameObject("Canvas");
+        var canvasGo = new GameObject("ShopMerchantCanvas");
         canvasGo.transform.SetParent(transform, false);
-        var canvas = canvasGo.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 60;
-        var scaler = canvasGo.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
-        canvasGo.AddComponent<GraphicRaycaster>();
+        UITheme.ConfigureCanvas(canvasGo, UISortOrder.NpcModal, addRaycaster: true);
 
-        // กรอบหลักสี Brushed Gold + พื้นใน Dark Obsidian
-        var frame = MakeImage(canvasGo.transform, "ShopOuterFrame", UITheme.BrushedGold);
-        UITheme.ApplySlicedStyle(frame, UITheme.BrushedGold);
-        UITheme.AddShadow(frame.gameObject, 3f);
-        _panel = frame.gameObject;
-        var pr = frame.rectTransform;
+        // ฉากหลัง Desk Scrim เต็มจอ
+        var scrim = MakeImage(canvasGo.transform, "ShopDeskScrim", GrimoireTheme.DeskScrim);
+        _panel = scrim.gameObject;
+        FillWithPadding(scrim.rectTransform, 0f);
+
+        // กรอบหลักปกหนังโบราณ + พื้นหนังเข้ม (1240 x 748)
+        var outerFrame = MakeImage(scrim.transform, "ShopLeatherFrame", Color.white);
+        GrimoireTheme.ApplySliced(outerFrame, GrimoireTheme.GetLeatherCoverSprite(), Color.white);
+        UITheme.AddShadow(outerFrame.gameObject, 6f);
+        _shopFrameRoot = outerFrame.gameObject;
+        var pr = outerFrame.rectTransform;
         pr.anchorMin = pr.anchorMax = pr.pivot = new Vector2(0.5f, 0.5f);
         pr.sizeDelta = new Vector2(PanelW, PanelH);
         pr.anchoredPosition = new Vector2(0f, 16f);
 
-        var inner = MakeImage(_panel.transform, "PanelInner", UITheme.ObsidianDeep);
-        UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
-        FillWithPadding(inner.rectTransform, 3f);
+        var inner = MakeImage(outerFrame.transform, "ShopLeatherInner", new Color(0.84f, 0.76f, 0.70f, 0.96f));
+        Sprite leatherTile = GrimoireTheme.GetBgLeatherTileSprite();
+        if (leatherTile != null)
+        {
+            inner.sprite = leatherTile;
+            inner.type = Image.Type.Simple;
+        }
+        else
+        {
+            UITheme.ApplySlicedStyle(inner, UITheme.ObsidianDeep);
+        }
+        inner.raycastTarget = false;
+        FillWithPadding(inner.rectTransform, 14f);
+
+        float innerW = PanelW - 28f; // 1212px
 
         // ============================================================
-        // แถบหัวด้านบน
+        // แถบหัวด้านบน: ตราร้านค้า + ชื่อ + 3 แท็บไม้ + สถานะกระเป๋า + เหรียญทอง + ปุ่มปิด X
         // ============================================================
-        var header = MakeImage(inner.transform, "HeaderBar", UITheme.ObsidianHeader);
-        Place(header.rectTransform, 0f, 0f, PanelW - 6f, 56f);
+        var header = MakeImage(inner.transform, "HeaderBar", new Color(0.10f, 0.068f, 0.048f, 0.90f));
+        header.raycastTarget = false;
+        Place(header.rectTransform, 0f, 0f, innerW, 60f);
 
-        _titleText = MakeLabel(header.transform, "Title", "TOWN MERCHANT  •  SHOP", 16, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.BrushedGoldBright, 16f, 10f, 276f, 36f);
-        UITheme.AddShadow(_titleText.gameObject, 1f);
+        var shopIcon = MakeImage(header.transform, "MerchantBadge", Color.white);
+        Sprite badgeSp = GrimoireTheme.GetFilterShop();
+        if (badgeSp == null) badgeSp = GrimoireTheme.GetIconGoldBag();
+        shopIcon.sprite = badgeSp != null ? badgeSp : HudIcons.GetSprite("chest");
+        shopIcon.preserveAspect = true;
+        shopIcon.raycastTarget = false;
+        Place(shopIcon.rectTransform, 12f, 9f, 42f, 42f);
 
-        _tabBuyBtn = MakeTabBtn(header.transform, "TabBuy", "[ BUY ]", 296f, 114f, true, () => { }, out _tabBuyBg, out _tabBuyText);
-        _tabSellBtn = MakeTabBtn(header.transform, "TabSell", "[ SELL ]", 418f, 114f, false, () => { }, out _tabSellBg, out _tabSellText);
-        _tabBuybackBtn = MakeTabBtn(header.transform, "TabBuyback", "[ BUYBACK (0) ]", 540f, 166f, false, () => { }, out _tabBuybackBg, out _tabBuybackText);
+        _titleText = MakeLabel(header.transform, "Title", "TOWN MERCHANT  •  SHOP", 17, FontStyle.Bold,
+            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright, 62f, 10f, 286f, 40f);
+        UITheme.AddOutline(_titleText.gameObject, new Color(0.05f, 0.03f, 0.01f, 0.92f), 1.2f);
 
-        _headerStatsText = MakeLabel(header.transform, "HeaderStats", "", 14, FontStyle.Bold,
-            TextAnchor.MiddleRight, UITheme.BrushedGoldBright, 712f, 10f, 314f, 36f);
+        _tabBuyBtn = MakeWoodTabBtn(header.transform, "TabBuy", "BUY", 356f, 108f, out _tabBuyBg, out _tabBuyText);
+        _tabSellBtn = MakeWoodTabBtn(header.transform, "TabSell", "SELL", 472f, 108f, out _tabSellBg, out _tabSellText);
+        _tabBuybackBtn = MakeWoodTabBtn(header.transform, "TabBuyback", "BUYBACK (0)", 588f, 150f, out _tabBuybackBg, out _tabBuybackText);
 
-        _closeBtn = MakeTabBtn(header.transform, "CloseBtn", "Close [Esc]", 1036f, 122f, false, () => { }, out _, out _);
+        _headerStatsText = MakeLabel(header.transform, "HeaderStats", "", 13, FontStyle.Bold,
+            TextAnchor.MiddleRight, GrimoireTheme.ParchmentLight, 748f, 12f, 190f, 36f);
+        UITheme.AddShadow(_headerStatsText.gameObject, 1.1f);
+
+        // ถุงเหรียญทอง
+        var goldPill = MakeImage(header.transform, "GoldPill", Color.white);
+        GrimoireTheme.ApplySliced(goldPill, GrimoireTheme.GetBtnWoodNormal(), Color.white);
+        goldPill.raycastTarget = false;
+        Place(goldPill.rectTransform, 948f, 11f, 194f, 38f);
+
+        var coinImg = MakeImage(goldPill.transform, "CoinIcon", Color.white);
+        Sprite coinSp = GrimoireTheme.GetIconCoinGold();
+        coinImg.sprite = coinSp != null ? coinSp : HudIcons.GetSprite("circle");
+        coinImg.preserveAspect = true;
+        coinImg.raycastTarget = false;
+        Place(coinImg.rectTransform, 10f, 5f, 28f, 28f);
+
+        _headerGoldText = MakeLabel(goldPill.transform, "GoldValue", "0 G", 15, FontStyle.Bold,
+            TextAnchor.MiddleRight, GrimoireTheme.BrassGoldBright, 42f, 4f, 140f, 30f);
+        UITheme.AddOutline(_headerGoldText.gameObject);
+
+        // ปุ่มวงกลมปิด X (Gold -> Red)
+        var closeImg = MakeImage(header.transform, "CloseBtn", Color.white);
+        Place(closeImg.rectTransform, innerW - 56f, 7f, 46f, 46f);
+        _closeBtn = closeImg.gameObject.AddComponent<Button>();
+        GrimoireTheme.ApplyCloseIconButton(_closeBtn, closeImg);
+
+        MakeGoldDivider(inner.transform, 10f, 58f, innerW - 20f);
+
+        // ============================================================
+        // กระดานพาร์ชเมนต์กลางสำหรับบัญชีสินค้า (1184 x 588)
+        // ============================================================
+        var parchmentBoard = MakeImage(inner.transform, "MerchantParchmentLedger", Color.white);
+        GrimoireTheme.ApplySliced(parchmentBoard, GrimoireTheme.GetParchmentPageSprite(), Color.white);
+        parchmentBoard.raycastTarget = false;
+        Place(parchmentBoard.rectTransform, 14f, 70f, innerW - 28f, 588f);
+
+        float secW = innerW - 72f; // 1140px inside parchment filigree
+        float secH = 548f;
 
         // ============================================================
         // ส่วนแท็บ BUY
         // ============================================================
         _buySection = new GameObject("BuySection", typeof(RectTransform));
-        _buySection.transform.SetParent(inner.transform, false);
-        Place((RectTransform)_buySection.transform, 16f, 66f, PanelW - 38f, 578f);
+        _buySection.transform.SetParent(parchmentBoard.transform, false);
+        Place((RectTransform)_buySection.transform, 22f, 20f, secW, secH);
 
-        // แถบกรองหมวดหมู่สินค้า
-        var filterBar = MakeImage(_buySection.transform, "FilterBar", UITheme.ObsidianPanel);
-        UITheme.ApplySlicedStyle(filterBar, UITheme.ObsidianPanel);
-        Place(filterBar.rectTransform, 0f, 0f, PanelW - 38f, 46f);
+        var filterBar = MakeImage(_buySection.transform, "FilterBar", Color.white);
+        GrimoireTheme.ApplySliced(filterBar, GrimoireTheme.GetParchmentInsetSprite(), Color.white);
+        filterBar.raycastTarget = false;
+        Place(filterBar.rectTransform, 0f, 0f, secW, 48f);
 
         string[] filterNames = { "All Stock", "Consumables", "Normal Gear (Lv.1+)", "Rare Gear (Lv.8+)" };
         float fx = 10f;
         for (int i = 0; i < 4; i++)
         {
-            float fw = i == 0 ? 128f : (i == 1 ? 148f : 186f);
-            _filterBtns[i] = MakeSmallBtn(filterBar.transform, $"Filter_{i}", filterNames[i], fx, 7f, fw, 32f,
+            float fw = i == 0 ? 118f : (i == 1 ? 138f : 176f);
+            _filterBtns[i] = MakeWoodSmallBtn(filterBar.transform, $"Filter_{i}", filterNames[i], fx, 8f, fw, 32f,
                 () => { }, out _filterBgs[i], out _filterTexts[i]);
             fx += fw + 8f;
         }
 
         MakeLabel(filterBar.transform, "ExclusiveNote",
-            "Epic & Legendary gear are drop-only (Frontier Camps & BossOgre)", 12, FontStyle.Italic,
-            TextAnchor.MiddleRight, UITheme.TextSecondary, 680f, 8f, 450f, 30f);
+            "Epic & Legendary gear are drop-only (Frontier Camps & World Boss)", 11, FontStyle.Italic,
+            TextAnchor.MiddleRight, GrimoireTheme.InkSecondary, 650f, 9f, secW - 664f, 30f);
 
-        _buyListContent = BuildScrollList(_buySection.transform, "BuyScroll", 0f, 54f, PanelW - 38f, 524f);
+        _buyListContent = BuildScrollList(_buySection.transform, "BuyScroll", 0f, 56f, secW, secH - 56f);
 
         // ============================================================
         // ส่วนแท็บ SELL
         // ============================================================
         _sellSection = new GameObject("SellSection", typeof(RectTransform));
-        _sellSection.transform.SetParent(inner.transform, false);
-        Place((RectTransform)_sellSection.transform, 16f, 66f, PanelW - 38f, 578f);
+        _sellSection.transform.SetParent(parchmentBoard.transform, false);
+        Place((RectTransform)_sellSection.transform, 22f, 20f, secW, secH);
 
-        var sellBar = MakeImage(_sellSection.transform, "SellActionBar", UITheme.ObsidianPanel);
-        UITheme.ApplySlicedStyle(sellBar, UITheme.ObsidianPanel);
-        Place(sellBar.rectTransform, 0f, 0f, PanelW - 38f, 52f);
+        var sellBar = MakeImage(_sellSection.transform, "SellActionBar", Color.white);
+        GrimoireTheme.ApplySliced(sellBar, GrimoireTheme.GetParchmentInsetSprite(), Color.white);
+        sellBar.raycastTarget = false;
+        Place(sellBar.rectTransform, 0f, 0f, secW, 52f);
 
         _sellSummaryText = MakeLabel(sellBar.transform, "SellSummary",
             "Sell spare bag items (~30% base + 20% per +Enhance). Equipped gear is protected.",
-            13, FontStyle.Normal, TextAnchor.MiddleLeft, UITheme.TextSecondary, 14f, 8f, 680f, 36f);
+            12, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkPrimary, 14f, 8f, 700f, 36f);
 
-        var bulkBg = MakeImage(sellBar.transform, "BulkSellBtn", new Color(0.54f, 0.34f, 0.12f, 1f));
-        UITheme.ApplySlicedStyle(bulkBg, new Color(0.54f, 0.34f, 0.12f, 1f));
-        Place(bulkBg.rectTransform, PanelW - 38f - 374f, 8f, 362f, 36f);
-        _bulkSellBtn = bulkBg.gameObject.AddComponent<Button>();
-        _bulkSellBtn.targetGraphic = bulkBg;
-        _bulkSellBtn.onClick.AddListener(OnBulkSellNormalClicked);
-        _bulkSellBtnText = MakeLabel(bulkBg.transform, "Label", "Sell All Normal (+0)", 13, FontStyle.Bold,
-            TextAnchor.MiddleCenter, Color.white, 6f, 0f, 350f, 36f);
+        _bulkSellBtn = MakeWoodSmallBtn(sellBar.transform, "BulkSellBtn", "Sell All Normal (+0)", secW - 384f, 8f, 372f, 36f,
+            OnBulkSellNormalClicked, out _, out _bulkSellBtnText);
+        _bulkSellBtnText.color = GrimoireTheme.BrassGoldBright;
 
-        _sellListContent = BuildScrollList(_sellSection.transform, "SellScroll", 0f, 60f, PanelW - 38f, 518f);
+        _sellListContent = BuildScrollList(_sellSection.transform, "SellScroll", 0f, 60f, secW, secH - 60f);
 
         // ============================================================
         // ส่วนแท็บ BUYBACK (ซื้อคืน 5 ชิ้นล่าสุดในเซสชันนี้ราคาเท่าทุน)
         // ============================================================
         _buybackSection = new GameObject("BuybackSection", typeof(RectTransform));
-        _buybackSection.transform.SetParent(inner.transform, false);
-        Place((RectTransform)_buybackSection.transform, 16f, 66f, PanelW - 38f, 578f);
+        _buybackSection.transform.SetParent(parchmentBoard.transform, false);
+        Place((RectTransform)_buybackSection.transform, 22f, 20f, secW, secH);
 
-        var bbBar = MakeImage(_buybackSection.transform, "BuybackInfoBar", UITheme.ObsidianPanel);
-        UITheme.ApplySlicedStyle(bbBar, UITheme.ObsidianPanel);
-        Place(bbBar.rectTransform, 0f, 0f, PanelW - 38f, 46f);
+        var bbBar = MakeImage(_buybackSection.transform, "BuybackInfoBar", Color.white);
+        GrimoireTheme.ApplySliced(bbBar, GrimoireTheme.GetParchmentInsetSprite(), Color.white);
+        bbBar.raycastTarget = false;
+        Place(bbBar.rectTransform, 0f, 0f, secW, 48f);
         MakeLabel(bbBar.transform, "BuybackNote",
-            "Accidentally sold an item? Buy back up to your last 5 sold items in this session for the exact Gold received (+Enhance & Pity preserved!).",
-            13, FontStyle.Normal, TextAnchor.MiddleLeft, UITheme.JadeAccent, 14f, 8f, PanelW - 70f, 30f);
+            "Accidentally sold an item? Buy back up to your last 5 sold items in this session for exact Gold received (+Enhance & Pity preserved!).",
+            12, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkEmerald, 14f, 8f, secW - 28f, 32f);
 
-        _buybackListContent = BuildScrollList(_buybackSection.transform, "BuybackScroll", 0f, 54f, PanelW - 38f, 524f);
+        _buybackListContent = BuildScrollList(_buybackSection.transform, "BuybackScroll", 0f, 56f, secW, secH - 56f);
 
         // ============================================================
-        // แถบข้อความแจ้งเตือนด้านล่าง
+        // แถบข้อความแจ้งเตือนด้านล่าง (TooltipDark + เหรียญทอง)
         // ============================================================
-        _feedbackBg = MakeImage(inner.transform, "FeedbackBar", UITheme.ObsidianHeader);
-        UITheme.ApplySlicedStyle(_feedbackBg, UITheme.ObsidianHeader);
-        Place(_feedbackBg.rectTransform, 16f, 654f, PanelW - 38f, 44f);
+        _feedbackBg = MakeImage(inner.transform, "FeedbackBar", Color.white);
+        GrimoireTheme.ApplySliced(_feedbackBg, GrimoireTheme.GetTooltipDarkSprite(), Color.white);
+        _feedbackBg.raycastTarget = false;
+        Place(_feedbackBg.rectTransform, 14f, 666f, innerW - 28f, 48f);
+
+        var fbIcon = MakeImage(_feedbackBg.transform, "FbCoin", Color.white);
+        fbIcon.sprite = coinSp != null ? coinSp : HudIcons.GetSprite("circle");
+        fbIcon.preserveAspect = true;
+        fbIcon.raycastTarget = false;
+        Place(fbIcon.rectTransform, 16f, 10f, 28f, 28f);
+
         _feedbackText = MakeLabel(_feedbackBg.transform, "FeedbackText",
             "Welcome! Buy potions & starter gear, or sell duplicate drops for Gold.", 14, FontStyle.Bold,
-            TextAnchor.MiddleLeft, UITheme.JadeAccent, 16f, 4f, PanelW - 70f, 36f);
+            TextAnchor.MiddleLeft, new Color(0.32f, 0.96f, 0.70f, 1f), 54f, 6f, innerW - 96f, 36f);
+        UITheme.AddShadow(_feedbackText.gameObject, 1f);
 
         // ============================================================
-        // กล่องยืนยันการขาย (Confirm Dialog Overlay)
+        // กล่องยืนยันการขาย (Confirm Dialog Overlay สไตล์ปกหนัง+พาร์ชเมนต์)
         // ============================================================
-        BuildConfirmOverlay(inner.transform);
+        BuildConfirmOverlay(scrim.transform);
         BindSerializedListeners();
 
         _panel.SetActive(false);
@@ -318,7 +401,6 @@ public class ShopPanelUI : MonoBehaviour
 
     private void OpenInternal(TownNpcInteractable npc, InventoryManager inv)
     {
-        // ปิดหน้าต่างอื่นก่อนเพื่อไม่ให้ซ้อนทับและป้องกัน Blocker ค้าง
         BlacksmithPanelUI.CloseIfOpen();
         if (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen)
             InventoryUI.Instance.SetOpen(false);
@@ -340,11 +422,11 @@ public class ShopPanelUI : MonoBehaviour
         if (_titleText != null)
         {
             string nName = npc != null ? npc.NpcName.ToUpperInvariant() : "TOWN MERCHANT";
-            _titleText.text = $"{nName}  •  SAFE ZONE SHOP";
+            _titleText.text = $"{nName}  •  SHOP";
         }
 
         HideConfirm();
-        SetFeedback("Welcome! Buy supplies or sell surplus gear (Equipped gear is safe).", UITheme.JadeAccent);
+        SetFeedback("Welcome! Buy supplies or sell surplus gear (Equipped gear is safe).", new Color(0.32f, 0.96f, 0.70f, 1f));
         SetOpen(true);
     }
 
@@ -364,6 +446,7 @@ public class ShopPanelUI : MonoBehaviour
                 _pushedBlocker = true;
             }
             GameAudioManager.Play(GameSfxCue.UiOpen);
+            if (_shopFrameRoot != null) UIModalAnimator.PlayOpen(_shopFrameRoot);
             ApplyTabVisuals();
             Refresh();
         }
@@ -415,7 +498,6 @@ public class ShopPanelUI : MonoBehaviour
             return;
         }
 
-        // ปิดอัตโนมัติหากผู้เล่นตายหรือเดินห่างจาก NPC เกินระยะที่กำหนด
         var player = PlayerCombat.Local;
         if (player == null || !player.IsSpawned || player.IsDead)
         {
@@ -426,9 +508,7 @@ public class ShopPanelUI : MonoBehaviour
         {
             float dist = Vector3.Distance(player.transform.position, _activeNpc.transform.position);
             if (dist > _activeNpc.AutoCloseDistance)
-            {
                 SetOpen(false);
-            }
         }
     }
 
@@ -455,16 +535,15 @@ public class ShopPanelUI : MonoBehaviour
         if (_sellSection != null) _sellSection.SetActive(isSell);
         if (_buybackSection != null) _buybackSection.SetActive(isBuyback);
 
-        Color activeBg = UITheme.BrushedGold;
-        Color idleBg = new Color(0.14f, 0.17f, 0.24f, 1f);
-        Color activeTxt = new Color(0.08f, 0.06f, 0.02f, 1f);
+        Color activeTint = new Color(1.16f, 1.06f, 0.88f, 1f);
+        Color idleTint = new Color(0.76f, 0.72f, 0.66f, 0.90f);
 
-        if (_tabBuyBg != null) _tabBuyBg.color = isBuy ? activeBg : idleBg;
-        if (_tabBuyText != null) _tabBuyText.color = isBuy ? activeTxt : Color.white;
-        if (_tabSellBg != null) _tabSellBg.color = isSell ? activeBg : idleBg;
-        if (_tabSellText != null) _tabSellText.color = isSell ? activeTxt : Color.white;
-        if (_tabBuybackBg != null) _tabBuybackBg.color = isBuyback ? activeBg : idleBg;
-        if (_tabBuybackText != null) _tabBuybackText.color = isBuyback ? activeTxt : Color.white;
+        if (_tabBuyBg != null) _tabBuyBg.color = isBuy ? activeTint : idleTint;
+        if (_tabBuyText != null) _tabBuyText.color = isBuy ? GrimoireTheme.BrassGoldBright : GrimoireTheme.WaxSealText;
+        if (_tabSellBg != null) _tabSellBg.color = isSell ? activeTint : idleTint;
+        if (_tabSellText != null) _tabSellText.color = isSell ? GrimoireTheme.BrassGoldBright : GrimoireTheme.WaxSealText;
+        if (_tabBuybackBg != null) _tabBuybackBg.color = isBuyback ? activeTint : idleTint;
+        if (_tabBuybackText != null) _tabBuybackText.color = isBuyback ? GrimoireTheme.BrassGoldBright : GrimoireTheme.WaxSealText;
     }
 
     public void Refresh()
@@ -472,21 +551,20 @@ public class ShopPanelUI : MonoBehaviour
         if (!_open || _inv == null) return;
 
         if (_tabBuybackText != null)
-            _tabBuybackText.text = $"[ BUYBACK ({_inv.BuybackHistory.Count}) ]";
+            _tabBuybackText.text = $"BUYBACK ({_inv.BuybackHistory.Count})";
 
+        if (_headerGoldText != null)
+            _headerGoldText.text = $"{_inv.Gold:N0} G";
         if (_headerStatsText != null)
-        {
-            _headerStatsText.text = $"Gold: {_inv.Gold:N0} G   |   Lv.{_inv.Level}   |   Bag: {_inv.OccupiedBagSlotCount}/{_inv.Capacity}";
-        }
+            _headerStatsText.text = $"Lv.{_inv.Level}   •   Bag: {_inv.OccupiedBagSlotCount}/{_inv.Capacity}";
 
-        // อัปเดตสีปุ่มกรองหมวดหมู่ Buy
-        Color activeF = UITheme.JadeButton;
-        Color idleF = new Color(0.13f, 0.16f, 0.23f, 1f);
+        Color activeF = new Color(1.14f, 1.04f, 0.86f, 1f);
+        Color idleF = new Color(0.76f, 0.72f, 0.66f, 0.88f);
         for (int i = 0; i < 4; i++)
         {
             bool sel = (int)_buyFilter == i;
             if (_filterBgs[i] != null) _filterBgs[i].color = sel ? activeF : idleF;
-            if (_filterTexts[i] != null) _filterTexts[i].color = sel ? Color.white : UITheme.TextSecondary;
+            if (_filterTexts[i] != null) _filterTexts[i].color = sel ? GrimoireTheme.BrassGoldBright : GrimoireTheme.WaxSealText;
         }
 
         if (_tab == ShopTab.Buy)
@@ -511,52 +589,47 @@ public class ShopPanelUI : MonoBehaviour
             var item = e.ResolveItem();
             if (item == null) continue;
 
-            var row = MakeRowContainer(_buyListContent, $"BuyRow_{e.itemId}", 76f);
+            var row = MakeRowContainer(_buyListContent, $"BuyRow_{e.itemId}", 74f);
             _buyRows.Add(row);
 
             Color tierCol = ItemData.GetTierColor(item.tier);
-            BuildItemIconBox(row.transform, item, tierCol, 12f, 10f, 56f);
+            Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
+            BuildItemIconBox(row.transform, item, tierCol, 12f, 9f, 56f);
 
-            string title = $"{item.displayName}  [{ItemData.GetTierDisplayName(item.tier)}]";
-            MakeLabel(row.transform, "Name", title, 15, FontStyle.Bold, TextAnchor.MiddleLeft,
-                tierCol, 80f, 8f, 440f, 24f);
+            string title = $"{item.displayName}   [{ItemData.GetTierDisplayName(item.tier)}]";
+            MakeLabel(row.transform, "Name", title, 14, FontStyle.Bold, TextAnchor.MiddleLeft,
+                inkTier, 80f, 8f, 520f, 24f);
 
             string statsLine = $"{item.GetFormattedStatsSummary(0)}  •  {e.shopNote}";
             MakeLabel(row.transform, "Stats", statsLine, 12, FontStyle.Normal, TextAnchor.MiddleLeft,
-                UITheme.TextSecondary, 80f, 36f, 620f, 28f);
+                GrimoireTheme.InkSecondary, 80f, 35f, 600f, 28f);
 
             bool lvlOk = playerLvl >= e.requiredLevel;
             bool gold1Ok = playerGold >= e.buyPrice;
             bool canAdd1 = _inv.CanAdd(item, 1);
 
-            Color priceCol = !lvlOk ? new Color(0.95f, 0.45f, 0.35f) : (gold1Ok ? UITheme.BrushedGoldBright : new Color(0.95f, 0.38f, 0.32f));
+            Color priceCol = !lvlOk ? GrimoireTheme.InkCrimson : (gold1Ok ? GrimoireTheme.InkGoldAccent : GrimoireTheme.InkCrimson);
             string reqTag = lvlOk ? $"{e.buyPrice:N0} G" : $"{e.buyPrice:N0} G  (Req Lv.{e.requiredLevel})";
-            MakeLabel(row.transform, "Price", reqTag, 15, FontStyle.Bold, TextAnchor.MiddleRight,
-                priceCol, 706f, 18f, 194f, 38f);
+            MakeLabel(row.transform, "Price", reqTag, 14, FontStyle.Bold, TextAnchor.MiddleRight,
+                priceCol, 690f, 18f, 198f, 38f);
 
             string capturedId = e.itemId;
             if (e.allowBulkBuy)
             {
                 bool buy1Ready = lvlOk && gold1Ok && canAdd1;
-                var b1 = MakeActionButton(row.transform, "Buy1", "Buy x1", 914f, 18f, 94f, 40f,
-                    buy1Ready ? UITheme.JadeButton : new Color(0.20f, 0.22f, 0.28f), buy1Ready,
-                    () => ExecuteBuy(capturedId, 1));
-                b1.interactable = buy1Ready;
+                MakeWoodActionButton(row.transform, "Buy1", "Buy x1", 902f, 17f, 98f, 40f, buy1Ready,
+                    GrimoireTheme.BrassGoldBright, () => ExecuteBuy(capturedId, 1));
 
                 bool buy5Ready = lvlOk && playerGold >= e.buyPrice * 5 && _inv.CanAdd(item, 5);
-                var b5 = MakeActionButton(row.transform, "Buy5", "Buy x5", 1016f, 18f, 94f, 40f,
-                    buy5Ready ? new Color(0.16f, 0.48f, 0.62f) : new Color(0.20f, 0.22f, 0.28f), buy5Ready,
-                    () => ExecuteBuy(capturedId, 5));
-                b5.interactable = buy5Ready;
+                MakeWoodActionButton(row.transform, "Buy5", "Buy x5", 1006f, 17f, 98f, 40f, buy5Ready,
+                    GrimoireTheme.WaxSealText, () => ExecuteBuy(capturedId, 5));
             }
             else
             {
                 bool buyReady = lvlOk && gold1Ok && canAdd1;
-                string lbl = !lvlOk ? $"Lv.{e.requiredLevel} Locked" : "Buy";
-                var b1 = MakeActionButton(row.transform, "Buy1", lbl, 914f, 18f, 196f, 40f,
-                    buyReady ? UITheme.JadeButton : new Color(0.20f, 0.22f, 0.28f), buyReady,
-                    () => ExecuteBuy(capturedId, 1));
-                b1.interactable = buyReady;
+                string lbl = !lvlOk ? $"Lv.{e.requiredLevel} Locked" : "Buy Item";
+                MakeWoodActionButton(row.transform, "Buy1", lbl, 902f, 17f, 202f, 40f, buyReady,
+                    GrimoireTheme.BrassGoldBright, () => ExecuteBuy(capturedId, 1));
             }
         }
     }
@@ -567,17 +640,13 @@ public class ShopPanelUI : MonoBehaviour
 
         _inv.GetBulkNormalSellPreview(out int normalCount, out int normalGold);
         if (_bulkSellBtn != null)
-        {
             _bulkSellBtn.interactable = normalCount > 0;
-            var img = _bulkSellBtn.GetComponent<Image>();
-            if (img != null)
-                img.color = normalCount > 0 ? new Color(0.68f, 0.42f, 0.14f, 1f) : new Color(0.20f, 0.22f, 0.28f, 1f);
-        }
         if (_bulkSellBtnText != null)
         {
             _bulkSellBtnText.text = normalCount > 0
                 ? $"Sell All Normal (+0)  •  {normalCount} item(s) (+{normalGold:N0} G)"
                 : "Sell All Normal (+0)  •  None in Bag";
+            _bulkSellBtnText.color = normalCount > 0 ? GrimoireTheme.BrassGoldBright : new Color(0.84f, 0.80f, 0.74f, 0.70f);
         }
 
         int shown = 0;
@@ -599,40 +668,38 @@ public class ShopPanelUI : MonoBehaviour
             _sellRows.Add(row);
 
             Color tierCol = ItemData.GetTierColor(item.tier);
+            Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
             BuildItemIconBox(row.transform, item, tierCol, 12f, 9f, 56f);
 
             string enhTag = enhLvl > 0 ? $"  +{enhLvl}" : "";
             string qtyTag = qty > 1 ? $"  x{qty}" : "";
             string lockTag = slot.isLocked ? "  [LOCKED]" : "";
-            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}{lockTag}  [{ItemData.GetTierDisplayName(item.tier)}]",
-                15, FontStyle.Bold, TextAnchor.MiddleLeft, tierCol, 80f, 8f, 540f, 24f);
+            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}{lockTag}   [{ItemData.GetTierDisplayName(item.tier)}]",
+                14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 8f, 560f, 24f);
 
-            string enhBonusNote = enhLvl > 0 ? $"  (includes +{enhLvl * 20}% enhance value)" : "";
+            string enhBonusNote = enhLvl > 0 ? $"  (+{enhLvl * 20}% enhance value)" : "";
             MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(enhLvl)}{enhBonusNote}",
-                12, FontStyle.Normal, TextAnchor.MiddleLeft, UITheme.TextSecondary, 80f, 36f, 610f, 26f);
+                12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 600f, 28f);
 
-            MakeLabel(row.transform, "Value", $"+{unitSell:N0} G each", 15, FontStyle.Bold,
-                TextAnchor.MiddleRight, UITheme.BrushedGoldBright, 700f, 18f, 198f, 38f);
+            MakeLabel(row.transform, "Value", $"+{unitSell:N0} G each", 14, FontStyle.Bold,
+                TextAnchor.MiddleRight, GrimoireTheme.InkEmerald, 690f, 18f, 198f, 38f);
 
             if (slot.isLocked)
             {
-                MakeActionButton(row.transform, "LockedBtn", "LOCKED (In Bag)", 914f, 17f, 198f, 40f,
-                    new Color(0.24f, 0.22f, 0.16f), false, () => { });
+                MakeWoodActionButton(row.transform, "LockedBtn", "LOCKED (Protected)", 902f, 17f, 202f, 40f, false,
+                    GrimoireTheme.ParchmentMid, () => { });
             }
             else if (qty > 1)
             {
-                MakeActionButton(row.transform, "Sell1", "Sell x1", 914f, 17f, 92f, 40f,
-                    new Color(0.56f, 0.34f, 0.14f), true,
-                    () => RequestSellSlot(capturedSlot, 1));
-                MakeActionButton(row.transform, "SellAll", $"All (+{stackSell:N0}G)", 1012f, 17f, 102f, 40f,
-                    new Color(0.68f, 0.30f, 0.14f), true,
-                    () => RequestSellSlot(capturedSlot, qty));
+                MakeWoodActionButton(row.transform, "Sell1", "Sell x1", 902f, 17f, 94f, 40f, true,
+                    GrimoireTheme.WaxSealText, () => RequestSellSlot(capturedSlot, 1));
+                MakeWoodActionButton(row.transform, "SellAll", $"All (+{stackSell:N0}G)", 1002f, 17f, 102f, 40f, true,
+                    GrimoireTheme.BrassGoldBright, () => RequestSellSlot(capturedSlot, qty));
             }
             else
             {
-                MakeActionButton(row.transform, "Sell1", $"Sell (+{unitSell:N0} G)", 914f, 17f, 198f, 40f,
-                    new Color(0.60f, 0.36f, 0.14f), true,
-                    () => RequestSellSlot(capturedSlot, 1));
+                MakeWoodActionButton(row.transform, "Sell1", $"Sell (+{unitSell:N0} G)", 902f, 17f, 202f, 40f, true,
+                    GrimoireTheme.BrassGoldBright, () => RequestSellSlot(capturedSlot, 1));
             }
         }
 
@@ -642,7 +709,7 @@ public class ShopPanelUI : MonoBehaviour
             _sellRows.Add(emptyRow);
             MakeLabel(emptyRow.transform, "EmptyMsg",
                 "No sellable spare items in your bag. (Equipped gear is safely protected.)",
-                14, FontStyle.Italic, TextAnchor.MiddleCenter, UITheme.TextMuted, 20f, 14f, PanelW - 90f, 44f);
+                13, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkSecondary, 20f, 14f, 1060f, 44f);
         }
     }
 
@@ -658,7 +725,7 @@ public class ShopPanelUI : MonoBehaviour
             _buybackRows.Add(emptyRow);
             MakeLabel(emptyRow.transform, "EmptyMsg",
                 "No recently sold items in this session. Items you sell can be bought back here at exact sell price.",
-                14, FontStyle.Italic, TextAnchor.MiddleCenter, UITheme.TextMuted, 20f, 16f, PanelW - 90f, 44f);
+                13, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkSecondary, 20f, 16f, 1060f, 44f);
             return;
         }
 
@@ -673,27 +740,27 @@ public class ShopPanelUI : MonoBehaviour
             _buybackRows.Add(row);
 
             Color tierCol = ItemData.GetTierColor(item.tier);
+            Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
             BuildItemIconBox(row.transform, item, tierCol, 12f, 9f, 56f);
 
             string enhTag = entry.enhancementLevel > 0 ? $"  +{entry.enhancementLevel}" : "";
             string qtyTag = entry.quantity > 1 ? $"  x{entry.quantity}" : "";
-            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}  [{ItemData.GetTierDisplayName(item.tier)}]",
-                15, FontStyle.Bold, TextAnchor.MiddleLeft, tierCol, 80f, 8f, 540f, 24f);
+            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}   [{ItemData.GetTierDisplayName(item.tier)}]",
+                14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 8f, 560f, 24f);
 
             string pityNote = entry.enhanceFailStacks > 0 ? $"  •  Saved Pity: +{entry.enhanceFailStacks}%" : "";
             MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(entry.enhancementLevel)}{pityNote}",
-                12, FontStyle.Normal, TextAnchor.MiddleLeft, UITheme.TextSecondary, 80f, 36f, 610f, 26f);
+                12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 600f, 28f);
 
             bool canAfford = playerGold >= entry.buybackPrice;
             bool canAdd = _inv.CanAdd(item, entry.quantity);
             bool ready = canAfford && canAdd;
 
-            MakeLabel(row.transform, "Price", $"{entry.buybackPrice:N0} G", 15, FontStyle.Bold,
-                TextAnchor.MiddleRight, canAfford ? UITheme.BrushedGoldBright : new Color(1f, 0.40f, 0.34f), 700f, 18f, 198f, 38f);
+            MakeLabel(row.transform, "Price", $"{entry.buybackPrice:N0} G", 14, FontStyle.Bold,
+                TextAnchor.MiddleRight, canAfford ? GrimoireTheme.InkGoldAccent : GrimoireTheme.InkCrimson, 690f, 18f, 198f, 38f);
 
-            MakeActionButton(row.transform, "BuybackBtn", "Buy Back", 914f, 17f, 198f, 40f,
-                ready ? UITheme.JadeButton : new Color(0.20f, 0.22f, 0.28f), ready,
-                () => ExecuteBuyback(capturedIdx));
+            MakeWoodActionButton(row.transform, "BuybackBtn", "Buy Back", 902f, 17f, 202f, 40f, ready,
+                GrimoireTheme.BrassGoldBright, () => ExecuteBuyback(capturedIdx));
         }
     }
 
@@ -702,7 +769,7 @@ public class ShopPanelUI : MonoBehaviour
         if (_inv == null) return;
         var res = _inv.TryBuyFromShop(itemId, qty);
         GameAudioManager.Play(res.succeeded ? GameSfxCue.ShopBuy : GameSfxCue.Warning);
-        SetFeedback(res.message, res.succeeded ? UITheme.JadeAccent : new Color(1f, 0.45f, 0.35f));
+        SetFeedback(res.message, res.succeeded ? new Color(0.32f, 0.96f, 0.70f, 1f) : new Color(1f, 0.45f, 0.35f));
         Refresh();
     }
 
@@ -711,7 +778,7 @@ public class ShopPanelUI : MonoBehaviour
         if (_inv == null) return;
         var res = _inv.TryBuybackFromShop(buybackIndex);
         GameAudioManager.Play(res.succeeded ? GameSfxCue.ShopBuyback : GameSfxCue.Warning);
-        SetFeedback(res.message, res.succeeded ? UITheme.JadeAccent : new Color(1f, 0.45f, 0.35f));
+        SetFeedback(res.message, res.succeeded ? new Color(0.32f, 0.96f, 0.70f, 1f) : new Color(1f, 0.45f, 0.35f));
         Refresh();
     }
 
@@ -741,7 +808,7 @@ public class ShopPanelUI : MonoBehaviour
         if (_inv == null) return;
         var res = _inv.TrySellSlotToShop(slotIndex, qty);
         GameAudioManager.Play(res.succeeded ? GameSfxCue.ShopSell : GameSfxCue.Warning);
-        SetFeedback(res.message, res.succeeded ? UITheme.BrushedGoldBright : new Color(1f, 0.45f, 0.35f));
+        SetFeedback(res.message, res.succeeded ? GrimoireTheme.BrassGoldBright : new Color(1f, 0.45f, 0.35f));
         Refresh();
     }
 
@@ -758,7 +825,7 @@ public class ShopPanelUI : MonoBehaviour
             {
                 var res = _inv.SellAllUnenhancedNormalItems();
                 GameAudioManager.Play(res.succeeded ? GameSfxCue.ShopSell : GameSfxCue.Warning);
-                SetFeedback(res.message, res.succeeded ? UITheme.BrushedGoldBright : new Color(1f, 0.45f, 0.35f));
+                SetFeedback(res.message, res.succeeded ? GrimoireTheme.BrassGoldBright : new Color(1f, 0.45f, 0.35f));
                 Refresh();
             });
     }
@@ -776,32 +843,33 @@ public class ShopPanelUI : MonoBehaviour
 
     private void BuildConfirmOverlay(Transform parent)
     {
-        var dim = MakeImage(parent, "ConfirmOverlay", new Color(0.02f, 0.02f, 0.04f, 0.80f));
+        var dim = MakeImage(parent, "ConfirmOverlay", new Color(0.02f, 0.015f, 0.012f, 0.78f));
         FillWithPadding(dim.rectTransform, 0f);
         _confirmOverlay = dim.gameObject;
 
-        var box = MakeImage(dim.transform, "ConfirmBox", UITheme.BrushedGold);
-        UITheme.ApplySlicedStyle(box, UITheme.BrushedGold);
+        var box = MakeImage(dim.transform, "ConfirmBox", Color.white);
+        GrimoireTheme.ApplySliced(box, GrimoireTheme.GetLeatherCoverSprite(), Color.white);
+        UITheme.AddShadow(box.gameObject, 5f);
         var br = box.rectTransform;
         br.anchorMin = br.anchorMax = br.pivot = new Vector2(0.5f, 0.5f);
-        br.sizeDelta = new Vector2(540f, 246f);
+        br.sizeDelta = new Vector2(560f, 264f);
         br.anchoredPosition = Vector2.zero;
 
-        var boxInner = MakeImage(box.transform, "ConfirmInner", UITheme.ObsidianPanel);
-        UITheme.ApplySlicedStyle(boxInner, UITheme.ObsidianPanel);
-        FillWithPadding(boxInner.rectTransform, 3f);
+        var boxInner = MakeImage(box.transform, "ConfirmInner", Color.white);
+        GrimoireTheme.ApplySliced(boxInner, GrimoireTheme.GetParchmentPageSprite(), Color.white);
+        FillWithPadding(boxInner.rectTransform, 14f);
 
         _confirmTitleText = MakeLabel(boxInner.transform, "ConfirmTitle", "CONFIRM SALE", 17, FontStyle.Bold,
-            TextAnchor.MiddleCenter, UITheme.BrushedGoldBright, 16f, 14f, 502f, 32f);
+            TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 22f, 18f, 488f, 30f);
 
-        _confirmBodyText = MakeLabel(boxInner.transform, "ConfirmBody", "", 14, FontStyle.Normal,
-            TextAnchor.MiddleCenter, UITheme.TextPrimary, 22f, 54f, 490f, 114f);
+        _confirmBodyText = MakeLabel(boxInner.transform, "ConfirmBody", "", 13, FontStyle.Bold,
+            TextAnchor.MiddleCenter, GrimoireTheme.InkPrimary, 26f, 52f, 480f, 110f);
 
-        _confirmYesBtn = MakeActionButton(boxInner.transform, "ConfirmYes", "Confirm Sell", 72f, 178f, 180f, 44f,
-            new Color(0.72f, 0.30f, 0.14f), true, () => { });
+        _confirmYesBtn = MakeWoodActionButton(boxInner.transform, "ConfirmYes", "Confirm Sell", 72f, 174f, 184f, 42f, true,
+            new Color(1.00f, 0.78f, 0.60f, 1f), () => { });
 
-        _confirmNoBtn = MakeActionButton(boxInner.transform, "ConfirmNo", "Cancel", 282f, 178f, 180f, 44f,
-            new Color(0.20f, 0.24f, 0.32f), true, () => { });
+        _confirmNoBtn = MakeWoodActionButton(boxInner.transform, "ConfirmNo", "Cancel", 276f, 174f, 184f, 42f, true,
+            GrimoireTheme.WaxSealText, () => { });
 
         _confirmOverlay.SetActive(false);
     }
@@ -824,8 +892,8 @@ public class ShopPanelUI : MonoBehaviour
 
     private Transform BuildScrollList(Transform parent, string name, float x, float y, float w, float h)
     {
-        var bg = MakeImage(parent, name, UITheme.ObsidianPanel);
-        UITheme.ApplySlicedStyle(bg, UITheme.ObsidianPanel);
+        var bg = MakeImage(parent, name, new Color(0.92f, 0.86f, 0.74f, 0.90f));
+        GrimoireTheme.ApplySliced(bg, GrimoireTheme.GetParchmentInsetSprite(), new Color(0.92f, 0.86f, 0.74f, 0.90f));
         Place(bg.rectTransform, x, y, w, h);
 
         var scroll = bg.gameObject.AddComponent<ScrollRect>();
@@ -834,13 +902,11 @@ public class ShopPanelUI : MonoBehaviour
         scroll.movementType = ScrollRect.MovementType.Clamped;
         scroll.scrollSensitivity = 32f;
 
-        var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
+        var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
         viewport.transform.SetParent(bg.transform, false);
-        var vpImg = viewport.GetComponent<Image>();
-        vpImg.color = new Color(1f, 1f, 1f, 0.01f);
-        viewport.GetComponent<Mask>().showMaskGraphic = false;
+        viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f);
         var vpRt = (RectTransform)viewport.transform;
-        FillWithPadding(vpRt, 6f);
+        FillWithPadding(vpRt, 8f);
         scroll.viewport = vpRt;
 
         var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -860,17 +926,16 @@ public class ShopPanelUI : MonoBehaviour
         vlg.childForceExpandWidth = true;
         vlg.childForceExpandHeight = false;
 
-        var fitter = content.GetComponent<ContentSizeFitter>();
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
+        content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
         scroll.content = crt;
         return content.transform;
     }
 
     private GameObject MakeRowContainer(Transform parent, string name, float height)
     {
-        var bg = MakeImage(parent, name, UITheme.ObsidianSlot);
-        UITheme.ApplySlicedStyle(bg, UITheme.ObsidianSlot);
+        var bg = MakeImage(parent, name, Color.white);
+        GrimoireTheme.ApplySliced(bg, GrimoireTheme.GetParchmentInsetSprite(), Color.white);
+        bg.raycastTarget = false;
         var le = bg.gameObject.AddComponent<LayoutElement>();
         le.preferredHeight = height;
         le.minHeight = height;
@@ -881,15 +946,18 @@ public class ShopPanelUI : MonoBehaviour
     {
         var border = MakeImage(parent, "IconBorder", tierCol);
         UITheme.ApplySlicedStyle(border, tierCol);
+        border.raycastTarget = false;
         Place(border.rectTransform, x, y, size, size);
 
-        var inner = MakeImage(border.transform, "IconBg", UITheme.ObsidianDeep);
-        FillWithPadding(inner.rectTransform, 2f);
+        var inner = MakeImage(border.transform, "IconBg", new Color(0.16f, 0.12f, 0.09f, 0.94f));
+        inner.raycastTarget = false;
+        FillWithPadding(inner.rectTransform, 2.5f);
 
-        var icon = MakeImage(inner.transform, "Icon", Color.white);
+        var icon = MakeImage(inner.transform, "Icon", HudIcons.GetIconTintColor(item));
         icon.sprite = HudIcons.GetForItem(item);
         icon.preserveAspect = true;
-        FillWithPadding(icon.rectTransform, 6f);
+        icon.raycastTarget = false;
+        FillWithPadding(icon.rectTransform, 1.5f);
     }
 
     private void ClearRows(List<GameObject> rows)
@@ -901,48 +969,57 @@ public class ShopPanelUI : MonoBehaviour
         rows.Clear();
     }
 
-    private Button MakeTabBtn(Transform parent, string name, string text, float x, float w, bool active,
-        UnityEngine.Events.UnityAction onClick, out Image bg, out Text label)
+    private Button MakeWoodTabBtn(Transform parent, string name, string text, float x, float w, out Image bg, out Text label)
     {
-        Color bgCol = active ? UITheme.BrushedGold : new Color(0.14f, 0.17f, 0.24f, 1f);
-        bg = MakeImage(parent, name, bgCol);
-        UITheme.ApplySlicedStyle(bg, bgCol);
-        Place(bg.rectTransform, x, 9f, w, 38f);
+        bg = MakeImage(parent, name, Color.white);
+        Place(bg.rectTransform, x, 11f, w, 38f);
         var btn = bg.gameObject.AddComponent<Button>();
-        btn.targetGraphic = bg;
-        btn.onClick.AddListener(onClick);
-        label = MakeLabel(bg.transform, "Label", text, 14, FontStyle.Bold, TextAnchor.MiddleCenter,
-            active ? new Color(0.08f, 0.06f, 0.02f) : Color.white, 4f, 0f, w - 8f, 38f);
-        return btn;
-    }
-
-    private Button MakeSmallBtn(Transform parent, string name, string text, float x, float y, float w, float h,
-        UnityEngine.Events.UnityAction onClick, out Image bg, out Text label)
-    {
-        bg = MakeImage(parent, name, new Color(0.13f, 0.16f, 0.23f, 1f));
-        UITheme.ApplySlicedStyle(bg, new Color(0.13f, 0.16f, 0.23f, 1f));
-        Place(bg.rectTransform, x, y, w, h);
-        var btn = bg.gameObject.AddComponent<Button>();
-        btn.targetGraphic = bg;
-        btn.onClick.AddListener(onClick);
+        GrimoireTheme.ApplySpriteSwapWoodButton(btn, bg);
         label = MakeLabel(bg.transform, "Label", text, 13, FontStyle.Bold, TextAnchor.MiddleCenter,
-            Color.white, 4f, 0f, w - 8f, h);
+            GrimoireTheme.WaxSealText, 4f, 0f, w - 8f, 38f);
+        UITheme.AddShadow(label.gameObject, 1f);
         return btn;
     }
 
-    private Button MakeActionButton(Transform parent, string name, string text, float x, float y, float w, float h,
-        Color color, bool enabled, UnityEngine.Events.UnityAction onClick)
+    private Button MakeWoodSmallBtn(Transform parent, string name, string text, float x, float y, float w, float h,
+        UnityEngine.Events.UnityAction onClick, out Image bg, out Text label)
     {
-        var bg = MakeImage(parent, name, color);
-        UITheme.ApplySlicedStyle(bg, color);
+        bg = MakeImage(parent, name, Color.white);
         Place(bg.rectTransform, x, y, w, h);
         var btn = bg.gameObject.AddComponent<Button>();
-        btn.targetGraphic = bg;
+        GrimoireTheme.ApplySpriteSwapWoodButton(btn, bg);
+        btn.onClick.AddListener(onClick);
+        label = MakeLabel(bg.transform, "Label", text, 12, FontStyle.Bold, TextAnchor.MiddleCenter,
+            GrimoireTheme.WaxSealText, 4f, 0f, w - 8f, h);
+        UITheme.AddShadow(label.gameObject, 1f);
+        return btn;
+    }
+
+    private Button MakeWoodActionButton(Transform parent, string name, string text, float x, float y, float w, float h,
+        bool enabled, Color textColor, UnityEngine.Events.UnityAction onClick)
+    {
+        var bg = MakeImage(parent, name, Color.white);
+        Place(bg.rectTransform, x, y, w, h);
+        var btn = bg.gameObject.AddComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(btn, bg);
         btn.interactable = enabled;
         btn.onClick.AddListener(onClick);
-        MakeLabel(bg.transform, "Label", text, 13, FontStyle.Bold, TextAnchor.MiddleCenter,
-            enabled ? Color.white : UITheme.TextMuted, 4f, 0f, w - 8f, h);
+        var lbl = MakeLabel(bg.transform, "Label", text, 12, FontStyle.Bold, TextAnchor.MiddleCenter,
+            enabled ? textColor : new Color(0.84f, 0.80f, 0.74f, 0.65f), 4f, 0f, w - 8f, h);
+        UITheme.AddShadow(lbl.gameObject, 1f);
         return btn;
+    }
+
+    private static void MakeGoldDivider(Transform parent, float x, float y, float w)
+    {
+        var div = new GameObject("GoldDivider", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        div.transform.SetParent(parent, false);
+        var img = div.GetComponent<Image>();
+        Sprite sp = GrimoireTheme.GetDividerGoldSprite();
+        img.sprite = sp != null ? sp : UITheme.GetHorizontalDividerSprite();
+        img.color = Color.white;
+        img.raycastTarget = false;
+        Place(img.rectTransform, x, sp != null ? y - 6f : y, w, sp != null ? 16f : 3f);
     }
 
     private Image MakeImage(Transform parent, string name, Color color)
