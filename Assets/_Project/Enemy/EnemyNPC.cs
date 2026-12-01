@@ -309,6 +309,9 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
     private Vector3 _lastWorldPos;
     private float _smoothedAnimSpeed;
     private bool _flashing;
+    private bool _enemyInHitStop;
+    private float _enemyHitStopEndRealtime = -1f;
+    private Coroutine _hitRecoilRoutine;
     private bool _bossConfigured;
     // เก็บค่าโซนลาดตระเวนส่วนตัวที่ SandboxWorldSpawner กำหนดมาก่อน Spawned()
     private bool _hasConfiguredPersonalZone;
@@ -1400,6 +1403,12 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
 
     private void Update()
     {
+        if (_enemyInHitStop && Time.realtimeSinceStartup >= _enemyHitStopEndRealtime)
+        {
+            if (animator != null) animator.speed = 1f;
+            _enemyInHitStop = false;
+        }
+
         if (!IsSpawned) return;
 
         // ตรวจสอบและกู้คืน StateAuthority อัตโนมัติทันทีหาก Host เดิมหลุดออกจากห้อง
@@ -2493,23 +2502,25 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
     public void RPC_TakeDamage(int damage, RpcInfo info = default)
     {
-        ApplyIncomingDamage(damage, isCrit: false, comboStep: 1, info);
+        Vector3 fallbackPoint = LockPoint != null ? LockPoint.position : transform.position + Vector3.up * 1.2f;
+        ApplyIncomingDamage(damage, isCrit: false, comboStep: 1, fallbackPoint, -transform.forward, info);
     }
 
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_TakeDamageWithCrit(int damage, NetworkBool isCrit, int comboStep, RpcInfo info = default)
+    public void RPC_TakeDamageWithCrit(int damage, NetworkBool isCrit, int comboStep, Vector3 hitPoint, Vector3 hitDir, RpcInfo info = default)
     {
-        ApplyIncomingDamage(damage, isCrit, comboStep, info);
+        ApplyIncomingDamage(damage, isCrit, comboStep, hitPoint, hitDir, info);
     }
 
     /// <summary>
     /// รับดาเมจจากสกิลประจำตัวละคร (เช่น Aurelia Crimson Cyclone [Q] / Sovereign Breaker [X]) บนฝั่ง StateAuthority:
     ///   - ตรวจ SafeZone, อาวุธที่ชักอยู่, ระยะ, และอัตราการส่งแพ็กเก็ตแยกจากตีปกติ
-    ///   - คุมเพดานตัวคูณสกิล (ปกติ ≤ 2.25x, Empowered ≤ 3.65x พร้อมคูลดาวน์ขั้นต่ำ 4.5 วิ/ผู้เล่น กันปลอม Empowered รัวๆ)
+    ///   - คุมเพดานตัวคูณสกิล (ปกติ ≤ 2.30x, Empowered ≤ 3.70x พร้อมคูลดาวน์ขั้นต่ำ 4.0 วิ/ผู้เล่น กันปลอม Empowered รัวๆ)
     ///   - ใช้โบนัส Sundered (+15% Refresh ไม่ Stack) ร่วมกับเพื่อนทั้งปาร์ตี้โดยอัตโนมัติ
+    ///   - ผลักศัตรูถอยหลังแบบปลอดภัย (NavMesh + Obstacle Guard) และกระจายจุดสัมผัสจริงให้ทุกเครื่อง
     /// </summary>
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_TakeSkillDamage(int damage, NetworkBool isCrit, byte skillSlotByte, NetworkBool isEmpowered, RpcInfo info = default)
+    public void RPC_TakeSkillDamage(int damage, NetworkBool isCrit, byte skillSlotByte, NetworkBool isEmpowered, Vector3 hitPoint, Vector3 hitDir, RpcInfo info = default)
     {
         if (!IsSpawned || !Object.HasStateAuthority || !IsAlive) return;
 
@@ -2549,7 +2560,7 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         }
 
         int attackerCeilingAtk = attacker.TotalAttackDamage + (attacker.IsLocallyControlled ? 0 : 12);
-        float maxSkillMult = allowEmpoweredCeiling ? 3.65f : 2.30f;
+        float maxSkillMult = allowEmpoweredCeiling ? 3.75f : 2.35f;
         int authoritativeMaxDamage = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(1, attackerCeilingAtk) * maxSkillMult) + 5, 1, maxDamagePerHit);
 
         int raw = Mathf.Clamp(damage, 1, authoritativeMaxDamage);
@@ -2563,12 +2574,20 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
 
         RecordPlayerDamage(sourceRef, applied);
 
+        Vector3 resolvedHitPoint = ResolveValidatedHitPoint(hitPoint);
+        Vector3 resolvedHitDir = ResolveValidatedHitDir(attacker.transform.position, hitDir);
+
         int before = CurrentHealth;
         CurrentHealth = Mathf.Max(0, before - applied);
         int visualStep = skillSlotByte == (byte)SkillSlotIndex.Skill2 ? 4 : 3;
         Debug.Log($"[EnemyNPC] {name} takes SKILL(slot={skillSlotByte}, emp={allowEmpoweredCeiling}) {applied}{(isCrit ? " (CRIT!)" : "")}{(Time.time < _sunderedUntilTime ? " [SUNDERED]" : "")} from {attacker.name}: {before} -> {CurrentHealth}/{MaxHealth}.");
 
-        RPC_HitFeedback(applied, isCrit, visualStep, sourceRef);
+        if (CurrentHealth > 0)
+        {
+            ApplySafeHitKnockback(resolvedHitDir, isCrit || isEmpowered, visualStep);
+        }
+
+        RPC_HitFeedback(applied, isCrit, visualStep, sourceRef, resolvedHitPoint, resolvedHitDir);
 
         if (CurrentHealth <= 0)
         {
@@ -2665,7 +2684,7 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         RPC_PlayStaggerFx(dur);
     }
 
-    private void ApplyIncomingDamage(int damage, bool isCrit, int comboStep, RpcInfo info)
+    private void ApplyIncomingDamage(int damage, bool isCrit, int comboStep, Vector3 hitPoint, Vector3 hitDir, RpcInfo info)
     {
         if (!IsSpawned || !Object.HasStateAuthority || !IsAlive) return;
 
@@ -2714,11 +2733,19 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         // บันทึกดาเมจของผู้เล่นคนนี้ลงในตารางเพื่อคำนวณโอกาสได้ของตอนตาย
         RecordPlayerDamage(sourceRef, applied);
 
+        Vector3 resolvedHitPoint = ResolveValidatedHitPoint(hitPoint);
+        Vector3 resolvedHitDir = ResolveValidatedHitDir(attacker.transform.position, hitDir);
+
         int before = CurrentHealth;
         CurrentHealth = Mathf.Max(0, before - applied);
         Debug.Log($"[EnemyNPC] {name} (Lv.{ScaledLevel}, DEF={Defense}) takes {applied}{(isCrit ? " (CRIT!)" : "")} from {attacker.name} ({sourceRef}): {before} -> {CurrentHealth}/{MaxHealth}.");
 
-        RPC_HitFeedback(applied, isCrit, comboStep, sourceRef);
+        if (CurrentHealth > 0)
+        {
+            ApplySafeHitKnockback(resolvedHitDir, isCrit, comboStep);
+        }
+
+        RPC_HitFeedback(applied, isCrit, comboStep, sourceRef, resolvedHitPoint, resolvedHitDir);
 
         if (CurrentHealth <= 0)
         {
@@ -2984,16 +3011,302 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_HitFeedback(int damage, NetworkBool isCrit, int comboStep, PlayerRef attacker)
+    public void RPC_HitFeedback(int damage, NetworkBool isCrit, int comboStep, PlayerRef attacker, Vector3 hitPoint, Vector3 hitDir)
     {
         if (animator != null && _hasHitParam) animator.SetTrigger(HitTrigger);
         onHit?.Invoke();
         Damaged?.Invoke(this, damage, isCrit);
         if (!_flashing && gameObject.activeInHierarchy) StartCoroutine(FlashRoutine());
 
-        Vector3 hitPos = LockPoint != null ? LockPoint.position : transform.position + Vector3.up * 1.4f;
-        FloatingDamagePopup.Spawn(hitPos, damage, isCrit, comboStep, isBoss: IsBoss, attacker: attacker);
+        // 1) Enemy Hit-Stop (หยุด Animator มอนสเตอร์ชั่วครู่ 50–85ms ให้รู้สึกดาบปะทะเนื้อจริง โดยไม่ยุ่งกับ Time.timeScale)
+        if (animator != null && gameObject.activeInHierarchy)
+        {
+            float freezeDur = comboStep >= 4 ? 0.085f : (isCrit || comboStep >= 3 ? 0.068f : 0.052f);
+            animator.speed = 0.06f;
+            _enemyInHitStop = true;
+            _enemyHitStopEndRealtime = Mathf.Max(_enemyHitStopEndRealtime, Time.realtimeSinceStartup + freezeDur);
+        }
+
+        Vector3 resolvedPoint = ResolveValidatedHitPoint(hitPoint);
+        Vector3 resolvedDir = hitDir.sqrMagnitude > 0.001f ? hitDir.normalized : -transform.forward;
+
+        // 2) ท่าสะดุ้ง/เอนตัวรับแรงกระแทก (Physical Recoil Jolt)
+        if (gameObject.activeInHierarchy && IsAlive)
+        {
+            if (_hitRecoilRoutine != null) StopCoroutine(_hitRecoilRoutine);
+            _hitRecoilRoutine = StartCoroutine(HitRecoilRoutine(resolvedDir, isCrit, comboStep));
+        }
+
+        // 3) ประกายไฟและรอยเฉือนที่จุดใบดาบสัมผัสจริง (Exact Blade Contact Sparks)
+        if (gameObject.activeInHierarchy)
+        {
+            SpawnImpactSparks(resolvedPoint, resolvedDir, isCrit, comboStep);
+        }
+
+        // 4) ตัวเลขดาเมจเด้งออกจากจุดสัมผัสจริง
+        Vector3 popupPos = resolvedPoint + Vector3.up * 0.24f;
+        FloatingDamagePopup.Spawn(popupPos, damage, isCrit, comboStep, isBoss: IsBoss, attacker: attacker);
         CombatHud.NotifyEnemyDamaged(this, damage, attacker, isCrit, comboStep);
+    }
+
+    private Vector3 ResolveValidatedHitPoint(Vector3 rawPoint)
+    {
+        Vector3 fallback = LockPoint != null ? LockPoint.position : transform.position + Vector3.up * 1.25f;
+        if (rawPoint == Vector3.zero || float.IsNaN(rawPoint.x)) return fallback;
+        float maxOffset = IsBoss ? 4.2f : 2.2f;
+        if ((rawPoint - fallback).sqrMagnitude > maxOffset * maxOffset)
+            return BodyCollider != null ? BodyCollider.ClosestPoint(rawPoint) : fallback;
+        return rawPoint;
+    }
+
+    private Vector3 ResolveValidatedHitDir(Vector3 attackerPos, Vector3 rawDir)
+    {
+        Vector3 d = rawDir;
+        d.y = 0f;
+        if (d.sqrMagnitude < 0.001f)
+        {
+            d = transform.position - attackerPos;
+            d.y = 0f;
+        }
+        return d.sqrMagnitude > 0.001f ? d.normalized : -transform.forward;
+    }
+
+    /// <summary>
+    /// ดันศัตรูถอยหลังเล็กน้อยเมื่อโดนฟันบน StateAuthority โดยตรวจสอบ NavMesh + สิ่งกีดขวาง + ขอบ SafeZone กันทะลุกำแพง/ตกแมพ
+    /// </summary>
+    private void ApplySafeHitKnockback(Vector3 hitDir, bool heavyImpact, int comboStep)
+    {
+        if (!Object.HasStateAuthority || !IsAlive) return;
+        float dist = IsBoss
+            ? (comboStep >= 4 ? 0.14f : 0f)
+            : (comboStep >= 4 ? 0.44f : (heavyImpact || comboStep >= 3 ? 0.30f : 0.18f));
+        if (dist <= 0.01f) return;
+
+        Vector3 flatDir = new Vector3(hitDir.x, 0f, hitDir.z);
+        if (flatDir.sqrMagnitude < 0.001f) return;
+        flatDir.Normalize();
+
+        Vector3 current = transform.position;
+        // ตรวจสิ่งกีดขวางด้านหลังมอนสเตอร์ก่อนดัน
+        if (Physics.Raycast(current + Vector3.up * 0.8f, flatDir, out RaycastHit wallHit, dist + 0.45f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (!wallHit.collider.transform.IsChildOf(transform) && wallHit.collider.GetComponentInParent<PlayerCombat>() == null)
+            {
+                dist = Mathf.Max(0f, wallHit.distance - 0.45f);
+                if (dist <= 0.03f) return;
+            }
+        }
+
+        Vector3 desired = current + flatDir * dist;
+        if (SafeZone.IsPointInAnySafeZone(desired)) return;
+
+        if (IsUsingNavMesh)
+        {
+            if (NavMesh.SamplePosition(desired, out NavMeshHit navHit, 0.65f, NavMesh.AllAreas))
+            {
+                _navAgent.Move(navHit.position - current);
+            }
+        }
+        else
+        {
+            desired.y = SandboxWorldSpawner.SampleGroundY(desired, current.y);
+            if (Mathf.Abs(desired.y - current.y) <= 0.6f)
+            {
+                transform.position = desired;
+            }
+        }
+    }
+
+    private IEnumerator HitRecoilRoutine(Vector3 hitDir, bool isCrit, int comboStep)
+    {
+        Transform visual = animator != null && animator.transform != transform
+            ? animator.transform
+            : (bodyRenderer != null && bodyRenderer.transform != transform ? bodyRenderer.transform : null);
+        if (visual == null) yield break;
+
+        Quaternion baseLocalRot = visual.localRotation;
+        Vector3 localDir = transform.InverseTransformDirection(new Vector3(hitDir.x, 0f, hitDir.z));
+        if (localDir.sqrMagnitude < 0.001f) localDir = Vector3.back;
+        localDir.Normalize();
+
+        float tiltAngle = IsBoss
+            ? (comboStep >= 4 ? 5.5f : 2.5f)
+            : (comboStep >= 4 ? 14f : (isCrit || comboStep >= 3 ? 11f : 7.5f));
+        Vector3 tiltAxis = Vector3.Cross(Vector3.up, localDir);
+        if (tiltAxis.sqrMagnitude < 0.001f) tiltAxis = Vector3.right;
+        Quaternion peakRot = baseLocalRot * Quaternion.AngleAxis(tiltAngle, tiltAxis.normalized);
+
+        const float inDur = 0.055f;
+        const float outDur = 0.14f;
+        float t = 0f;
+        while (t < inDur && visual != null)
+        {
+            t += Time.deltaTime;
+            visual.localRotation = Quaternion.Slerp(baseLocalRot, peakRot, Mathf.Clamp01(t / inDur));
+            yield return null;
+        }
+        t = 0f;
+        while (t < outDur && visual != null)
+        {
+            t += Time.deltaTime;
+            visual.localRotation = Quaternion.Slerp(peakRot, baseLocalRot, Mathf.Clamp01(t / outDur));
+            yield return null;
+        }
+        if (visual != null) visual.localRotation = baseLocalRot;
+        _hitRecoilRoutine = null;
+    }
+
+    private void SpawnImpactSparks(Vector3 hitPoint, Vector3 hitDir, bool isCrit, int comboStep)
+    {
+        bool heavy = isCrit || comboStep >= 3;
+        Color sparkColor = comboStep >= 4
+            ? new Color(1.00f, 0.78f, 0.24f, 0.95f)
+            : (isCrit ? new Color(1.00f, 0.56f, 0.22f, 0.95f) : new Color(1.00f, 0.94f, 0.78f, 0.90f));
+
+        var fxRoot = new GameObject("BladeImpactSparkFx");
+        fxRoot.transform.position = hitPoint;
+        Vector3 slashDir = hitDir.sqrMagnitude > 0.001f ? hitDir.normalized : Vector3.forward;
+        fxRoot.transform.rotation = Quaternion.LookRotation(slashDir, Vector3.up);
+
+        // 1) แสงแฟลชกลางจุดสัมผัส (นุ่มนวลแบบ Radial Glow ไม่เป็นก้อนเหลี่ยม)
+        var core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        core.name = "ImpactCore";
+        core.transform.SetParent(fxRoot.transform, false);
+        var coreCol = core.GetComponent<Collider>();
+        if (coreCol != null) Destroy(coreCol);
+        core.transform.localScale = Vector3.one * (heavy ? 0.24f : 0.16f);
+        ApplyAdditiveSparkMaterial(core.GetComponent<Renderer>(), sparkColor);
+
+        // 2) รอยเฉือนคมบางรูปกากบาทตามแนวใบดาบ
+        for (int i = 0; i < 2; i++)
+        {
+            var streak = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            streak.name = i == 0 ? "SlashStreakA" : "SlashStreakB";
+            streak.transform.SetParent(fxRoot.transform, false);
+            var sCol = streak.GetComponent<Collider>();
+            if (sCol != null) Destroy(sCol);
+            streak.transform.localRotation = Quaternion.Euler(0f, 0f, i == 0 ? 34f : -56f);
+            streak.transform.localScale = new Vector3(heavy ? 0.028f : 0.018f, heavy ? 0.95f : 0.62f, 0.015f);
+            ApplyAdditiveSparkMaterial(streak.GetComponent<Renderer>(), sparkColor);
+        }
+
+        // 3) Particle ประกายไฟกลมเรืองแสงกระเด็นตามทิศดาบ (หยุดก่อนตั้งค่า duration เพื่อไม่ให้เกิด Assert!)
+        var ps = fxRoot.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = ps.main;
+        main.playOnAwake = false;
+        main.duration = 0.20f;
+        main.loop = false;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.14f, 0.26f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(heavy ? 3.8f : 2.4f, heavy ? 7.6f : 5.0f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.035f, heavy ? 0.085f : 0.06f);
+        main.startColor = sparkColor;
+        main.gravityModifier = 0.75f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.stopAction = ParticleSystemStopAction.Destroy;
+
+        var sizeOverLife = ps.sizeOverLifetime;
+        sizeOverLife.enabled = true;
+        sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0f));
+
+        var emission = ps.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)(heavy ? 18 : 10)) });
+
+        var shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 36f;
+        shape.radius = 0.05f;
+
+        var psr = fxRoot.GetComponent<ParticleSystemRenderer>();
+        if (psr != null)
+        {
+            psr.sharedMaterial = GetOrCreateAdditiveSparkMaterial(sparkColor);
+        }
+
+        ps.Play();
+        StartCoroutine(FadeAndDestroyImpactCore(core, fxRoot, heavy ? 0.14f : 0.10f));
+    }
+
+    private static readonly Dictionary<Color32, Material> _sSparkMaterialCache = new Dictionary<Color32, Material>();
+    private static Texture2D _sSoftSparkTexture;
+
+    private static Texture2D GetOrCreateSoftSparkTexture()
+    {
+        if (_sSoftSparkTexture != null) return _sSoftSparkTexture;
+        const int sz = 32;
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        float half = (sz - 1) * 0.5f;
+        for (int y = 0; y < sz; y++)
+        {
+            for (int x = 0; x < sz; x++)
+            {
+                float dx = (x - half) / half;
+                float dy = (y - half) / half;
+                float r = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01(1f - r);
+                a = a * a * a;
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+        }
+        tex.Apply(false, true);
+        _sSoftSparkTexture = tex;
+        return _sSoftSparkTexture;
+    }
+
+    private static Material GetOrCreateAdditiveSparkMaterial(Color color)
+    {
+        Color32 key = color;
+        if (_sSparkMaterialCache.TryGetValue(key, out Material cached) && cached != null)
+            return cached;
+
+        Shader s = Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                   ?? Shader.Find("Universal Render Pipeline/Unlit")
+                   ?? Shader.Find("Sprites/Default");
+        var m = new Material(s);
+        Texture2D glowTex = GetOrCreateSoftSparkTexture();
+        if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", glowTex);
+        if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", glowTex);
+        m.color = color;
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
+        if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
+        if (m.HasProperty("_Blend")) m.SetFloat("_Blend", 2f);
+        if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+        if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = 3100;
+        _sSparkMaterialCache[key] = m;
+        return m;
+    }
+
+    private static void ApplyAdditiveSparkMaterial(Renderer r, Color color)
+    {
+        if (r == null) return;
+        r.sharedMaterial = GetOrCreateAdditiveSparkMaterial(color);
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.receiveShadows = false;
+    }
+
+    private IEnumerator FadeAndDestroyImpactCore(GameObject core, GameObject root, float flashDur)
+    {
+        float t = 0f;
+        Vector3 startScale = root != null ? Vector3.one : Vector3.one;
+        while (t < flashDur && core != null)
+        {
+            t += Time.deltaTime;
+            float k = 1f - Mathf.Clamp01(t / flashDur);
+            if (core != null) core.transform.localScale = Vector3.one * (0.35f * k + 0.02f);
+            yield return null;
+        }
+        if (core != null) Destroy(core);
+        if (root != null)
+        {
+            foreach (Transform ch in root.transform)
+                if (ch != null) ch.gameObject.SetActive(false);
+            Destroy(root, 0.35f);
+        }
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

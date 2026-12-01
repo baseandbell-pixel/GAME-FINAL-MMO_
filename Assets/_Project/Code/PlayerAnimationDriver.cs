@@ -244,6 +244,7 @@ public class PlayerAnimationDriver : MonoBehaviour
             : false;
 
         animator.applyRootMotion = false;
+        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         animator.SetBool(HashGrounded, true);
         animator.SetBool(HashSkipDraw, true);
         animator.SetBool(HashInCombat, initialArmed);
@@ -745,13 +746,13 @@ public class PlayerAnimationDriver : MonoBehaviour
             {
                 FireSyncedTrigger(HashSkillCyclone);
                 LastPlayedActionState = "Skill_CrimsonCyclone";
-                animator.CrossFadeInFixedTime(StateSkillCyclone, 0.07f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateSkillCyclone, 0.10f, 0, 0f);
             }
             else
             {
                 FireSyncedTrigger(HashHeavyAttack);
                 LastPlayedActionState = "Heavy Slash 3";
-                animator.CrossFadeInFixedTime(StateHeavySlash3, 0.07f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateHeavySlash3, 0.10f, 0, 0f);
             }
         }
         else
@@ -760,13 +761,13 @@ public class PlayerAnimationDriver : MonoBehaviour
             {
                 FireSyncedTrigger(HashSkillBreaker);
                 LastPlayedActionState = "Skill_SovereignBreaker";
-                animator.CrossFadeInFixedTime(StateSkillBreaker, 0.07f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateSkillBreaker, 0.10f, 0, 0f);
             }
             else
             {
                 FireSyncedTrigger(HashRunJumpHeavyAttack);
                 LastPlayedActionState = "Run Jump Heavy Attack";
-                animator.CrossFadeInFixedTime(StateRunJumpHeavyAttack, 0.07f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateRunJumpHeavyAttack, 0.10f, 0, 0f);
             }
         }
     }

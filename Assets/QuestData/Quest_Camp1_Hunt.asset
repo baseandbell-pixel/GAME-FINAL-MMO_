@@ -12,13 +12,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 642fb6b95e221194d9261d14708bcbd6, type: 3}
   m_Name: Quest_Camp1_Hunt
   m_EditorClassIdentifier: Assembly-CSharp::QuestData
-  questId: quest_01
-  questTitle: Elimitnate your Enemy
-  questSummary: Eliminate your enemy lesgooooooooooo
-  isRepeatable: 1
+  questId: mq_01_slime
+  questTitle: Slime Outbreak (Lv.1-3)
+  questSummary: Clear 4 Slimes threatening the outskirts of the Safe Haven.
+  isRepeatable: 0
   targetMonsterPrefab: {fileID: 0}
-  targetMonsterNameContains: 
-  requiredKillCount: 3
+  targetMonsterNameContains: Slime
+  requiredKillCount: 4
   rewardItem: {fileID: 0}
   rewardItemAmount: 1
   rewardExp: 100

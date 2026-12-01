@@ -86,6 +86,15 @@ public static class ShopCatalog
         },
         new ShopEntry
         {
+            itemId = "apprentice_arcane_staff",
+            category = ShopCategory.NormalGear,
+            buyPrice = 220,
+            requiredLevel = 1,
+            allowBulkBuy = false,
+            shopNote = "Starter Mage Staff for Elara (+5 ATK, +2 STA)."
+        },
+        new ShopEntry
+        {
             itemId = "wooden_buckler",
             category = ShopCategory.NormalGear,
             buyPrice = 170,
@@ -126,6 +135,15 @@ public static class ShopCatalog
         },
         new ShopEntry
         {
+            itemId = "astral_crystal_staff",
+            category = ShopCategory.RareGear,
+            buyPrice = 720,
+            requiredLevel = 8,
+            allowBulkBuy = false,
+            shopNote = "Mid-game Rare Mage Staff for Elara (+8 ATK, +4 STA)."
+        },
+        new ShopEntry
+        {
             itemId = "guardian_kite_shield",
             category = ShopCategory.RareGear,
             buyPrice = 580,
@@ -163,6 +181,9 @@ public static class ShopCatalog
 
         // Normal Gear (~29–30% ของราคาซื้อ)
         { "iron_sword", 65 },
+        { "apprentice_arcane_staff", 65 },
+        { "astral_crystal_staff", 215 },
+        { "sovereign_arcane_grimoire", 480 },
         { "wooden_buckler", 50 },
         { "hunter_vest", 55 },
         { "leather_greaves", 48 },

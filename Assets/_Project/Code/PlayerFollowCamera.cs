@@ -74,9 +74,10 @@ public class PlayerFollowCamera : MonoBehaviour
     public float zoomOutSpeed = 6.5f;
 
     [Header("Combat Camera Shake (แรงสั่นกล้องขณะต่อสู้)")]
-    [SerializeField] private float shakeFrequency = 28f;
-    [SerializeField] private float maxShakeOffset = 0.45f;
-    [SerializeField] private float maxShakeRollDegrees = 2.5f;
+    [SerializeField] private float shakeFrequency = 32f;
+    [SerializeField] private float maxShakeOffset = 0.58f;
+    [SerializeField] private float maxShakeRollDegrees = 3.4f;
+    [SerializeField] private float maxDirectionalKickOffset = 0.34f;
 
     public static PlayerFollowCamera Active { get; private set; }
 
@@ -108,11 +109,14 @@ public class PlayerFollowCamera : MonoBehaviour
     private Transform _boundTarget;
     private readonly RaycastHit[] _hits = new RaycastHit[12];
 
-    // ตัวแปรภายในสำหรับระบบสั่นกล้อง (ลบค่าเยื้องเดิมออกก่อนคำนวณเฟรมถัดไปเพื่อป้องกันกล้องไหล)
+    // ตัวแปรภายในสำหรับระบบสั่นกล้องแบบมีทิศทาง + FOV Punch (ลบค่าเยื้องเดิมออกก่อนคำนวณเฟรมถัดไปเพื่อป้องกันกล้องไหล)
     private float _shakeIntensity;
     private float _shakeDuration;
     private float _shakeRemaining;
     private float _shakeSeed;
+    private Vector3 _shakeWorldDir;
+    private float _fovPunchCurrent;
+    private float _fovPunchVelocity;
     private Vector3 _lastAppliedShakeOffset;
 
     // ------------------------------------------------------------------ public API
@@ -127,14 +131,30 @@ public class PlayerFollowCamera : MonoBehaviour
     }
 
     /// <summary>
+    /// สั่งสั่นกล้องแบบมีทิศทาง (Directional Impact Kick + Perlin Jitter + FOV Punch)
+    /// คุมเพดานความแรงสูงสุดที่ 1.0 เพื่อไม่ให้ตีโดนหลายตัวพร้อมกันแล้วสั่นทวีคูณ
+    /// </summary>
+    public static void ShakeActiveDirectional(Vector3 worldImpulseDir, float intensity, float duration, float fovPunchDegrees = 0f)
+    {
+        if (Active != null)
+            Active.TriggerDirectionalShake(worldImpulseDir, intensity, duration, fovPunchDegrees);
+    }
+
+    /// <summary>
     /// สั่งสั่นกล้องด้วยความแรงและระยะเวลาที่กำหนด พร้อมลดทอนความแรงลงอย่างนุ่มนวล
     /// </summary>
     public void TriggerShake(float intensity, float duration)
     {
+        TriggerDirectionalShake(Vector3.zero, intensity, duration, 0f);
+    }
+
+    public void TriggerDirectionalShake(Vector3 worldImpulseDir, float intensity, float duration, float fovPunchDegrees = 0f)
+    {
         GameUserSettings.EnsureLoaded();
         float userScale = GameUserSettings.CameraShakeStrength;
         if (userScale <= 0.001f) return;
-        intensity *= userScale;
+
+        intensity = Mathf.Clamp01(intensity * userScale);
         if (intensity <= 0f || duration <= 0f) return;
 
         float currentEffective = _shakeRemaining > 0f && _shakeDuration > 0.001f
@@ -144,13 +164,23 @@ public class PlayerFollowCamera : MonoBehaviour
         if (intensity >= currentEffective)
         {
             _shakeIntensity = Mathf.Clamp01(intensity);
-            _shakeDuration = Mathf.Max(0.03f, duration);
+            _shakeDuration = Mathf.Max(0.04f, duration);
             _shakeRemaining = _shakeDuration;
             _shakeSeed = Random.Range(0f, 999f);
+            _shakeWorldDir = worldImpulseDir.sqrMagnitude > 0.001f ? worldImpulseDir.normalized : Vector3.zero;
         }
         else
         {
-            _shakeRemaining = Mathf.Max(_shakeRemaining, duration * 0.6f);
+            // กันการสั่นคูณซ้ำเมื่อโดนหลายเป้าพร้อมกัน: แค่ต่ออายุแรงสั่นเล็กน้อยโดยไม่เพิ่มเพดานเกิน 1.0
+            _shakeIntensity = Mathf.Clamp01(Mathf.Max(_shakeIntensity, intensity));
+            _shakeRemaining = Mathf.Max(_shakeRemaining, duration * 0.65f);
+        }
+
+        if (Mathf.Abs(fovPunchDegrees) > 0.05f)
+        {
+            float scaledPunch = Mathf.Clamp(fovPunchDegrees * userScale, -8f, 8f);
+            if (Mathf.Abs(scaledPunch) > Mathf.Abs(_fovPunchCurrent))
+                _fovPunchCurrent = scaledPunch;
         }
     }
 
@@ -231,14 +261,25 @@ public class PlayerFollowCamera : MonoBehaviour
     }
 
     /// <summary>
-    /// ประมวลผลแรงสั่นของกล้องแบบ Perlin Noise และลดความแรงลงตามเวลาจริง (unscaledDeltaTime)
+    /// ประมวลผลแรงสั่นของกล้องแบบ Directional Kick + Perlin Noise + FOV Punch (ลดแรงตามเวลาจริง unscaledDeltaTime)
     /// </summary>
     private void ApplyCameraShake(float dt)
     {
+        // คืนค่า FOV Punch กลับ 0 อย่างนุ่มนวล
+        if (Mathf.Abs(_fovPunchCurrent) > 0.01f)
+        {
+            _fovPunchCurrent = Mathf.SmoothDamp(_fovPunchCurrent, 0f, ref _fovPunchVelocity, 0.09f, Mathf.Infinity, Mathf.Max(0.0001f, dt));
+        }
+        else
+        {
+            _fovPunchCurrent = 0f;
+            _fovPunchVelocity = 0f;
+        }
+
         if (_shakeRemaining <= 0f || _shakeDuration <= 0.001f) return;
 
         _shakeRemaining = Mathf.Max(0f, _shakeRemaining - dt);
-        float progress = _shakeRemaining / _shakeDuration;
+        float progress = _shakeRemaining / _shakeDuration; // 1 -> 0
         float damper = progress * progress;
         float strength = _shakeIntensity * damper;
 
@@ -249,6 +290,14 @@ public class PlayerFollowCamera : MonoBehaviour
 
         Vector3 offsetLocal = new Vector3(nx, ny, 0f) * (strength * maxShakeOffset);
         Vector3 worldOffset = transform.rotation * offsetLocal;
+
+        // เพิ่มแรงกระแทกตามทิศทางการฟัน/ทุบในช่วงต้นของการชน (Snap Kick)
+        if (_shakeWorldDir.sqrMagnitude > 0.001f)
+        {
+            float kickWeight = Mathf.Pow(progress, 3f);
+            worldOffset += _shakeWorldDir * (_shakeIntensity * kickWeight * maxDirectionalKickOffset);
+        }
+
         transform.position += worldOffset;
         _lastAppliedShakeOffset = worldOffset;
 
@@ -324,8 +373,8 @@ public class PlayerFollowCamera : MonoBehaviour
 
         if (_camera != null)
         {
-            float wantedFov = baseFov + sprintFovBonus * _sprintBlend;
-            _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, wantedFov, 1f - Mathf.Exp(-sprintFramingSpeed * dt));
+            float wantedFov = Mathf.Clamp(baseFov + sprintFovBonus * _sprintBlend + _fovPunchCurrent, 40f, 100f);
+            _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, wantedFov, 1f - Mathf.Exp(-14f * dt));
         }
 
         float desiredDistance = _smoothedZoomDistance + sprintDistanceBonus * _sprintBlend;

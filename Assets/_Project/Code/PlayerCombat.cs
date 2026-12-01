@@ -341,8 +341,8 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
     public float CurrentStamina => _isSpawned ? NetworkStamina : maxStamina;
     public bool CanSprint => !IsDead && (IsFreeExplorationSprintActive || (CurrentStamina > 0.5f && !_sprintExhaustedCooldown));
-    // ต้องชักดาบออกมาก่อน (IsWeaponDrawn) และอยู่นอกเขตปลอดภัยจึงจะโจมตีได้
-    public bool CanAttack => !IsDead && IsWeaponDrawn && !IsInSafeZone && !SafeZone.IsPointInAnySafeZone(transform.position) && CurrentStamina > 0f;
+    // ต้องชักดาบออกมาก่อน (Aurelia) หรือเป็นจอมเวท (Elara) และอยู่นอกเขตปลอดภัยจึงจะโจมตีได้
+    public bool CanAttack => !IsDead && (IsWeaponDrawn || IsMageCaster) && !IsInSafeZone && !SafeZone.IsPointInAnySafeZone(transform.position) && CurrentStamina > 0f;
     public bool CanDodge => !IsDead && CurrentStamina > 0f;
     // ข้อความแจ้งเตือนเมื่อผู้เล่นพยายามโจมตีหรือป้องกันขณะยังเก็บดาบอยู่กลางหลัง
     public const string DrawWeaponPromptMessage = "Press [1] to Draw GreatSword before attacking! (กด [1] ชักดาบก่อนโจมตี)";
@@ -356,6 +356,10 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     /// <summary>True เมื่อตัวละครได้รับ Light Poise จาก Passive (ไม่เสียจังหวะสกิลจากฮิตเบาของมอนสเตอร์ทั่วไป)</summary>
     public bool HasSkillLightPoise { get; set; }
     public Collider WeaponHitbox => weaponHitbox;
+    public BladeSweepDetector BladeSweep => _bladeSweep;
+
+    private BladeSweepDetector _bladeSweep;
+    private readonly List<BladeHitResult> _bladeHitBuffer = new List<BladeHitResult>(8);
     public GameObject BlockVfxObject => _blockVfxRoot;
     public bool IsBlockVfxActive => _blockVfxRoot != null && _blockVfxRoot.activeSelf;
     // อัตราการลดดาเมจขณะตั้งการ์ดปกติ (เช่น 0.75 = 75%)
@@ -370,18 +374,41 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
     // ------------------------------------------------------------------ IClassCombatHandler (รองรับการเพิ่มคลาส Magic ในอนาคต)
 
-    // คลาสต่อสู้ปัจจุบันของผู้เล่น (GreatSword)
-    public CombatClassType ActiveClass => CombatClassType.GreatSword;
+    // คลาสต่อสู้ปัจจุบันของผู้เล่น (GreatSword สำหรับ Aurelia / Magic สำหรับ Elara)
+    private PlayerSkillController _cachedSkillCtrl;
+    private TargetLockSystem _cachedTargetLock;
+
+    public bool IsMageCaster
+    {
+        get
+        {
+            if (_cachedSkillCtrl == null) _cachedSkillCtrl = GetComponent<PlayerSkillController>();
+            return _cachedSkillCtrl != null && _cachedSkillCtrl.CharacterIdentity == CharacterIdentityId.Elara;
+        }
+    }
+
+    public CombatClassType ActiveClass => IsMageCaster ? CombatClassType.Magic : CombatClassType.GreatSword;
 
     // ประเภทอาวุธที่สวมใส่อยู่ปัจจุบัน
     public WeaponArchetype ActiveWeaponArchetype
     {
         get
         {
-            var inv = InventoryManager.Local;
-            if (inv != null)
+            if (IsMageCaster)
             {
-                var eqWeapon = inv.GetEquippedItem(EquipmentSlotType.Sword);
+                var inv = InventoryManager.Local;
+                if (inv != null && IsLocallyControlled)
+                {
+                    var eqWeapon = inv.GetEquippedItem(EquipmentSlotType.Sword);
+                    if (eqWeapon != null && eqWeapon.weaponArchetype != WeaponArchetype.GreatSword)
+                        return eqWeapon.weaponArchetype;
+                }
+                return WeaponArchetype.MagicStaff;
+            }
+            var localInv = InventoryManager.Local;
+            if (localInv != null && IsLocallyControlled)
+            {
+                var eqWeapon = localInv.GetEquippedItem(EquipmentSlotType.Sword);
                 if (eqWeapon != null) return eqWeapon.weaponArchetype;
             }
             return WeaponArchetype.GreatSword;
@@ -530,6 +557,9 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         }
 
         EnsureBladeHitboxAlignedAndClean();
+        _bladeSweep = GetComponent<BladeSweepDetector>();
+        if (_bladeSweep == null) _bladeSweep = gameObject.AddComponent<BladeSweepDetector>();
+        _bladeSweep.ResolveBladeAnchors();
         BuildBlockShieldVfx();
     }
 
@@ -1214,27 +1244,30 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (Application.isFocused && Time.time >= _overrideBlockUntil)
         {
             bool blockPressedNow = PollBlockJustPressed();
-            bool wantBlock = !IsDodging && !IsSkillCasting && !inSafeNow && IsWeaponDrawn && CurrentStamina > 0f && PollBlockHeld();
-            if (blockPressedNow && !inSafeNow && !IsWeaponDrawn)
+            if (blockPressedNow && !inSafeNow && !IsWeaponDrawn && IsMageCaster)
+                TrySetWeaponDrawn(true);
+            bool wantBlock = !IsDodging && !IsSkillCasting && !inSafeNow && (IsWeaponDrawn || IsMageCaster) && CurrentStamina > 0f && PollBlockHeld();
+            if (blockPressedNow && !inSafeNow && !IsWeaponDrawn && !IsMageCaster)
             {
                 NotifyWeaponMustBeDrawn();
             }
             SetBlockingInput(wantBlock);
         }
 
-        // รองรับทั้งโจมตีปกติ (LMB -> Light / Run / Jump / Stealth Assassination) และโจมตีหนัก (R -> Heavy / RunHeavy / JumpHeavy)
+        // รองรับทั้งโจมตีปกติ (LMB -> Light / Run / Jump / Stealth / Arcane Bolt) และโจมตีหนัก (R -> Heavy / Arcane Surge)
         if (PollAttackPressed())
         {
             if (inSafeNow)
             {
                 NotifySafeZoneWeaponsDisabled();
             }
-            else if (!IsWeaponDrawn)
+            else if (!IsWeaponDrawn && !IsMageCaster)
             {
                 NotifyWeaponMustBeDrawn();
             }
             else
             {
+                if (!IsWeaponDrawn && IsMageCaster) TrySetWeaponDrawn(true);
                 _bufferedUntil = Time.time + inputBufferSeconds;
                 _bufferedHeavy = false;
             }
@@ -1245,12 +1278,13 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             {
                 NotifySafeZoneWeaponsDisabled();
             }
-            else if (!IsWeaponDrawn)
+            else if (!IsWeaponDrawn && !IsMageCaster)
             {
                 NotifyWeaponMustBeDrawn();
             }
             else
             {
+                if (!IsWeaponDrawn && IsMageCaster) TrySetWeaponDrawn(true);
                 _bufferedUntil = Time.time + inputBufferSeconds;
                 _bufferedHeavy = true;
             }
@@ -1352,11 +1386,16 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
     public void TriggerLocalHitFeedback(float hitStopDur, float shakeAmp, float shakeDur)
     {
+        TriggerLocalDirectionalHitFeedback(Vector3.zero, hitStopDur, shakeAmp, shakeDur, 0f);
+    }
+
+    public void TriggerLocalDirectionalHitFeedback(Vector3 worldImpulseDir, float hitStopDur, float shakeAmp, float shakeDur, float fovPunchDegrees = 0f)
+    {
         if (!IsLocallyControlled) return;
         if (enableCombatHitStop && hitStopDur > 0f)
-            _animationDriver?.TriggerHitStop(hitStopDur, 0.08f);
+            _animationDriver?.TriggerHitStop(hitStopDur, 0.06f);
         if (enableCameraShake && shakeAmp > 0f)
-            PlayerFollowCamera.ShakeActive(shakeAmp, shakeDur);
+            PlayerFollowCamera.ShakeActiveDirectional(worldImpulseDir, shakeAmp, shakeDur, fovPunchDegrees);
     }
 
     public void SetStamina(float value)
@@ -1670,8 +1709,16 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         }
         if (!IsWeaponDrawn)
         {
-            NotifyWeaponMustBeDrawn();
-            return false;
+            if (IsMageCaster)
+            {
+                // นักเวทย์ไม่ต้องชักดาบจากหลัง — พร้อมร่ายเวทย์ทันทีเมื่ออยู่นอกเขตปลอดภัย
+                TrySetWeaponDrawn(true);
+            }
+            else
+            {
+                NotifyWeaponMustBeDrawn();
+                return false;
+            }
         }
         if (CurrentStamina <= 0f)
         {
@@ -1861,7 +1908,13 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (!Object.HasStateAuthority) return;
         if (IsDead) return;
         if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) return;
-        if (!IsWeaponDrawn) return;
+        if (!IsWeaponDrawn)
+        {
+            if (IsMageCaster)
+                SetAuthorityWeaponDrawn(true);
+            else
+                return;
+        }
         if (NetworkStamina <= 0f) return;
 
         float now = Time.time;
@@ -1931,7 +1984,137 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         AttackPerformed?.Invoke(kind, comboStep);
 
         if (_hitWindowRoutine != null) StopCoroutine(_hitWindowRoutine);
-        _hitWindowRoutine = StartCoroutine(HitWindowRoutine(kind, comboStep));
+        if (kind == PlayerAttackKind.SpellCast)
+            _hitWindowRoutine = StartCoroutine(FireArcaneBoltRoutine(sequence, comboStep));
+        else
+            _hitWindowRoutine = StartCoroutine(HitWindowRoutine(kind, comboStep));
+    }
+
+    private IEnumerator FireArcaneBoltRoutine(int sequence, int comboStep)
+    {
+        CloseHitWindow();
+
+        // ล็อคหันหน้าหาเป้าหมายระยะไกลเบาๆ เพื่อให้ยิงเวทย์ตรงเป้าสวยงาม
+        EnemyNPC aimTarget = FindSoftAimEnemyForBolt();
+        if (IsLocallyControlled && aimTarget != null)
+        {
+            Vector3 toTarget = aimTarget.transform.position - transform.position;
+            toTarget.y = 0f;
+            if (toTarget.sqrMagnitude > 0.04f)
+                transform.rotation = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
+        }
+
+        yield return new WaitForSeconds(ElaraSkillCatalog.BasicBoltReleaseDelay);
+        if (!_isSpawned || IsDead || IsInSafeZone)
+        {
+            _hitWindowRoutine = null;
+            yield break;
+        }
+
+        Vector3 spawnOrigin = transform.position + Vector3.up * 0.72f + transform.forward * 0.55f;
+        Vector3 fireDir = transform.forward;
+        if (aimTarget != null && aimTarget.IsSpawned && aimTarget.IsAlive)
+        {
+            Vector3 toAim = ArcaneProjectile.GetEnemyAimPoint(aimTarget) - spawnOrigin;
+            if (toAim.sqrMagnitude > 0.04f)
+                fireDir = toAim.normalized;
+        }
+
+        bool isFinisher = comboStep >= 3;
+        bool authoritative = Object != null && Object.HasStateAuthority;
+        if (IsLocallyControlled)
+            GameAudioManager.Play(isFinisher ? GameSfxCue.Skill1Swing : GameSfxCue.SwordSwing);
+
+        ArcaneProjectile.Spawn(
+            spawnOrigin,
+            fireDir,
+            ElaraSkillCatalog.BasicBoltSpeed,
+            ElaraSkillCatalog.BasicBoltRange,
+            ElaraSkillCatalog.BasicBoltHitRadius,
+            isFinisher,
+            authoritative,
+            aimTarget,
+            (hitNpc, hitPoint, hitDir) => ApplyArcaneBoltHit(hitNpc, hitPoint, hitDir, sequence, comboStep));
+
+        _hitWindowRoutine = null;
+    }
+
+    private EnemyNPC FindSoftAimEnemyForBolt()
+    {
+        if (_cachedTargetLock == null) _cachedTargetLock = GetComponent<TargetLockSystem>();
+        if (_cachedTargetLock != null && _cachedTargetLock.IsLocked && _cachedTargetLock.CurrentTarget is EnemyNPC lockedNpc)
+        {
+            if (lockedNpc != null && lockedNpc.IsSpawned && lockedNpc.IsAlive)
+            {
+                float d = Vector3.Distance(transform.position, lockedNpc.transform.position);
+                if (d <= ElaraSkillCatalog.BasicBoltRange + 1.5f)
+                    return lockedNpc;
+            }
+        }
+
+        EnemyNPC best = null;
+        float bestScore = float.MaxValue;
+        float maxRange = ElaraSkillCatalog.BasicBoltRange;
+        float maxCone = ElaraSkillCatalog.BasicBoltAutoAimCone;
+        Vector3 origin = transform.position;
+        Vector3 fwd = transform.forward; fwd.y = 0f;
+        if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+        fwd.Normalize();
+
+        for (int i = 0; i < EnemyNPC.All.Count; i++)
+        {
+            var npc = EnemyNPC.All[i];
+            if (npc == null || !npc.IsSpawned || !npc.IsAlive) continue;
+
+            Vector3 diff = npc.transform.position - origin;
+            Vector3 flat = new Vector3(diff.x, 0f, diff.z);
+            float dist = flat.magnitude;
+            if (dist > maxRange || dist < 0.1f) continue;
+
+            float angle = Vector3.Angle(fwd, flat / dist);
+            if (angle > maxCone) continue;
+
+            float score = dist + angle * 0.14f;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = npc;
+            }
+        }
+        return best;
+    }
+
+    private void ApplyArcaneBoltHit(EnemyNPC npc, Vector3 hitPoint, Vector3 hitDir, int sequence, int comboStep)
+    {
+        if (!_isSpawned || !Object.HasStateAuthority || IsDead || npc == null || !npc.IsSpawned || !npc.IsAlive) return;
+        if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) return;
+
+        NetworkId id = npc.Object.Id;
+        if (_lastNpcHitSequence.TryGetValue(id, out int lastSeq) && lastSeq == sequence) return;
+        _lastNpcHitSequence[id] = sequence;
+
+        bool isFinisher = comboStep >= 3;
+        bool parryWindowReady = Time.time <= _parryCounterReadyUntil;
+        bool isCrit = isFinisher || npc.IsStaggered || parryWindowReady;
+        float mult = isFinisher
+            ? ElaraSkillCatalog.BasicBoltFinisherMultiplier
+            : (comboStep == 2 ? 1.00f : ElaraSkillCatalog.BasicBoltDamageMultiplier);
+        if (isCrit && !isFinisher) mult = Mathf.Max(mult, 1.40f);
+        if (parryWindowReady) _parryCounterReadyUntil = -100f;
+
+        int finalDamage = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult));
+        _lastCombatActivityTime = Time.time;
+
+        npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, comboStep, hitPoint, hitDir);
+        HitLanded?.Invoke(npc, finalDamage, isCrit);
+        DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, comboStep);
+
+        if (IsLocallyControlled)
+        {
+            GameAudioManager.Play(isCrit ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.SwordHit);
+            if (enableCameraShake)
+                PlayerFollowCamera.ShakeActiveDirectional(hitDir, isFinisher ? 0.16f : 0.08f, isFinisher ? 0.14f : 0.09f);
+        }
     }
 
     /// <summary>
@@ -2091,6 +2274,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (!_isSpawned || IsDead) return;
         IsHitWindowOpen = true;
         SetHitbox(true);
+        _bladeSweep?.BeginSweep(CurrentSequence);
         if (Object.HasStateAuthority) PollActiveWeaponHits();
     }
 
@@ -2098,6 +2282,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     {
         IsHitWindowOpen = false;
         SetHitbox(false);
+        _bladeSweep?.EndSweep();
     }
 
     private void SetHitbox(bool active)
@@ -2152,11 +2337,27 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (!IsHitWindowOpen || weaponHitbox == null) return;
         Physics.SyncTransforms();
 
+        // 1) ตรวจการกวาดของใบดาบจริงแบบ Continuous Sweep (Anti-Tunneling + Exact Contact Point)
+        if (_bladeSweep != null && _bladeSweep.IsSweepActive)
+        {
+            int count = _bladeSweep.SampleSweep(_bladeHitBuffer);
+            for (int i = 0; i < count; i++)
+            {
+                BladeHitResult hit = _bladeHitBuffer[i];
+                if (hit.Target != null && hit.Target.BodyCollider != null)
+                {
+                    TryHitNpc(hit.Target, hit.Target.BodyCollider, hasSweptContact: true, hit.HitPoint, hit.HitDirection);
+                }
+            }
+        }
+
+        // 2) ตรวจ Collider Penetration ซ้ำสำหรับศัตรูขนาดใหญ่ที่ซ้อนทับใบดาบอยู่แล้ว
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             EnemyNPC npc = EnemyNPC.All[i];
             if (npc == null || !npc.IsSpawned || !npc.IsAlive || npc.BodyCollider == null) continue;
-            TryHitNpc(npc, npc.BodyCollider);
+            if (_bladeSweep != null && _bladeSweep.HasAlreadyHit(npc)) continue;
+            TryHitNpc(npc, npc.BodyCollider, hasSweptContact: false, Vector3.zero, Vector3.zero);
         }
     }
 
@@ -2243,27 +2444,58 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
     private void TryHitNpc(EnemyNPC npc, Collider other)
     {
+        TryHitNpc(npc, other, hasSweptContact: false, Vector3.zero, Vector3.zero);
+    }
+
+    private void TryHitNpc(EnemyNPC npc, Collider other, bool hasSweptContact, Vector3 sweptHitPoint, Vector3 sweptHitDir)
+    {
         if (!IsHitWindowOpen || weaponHitbox == null) return;
         if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) return;
         if (!npc.IsSpawned || !npc.IsAlive || npc.BodyCollider == null || other != npc.BodyCollider) return;
 
-        Transform w = weaponHitbox.transform;
-        Transform b = npc.BodyCollider.transform;
-        bool bladeOverlap = Physics.ComputePenetration(weaponHitbox, w.position, w.rotation, npc.BodyCollider, b.position, b.rotation, out _, out _);
+        Vector3 bladeBase = _bladeSweep != null ? _bladeSweep.BladeBaseWorld : weaponHitbox.transform.position;
+        Vector3 bladeTip = _bladeSweep != null ? _bladeSweep.BladeTipWorld : weaponHitbox.transform.position + weaponHitbox.transform.forward * 1.35f;
 
-        if (!bladeOverlap)
+        Vector3 hitPoint = sweptHitPoint;
+        Vector3 hitDir = sweptHitDir;
+
+        if (!hasSweptContact)
         {
-            Vector3 toNpc = npc.transform.position - transform.position;
-            toNpc.y = 0f;
-            float d = toNpc.magnitude;
-            float reach = npc.IsBoss ? 3.25f : 2.65f;
-            if (d > reach) return;
-            if (d > 0.65f && Vector3.Dot(transform.forward, toNpc / d) < 0.15f) return;
+            Transform w = weaponHitbox.transform;
+            Transform b = npc.BodyCollider.transform;
+            bool bladeOverlap = Physics.ComputePenetration(weaponHitbox, w.position, w.rotation, npc.BodyCollider, b.position, b.rotation, out _, out _);
+
+            if (!bladeOverlap)
+            {
+                // ลบระยะ fallback 2.65m ออกถาวร — ยอมรับเฉพาะระยะ Grace เล็กๆ (<= 0.35m แนวราบ XZ + ความสูงวงฟัน <= 0.80m สำหรับ Slime/Goblin)
+                Vector3 closestOnBody = BladeSweepDetector.ClosestPointOnColliderToSegment(npc.BodyCollider, bladeBase, bladeTip);
+                Vector3 closestOnBlade = BladeSweepDetector.ClosestPointOnSegment(bladeBase, bladeTip, closestOnBody);
+                Vector3 diff = closestOnBody - closestOnBlade;
+                const float maxPlanarGrace = 0.35f;
+                const float maxVerticalGrace = 0.80f;
+                float planarSqr = diff.x * diff.x + diff.z * diff.z;
+                if (planarSqr > maxPlanarGrace * maxPlanarGrace || Mathf.Abs(diff.y) > maxVerticalGrace)
+                    return;
+
+                hitPoint = closestOnBody;
+            }
+            else
+            {
+                hitPoint = BladeSweepDetector.ClosestPointOnColliderToSegment(npc.BodyCollider, bladeBase, bladeTip);
+            }
+        }
+
+        if (hitDir.sqrMagnitude < 0.001f)
+        {
+            hitDir = npc.transform.position - transform.position;
+            hitDir.y = 0f;
+            hitDir = hitDir.sqrMagnitude > 0.001f ? hitDir.normalized : transform.forward;
         }
 
         NetworkId id = npc.Object.Id;
         if (_lastNpcHitSequence.TryGetValue(id, out int seq) && seq == CurrentSequence) return;
         _lastNpcHitSequence[id] = CurrentSequence;
+        _bladeSweep?.MarkTargetHit(npc);
 
         int totalAtk = TotalAttackDamage;
         bool isStealthStrike = CurrentAttackKind == PlayerAttackKind.StealthAssassination && !npc.IsBoss;
@@ -2292,26 +2524,24 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
         _lastCombatActivityTime = Time.time;
 
-        Debug.Log($"[PlayerCombat] Swing #{CurrentSequence} ({CurrentAttackKind}, Combo {ComboStep}, x{appliedMult:0.00}{(isCrit ? " CRIT!" : "")}{(isParryCounter ? " PARRY-COUNTER!" : "")}) hit NPC {npc.name} (id={id}) for {finalDamage} (TotalATK={totalAtk}).");
-        npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, ComboStep);
+        Debug.Log($"[PlayerCombat] Swing #{CurrentSequence} ({CurrentAttackKind}, Combo {ComboStep}, x{appliedMult:0.00}{(isCrit ? " CRIT!" : "")}{(isParryCounter ? " PARRY-COUNTER!" : "")}) hit NPC {npc.name} (id={id}) for {finalDamage} (TotalATK={totalAtk}) at {hitPoint}.");
+        npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, ComboStep, hitPoint, hitDir);
         HitLanded?.Invoke(npc, finalDamage, isCrit);
         DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, ComboStep);
 
-        // ตอบสนองความหนักแน่นของการฟันฝั่งเครื่องผู้เล่น (Network-Safe Hit-Stop & Camera Shake)
+        // ตอบสนองความหนักแน่นของการฟันฝั่งเครื่องผู้เล่น (Network-Safe Hit-Stop + Directional Camera Shake + FOV Punch)
         if (IsLocallyControlled)
         {
-            if (enableCombatHitStop)
-            {
-                float hitStopDur = isStealthStrike ? 0.08f
-                    : (isCrit || isHeavyStrike ? 0.055f : 0.028f);
-                _animationDriver?.TriggerHitStop(hitStopDur, 0.06f);
-            }
-            if (enableCameraShake)
-            {
-                float shakeAmp = isStealthStrike ? 0.28f
-                    : (isCrit ? 0.17f : (isHeavyStrike ? 0.11f : 0.06f));
-                PlayerFollowCamera.ShakeActive(shakeAmp, isStealthStrike ? 0.18f : 0.12f);
-            }
+            float hitStopDur = isStealthStrike ? 0.090f
+                : (isCrit || isHeavyStrike ? 0.068f : 0.048f);
+            float shakeAmp = isStealthStrike ? 0.45f
+                : (isCrit ? 0.34f : (isHeavyStrike ? 0.28f : 0.18f));
+            float shakeDur = isStealthStrike ? 0.18f
+                : (isCrit || isHeavyStrike ? 0.14f : 0.10f);
+            float fovPunch = isStealthStrike ? -4.0f
+                : (isCrit || isHeavyStrike ? -2.2f : 0f);
+
+            TriggerLocalDirectionalHitFeedback(hitDir, hitStopDur, shakeAmp, shakeDur, fovPunch);
         }
     }
 

@@ -202,7 +202,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         _layerCullDistances[LayerSmallProps] = propDist;
         _layerCullDistances[LayerScatteredTrees] = treeDist;
         cam.layerCullDistances = _layerCullDistances;
-        cam.layerCullSpherical = true;
+        if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null)
+            cam.layerCullSpherical = true;
     }
 
     private void Update()

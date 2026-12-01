@@ -8,8 +8,20 @@ using UnityEngine;
 /// </summary>
 public class GameSceneController : MonoBehaviour
 {
-    [Header("Prefab")]
-    [Tooltip("ใส่ Prefab ตัวละครหลัก เช่น GreatSwordGirl")]
+    [Header("Playable Character Prefabs (Roster)")]
+    [Tooltip("Prefab ของตัวละคร Aurelia (GreatSword Vanguard — Greek9.prefab)")]
+    public NetworkObject aureliaPrefab;
+    [Tooltip("Prefab ของตัวละคร Elara (Arcane Mage — Elf6.prefab)")]
+    public NetworkObject elaraPrefab;
+
+    [Header("Pre-Spawn Profile Selection")]
+    [Tooltip("บังคับแสดง Popup เลือก Profile/ตัวละครก่อนเกิด (ป้องกันเปลี่ยนตัวไปๆมาๆ ในเกม)")]
+    public bool requireProfileSelectionBeforeSpawn = true;
+    [Tooltip("อ้างอิงหน้า Popup เลือก Profile ในฉาก (ปล่อยว่างได้ จะค้นหาอัตโนมัติ)")]
+    public CharacterSelectPopupUI characterSelectPopup;
+
+    [Header("Legacy Fallback Prefab")]
+    [Tooltip("Prefab สำรองกรณีไม่ได้ใส่ใน Roster ด้านบน")]
     public NetworkObject characterPrefab;
     [Tooltip("ของเดิมเพื่อน (เผื่อฉากเก่าใช้)")]
     public PlayerCapsule playerCapsulePrefab;
@@ -25,6 +37,7 @@ public class GameSceneController : MonoBehaviour
 
     NetworkRunner _runner;
     bool _spawnRequested;
+    bool _popupRequested;
     float _nextSpawnAttempt;
 
     void Update()
@@ -37,7 +50,15 @@ public class GameSceneController : MonoBehaviour
 
         if (_runner == null || !_runner.IsRunning) return;
 
-        if (!_spawnRequested) TrySpawnLocalPlayer();
+        if (!_spawnRequested)
+        {
+            if (requireProfileSelectionBeforeSpawn && !CharacterProfileManager.HasSelectedProfileForSession)
+            {
+                EnsurePreSpawnPopupOpen();
+                return;
+            }
+            TrySpawnLocalPlayer();
+        }
 
         // ผูก SoulsCamera เข้ากับตัวละคร Local ทันทีที่ Spawn เสร็จ
         if (soulsCamera != null && soulsCamera.target == null && NetworkCharacter.Local != null)
@@ -45,18 +66,57 @@ public class GameSceneController : MonoBehaviour
             BindSoulsCamera(NetworkCharacter.Local.transform);
         }
 
-        // รองรับระบบเก่าของเพื่อน
+        // รองรับระบบ Action Camera
         if (followCamera != null && followCamera.target == null && PlayerCapsule.Local != null)
         {
             followCamera.target = PlayerCapsule.Local.transform;
         }
     }
 
+    void EnsurePreSpawnPopupOpen()
+    {
+        if (characterSelectPopup == null)
+            characterSelectPopup = CharacterSelectPopupUI.Instance ?? FindAnyObjectByType<CharacterSelectPopupUI>(FindObjectsInactive.Include);
+
+        if (characterSelectPopup == null)
+        {
+            // กรณีฉากทดสอบเก่าไม่มี Popup ให้ใช้ Profile Slot 0 สำรองโดยไม่ค้างหน้าจอ
+            if (!_popupRequested)
+            {
+                _popupRequested = true;
+                Debug.LogWarning("[GameSceneController] CharacterSelectPopupUI not found in scene — falling back to default character prefab.");
+                TrySpawnLocalPlayer();
+            }
+            return;
+        }
+
+        if (!characterSelectPopup.IsOpen && !_popupRequested)
+        {
+            _popupRequested = true;
+            characterSelectPopup.OpenForPreSpawn();
+        }
+    }
+
+    NetworkObject ResolveSelectedCharacterPrefab()
+    {
+        CharacterIdentityId chosen = CharacterProfileManager.HasSelectedProfileForSession
+            ? CharacterProfileManager.ActiveCharacterId
+            : CharacterIdentityId.Aurelia;
+
+        if (chosen == CharacterIdentityId.Elara && elaraPrefab != null)
+            return elaraPrefab;
+        if (chosen == CharacterIdentityId.Aurelia && aureliaPrefab != null)
+            return aureliaPrefab;
+
+        return aureliaPrefab != null ? aureliaPrefab : (characterPrefab != null ? characterPrefab : elaraPrefab);
+    }
+
     void TrySpawnLocalPlayer()
     {
-        if (characterPrefab == null && playerCapsulePrefab == null)
+        NetworkObject prefabToSpawn = ResolveSelectedCharacterPrefab();
+        if (prefabToSpawn == null && playerCapsulePrefab == null)
         {
-            Debug.LogError("[GameSceneController] No characterPrefab or playerCapsulePrefab is assigned.");
+            Debug.LogError("[GameSceneController] No character prefab is assigned.");
             _spawnRequested = true;
             return;
         }
@@ -69,14 +129,19 @@ public class GameSceneController : MonoBehaviour
 
         try
         {
-            if (characterPrefab != null)
+            if (prefabToSpawn != null)
             {
-                var spawnedObj = _runner.Spawn(characterPrefab, spawnPos, spawnRot, _runner.LocalPlayer);
+                var spawnedObj = _runner.Spawn(prefabToSpawn, spawnPos, spawnRot, _runner.LocalPlayer);
                 _spawnRequested = true;
+                Debug.Log($"[GameSceneController] Spawned '{prefabToSpawn.name}' (Profile Slot {CharacterProfileManager.ActiveProfileSlot + 1}, Hero={CharacterProfileManager.ActiveCharacterId}).");
 
                 if (soulsCamera != null && spawnedObj != null)
                 {
                     BindSoulsCamera(spawnedObj.transform);
+                }
+                if (followCamera != null && spawnedObj != null)
+                {
+                    followCamera.target = spawnedObj.transform;
                 }
             }
             else

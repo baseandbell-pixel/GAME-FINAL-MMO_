@@ -241,7 +241,7 @@ public sealed class CharacterPreviewRig : MonoBehaviour
             focusPoint = combined.center + Vector3.up * 0.03f;
             float halfHeight = combined.extents.y;
             float fovRad = _cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
-            distance = Mathf.Clamp((halfHeight / Mathf.Tan(fovRad)) * 1.12f, 2.05f, 4.4f);
+            distance = Mathf.Clamp((halfHeight / Mathf.Tan(fovRad)) * 1.12f, 1.35f, 4.4f);
         }
 
         // ตั้งกล้องหน้าตัวละครเอียงเล็กน้อย (-16° เพื่อโชว์ท่าถือดาบและเกราะสวยงาม) + มุมหมุนจากเมาส์

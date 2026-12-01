@@ -69,6 +69,9 @@ public sealed class PlayerSkillController : NetworkBehaviour
     public bool IsEmpoweredReady => CurrentValor >= AureliaSkillCatalog.MaxValor - 0.01f;
     public bool IsCastingSkill => _localCasting || (_isSpawned && NetworkIsCastingSkill);
     public SkillCastRejectReason LastRejectReason { get; private set; } = SkillCastRejectReason.None;
+    public EnemyNPC LastAutoLockedTarget { get; private set; }
+    public float LastSkill2PlannedDashDistance { get; private set; }
+    public int LastAnimEventReceivedCount { get; private set; }
 
     public event Action<float, float> ValorChanged;
     public event Action<SkillSlotIndex, bool> SkillCastStarted;
@@ -81,6 +84,9 @@ public sealed class PlayerSkillController : NetworkBehaviour
     private PlayerCapsule _capsule;
     private PlayerAnimationDriver _animDriver;
     private TargetLockSystem _targetLock;
+    private BladeSweepDetector _bladeSweep;
+    private SkillRangeIndicator _rangeIndicator;
+    private CharacterController _cc;
     private Rigidbody _rb;
 
     private bool _isSpawned;
@@ -88,6 +94,20 @@ public sealed class PlayerSkillController : NetworkBehaviour
     private bool _localCasting;
     private float _castSafetyDeadline = -1f;
     private Coroutine _activeCastRoutine;
+    private int _skillSweepSequence = 10000;
+
+    // Animation Event Sync Flags (รับสัญญาณเฉพาะ StateAuthority + มี Fallback Timeout กันค้าง)
+    private bool _evSkillHit1;
+    private bool _evSkillHit2;
+    private bool _evSkillHit3;
+    private bool _evDashStart;
+    private bool _evDashEnd;
+    private bool _evRecover;
+    private bool _savedGravityState;
+    private bool _gravitySuppressedByDash;
+
+    private readonly List<BladeHitResult> _skillBladeHits = new List<BladeHitResult>(8);
+    private readonly HashSet<EnemyNPC> _breakerPrimaryHits = new HashSet<EnemyNPC>();
 
     private readonly float[] _skillReadyTime = new float[2];
     private readonly float[] _skillCooldownTotal = new float[2] { 7f, 11f };
@@ -104,6 +124,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
     private static Material _sCrimsonMat;
     private static Material _sGoldMat;
     private static Material _sShockwaveMat;
+    private static Material _sArcaneCyanMat;
+    private static Material _sArcaneVioletMat;
     private static readonly List<EnemyNPC> _sTargetBuffer = new List<EnemyNPC>(16);
 
     // ------------------------------------------------------------------ Lifecycle
@@ -114,6 +136,11 @@ public sealed class PlayerSkillController : NetworkBehaviour
         _capsule = GetComponent<PlayerCapsule>();
         _animDriver = GetComponent<PlayerAnimationDriver>();
         _targetLock = GetComponent<TargetLockSystem>();
+        _bladeSweep = GetComponent<BladeSweepDetector>();
+        if (_bladeSweep == null) _bladeSweep = gameObject.AddComponent<BladeSweepDetector>();
+        _rangeIndicator = GetComponent<SkillRangeIndicator>();
+        if (_rangeIndicator == null) _rangeIndicator = gameObject.AddComponent<SkillRangeIndicator>();
+        _cc = GetComponent<CharacterController>();
         _rb = GetComponent<Rigidbody>();
     }
 
@@ -124,8 +151,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
         _castSafetyDeadline = -1f;
         _skillReadyTime[0] = 0f;
         _skillReadyTime[1] = 0f;
-        _skillCooldownTotal[0] = AureliaSkillCatalog.CrimsonCyclone.CooldownSeconds;
-        _skillCooldownTotal[1] = AureliaSkillCatalog.SovereignBreaker.CooldownSeconds;
+        _skillCooldownTotal[0] = CharacterSkillCatalog.GetSpec(characterIdentity, SkillSlotIndex.Skill1).CooldownSeconds;
+        _skillCooldownTotal[1] = CharacterSkillCatalog.GetSpec(characterIdentity, SkillSlotIndex.Skill2).CooldownSeconds;
 
         if (Object.HasStateAuthority)
         {
@@ -195,6 +222,14 @@ public sealed class PlayerSkillController : NetworkBehaviour
     {
         if (!_isSpawned || _combat == null) return;
 
+        bool isElara = characterIdentity == CharacterIdentityId.Elara;
+        if (characterIdentity != CharacterIdentityId.Aurelia && !isElara)
+        {
+            if (_overdriveAuraRoot != null && _overdriveAuraRoot.activeSelf)
+                _overdriveAuraRoot.SetActive(false);
+            return;
+        }
+
         // 1. Update Overdrive Aura visual (owner-scoped strictly to THIS player)
         UpdateOverdriveAuraVisual();
 
@@ -209,7 +244,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
         bool inSafe = _combat.IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position);
         bool dead = _combat.IsDead;
 
-        // 3. Cancel active skill & reset Valor immediately upon Death or SafeZone entry (Anti-Cheese)
+        // 3. Cancel active skill & reset Valor/Resonance immediately upon Death or SafeZone entry (Anti-Cheese)
         if (dead || inSafe)
         {
             if (_localCasting)
@@ -220,15 +255,16 @@ public sealed class PlayerSkillController : NetworkBehaviour
         }
         else if (Object.HasStateAuthority && NetworkValor > 0f)
         {
-            // Gradual decay after 10s out of combat
-            if (Time.time - _lastValorCombatTime > AureliaSkillCatalog.ValorDecayDelaySeconds)
+            float decayDelay = isElara ? ElaraSkillCatalog.ResonanceDecayDelaySeconds : AureliaSkillCatalog.ValorDecayDelaySeconds;
+            float decayRate = isElara ? ElaraSkillCatalog.ResonanceDecayPerSecond : AureliaSkillCatalog.ValorDecayPerSecond;
+            if (Time.time - _lastValorCombatTime > decayDelay)
             {
-                float next = Mathf.Max(0f, NetworkValor - AureliaSkillCatalog.ValorDecayPerSecond * Time.deltaTime);
+                float next = Mathf.Max(0f, NetworkValor - decayRate * Time.deltaTime);
                 SetAuthorityValor(next);
             }
         }
 
-        // 4. Keep Passive Oath of the Sunblade flags synced on PlayerCombat
+        // 4. Keep Passive flags synced on PlayerCombat
         bool poiseActive = !dead && !inSafe && IsValorPoiseActive;
         _combat.HasSkillLightPoise = poiseActive;
         _combat.SkillBlockStaminaMultiplier = poiseActive ? AureliaSkillCatalog.ValorBlockStaminaMultiplier : 1f;
@@ -275,9 +311,9 @@ public sealed class PlayerSkillController : NetworkBehaviour
         if (!_isSpawned || !IsLocallyControlled || target == null || damage <= 0) return;
         if (_combat.IsDead || _combat.IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) return;
 
-        float gain = comboStep >= 3
-            ? AureliaSkillCatalog.ValorGainComboFinisher
-            : AureliaSkillCatalog.ValorGainNormalHit;
+        float gain = characterIdentity == CharacterIdentityId.Elara
+            ? (comboStep >= 3 ? ElaraSkillCatalog.ResonanceGainFinisherBolt : ElaraSkillCatalog.ResonanceGainBasicBolt)
+            : (comboStep >= 3 ? AureliaSkillCatalog.ValorGainComboFinisher : AureliaSkillCatalog.ValorGainNormalHit);
         AddValor(gain);
     }
 
@@ -347,9 +383,13 @@ public sealed class PlayerSkillController : NetworkBehaviour
         if (nowOverdrive && !_wasOverdriveReady && IsLocallyControlled)
         {
             ValorOverdriveReady?.Invoke();
+            string resName = CharacterSkillCatalog.GetResourceName(characterIdentity);
+            Color toastColor = characterIdentity == CharacterIdentityId.Elara
+                ? new Color(0.45f, 0.88f, 1f, 1f)
+                : new Color(1f, 0.78f, 0.22f, 1f);
             PlayerStatusHud.Instance?.ShowToast(
-                $"{AureliaSkillCatalog.ResourceName} FULL! Next Skill EMPOWERED!",
-                new Color(1f, 0.78f, 0.22f, 1f),
+                $"{resName} FULL! Next Skill EMPOWERED!",
+                toastColor,
                 2.0f);
         }
         _wasOverdriveReady = nowOverdrive;
@@ -366,7 +406,11 @@ public sealed class PlayerSkillController : NetworkBehaviour
             return false;
         }
 
-        CharacterSkillSpec spec = AureliaSkillCatalog.GetSpec(slot);
+        CharacterSkillSpec spec = CharacterSkillCatalog.GetSpec(characterIdentity, slot);
+
+        // นักเวทย์ (Elara) เข้าท่าต่อสู้ทันทีเมื่อกดสกิลนอกเขตปลอดภัยโดยไม่ต้องชักดาบ
+        if (characterIdentity == CharacterIdentityId.Elara && !_combat.IsWeaponDrawn)
+            _combat.TrySetWeaponDrawn(true);
 
         // Consume Stamina authoritatively (rejects cleanly if insufficient)
         if (!_combat.TryConsumeStaminaForSkill(spec.StaminaCost))
@@ -376,7 +420,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
             return false;
         }
 
-        // Check & consume Aegis Valor 100 -> Empowered Skill
+        // Check & consume Aegis Valor / Astral Resonance 100 -> Empowered Skill
         bool empowered = IsEmpoweredReady;
         if (empowered && Object.HasStateAuthority)
         {
@@ -391,22 +435,34 @@ public sealed class PlayerSkillController : NetworkBehaviour
 
         _localCasting = true;
         _combat.IsSkillCasting = true;
+        if (_capsule != null) _capsule.MovementLocked = true;
         _combat.SetBlockingInput(false);
         _combat.MarkCombatActivity();
-        _castSafetyDeadline = Time.time + spec.CastLockDuration + 0.55f;
+        _castSafetyDeadline = Time.time + spec.CastLockDuration + 0.65f;
+        ResetAnimationEventFlags();
 
         if (Object.HasStateAuthority)
             NetworkIsCastingSkill = true;
 
-        // Orient toward locked target if target lock is active
-        if (_targetLock != null && _targetLock.IsLocked && _targetLock.CurrentTarget != null && _targetLock.CurrentTarget.LockPoint != null)
+        EnemyNPC skill2AutoTarget = null;
+        if (slot == SkillSlotIndex.Skill2)
+        {
+            skill2AutoTarget = FindAutoLockTargetForSkill2();
+            LastAutoLockedTarget = skill2AutoTarget;
+            if (skill2AutoTarget != null)
+            {
+                Vector3 toTarget = skill2AutoTarget.transform.position - transform.position;
+                toTarget.y = 0f;
+                if (toTarget.sqrMagnitude > 0.04f)
+                    transform.rotation = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
+            }
+        }
+        else if (_targetLock != null && _targetLock.IsLocked && _targetLock.CurrentTarget != null && _targetLock.CurrentTarget.LockPoint != null)
         {
             Vector3 toTarget = _targetLock.CurrentTarget.LockPoint.position - transform.position;
             toTarget.y = 0f;
             if (toTarget.sqrMagnitude > 0.04f)
-            {
                 transform.rotation = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
-            }
         }
 
         SkillCastStarted?.Invoke(slot, empowered);
@@ -415,16 +471,27 @@ public sealed class PlayerSkillController : NetworkBehaviour
         RPC_BroadcastSkillCast((byte)slot, empowered, transform.position, transform.forward);
 
         if (_activeCastRoutine != null) StopCoroutine(_activeCastRoutine);
-        _activeCastRoutine = StartCoroutine(slot == SkillSlotIndex.Skill1
-            ? RunCrimsonCycloneRoutine(empowered)
-            : RunSovereignBreakerRoutine(empowered));
+        if (characterIdentity == CharacterIdentityId.Elara)
+        {
+            _activeCastRoutine = StartCoroutine(slot == SkillSlotIndex.Skill1
+                ? RunAstralNovaRoutine(empowered)
+                : RunArcaneCometRoutine(empowered, skill2AutoTarget));
+        }
+        else
+        {
+            _activeCastRoutine = StartCoroutine(slot == SkillSlotIndex.Skill1
+                ? RunCrimsonCycloneRoutine(empowered)
+                : RunSovereignBreakerRoutine(empowered, skill2AutoTarget));
+        }
 
-        Debug.Log($"[PlayerSkillController] {CharacterName} cast {spec.SkillName} (Empowered={empowered}, STA=-{spec.StaminaCost:0}, CD={spec.CooldownSeconds:0.0}s).");
+        Debug.Log($"[PlayerSkillController] {CharacterName} cast {spec.SkillName} (Empowered={empowered}, STA=-{spec.StaminaCost:0}, CD={spec.CooldownSeconds:0.0}s, AutoTarget={(skill2AutoTarget != null ? skill2AutoTarget.name : "None")}).");
         return true;
     }
 
     public SkillCastRejectReason EvaluateCastGate(SkillSlotIndex slot)
     {
+        if (characterIdentity != CharacterIdentityId.Aurelia && characterIdentity != CharacterIdentityId.Elara)
+            return SkillCastRejectReason.NotReady;
         if (!_isSpawned || _combat == null || !IsLocallyControlled)
             return SkillCastRejectReason.NotReady;
         if (_combat.IsDead)
@@ -435,14 +502,14 @@ public sealed class PlayerSkillController : NetworkBehaviour
             return SkillCastRejectReason.TextFieldFocused;
         if (_combat.IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position))
             return SkillCastRejectReason.InSafeZone;
-        if (!_combat.IsWeaponDrawn)
+        if (!_combat.IsWeaponDrawn && characterIdentity != CharacterIdentityId.Elara)
             return SkillCastRejectReason.WeaponSheathed;
         if (IsCastingSkill)
             return SkillCastRejectReason.AlreadyCasting;
         if (_combat.IsDodging)
             return SkillCastRejectReason.Dodging;
 
-        CharacterSkillSpec spec = AureliaSkillCatalog.GetSpec(slot);
+        CharacterSkillSpec spec = CharacterSkillCatalog.GetSpec(characterIdentity, slot);
         if (GetCooldownRemaining(slot) > 0.01f)
             return SkillCastRejectReason.CooldownActive;
         if (_combat.CurrentStamina + 0.01f < spec.StaminaCost)
@@ -475,7 +542,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
 
         if (reason == SkillCastRejectReason.InsufficientStamina)
         {
-            CharacterSkillSpec spec = AureliaSkillCatalog.GetSpec(slot);
+            CharacterSkillSpec spec = CharacterSkillCatalog.GetSpec(characterIdentity, slot);
             GameAudioManager.Play(GameSfxCue.Warning);
             CombatFeedbackOverlayUI.ShowCombatNotice(
                 GameLocalization.Tf("Not Enough Stamina! ({0:0} STA)", "สตามิน่าไม่พอ! (ต้องการ {0:0})", spec.StaminaCost),
@@ -501,12 +568,197 @@ public sealed class PlayerSkillController : NetworkBehaviour
         bool wasCasting = _localCasting;
         _localCasting = false;
         _castSafetyDeadline = -1f;
+        RestoreDashGravityIfNeeded();
+        _bladeSweep?.EndSweep();
+        _rangeIndicator?.Hide();
+        if (_capsule != null) _capsule.MovementLocked = false;
         if (_combat != null) _combat.IsSkillCasting = false;
         if (_isSpawned && Object != null && Object.IsValid && Object.HasStateAuthority)
             NetworkIsCastingSkill = false;
 
         if (wasCasting)
             Debug.Log($"[PlayerSkillController] Cancelled active skill cast ({reason}).");
+    }
+
+    // ------------------------------------------------------------------ Animation Event Receivers (Authority-Guarded)
+
+    private void ResetAnimationEventFlags()
+    {
+        _evSkillHit1 = false;
+        _evSkillHit2 = false;
+        _evSkillHit3 = false;
+        _evDashStart = false;
+        _evDashEnd = false;
+        _evRecover = false;
+    }
+
+    private bool ShouldAcceptAnimationEvent()
+    {
+        return _isSpawned && Object != null && Object.IsValid && Object.HasStateAuthority && _localCasting;
+    }
+
+    public void AnimEvent_SkillHit(int hitIndex)
+    {
+        if (!ShouldAcceptAnimationEvent()) return;
+        LastAnimEventReceivedCount++;
+        if (hitIndex == 1) _evSkillHit1 = true;
+        else if (hitIndex == 2) _evSkillHit2 = true;
+        else if (hitIndex == 3) _evSkillHit3 = true;
+    }
+
+    public void AnimEvent_SkillDashStart(int slotCode)
+    {
+        if (!ShouldAcceptAnimationEvent()) return;
+        LastAnimEventReceivedCount++;
+        _evDashStart = true;
+    }
+
+    public void AnimEvent_SkillDashEnd(int slotCode)
+    {
+        if (!ShouldAcceptAnimationEvent()) return;
+        LastAnimEventReceivedCount++;
+        _evDashEnd = true;
+    }
+
+    public void AnimEvent_SkillRecover(int slotCode)
+    {
+        if (!ShouldAcceptAnimationEvent()) return;
+        LastAnimEventReceivedCount++;
+        _evRecover = true;
+    }
+
+    private void RestoreDashGravityIfNeeded()
+    {
+        if (_gravitySuppressedByDash && _rb != null)
+        {
+            _rb.useGravity = _savedGravityState;
+        }
+        _gravitySuppressedByDash = false;
+    }
+
+    // ------------------------------------------------------------------ Skill 2 Auto Target Lock Selection
+
+    /// <summary>
+    /// เลือกเป้าหมายอัตโนมัติสำหรับสกิล [X] Sovereign Breaker:
+    ///   1) เป้าที่ TargetLockSystem ล็อคอยู่ (ถ้ามีชีวิต อยู่ในระยะ ≤ 9m และมองเห็น)
+    ///   2) ศัตรูที่มีชีวิตในมุมมองด้านหน้า ระยะ ≤ 9m ที่มีเส้นสายตาชัดเจน (คะแนน = ระยะ + มุม)
+    ///   3) ไม่มีเป้าเลย -> คืนค่า null (ระบบจะพุ่งสั้น 3m ไปข้างหน้าแล้วฟาดพื้น)
+    /// </summary>
+    public EnemyNPC FindAutoLockTargetForSkill2()
+    {
+        Vector3 origin = transform.position;
+        Vector3 eye = origin + Vector3.up * (characterIdentity == CharacterIdentityId.Elara ? 0.95f : 1.35f);
+        float maxRange = characterIdentity == CharacterIdentityId.Elara
+            ? ElaraSkillCatalog.Skill2AutoLockRange
+            : AureliaSkillCatalog.Skill2AutoLockRange;
+
+        // 1) ใช้เป้าจาก TargetLockSystem ก่อนหากยังอยู่ในระยะ
+        if (_targetLock != null && _targetLock.IsLocked && _targetLock.CurrentTarget is EnemyNPC lockedNpc)
+        {
+            if (IsValidAutoLockCandidate(lockedNpc, origin, eye, maxRange))
+                return lockedNpc;
+        }
+
+        // 2) คำนวณทิศทางการเล็งจากทั้งกล้องและหน้าตัวละคร (เลือกมุมที่แคบกว่า เพื่อให้ล็อคเป้าติดแม่นทั้งตอนหันกล้องและตอนหันตัว)
+        Vector3 charForward = transform.forward;
+        charForward.y = 0f;
+        if (charForward.sqrMagnitude < 0.001f) charForward = Vector3.forward;
+        charForward.Normalize();
+
+        Vector3 camForward = charForward;
+        if (PlayerFollowCamera.Active != null)
+        {
+            Vector3 cf = PlayerFollowCamera.Active.transform.forward;
+            cf.y = 0f;
+            if (cf.sqrMagnitude > 0.001f) camForward = cf.normalized;
+        }
+
+        float baseHalfCone = (characterIdentity == CharacterIdentityId.Elara
+            ? ElaraSkillCatalog.Skill2AutoLockConeAngle
+            : AureliaSkillCatalog.Skill2AutoLockConeAngle) * 0.5f;
+        EnemyNPC best = null;
+        float bestScore = float.MaxValue;
+
+        for (int i = 0; i < EnemyNPC.All.Count; i++)
+        {
+            EnemyNPC npc = EnemyNPC.All[i];
+            if (!IsValidAutoLockCandidate(npc, origin, eye, maxRange)) continue;
+
+            Vector3 toNpc = npc.transform.position - origin;
+            toNpc.y = 0f;
+            float dist = GetPlanarDistanceToEnemyEdge(origin, npc);
+            float angle = 0f;
+            if (toNpc.sqrMagnitude > 0.0001f)
+            {
+                Vector3 dirToNpc = toNpc.normalized;
+                angle = Mathf.Min(Vector3.Angle(camForward, dirToNpc), Vector3.Angle(charForward, dirToNpc));
+            }
+
+            // ศัตรูระยะประชิด (<= 3.5m) เปิดมุมรับกว้างขึ้นเป็น 85° กันพลาดตอนประชิดตัว
+            float allowedHalfCone = dist <= 3.5f ? 85f : Mathf.Max(baseHalfCone, 58f);
+            if (angle > allowedHalfCone) continue;
+
+            float score = dist + angle * 0.12f;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = npc;
+            }
+        }
+
+        return best;
+    }
+
+    private bool IsValidAutoLockCandidate(EnemyNPC npc, Vector3 origin, Vector3 eye, float maxRange)
+    {
+        if (npc == null || !npc.IsSpawned || !npc.IsAlive) return false;
+        if (SafeZone.IsPointInAnySafeZone(npc.transform.position)) return false;
+
+        float edgeDist = GetPlanarDistanceToEnemyEdge(origin, npc);
+        if (edgeDist > maxRange) return false;
+
+        if (Mathf.Abs(npc.transform.position.y - origin.y) > 3.2f) return false;
+
+        // ตรวจ Line of Sight กันล็อคเป้าทะลุกำแพง
+        Vector3 targetPoint = npc.LockPoint != null ? npc.LockPoint.position : npc.transform.position + Vector3.up * 1.2f;
+        Vector3 toTarget = targetPoint - eye;
+        float losDist = toTarget.magnitude;
+        if (losDist > 0.5f)
+        {
+            RaycastHit[] hits = Physics.RaycastAll(eye, toTarget / losDist, losDist, leapObstacleMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider col = hits[i].collider;
+                if (col == null) continue;
+                if (col.transform.IsChildOf(transform) || col.transform == transform) continue;
+                if (col.transform.IsChildOf(npc.transform) || col.transform == npc.transform) continue;
+                if (col.GetComponentInParent<PlayerCombat>() != null) continue;
+                if (col.GetComponentInParent<EnemyNPC>() != null) continue;
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static float GetEnemyHorizontalRadius(EnemyNPC npc)
+    {
+        if (npc == null) return 0.5f;
+        if (npc.BodyCollider != null)
+        {
+            Vector3 ext = npc.BodyCollider.bounds.extents;
+            return Mathf.Clamp(Mathf.Max(ext.x, ext.z), 0.35f, 2.8f);
+        }
+        return npc.IsBoss ? 1.35f : 0.55f;
+    }
+
+    private static float GetPlanarDistanceToEnemyEdge(Vector3 origin, EnemyNPC npc)
+    {
+        if (npc == null) return float.MaxValue;
+        Vector3 targetPos = npc.BodyCollider != null ? npc.BodyCollider.ClosestPoint(origin) : npc.transform.position;
+        Vector3 delta = targetPos - origin;
+        delta.y = 0f;
+        return delta.magnitude;
     }
 
     // ------------------------------------------------------------------ Skill 1: Crimson Cyclone ([Q])
@@ -517,12 +769,38 @@ public sealed class PlayerSkillController : NetworkBehaviour
         {
             CharacterSkillSpec spec = AureliaSkillCatalog.CrimsonCyclone;
             float radius = empowered ? spec.EmpoweredRadius : spec.BaseRadius;
+            float castStart = Time.time;
             int totalHitsLanded = 0;
 
-            // Wave 1 (t = 0.20s)
-            yield return new WaitForSeconds(AureliaSkillCatalog.Skill1Hit1Time);
+            Vector3 stepDir = transform.forward;
+            stepDir.y = 0f;
+            if (stepDir.sqrMagnitude < 0.001f) stepDir = Vector3.forward;
+            stepDir.Normalize();
+
+            float stepMoved = 0f;
+            float targetStep = AureliaSkillCatalog.Skill1ForwardStepDistance;
+            float hit1Deadline = castStart + AureliaSkillCatalog.Skill1Hit1Time + 0.08f;
+
+            // ช่วงง้างก่อนฮิต 1 + ก้าวเดินหน้าเล็กน้อย 0.60m ให้ท่าหมุนมีน้ำหนัก
+            while (!_evSkillHit1 && Time.time < hit1Deadline)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                if (stepMoved < targetStep)
+                {
+                    float deltaStep = Mathf.Min(targetStep - stepMoved, (targetStep / 0.35f) * Time.deltaTime);
+                    if (TryAdvanceLeapSafely(stepDir, deltaStep, ignoreTarget: null))
+                        stepMoved += deltaStep;
+                    else
+                        stepMoved = targetStep;
+                }
+                yield return null;
+            }
             if (!CanContinueSkillExecution()) yield break;
 
+            // ยิง VFX พายุหมุนให้ตรงเฟรมที่ดาบเหวี่ยงรอบ 1 จริง
+            RPC_BroadcastCycloneVfx(empowered);
+
+            // Wave 1 (ซิงก์ AnimEvent_SkillHit(1) @ ~0.41s)
             int wave1Hits = ApplyAoESkillHits(
                 origin: transform.position,
                 radius: radius,
@@ -533,15 +811,22 @@ public sealed class PlayerSkillController : NetworkBehaviour
                 empowered: empowered,
                 applySunder: false,
                 staggerDuration: 0f,
-                allowBossStagger: false);
+                allowBossStagger: false,
+                excludeSet: null);
             totalHitsLanded += wave1Hits;
 
             if (wave1Hits > 0)
-                _combat.TriggerLocalHitFeedback(0.032f, 0.09f, 0.11f);
+            {
+                _combat.TriggerLocalDirectionalHitFeedback(transform.right, 0.052f, 0.25f, 0.12f, -1.5f);
+            }
 
-            // Wave 2 (t = 0.48s)
-            float wait2 = Mathf.Max(0.05f, AureliaSkillCatalog.Skill1Hit2Time - AureliaSkillCatalog.Skill1Hit1Time);
-            yield return new WaitForSeconds(wait2);
+            // รอ AnimEvent_SkillHit(2) @ ~0.74s (มี Timeout สำรอง)
+            float hit2Deadline = castStart + AureliaSkillCatalog.Skill1Hit2Time + 0.10f;
+            while (!_evSkillHit2 && Time.time < hit2Deadline)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                yield return null;
+            }
             if (!CanContinueSkillExecution()) yield break;
 
             float wave2Mult = empowered
@@ -558,11 +843,14 @@ public sealed class PlayerSkillController : NetworkBehaviour
                 empowered: empowered,
                 applySunder: false,
                 staggerDuration: AureliaSkillCatalog.Skill1NormalStaggerSeconds,
-                allowBossStagger: false);
+                allowBossStagger: false,
+                excludeSet: null);
             totalHitsLanded += wave2Hits;
 
             if (wave2Hits > 0)
-                _combat.TriggerLocalHitFeedback(empowered ? 0.06f : 0.04f, empowered ? 0.17f : 0.12f, 0.14f);
+            {
+                _combat.TriggerLocalDirectionalHitFeedback(-transform.right, empowered ? 0.075f : 0.058f, empowered ? 0.36f : 0.27f, empowered ? 0.16f : 0.13f, empowered ? -3.0f : -1.8f);
+            }
 
             // Empowered Lifesteal (6% Max HP — strictly ONLY when >= 1 living enemy was actually hit!)
             if (empowered && totalHitsLanded > 0)
@@ -572,8 +860,12 @@ public sealed class PlayerSkillController : NetworkBehaviour
                 PlayerStatusHud.Instance?.ShowToast($"Crimson Cyclone Lifesteal +{healAmount} HP", new Color(0.45f, 1f, 0.65f, 1f), 1.4f);
             }
 
-            float remaining = Mathf.Max(0.05f, spec.CastLockDuration - AureliaSkillCatalog.Skill1Hit2Time);
-            yield return new WaitForSeconds(remaining);
+            float recoverDeadline = castStart + spec.CastLockDuration;
+            while (!_evRecover && Time.time < recoverDeadline)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                yield return null;
+            }
         }
         finally
         {
@@ -581,70 +873,196 @@ public sealed class PlayerSkillController : NetworkBehaviour
         }
     }
 
-    // ------------------------------------------------------------------ Skill 2: Sovereign Breaker ([X])
+    // ------------------------------------------------------------------ Skill 2: Sovereign Breaker ([X]) — Auto Lock-On Dash Strike
 
-    private IEnumerator RunSovereignBreakerRoutine(bool empowered)
+    private IEnumerator RunSovereignBreakerRoutine(bool empowered, EnemyNPC lockedTarget)
     {
         try
         {
             CharacterSkillSpec spec = AureliaSkillCatalog.SovereignBreaker;
-            float radius = empowered ? spec.EmpoweredRadius : spec.BaseRadius;
+            float castStart = Time.time;
+            _breakerPrimaryHits.Clear();
 
-            yield return new WaitForSeconds(AureliaSkillCatalog.Skill2LeapStartTime);
+            Vector3 fallbackForward = transform.forward;
+            fallbackForward.y = 0f;
+            if (fallbackForward.sqrMagnitude < 0.001f) fallbackForward = Vector3.forward;
+            fallbackForward.Normalize();
+
+            float targetEdgeRadius = GetEnemyHorizontalRadius(lockedTarget);
+            float initialPlannedDist = ComputePlannedSkill2DashDistance(lockedTarget, targetEdgeRadius);
+            LastSkill2PlannedDashDistance = initialPlannedDist;
+
+            // แสดงเส้นระยะพุ่ง + วงแดงล็อคเป้าเฉพาะเจ้าของเครื่อง (Owner-only)
+            UpdateSkill2Indicator(lockedTarget, fallbackForward, initialPlannedDist, targetEdgeRadius, empowered);
+
+            // 1) ช่วง Wind-up (~0.16s) รอ AnimEvent_SkillDashStart + หันหน้าตามเป้าและอัปเดตเส้นระยะพุ่ง
+            float dashStartDeadline = castStart + AureliaSkillCatalog.Skill2LeapStartTime + 0.06f;
+            while (!_evDashStart && Time.time < dashStartDeadline)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                RotateTowardSkill2Target(lockedTarget, fallbackForward, 720f, Time.deltaTime);
+                UpdateSkill2Indicator(lockedTarget, transform.forward, initialPlannedDist, targetEdgeRadius, empowered);
+                yield return null;
+            }
             if (!CanContinueSkillExecution()) yield break;
 
-            // CapsuleCast-Guarded Forward Leap (cannot clip walls, fences, or jump into SafeZones/void!)
-            Vector3 leapDir = transform.forward;
-            leapDir.y = 0f;
-            if (leapDir.sqrMagnitude < 0.001f) leapDir = Vector3.forward;
-            leapDir.Normalize();
+            // 2) ช่วง Airborne Leap-Dash (~0.16s -> ~0.71s) ติดตามเป้าหมายแม้ศัตรูขยับ + ปิด Gravity ชั่วคราวแล้วคืนใน finally
+            if (_rb != null && !_rb.isKinematic)
+            {
+                _savedGravityState = _rb.useGravity;
+                _rb.useGravity = false;
+                _gravitySuppressedByDash = true;
+            }
 
-            float leapDuration = AureliaSkillCatalog.Skill2LeapDuration;
-            float leapSpeed = AureliaSkillCatalog.Skill2MaxLeapDistance / Mathf.Max(0.05f, leapDuration);
-            float elapsed = 0f;
+            float dashStartTime = Time.time;
+            float dashDuration = AureliaSkillCatalog.Skill2LeapDuration;
+            float dashEndDeadline = dashStartTime + dashDuration + 0.06f;
+            float maxTotalDash = lockedTarget != null
+                ? AureliaSkillCatalog.Skill2MaxLeapDistance
+                : AureliaSkillCatalog.Skill2NoTargetDashDistance;
+            float traveled = 0f;
+            float prevCurveT = 0f;
 
-            while (elapsed < leapDuration)
+            while (!_evDashEnd && Time.time < dashEndDeadline)
             {
                 if (!CanContinueSkillExecution()) yield break;
 
                 float dt = Time.deltaTime;
-                float stepDist = Mathf.Min(leapSpeed * dt, 0.45f);
-                if (!TryAdvanceLeapSafely(leapDir, stepDist))
-                    break; // Hit a wall/obstacle/safezone boundary — stop cleanly without clipping!
+                bool targetAlive = lockedTarget != null && lockedTarget.IsSpawned && lockedTarget.IsAlive;
 
-                elapsed += dt;
+                Vector3 moveDir = fallbackForward;
+                float remainingAllowed = Mathf.Max(0f, maxTotalDash - traveled);
+                float desiredRemainDist = remainingAllowed;
+
+                if (targetAlive)
+                {
+                    RotateTowardSkill2Target(lockedTarget, fallbackForward, 720f, dt);
+                    Vector3 toTarget = lockedTarget.transform.position - transform.position;
+                    toTarget.y = 0f;
+                    float centerDist = toTarget.magnitude;
+                    if (centerDist > 0.05f) moveDir = toTarget / centerDist;
+
+                    float desiredStop = targetEdgeRadius + AureliaSkillCatalog.Skill2StopOffsetFromTargetEdge;
+                    desiredRemainDist = Mathf.Max(0f, centerDist - desiredStop);
+                }
+                else
+                {
+                    // ถ้าเป้าหมายตายระหว่างพุ่ง ให้หยุดพุ่งตรงจุดปัจจุบันแล้วฟาดลงพื้นทันที (ไม่ค้างท่า)
+                    if (lockedTarget != null) break;
+                }
+
+                float normT = Mathf.Clamp01((Time.time - dashStartTime) / Mathf.Max(0.05f, dashDuration));
+                float curveT = Mathf.SmoothStep(0f, 1f, normT);
+                float deltaCurve = Mathf.Max(0f, curveT - prevCurveT);
+                prevCurveT = curveT;
+
+                float remainingCurve = Mathf.Max(0.05f, 1f - curveT + deltaCurve);
+                float stepDist = targetAlive
+                    ? Mathf.Min(desiredRemainDist, Mathf.Min(remainingAllowed, (desiredRemainDist / remainingCurve) * deltaCurve + desiredRemainDist * dt * 2.2f))
+                    : Mathf.Min(remainingAllowed, maxTotalDash * deltaCurve);
+                stepDist = Mathf.Min(stepDist, 0.55f);
+
+                if (stepDist > 0.002f)
+                {
+                    if (TryAdvanceLeapSafely(moveDir, stepDist, ignoreTarget: targetAlive ? lockedTarget : null))
+                        traveled += stepDist;
+                    else
+                        break; // ชนกำแพง/ขอบ SafeZone/ขอบเหว -> หยุดอย่างปลอดภัย
+                }
+
+                UpdateSkill2Indicator(targetAlive ? lockedTarget : null, moveDir, Mathf.Max(0.8f, desiredRemainDist), targetEdgeRadius, empowered);
                 yield return null;
             }
 
-            float preImpactWait = Mathf.Max(0f, AureliaSkillCatalog.Skill2ImpactTime - (AureliaSkillCatalog.Skill2LeapStartTime + elapsed));
-            if (preImpactWait > 0.005f)
-                yield return new WaitForSeconds(preImpactWait);
+            RestoreDashGravityIfNeeded();
+            _rangeIndicator?.Hide();
+
             if (!CanContinueSkillExecution()) yield break;
 
-            // Primary Ground Slam Impact
-            Vector3 impactOrigin = transform.position + leapDir * 1.15f;
-            RPC_BroadcastBreakerImpact(impactOrigin, empowered, isSecondaryWave: false);
+        // 3) ช่วงดาบฟาดลงพื้น (DashEnd ~0.71s -> AnimEvent_SkillHit(3) ~0.83s): เปิด BladeSweep ตรวจโดนที่ใบดาบจริง!
+            _skillSweepSequence++;
+            _bladeSweep?.BeginSweep(_skillSweepSequence);
 
             float impactMult = empowered
                 ? spec.BaseDamageMultiplier * spec.EmpoweredCritMultiplier
                 : spec.BaseDamageMultiplier;
+            float staggerDur = empowered
+                ? AureliaSkillCatalog.Skill2EmpoweredBossStaggerSeconds
+                : AureliaSkillCatalog.Skill2MobStaggerSeconds;
 
-            int impactHits = ApplyAoESkillHits(
+            // เผื่อหน้าต่างตรวจหลัง AnimEvent_SkillHit(3) อย่างน้อย 0.06s กรณีเฟรมกระแทกตรงกับจังหวะสลับท่า
+            float impactDeadline = castStart + AureliaSkillCatalog.Skill2ImpactTime + 0.08f;
+            int bladeHitsTotal = 0;
+
+            while (!_evSkillHit3 && Time.time < impactDeadline)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                RotateTowardSkill2Target(lockedTarget, transform.forward, 540f, Time.deltaTime);
+                bladeHitsTotal += ProcessSkill2BladeSweepHits(impactMult, empowered, staggerDur);
+                yield return null;
+            }
+            if (!CanContinueSkillExecution()) yield break;
+
+            // ตรวจใบดาบอีกครั้งตรงเฟรมกระแทกพอดี (AnimEvent_SkillHit(3))
+            bladeHitsTotal += ProcessSkill2BladeSweepHits(impactMult, empowered, staggerDur);
+
+            // Impact Assist เฉพาะเป้าหมายหลักที่ล็อคไว้: หากปลายดาบหรือจุดกึ่งกลางดาบอยู่ใกล้ผิวเป้า ≤ 1.85m ตอนกระแทกให้นับโดนที่ดาบ
+            if (lockedTarget != null && lockedTarget.IsSpawned && lockedTarget.IsAlive && !_breakerPrimaryHits.Contains(lockedTarget))
+            {
+                Vector3 bladeBase = _bladeSweep != null ? _bladeSweep.BladeBaseWorld : transform.position + Vector3.up * 0.9f;
+                Vector3 bladeTip = _bladeSweep != null ? _bladeSweep.BladeTipWorld : transform.position + transform.forward * 1.45f;
+                Vector3 closestOnBody = lockedTarget.BodyCollider != null
+                    ? BladeSweepDetector.ClosestPointOnColliderToSegment(lockedTarget.BodyCollider, bladeBase, bladeTip)
+                    : lockedTarget.transform.position + Vector3.up * 1.0f;
+                Vector3 closestOnBlade = BladeSweepDetector.ClosestPointOnSegment(bladeBase, bladeTip, closestOnBody);
+                float distToBlade = Vector3.Distance(closestOnBody, closestOnBlade);
+                float planarEdgeDist = GetPlanarDistanceToEnemyEdge(transform.position, lockedTarget);
+
+                if (distToBlade <= AureliaSkillCatalog.Skill2ImpactAssistRadius || planarEdgeDist <= 2.15f)
+                {
+                    ApplySingleSkill2BladeHit(lockedTarget, closestOnBody, transform.forward, impactMult, empowered, staggerDur);
+                    bladeHitsTotal++;
+                }
+            }
+
+            _bladeSweep?.EndSweep();
+
+            // จุดกระแทก VFX และคลื่นช็อกเวฟรอง: ใช้ตำแหน่งปลายดาบจริง (grounded) แทน forward * 1.15 แบบเดิม!
+            Vector3 rawBladeImpact = _bladeSweep != null ? _bladeSweep.BladeTipWorld : transform.position + transform.forward * 1.35f;
+            float groundY = SandboxWorldSpawner.SampleGroundY(rawBladeImpact, transform.position.y);
+            Vector3 impactOrigin = new Vector3(rawBladeImpact.x, groundY, rawBladeImpact.z);
+
+            RPC_BroadcastBreakerImpact(impactOrigin, empowered, isSecondaryWave: false);
+
+            // Shockwave รองรอบปลายดาบ (65% ATK) ให้ศัตรูรอบข้าง — เป้าที่โดนดาบหลักแล้วไม่โดนซ้ำ!
+            float shockRadius = empowered ? spec.EmpoweredRadius : AureliaSkillCatalog.Skill2SecondaryShockwaveRadius;
+            int shockHits = ApplyAoESkillHits(
                 origin: impactOrigin,
-                radius: radius,
+                radius: shockRadius,
                 maxTargets: spec.MaxTargets,
-                damageMultiplier: impactMult,
-                isCrit: empowered,
+                damageMultiplier: AureliaSkillCatalog.Skill2SecondaryShockwaveMultiplier,
+                isCrit: false,
                 slot: SkillSlotIndex.Skill2,
                 empowered: empowered,
                 applySunder: true,
-                staggerDuration: empowered ? AureliaSkillCatalog.Skill2EmpoweredBossStaggerSeconds : AureliaSkillCatalog.Skill2MobStaggerSeconds,
-                allowBossStagger: empowered);
+                staggerDuration: AureliaSkillCatalog.Skill2MobStaggerSeconds * 0.7f,
+                allowBossStagger: false,
+                excludeSet: _breakerPrimaryHits);
 
-            if (impactHits > 0)
-                _combat.TriggerLocalHitFeedback(empowered ? 0.075f : 0.05f, empowered ? 0.24f : 0.16f, 0.18f);
+            int totalImpactHits = bladeHitsTotal + shockHits;
+            if (totalImpactHits > 0)
+            {
+                _combat.TriggerLocalDirectionalHitFeedback(
+                    Vector3.down,
+                    empowered ? 0.095f : 0.072f,
+                    empowered ? 0.65f : 0.50f,
+                    empowered ? 0.28f : 0.22f,
+                    empowered ? -6.0f : -4.0f);
+            }
             else
-                _combat.TriggerLocalHitFeedback(0f, 0.09f, 0.12f);
+            {
+                _combat.TriggerLocalDirectionalHitFeedback(Vector3.down, 0f, 0.22f, 0.14f, -1.8f);
+            }
 
             // Empowered Secondary Ground Shockwave Pulse (+45% ATK)
             if (empowered)
@@ -656,7 +1074,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
 
                 int pulseHits = ApplyAoESkillHits(
                     origin: impactOrigin,
-                    radius: radius + 0.65f,
+                    radius: shockRadius + 0.65f,
                     maxTargets: spec.MaxTargets,
                     damageMultiplier: AureliaSkillCatalog.Skill2EmpoweredPulseMultiplier,
                     isCrit: false,
@@ -664,20 +1082,100 @@ public sealed class PlayerSkillController : NetworkBehaviour
                     empowered: true,
                     applySunder: false,
                     staggerDuration: 0f,
-                    allowBossStagger: false);
+                    allowBossStagger: false,
+                    excludeSet: null);
 
                 if (pulseHits > 0)
-                    _combat.TriggerLocalHitFeedback(0.035f, 0.13f, 0.13f);
+                    _combat.TriggerLocalDirectionalHitFeedback(Vector3.down, 0.045f, 0.28f, 0.16f, -2.5f);
             }
 
-            float usedTime = AureliaSkillCatalog.Skill2ImpactTime + (empowered ? AureliaSkillCatalog.Skill2EmpoweredPulseDelay : 0f);
-            float remaining = Mathf.Max(0.06f, spec.CastLockDuration - usedTime);
-            yield return new WaitForSeconds(remaining);
+            float recoverDeadline = castStart + spec.CastLockDuration;
+            while (!_evRecover && Time.time < recoverDeadline)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                yield return null;
+            }
         }
         finally
         {
+            RestoreDashGravityIfNeeded();
+            _bladeSweep?.EndSweep();
+            _rangeIndicator?.Hide();
             FinishSkillCast();
         }
+    }
+
+    private float ComputePlannedSkill2DashDistance(EnemyNPC lockedTarget, float targetEdgeRadius)
+    {
+        if (lockedTarget == null || !lockedTarget.IsSpawned || !lockedTarget.IsAlive)
+            return AureliaSkillCatalog.Skill2NoTargetDashDistance;
+
+        Vector3 toTarget = lockedTarget.transform.position - transform.position;
+        toTarget.y = 0f;
+        float desired = toTarget.magnitude - (targetEdgeRadius + AureliaSkillCatalog.Skill2StopOffsetFromTargetEdge);
+        return Mathf.Clamp(desired, 0f, AureliaSkillCatalog.Skill2MaxLeapDistance);
+    }
+
+    private void RotateTowardSkill2Target(EnemyNPC target, Vector3 fallbackForward, float degPerSec, float dt)
+    {
+        Vector3 dir = fallbackForward;
+        if (target != null && target.IsSpawned && target.IsAlive)
+        {
+            Vector3 to = target.transform.position - transform.position;
+            to.y = 0f;
+            if (to.sqrMagnitude > 0.01f) dir = to.normalized;
+        }
+        if (dir.sqrMagnitude > 0.001f)
+        {
+            Quaternion wanted = Quaternion.LookRotation(dir, Vector3.up);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, wanted, degPerSec * dt);
+        }
+    }
+
+    private void UpdateSkill2Indicator(EnemyNPC lockedTarget, Vector3 dir, float plannedDist, float targetEdgeRadius, bool empowered)
+    {
+        if (!IsLocallyControlled || _rangeIndicator == null) return;
+        bool hasTarget = lockedTarget != null && lockedTarget.IsSpawned && lockedTarget.IsAlive;
+        Vector3 endPos = hasTarget
+            ? lockedTarget.transform.position
+            : transform.position + dir.normalized * Mathf.Max(1f, plannedDist);
+        float ringRadius = hasTarget ? Mathf.Clamp(targetEdgeRadius + 0.45f, 0.85f, 3.0f) : 1.15f;
+        _rangeIndicator.Show(transform.position, endPos, hasTarget, ringRadius, empowered, autoHideSeconds: 0.45f);
+    }
+
+    private int ProcessSkill2BladeSweepHits(float impactMult, bool empowered, float staggerDur)
+    {
+        if (_bladeSweep == null || !_bladeSweep.IsSweepActive) return 0;
+        int count = _bladeSweep.SampleSweep(_skillBladeHits, radiusOverride: 0.34f, edgeGraceOverride: 0.35f);
+        int applied = 0;
+        for (int i = 0; i < count; i++)
+        {
+            BladeHitResult hit = _skillBladeHits[i];
+            if (hit.Target == null || !hit.Target.IsSpawned || !hit.Target.IsAlive) continue;
+            if (_breakerPrimaryHits.Contains(hit.Target)) continue;
+
+            ApplySingleSkill2BladeHit(hit.Target, hit.HitPoint, hit.HitDirection, impactMult, empowered, staggerDur);
+            applied++;
+        }
+        return applied;
+    }
+
+    private void ApplySingleSkill2BladeHit(EnemyNPC npc, Vector3 hitPoint, Vector3 hitDir, float impactMult, bool empowered, float staggerDur)
+    {
+        if (npc == null || !_breakerPrimaryHits.Add(npc)) return;
+
+        int baseAtk = Mathf.Max(1, _combat.TotalAttackDamage);
+        int rawDamage = Mathf.Max(1, Mathf.RoundToInt(baseAtk * impactMult));
+
+        npc.RPC_ApplySunder(AureliaSkillCatalog.Skill2SunderDurationSeconds);
+        SunderApplied?.Invoke(npc);
+        npc.RPC_TakeSkillDamage(rawDamage, isCrit: empowered, (byte)SkillSlotIndex.Skill2, empowered, hitPoint, hitDir);
+
+        if (staggerDur > 0.05f)
+            npc.RPC_ApplySkillStagger(staggerDur, allowBossStagger: empowered);
+
+        _combat.MarkCombatActivity();
+        _lastValorCombatTime = Time.time;
     }
 
     private bool CanContinueSkillExecution()
@@ -692,16 +1190,20 @@ public sealed class PlayerSkillController : NetworkBehaviour
         _activeCastRoutine = null;
         _localCasting = false;
         _castSafetyDeadline = -1f;
+        RestoreDashGravityIfNeeded();
+        _bladeSweep?.EndSweep();
+        _rangeIndicator?.Hide();
+        if (_capsule != null) _capsule.MovementLocked = false;
         if (_combat != null) _combat.IsSkillCasting = false;
         if (_isSpawned && Object != null && Object.IsValid && Object.HasStateAuthority)
             NetworkIsCastingSkill = false;
     }
 
     /// <summary>
-    /// ตรวจ CapsuleCast + Ground Raycast + SafeZone Boundary ก่อนเคลื่อนที่ระหว่างพุ่ง Skill 2
-    /// ป้องกันการพุ่งทะลุกำแพง รั้วเมือง ขอบสนามบอส หรือตกแมพ
+    /// ตรวจ CapsuleCast + Ground Raycast + SafeZone Boundary + Max Vertical Climb ก่อนเคลื่อนที่ระหว่างพุ่ง
+    /// ยกเว้น Collider ของเป้าหมายที่ล็อคไว้เพื่อไม่ให้หยุดค้างก่อนถึงระยะฟาดดาบ แต่ยังกันทะลุกำแพง/รั้ว/เหว 100%
     /// </summary>
-    private bool TryAdvanceLeapSafely(Vector3 dir, float stepDist)
+    private bool TryAdvanceLeapSafely(Vector3 dir, float stepDist, EnemyNPC ignoreTarget)
     {
         if (stepDist <= 0.0001f) return true;
 
@@ -712,8 +1214,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
         if (SafeZone.IsPointInAnySafeZone(next))
             return false;
 
-        // CapsuleCast ตรวจสิ่งกีดขวางแข็ง (กำแพง/รั้ว/เสา/บอส)
-        float capsuleRadius = 0.38f;
+        // CapsuleCast ตรวจสิ่งกีดขวางแข็ง (กำแพง/รั้ว/เสา/ศัตรูตัวอื่น) — ยกเว้นตัวเป้าหมายที่ล็อคไว้
+        float capsuleRadius = 0.36f;
         Vector3 p1 = current + Vector3.up * 0.45f;
         Vector3 p2 = current + Vector3.up * 1.55f;
         RaycastHit[] hits = Physics.CapsuleCastAll(p1, p2, capsuleRadius, dir, stepDist + 0.12f, leapObstacleMask, QueryTriggerInteraction.Ignore);
@@ -722,24 +1224,35 @@ public sealed class PlayerSkillController : NetworkBehaviour
             Collider col = hits[i].collider;
             if (col == null) continue;
             if (col.transform.IsChildOf(transform) || col.transform == transform) continue;
-            // หยุดหน้าศัตรู/กำแพงแทนที่จะทะลุไปด้านหลัง
+            if (ignoreTarget != null && (col.transform.IsChildOf(ignoreTarget.transform) || col.transform == ignoreTarget.transform)) continue;
             return false;
         }
 
-        // Ground Raycast กันพุ่งตกเหว/ออกนอกพื้นที่เดินได้
+        // Ground Raycast กันพุ่งตกเหว/ออกนอกพื้นที่เดินได้ และกันใช้สกิลปีนที่สูงเกิน 1.25m
         if (!Physics.Raycast(next + Vector3.up * 1.4f, Vector3.down, out RaycastHit groundHit, 3.6f, leapObstacleMask, QueryTriggerInteraction.Ignore))
             return false;
+        if (groundHit.point.y - current.y > AureliaSkillCatalog.Skill2MaxVerticalClimbMeters)
+            return false;
 
-        Vector3 targetPos = new Vector3(next.x, Mathf.Lerp(current.y, groundHit.point.y, 0.55f), next.z);
-        if (_rb != null && !_rb.isKinematic)
+        Vector3 targetPos = new Vector3(next.x, Mathf.Lerp(current.y, groundHit.point.y, 0.65f), next.z);
+        if (_cc != null && _cc.enabled)
+        {
+            _cc.Move(targetPos - current);
+            if (_rb != null) _rb.position = transform.position;
+        }
+        else if (_rb != null && !_rb.isKinematic)
+        {
             _rb.MovePosition(targetPos);
+        }
         else
+        {
             transform.position = targetPos;
+        }
 
         return true;
     }
 
-    // ------------------------------------------------------------------ Authoritative AoE Target Evaluation
+    // ------------------------------------------------------------------ Authoritative AoE Target Evaluation (Collider-Edge Accurate)
 
     private int ApplyAoESkillHits(
         Vector3 origin,
@@ -751,7 +1264,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
         bool empowered,
         bool applySunder,
         float staggerDuration,
-        bool allowBossStagger)
+        bool allowBossStagger,
+        HashSet<EnemyNPC> excludeSet)
     {
         if (_combat == null || _combat.IsDead) return 0;
         if (_combat.IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) return 0;
@@ -762,12 +1276,11 @@ public sealed class PlayerSkillController : NetworkBehaviour
         {
             EnemyNPC npc = EnemyNPC.All[i];
             if (npc == null || !npc.IsSpawned || !npc.IsAlive) continue;
+            if (excludeSet != null && excludeSet.Contains(npc)) continue;
 
-            // ตรวจระยะแนวราบ (เพิ่มระยะเผื่อเล็กน้อยสำหรับตัวบอสขนาดใหญ่)
-            Vector3 delta = npc.transform.position - origin;
-            delta.y = 0f;
-            float effectiveRadius = npc.IsBoss ? radius + 1.15f : radius;
-            if (delta.sqrMagnitude > effectiveRadius * effectiveRadius) continue;
+            // วัดระยะแนวราบถึง "ผิว Collider" ของศัตรูจริง (ไม่ใช่แค่ Pivot)
+            float edgeDist = GetPlanarDistanceToEnemyEdge(origin, npc);
+            if (edgeDist > radius) continue;
 
             // กันตีทะลุกำแพงสูงหรือต่างระดับชั้นมากเกินไป
             if (Mathf.Abs(npc.transform.position.y - origin.y) > 3.5f) continue;
@@ -777,11 +1290,10 @@ public sealed class PlayerSkillController : NetworkBehaviour
 
         if (_sTargetBuffer.Count == 0) return 0;
 
-        // เรียงเป้าหมายจากใกล้ไปไกลแล้วจำกัดไม่เกิน maxTargets (ป้องกัน lag spike หากมีมอนเยอะ)
         _sTargetBuffer.Sort((a, b) =>
         {
-            float da = (a.transform.position - origin).sqrMagnitude;
-            float db = (b.transform.position - origin).sqrMagnitude;
+            float da = GetPlanarDistanceToEnemyEdge(origin, a);
+            float db = GetPlanarDistanceToEnemyEdge(origin, b);
             return da.CompareTo(db);
         });
 
@@ -797,13 +1309,20 @@ public sealed class PlayerSkillController : NetworkBehaviour
             EnemyNPC npc = _sTargetBuffer[i];
             if (npc == null || !hitSet.Add(npc)) continue;
 
+            Vector3 hitPoint = npc.BodyCollider != null
+                ? npc.BodyCollider.ClosestPoint(origin + Vector3.up * 1.0f)
+                : npc.transform.position + Vector3.up * 1.0f;
+            Vector3 hitDir = npc.transform.position - origin;
+            hitDir.y = 0f;
+            hitDir = hitDir.sqrMagnitude > 0.001f ? hitDir.normalized : transform.forward;
+
             if (applySunder)
             {
                 npc.RPC_ApplySunder(AureliaSkillCatalog.Skill2SunderDurationSeconds);
                 SunderApplied?.Invoke(npc);
             }
 
-            npc.RPC_TakeSkillDamage(rawDamage, isCrit, (byte)slot, empowered);
+            npc.RPC_TakeSkillDamage(rawDamage, isCrit, (byte)slot, empowered, hitPoint, hitDir);
 
             if (staggerDuration > 0.05f)
             {
@@ -832,16 +1351,282 @@ public sealed class PlayerSkillController : NetworkBehaviour
         // Play synced skill animation on this player's Animator
         _animDriver?.PlaySkillAnimation(slot);
 
-        // Spawn owner-bound VFX strictly anchored to THIS player (zero cross-peer leak!)
-        bool lightweightRemote = !IsLocallyControlled;
-        if (slot == SkillSlotIndex.Skill1)
+        // Skill 1 VFX ถูกยิงตรงจังหวะ AnimEvent_SkillHit(1) ผ่าน RPC_BroadcastCycloneVfx
+        if (slot == SkillSlotIndex.Skill2 && characterIdentity == CharacterIdentityId.Aurelia)
         {
-            SpawnCrimsonCycloneVfx(empowered, lightweightRemote);
-        }
-        else
-        {
+            bool lightweightRemote = !IsLocallyControlled;
             SpawnSovereignLeapTrailVfx(empowered, lightweightRemote);
         }
+    }
+
+    // ------------------------------------------------------------------ Elara Skill 1: Astral Nova ([Q])
+
+    private IEnumerator RunAstralNovaRoutine(bool empowered)
+    {
+        try
+        {
+            var spec = ElaraSkillCatalog.AstralNova;
+            float castStart = Time.time;
+            float triggerDeadline = castStart + ElaraSkillCatalog.Skill1TriggerFallbackDelay;
+            while (!_evSkillHit1 && Time.time < triggerDeadline)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                yield return null;
+            }
+
+            if (!CanContinueSkillExecution()) yield break;
+
+            RPC_BroadcastElaraNovaVfx(empowered);
+            if (IsLocallyControlled)
+                GameAudioManager.Play(empowered ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.Skill1Swing);
+
+            float radius = empowered ? spec.EmpoweredRadius : spec.BaseRadius;
+            float dmgMult = spec.BaseDamageMultiplier * (empowered ? spec.EmpoweredCritMultiplier : 1f);
+            float staggerDur = empowered ? ElaraSkillCatalog.Skill1EmpoweredStaggerSeconds : ElaraSkillCatalog.Skill1NormalStaggerSeconds;
+
+            int hits = ApplyAoESkillHits(
+                transform.position,
+                radius,
+                spec.MaxTargets,
+                dmgMult,
+                isCrit: empowered,
+                SkillSlotIndex.Skill1,
+                empowered,
+                applySunder: false,
+                staggerDuration: staggerDur,
+                allowBossStagger: empowered,
+                excludeSet: null);
+
+            if (hits > 0)
+            {
+                // แรงกระแทกวงเวทย์ผลักมอนสเตอร์ที่ประชิดตัวถอยหลัง + ดูดพลังฟื้นฟูเลือดเมื่อ Empowered
+                if (empowered && Object.HasStateAuthority)
+                {
+                    int heal = Mathf.Max(5, Mathf.RoundToInt(_combat.MaxHealth * ElaraSkillCatalog.Skill1EmpoweredHealRatio));
+                    _combat.HealSelf(heal);
+                    PlayerStatusHud.Instance?.ShowToast($"Astral Nova Barrier +{heal} HP", new Color(0.45f, 0.92f, 1f, 1f), 1.4f);
+                }
+
+                if (IsLocallyControlled)
+                {
+                    GameAudioManager.Play(empowered ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.SwordHit);
+                    _combat.TriggerLocalDirectionalHitFeedback(Vector3.up, empowered ? 0.045f : 0.025f, empowered ? 0.28f : 0.17f, 0.16f, empowered ? -2.2f : -1.0f);
+                }
+            }
+
+            float recoverDeadline = castStart + spec.CastLockDuration;
+            while (!_evRecover && Time.time < recoverDeadline)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                yield return null;
+            }
+        }
+        finally
+        {
+            FinishSkillCast();
+        }
+    }
+
+    // ------------------------------------------------------------------ Elara Skill 2: Arcane Comet ([X])
+
+    private IEnumerator RunArcaneCometRoutine(bool empowered, EnemyNPC autoTarget)
+    {
+        try
+        {
+            var spec = ElaraSkillCatalog.ArcaneComet;
+            float castStart = Time.time;
+
+            bool hasTarget = autoTarget != null && autoTarget.IsSpawned && autoTarget.IsAlive;
+            Vector3 impactOrigin;
+            if (hasTarget)
+            {
+                impactOrigin = autoTarget.transform.position;
+            }
+            else
+            {
+                Vector3 fwd = transform.forward; fwd.y = 0f;
+                if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+                fwd.Normalize();
+                impactOrigin = transform.position + fwd * ElaraSkillCatalog.Skill2NoTargetDistance;
+            }
+            impactOrigin.y = SandboxWorldSpawner.SampleGroundY(impactOrigin, impactOrigin.y);
+            LastSkill2PlannedDashDistance = Vector3.Distance(transform.position, impactOrigin);
+
+            float radius = empowered ? spec.EmpoweredRadius : spec.BaseRadius;
+            if (IsLocallyControlled && _rangeIndicator != null)
+            {
+                _rangeIndicator.Show(
+                    transform.position,
+                    impactOrigin,
+                    hasTarget,
+                    radius,
+                    empowered,
+                    autoHideSeconds: ElaraSkillCatalog.Skill2CometFallDuration + 0.18f,
+                    arcaneTheme: true);
+            }
+
+            // ส่งสัญญาณเรียกดาวตกพุ่งลงกลางวงบนทุกเครื่องในห้อง Co-op
+            RPC_BroadcastElaraCometCast(impactOrigin, empowered);
+            if (IsLocallyControlled)
+                GameAudioManager.Play(empowered ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.Skill1Swing);
+
+            float impactAt = castStart + ElaraSkillCatalog.Skill2CometFallDuration;
+            while (Time.time < impactAt)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                // อัปเดตตำแหน่งตามเป้าหมายที่ล็อกอยู่ช่วงต้นเล็กน้อยเพื่อให้ดาวตกลงแม่นยำ
+                if (hasTarget && autoTarget != null && autoTarget.IsSpawned && autoTarget.IsAlive && (Time.time - castStart) < 0.18f)
+                {
+                    impactOrigin = autoTarget.transform.position;
+                    impactOrigin.y = SandboxWorldSpawner.SampleGroundY(impactOrigin, impactOrigin.y);
+                }
+                yield return null;
+            }
+
+            if (!CanContinueSkillExecution()) yield break;
+
+            RPC_BroadcastElaraCometImpact(impactOrigin, empowered, isSecondaryWave: false);
+            float mainMult = spec.BaseDamageMultiplier * (empowered ? spec.EmpoweredCritMultiplier : 1f);
+            int primaryHits = ApplyAoESkillHits(
+                impactOrigin,
+                radius,
+                spec.MaxTargets,
+                mainMult,
+                isCrit: empowered,
+                SkillSlotIndex.Skill2,
+                empowered,
+                applySunder: true,
+                staggerDuration: ElaraSkillCatalog.Skill2MobStaggerSeconds,
+                allowBossStagger: empowered,
+                excludeSet: null);
+
+            if (IsLocallyControlled)
+            {
+                GameAudioManager.Play(primaryHits > 0 ? GameSfxCue.Skill2Slam : GameSfxCue.Skill1Swing);
+                _combat.TriggerLocalDirectionalHitFeedback(
+                    Vector3.down,
+                    primaryHits > 0 ? (empowered ? 0.055f : 0.035f) : 0f,
+                    empowered ? 0.36f : 0.24f,
+                    0.20f,
+                    empowered ? -3.0f : -1.8f);
+            }
+
+            // เมื่อ Empowered (100 Astral Resonance): ระเบิดคลื่นดาวตกซ้ำรอบสอง (Starfall Aftershock)
+            if (empowered)
+            {
+                yield return new WaitForSeconds(ElaraSkillCatalog.Skill2EmpoweredAftershockDelay);
+                if (!CanContinueSkillExecution()) yield break;
+
+                RPC_BroadcastElaraCometImpact(impactOrigin, true, isSecondaryWave: true);
+                int waveHits = ApplyAoESkillHits(
+                    impactOrigin,
+                    radius + 0.75f,
+                    spec.MaxTargets,
+                    spec.BaseDamageMultiplier * ElaraSkillCatalog.Skill2EmpoweredAftershockMultiplier,
+                    isCrit: true,
+                    SkillSlotIndex.Skill2,
+                    empowered: true,
+                    applySunder: false,
+                    staggerDuration: ElaraSkillCatalog.Skill2EmpoweredBossStaggerSeconds,
+                    allowBossStagger: true,
+                    excludeSet: null);
+
+                if (waveHits > 0 && IsLocallyControlled)
+                    _combat.TriggerLocalDirectionalHitFeedback(Vector3.down, 0.04f, 0.26f, 0.16f, -2.2f);
+            }
+
+            float recoverDeadline = castStart + spec.CastLockDuration;
+            while (!_evRecover && Time.time < recoverDeadline)
+            {
+                if (!CanContinueSkillExecution()) yield break;
+                yield return null;
+            }
+        }
+        finally
+        {
+            _rangeIndicator?.Hide();
+            FinishSkillCast();
+        }
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    private void RPC_BroadcastElaraNovaVfx(NetworkBool empowered)
+    {
+        bool lightweightRemote = !IsLocallyControlled;
+        float radius = empowered ? ElaraSkillCatalog.AstralNova.EmpoweredRadius : ElaraSkillCatalog.AstralNova.BaseRadius;
+        var root = new GameObject("VFX_Elara_AstralNova");
+        root.transform.SetParent(transform, false);
+        root.transform.localPosition = new Vector3(0f, 0.45f, 0f);
+
+        var outerRing = BuildFlatRingMesh("NovaOuter", radius * 0.72f, radius, lightweightRemote ? 16 : 28,
+            GetArcaneVfxMaterial(violetAccent: empowered));
+        outerRing.transform.SetParent(root.transform, false);
+
+        if (!lightweightRemote)
+        {
+            var innerRing = BuildFlatRingMesh("NovaInner", radius * 0.34f, radius * 0.56f, 22,
+                GetArcaneVfxMaterial(violetAccent: !empowered));
+            innerRing.transform.SetParent(root.transform, false);
+            innerRing.transform.localPosition = new Vector3(0f, 0.18f, 0f);
+            ArcaneProjectile.SpawnBurstVisual(transform.position + Vector3.up * 0.65f, empowered ? 1.85f : 1.35f, empowered);
+        }
+
+        var anim = root.AddComponent<SkillRingVfxRunner>();
+        anim.Init(duration: 0.58f, spinDegreesPerSec: -480f, startScale: 0.22f, endScale: 1.08f, riseSpeed: 0.30f);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    private void RPC_BroadcastElaraCometCast(Vector3 impactOrigin, NetworkBool empowered)
+    {
+        ArcaneProjectile.SpawnFallingCometVisual(impactOrigin, ElaraSkillCatalog.Skill2CometFallDuration, empowered);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    private void RPC_BroadcastElaraCometImpact(Vector3 impactOrigin, NetworkBool empowered, NetworkBool isSecondaryWave)
+    {
+        bool lightweightRemote = !IsLocallyControlled;
+        float radius = empowered
+            ? (isSecondaryWave ? ElaraSkillCatalog.ArcaneComet.EmpoweredRadius + 0.75f : ElaraSkillCatalog.ArcaneComet.EmpoweredRadius)
+            : ElaraSkillCatalog.ArcaneComet.BaseRadius;
+
+        var root = new GameObject(isSecondaryWave ? "VFX_Elara_CometAftershock" : "VFX_Elara_CometImpact");
+        root.transform.position = new Vector3(impactOrigin.x, impactOrigin.y + 0.08f, impactOrigin.z);
+
+        var ring = BuildFlatRingMesh("CometShockwave", radius * 0.68f, radius, lightweightRemote ? 16 : 28,
+            GetArcaneVfxMaterial(violetAccent: !isSecondaryWave));
+        ring.transform.SetParent(root.transform, false);
+
+        if (!lightweightRemote)
+        {
+            var core = BuildFlatRingMesh("CometCoreRing", radius * 0.22f, radius * 0.48f, 20,
+                GetArcaneVfxMaterial(violetAccent: isSecondaryWave));
+            core.transform.SetParent(root.transform, false);
+            core.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+            ArcaneProjectile.SpawnBurstVisual(impactOrigin + Vector3.up * 0.35f, isSecondaryWave ? 1.6f : (empowered ? 2.2f : 1.7f), empowered);
+        }
+
+        var anim = root.AddComponent<SkillRingVfxRunner>();
+        anim.Init(duration: isSecondaryWave ? 0.50f : 0.65f, spinDegreesPerSec: 260f, startScale: 0.22f, endScale: 1.12f, riseSpeed: 0.08f);
+    }
+
+    private static Material GetArcaneVfxMaterial(bool violetAccent)
+    {
+        if (violetAccent)
+        {
+            if (_sArcaneVioletMat == null)
+                _sArcaneVioletMat = CreateUnlitVfxMat(new Color(0.72f, 0.36f, 1.00f, 0.62f));
+            return _sArcaneVioletMat;
+        }
+        if (_sArcaneCyanMat == null)
+            _sArcaneCyanMat = CreateUnlitVfxMat(new Color(0.28f, 0.86f, 1.00f, 0.58f));
+        return _sArcaneCyanMat;
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    private void RPC_BroadcastCycloneVfx(NetworkBool empowered)
+    {
+        bool lightweightRemote = !IsLocallyControlled;
+        SpawnCrimsonCycloneVfx(empowered, lightweightRemote);
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
@@ -901,7 +1686,12 @@ public sealed class PlayerSkillController : NetworkBehaviour
         _overdriveAuraRoot.transform.SetParent(transform, false);
         _overdriveAuraRoot.transform.localPosition = new Vector3(0f, 0.06f, 0f);
 
-        GameObject ring = BuildFlatRingMesh("OverdriveRing", 0.78f, 0.96f, 24, GetVfxMaterial(goldAccent: true, shockwave: false));
+        Material auraMat = characterIdentity == CharacterIdentityId.Elara
+            ? GetArcaneVfxMaterial(violetAccent: true)
+            : GetVfxMaterial(goldAccent: true, shockwave: false);
+        float innerR = characterIdentity == CharacterIdentityId.Elara ? 0.52f : 0.78f;
+        float outerR = characterIdentity == CharacterIdentityId.Elara ? 0.68f : 0.96f;
+        GameObject ring = BuildFlatRingMesh("OverdriveRing", innerR, outerR, 24, auraMat);
         ring.transform.SetParent(_overdriveAuraRoot.transform, false);
         _overdriveAuraRing = ring.transform;
 
@@ -912,7 +1702,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
     {
         if (_overdriveAuraRoot == null) return;
 
-        bool show = _isSpawned && _combat != null && !_combat.IsDead && _combat.IsWeaponDrawn &&
+        bool readyStance = _combat.IsWeaponDrawn || characterIdentity == CharacterIdentityId.Elara;
+        bool show = _isSpawned && _combat != null && !_combat.IsDead && readyStance &&
                     !_combat.IsInSafeZone && IsEmpoweredReady;
 
         if (_overdriveAuraRoot.activeSelf != show)

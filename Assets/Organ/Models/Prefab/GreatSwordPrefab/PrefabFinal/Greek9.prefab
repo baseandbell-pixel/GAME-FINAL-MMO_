@@ -53,6 +53,37 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 2.4, y: 2.4, z: 9.4}
   m_Center: {x: 0, y: 0, z: 0}
+--- !u!1 &2616920346839868623
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4949589321749151112}
+  m_Layer: 0
+  m_Name: BladeTip
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4949589321749151112
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2616920346839868623}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: -0.000000014901161, z: 4.262134}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 7186316497893972487}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &3200083701620522441
 GameObject:
   m_ObjectHideFlags: 0
@@ -481,6 +512,37 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1, y: 1, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
+--- !u!1 &4671793424446411012
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 9214551141607724563}
+  m_Layer: 0
+  m_Name: BladeBase
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &9214551141607724563
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4671793424446411012}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: -0.000000014901161, z: -2.386804}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 7186316497893972487}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &5429487723624392178
 GameObject:
   m_ObjectHideFlags: 0
@@ -800,6 +862,12 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: c9ec54b8b0404734c8554ee8bc7d42ba, type: 3}
       insertIndex: -1
       addedObject: {fileID: 8259260090977178638}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: c9ec54b8b0404734c8554ee8bc7d42ba, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 182233439315297581}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: c9ec54b8b0404734c8554ee8bc7d42ba, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8507340094456847771}
   m_SourcePrefab: {fileID: 100100000, guid: c9ec54b8b0404734c8554ee8bc7d42ba, type: 3}
 --- !u!4 &2715123017088168189 stripped
 Transform:
@@ -1550,6 +1618,38 @@ MonoBehaviour:
   _NetworkValor: 0
   _NetworkIsCastingSkill:
     RawValue: 0
+--- !u!114 &182233439315297581
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7873022989716423223}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d403431cfddd9364992b628b497b18bd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BladeSweepDetector
+  swordRoot: {fileID: 7186316497893972487}
+  bladeBase: {fileID: 9214551141607724563}
+  bladeTip: {fileID: 4949589321749151112}
+  defaultBladeRadius: 0.24
+  maxEdgeGraceMeters: 0.32
+  hitMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+--- !u!114 &8507340094456847771
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7873022989716423223}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b85e5b97ad5aa84c8db96681b6d469a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SkillRangeIndicator
 --- !u!4 &8782628096375460683 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -7466448270209438675, guid: c9ec54b8b0404734c8554ee8bc7d42ba, type: 3}
@@ -1641,6 +1741,12 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: -8679921383154817045, guid: 2ef72756028601c408d8f3abbc13427a, type: 3}
       insertIndex: -1
       addedObject: {fileID: 6234711039631493645}
+    - targetCorrespondingSourceObject: {fileID: -8679921383154817045, guid: 2ef72756028601c408d8f3abbc13427a, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 9214551141607724563}
+    - targetCorrespondingSourceObject: {fileID: -8679921383154817045, guid: 2ef72756028601c408d8f3abbc13427a, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4949589321749151112}
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 2ef72756028601c408d8f3abbc13427a, type: 3}
 --- !u!4 &7186316497893972487 stripped

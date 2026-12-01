@@ -288,11 +288,13 @@ public sealed class GameAudioManager : MonoBehaviour
         }
 
         GameSfxEntry entry = mgr.library.GetEntry(cue);
-        if (entry.clip == null) return;
+        AudioClip clipToPlay = entry.clip != null ? entry.clip : GetOrCreateProceduralClip(cue);
+        if (clipToPlay == null) return;
 
         bool isUi = GameAudioLibrary.IsUiChannel(cue);
         float channelVol = isUi ? UiVolume : SfxVolume;
-        float finalVol = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * channelVol);
+        float fallbackScale = entry.clip != null ? 1f : 0.42f;
+        float finalVol = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * channelVol * fallbackScale);
         if (finalVol <= 0.001f) return;
 
         AudioSource src = isUi ? mgr._uiSource : mgr.NextSfxSource();
@@ -301,7 +303,99 @@ public sealed class GameAudioManager : MonoBehaviour
         float minP = entry.pitchMin > 0.1f ? entry.pitchMin : 1f;
         float maxP = entry.pitchMax >= minP ? entry.pitchMax : minP;
         src.pitch = UnityEngine.Random.Range(minP, maxP);
-        src.PlayOneShot(entry.clip, finalVol);
+        src.PlayOneShot(clipToPlay, finalVol);
+    }
+
+    private static readonly AudioClip[] s_proceduralClips = new AudioClip[32];
+
+    /// <summary>
+    /// สร้างเสียงสังเคราะห์ PCM ชั่วคราวอัตโนมัติเมื่อ Sound Designer ยังไม่ได้ใส่ไฟล์จริงใน GameAudioLibrary.asset
+    /// (เมื่อลากไฟล์ .wav/.ogg จริงใส่ใน Asset ระบบจะสลับไปใช้ไฟล์จริงแทนโดยอัตโนมัติ)
+    /// </summary>
+    private static AudioClip GetOrCreateProceduralClip(GameSfxCue cue)
+    {
+        int idx = (int)cue;
+        if (idx < 0 || idx >= s_proceduralClips.Length) return null;
+        if (s_proceduralClips[idx] != null) return s_proceduralClips[idx];
+
+        const int sr = 22050;
+        AudioClip clip = cue switch
+        {
+            GameSfxCue.UiClick => BuildToneClip("Proc_UiClick", sr, 0.06f, 780f, 960f, 0.05f, 0.45f),
+            GameSfxCue.UiOpen => BuildToneClip("Proc_UiOpen", sr, 0.11f, 520f, 780f, 0.04f, 0.45f),
+            GameSfxCue.UiClose => BuildToneClip("Proc_UiClose", sr, 0.10f, 640f, 410f, 0.04f, 0.45f),
+            GameSfxCue.ItemLock => BuildToneClip("Proc_ItemLock", sr, 0.08f, 920f, 1180f, 0.05f, 0.40f),
+            GameSfxCue.Warning => BuildToneClip("Proc_Warning", sr, 0.18f, 320f, 240f, 0.10f, 0.55f),
+            GameSfxCue.ShopBuy => BuildChordClip("Proc_ShopBuy", sr, 0.22f, new[] { 659f, 880f, 1318f }, 0.45f),
+            GameSfxCue.ShopSell => BuildChordClip("Proc_ShopSell", sr, 0.18f, new[] { 587f, 880f }, 0.42f),
+            GameSfxCue.ShopBuyback => BuildChordClip("Proc_ShopBuyback", sr, 0.18f, new[] { 523f, 784f }, 0.42f),
+            GameSfxCue.ForgeAttempt => BuildToneClip("Proc_ForgeAttempt", sr, 0.14f, 1100f, 760f, 0.25f, 0.55f),
+            GameSfxCue.ForgeSuccess => BuildChordClip("Proc_ForgeSuccess", sr, 0.34f, new[] { 523f, 659f, 784f, 1046f }, 0.55f),
+            GameSfxCue.ForgeFail => BuildToneClip("Proc_ForgeFail", sr, 0.24f, 260f, 140f, 0.22f, 0.50f),
+            GameSfxCue.SafeZoneWarp => BuildChordClip("Proc_Warp", sr, 0.36f, new[] { 440f, 659f, 880f }, 0.48f),
+            GameSfxCue.SwordSwing => BuildToneClip("Proc_Swing", sr, 0.14f, 340f, 160f, 0.55f, 0.50f),
+            GameSfxCue.SwordHit => BuildToneClip("Proc_Hit", sr, 0.12f, 210f, 85f, 0.48f, 0.65f),
+            GameSfxCue.BlockHit => BuildToneClip("Proc_Block", sr, 0.13f, 680f, 320f, 0.30f, 0.58f),
+            GameSfxCue.PerfectParry => BuildChordClip("Proc_Parry", sr, 0.28f, new[] { 987f, 1480f, 1975f }, 0.60f),
+            GameSfxCue.DodgeRoll => BuildToneClip("Proc_Dodge", sr, 0.16f, 240f, 150f, 0.60f, 0.40f),
+            GameSfxCue.LevelUp => BuildChordClip("Proc_LevelUp", sr, 0.48f, new[] { 523f, 659f, 784f, 1046f, 1318f }, 0.60f),
+            GameSfxCue.PlayerDeath => BuildToneClip("Proc_Death", sr, 0.45f, 220f, 75f, 0.20f, 0.60f),
+            GameSfxCue.Skill1Swing => BuildToneClip("Proc_Skill1", sr, 0.22f, 520f, 240f, 0.45f, 0.60f),
+            GameSfxCue.Skill2Slam => BuildToneClip("Proc_Skill2", sr, 0.30f, 180f, 58f, 0.55f, 0.72f),
+            GameSfxCue.SkillEmpoweredCast => BuildChordClip("Proc_Empowered", sr, 0.26f, new[] { 587f, 880f, 1174f }, 0.58f),
+            GameSfxCue.ValorFullReady => BuildChordClip("Proc_ValorReady", sr, 0.30f, new[] { 659f, 987f, 1318f }, 0.55f),
+            GameSfxCue.SunderApply => BuildToneClip("Proc_Sunder", sr, 0.18f, 440f, 180f, 0.35f, 0.55f),
+            _ => BuildToneClip("Proc_Default", sr, 0.08f, 600f, 480f, 0.1f, 0.4f)
+        };
+
+        s_proceduralClips[idx] = clip;
+        return clip;
+    }
+
+    private static AudioClip BuildToneClip(string clipName, int sr, float duration, float freqStart, float freqEnd, float noiseMix, float amp)
+    {
+        int samples = Mathf.Max(256, Mathf.RoundToInt(sr * duration));
+        var data = new float[samples];
+        float phase = 0f;
+        uint rng = (uint)clipName.GetHashCode() | 1u;
+        for (int i = 0; i < samples; i++)
+        {
+            float t = i / (float)samples;
+            float env = Mathf.Sin(Mathf.Min(1f, t * 12f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, 1.8f);
+            float freq = Mathf.Lerp(freqStart, freqEnd, t);
+            phase += 2f * Mathf.PI * freq / sr;
+            rng = rng * 1664525u + 1013904223u;
+            float noise = ((rng & 0xFFFF) / 32768f) - 1f;
+            float tone = Mathf.Sin(phase);
+            data[i] = Mathf.Clamp((tone * (1f - noiseMix) + noise * noiseMix) * env * amp, -0.95f, 0.95f);
+        }
+        var clip = AudioClip.Create(clipName, samples, 1, sr, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip BuildChordClip(string clipName, int sr, float duration, float[] freqs, float amp)
+    {
+        int samples = Mathf.Max(512, Mathf.RoundToInt(sr * duration));
+        var data = new float[samples];
+        float invCount = 1f / Mathf.Max(1, freqs.Length);
+        for (int i = 0; i < samples; i++)
+        {
+            float t = i / (float)samples;
+            float env = Mathf.Sin(Mathf.Min(1f, t * 14f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, 1.5f);
+            float sum = 0f;
+            for (int f = 0; f < freqs.Length; f++)
+            {
+                float noteDelay = f * 0.045f;
+                if (t < noteDelay) continue;
+                float lt = (i / (float)sr) - noteDelay * duration;
+                sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * lt);
+            }
+            data[i] = Mathf.Clamp(sum * invCount * env * amp, -0.95f, 0.95f);
+        }
+        var clip = AudioClip.Create(clipName, samples, 1, sr, false);
+        clip.SetData(data, 0);
+        return clip;
     }
 
     /// <summary>

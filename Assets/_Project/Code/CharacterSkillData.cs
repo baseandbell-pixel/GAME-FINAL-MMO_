@@ -3,13 +3,75 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// รหัสตัวละคร / คลาสสำหรับระบบสกิลแบบ Data-Driven
-/// (รองรับ Aurelia เป็นตัวละครแรก และขยายต่อตัวละครสายเวท/สายอื่นในอนาคตได้ทันที)
+/// รหัสตัวละคร / คลาสสำหรับระบบเลือกตัวละครและสกิลแบบ Data-Driven
+/// (รองรับ Aurelia เป็นตัวละครแรก, Elara เป็นจอมเวทคนที่ 2 และขยายตัวต่อไปในอนาคตได้ทันที)
 /// </summary>
 public enum CharacterIdentityId : byte
 {
     Aurelia = 0,
-    FutureMage = 1
+    Elara = 1
+}
+
+/// <summary>
+/// ข้อมูลโปรไฟล์ตัวละครแต่ละตัวสำหรับแสดงบนหน้า Popup เลือกตัวละครก่อนเข้าเกม
+/// </summary>
+[Serializable]
+public struct CharacterRosterEntry
+{
+    public CharacterIdentityId Id;
+    public string DisplayName;
+    public string Title;
+    public string RoleEn;
+    public string RoleTh;
+    public string DescriptionEn;
+    public string DescriptionTh;
+    public bool HasActiveSkills;
+    public Color AccentColor;
+    public string BadgeTextEn;
+    public string BadgeTextTh;
+}
+
+/// <summary>
+/// คลังรายชื่อตัวละครที่เล่นได้ทั้งหมด (ใช้ร่วมกันทั้ง UI เลือกตัวละคร, ระบบ Profile และ GameSceneController)
+/// </summary>
+public static class CharacterRosterCatalog
+{
+    public static readonly CharacterRosterEntry Aurelia = new CharacterRosterEntry
+    {
+        Id = CharacterIdentityId.Aurelia,
+        DisplayName = "Aurelia",
+        Title = "The Crimson Vanguard",
+        RoleEn = "Vanguard Bruiser • GreatSword",
+        RoleTh = "นักรบดาบยักษ์แนวหน้า • GreatSword",
+        DescriptionEn = "[Q] Crimson Cyclone (360° Spin) • [X] Sovereign Breaker (Auto Lock-On Dash Strike) • Passive: Aegis Valor (0-100)",
+        DescriptionTh = "[Q] พายุคมดาบสีชาด (หมุน 360°) • [X] ทัณฑ์ผ่าปฐพี (พุ่งล็อคเป้าฟาดดาบ) • พาสซีฟ: เกจสุริยัน Aegis Valor",
+        HasActiveSkills = true,
+        AccentColor = new Color(0.92f, 0.28f, 0.24f, 1f),
+        BadgeTextEn = "SKILLS READY",
+        BadgeTextTh = "สกิลพร้อมใช้งาน"
+    };
+
+    public static readonly CharacterRosterEntry Elara = new CharacterRosterEntry
+    {
+        Id = CharacterIdentityId.Elara,
+        DisplayName = "Elara",
+        Title = "The Arcane Scholar",
+        RoleEn = "Arcane Mage • Ranged Spellcaster",
+        RoleTh = "จอมเวทเอลฟ์ • สายเวทมนตร์ระยะไกล",
+        DescriptionEn = "[LMB] Arcane Bolt (14m) • [Q] Astral Nova (360° Knockback Pulse) • [X] Arcane Comet (Lock-On Ranged AoE) • Passive: Astral Resonance (0-100)",
+        DescriptionTh = "[คลิกซ้าย] ศรเวทอาร์เคน (14m) • [Q] แอสทรัลโนวา (ระเบิดผลักศัตรู 360°) • [X] ดาวตกอาร์เคน (ล็อคเป้าระยะไกล AoE) • พาสซีฟ: Astral Resonance",
+        HasActiveSkills = true,
+        AccentColor = new Color(0.32f, 0.72f, 0.98f, 1f),
+        BadgeTextEn = "SKILLS READY",
+        BadgeTextTh = "สกิลพร้อมใช้งาน"
+    };
+
+    public static readonly CharacterRosterEntry[] All = { Aurelia, Elara };
+
+    public static CharacterRosterEntry Get(CharacterIdentityId id)
+    {
+        return id == CharacterIdentityId.Elara ? Elara : Aurelia;
+    }
 }
 
 /// <summary>
@@ -64,22 +126,33 @@ public static class AureliaSkillCatalog
     public const float ValorDecayDelaySeconds = 10f;
     public const float ValorDecayPerSecond = 8f;
 
-    // ค่าสมดุลพิเศษของ Skill 1 & Skill 2
-    public const float Skill1Hit1Time = 0.20f;
-    public const float Skill1Hit2Time = 0.48f;
+    // ค่าสมดุลพิเศษของ Skill 1 & Skill 2 (ซิงก์กับ Animation Events ของคลิปที่ตัดแต่งแล้ว @ 1.45x)
+    public const float Skill1Hit1Time = 0.41f;
+    public const float Skill1Hit2Time = 0.74f;
+    public const float Skill1ForwardStepDistance = 0.60f;
     public const float Skill1NormalStaggerSeconds = 0.60f;
     public const float Skill1EmpoweredLifestealRatio = 0.06f; // ดูดเลือด 6% Max HP เฉพาะเมื่อฟันโดนศัตรู >= 1 ตัว
 
-    public const float Skill2LeapStartTime = 0.06f;
-    public const float Skill2LeapDuration = 0.26f;
-    public const float Skill2MaxLeapDistance = 4.5f;
-    public const float Skill2ImpactTime = 0.34f;
+    // Skill 2 ([X]): Auto Lock-On Dash Strike + Blade Impact + Secondary Shockwave
+    public const float Skill2AutoLockRange = 9.0f;
+    public const float Skill2AutoLockConeAngle = 70f;
+    public const float Skill2LeapStartTime = 0.16f;
+    public const float Skill2LeapDuration = 0.55f;
+    public const float Skill2MaxLeapDistance = 8.0f;
+    public const float Skill2MinLeapDistance = 1.2f;
+    public const float Skill2NoTargetDashDistance = 3.0f;
+    public const float Skill2StopOffsetFromTargetEdge = 1.0f;
+    public const float Skill2MaxVerticalClimbMeters = 1.25f;
+    public const float Skill2ImpactTime = 0.83f;
+    public const float Skill2ImpactAssistRadius = 1.65f;
+    public const float Skill2SecondaryShockwaveRadius = 2.35f;
+    public const float Skill2SecondaryShockwaveMultiplier = 0.65f;
     public const float Skill2EmpoweredPulseDelay = 0.22f;
     public const float Skill2EmpoweredPulseMultiplier = 0.45f;
     public const float Skill2SunderDurationSeconds = 5.0f;
     public const float Skill2SunderDamageBonus = 0.15f; // +15% Damage Taken (Refresh ไม่ Stack)
     public const float Skill2EmpoweredBossStaggerSeconds = 0.85f;
-    public const float Skill2MobStaggerSeconds = 0.70f;
+    public const float Skill2MobStaggerSeconds = 0.75f;
 
     public static readonly CharacterSkillSpec CrimsonCyclone = new CharacterSkillSpec
     {
@@ -89,10 +162,10 @@ public static class AureliaSkillCatalog
         DefaultKey = Key.Q,
         CooldownSeconds = 7.0f,
         StaminaCost = 28f,
-        CastLockDuration = 0.74f,
-        BaseRadius = 3.8f,
-        EmpoweredRadius = 4.6f,
-        BaseDamageMultiplier = 0.85f, // 2 ฮิต x 85% = 170% ATK
+        CastLockDuration = 1.08f,
+        BaseRadius = 3.1f,        // วัดจากผิว Collider ศัตรู (เท่าความยาวดาบ + 0.5m)
+        EmpoweredRadius = 3.8f,
+        BaseDamageMultiplier = 0.90f, // 2 ฮิต x 90% = 180% ATK
         EmpoweredCritMultiplier = 1.55f,
         MaxTargets = 6,
         AccentColor = new Color(0.92f, 0.24f, 0.28f, 1f)
@@ -106,10 +179,10 @@ public static class AureliaSkillCatalog
         DefaultKey = Key.X,
         CooldownSeconds = 11.0f,
         StaminaCost = 35f,
-        CastLockDuration = 0.78f,
-        BaseRadius = 3.2f,
-        EmpoweredRadius = 3.7f,
-        BaseDamageMultiplier = 2.15f,
+        CastLockDuration = 1.12f,
+        BaseRadius = 2.35f,       // รัศมีช็อกเวฟรองรอบปลายดาบ
+        EmpoweredRadius = 3.10f,
+        BaseDamageMultiplier = 2.20f,
         EmpoweredCritMultiplier = 1.65f,
         MaxTargets = 6,
         AccentColor = new Color(0.98f, 0.72f, 0.22f, 1f)
@@ -118,5 +191,118 @@ public static class AureliaSkillCatalog
     public static CharacterSkillSpec GetSpec(SkillSlotIndex slot)
     {
         return slot == SkillSlotIndex.Skill1 ? CrimsonCyclone : SovereignBreaker;
+    }
+}
+
+/// <summary>
+/// ข้อมูลตัวละครและสกิลทั้งหมดของ Elara ("The Arcane Scholar" — Ranged Arcane Spellcaster)
+/// ปรับแต่งตัวเลขสมดุลจากจุดเดียวเพื่อให้ตรงกันทั้งฝั่ง Client, StateAuthority, HUD และคู่มือ
+/// </summary>
+public static class ElaraSkillCatalog
+{
+    public const string CharacterName = "Elara";
+    public const string CharacterTitle = "The Arcane Scholar";
+    public const string ClassArchetype = "Arcane Mage / Ranged Spellcaster";
+    public const string ResourceName = "Astral Resonance";
+    public const string PassiveName = "Leyline Attunement";
+
+    // ค่าสมดุลเกจ Astral Resonance (0..100)
+    public const float MaxResonance = 100f;
+    public const float ResonanceSurgeThreshold = 50f;
+    public const float ResonanceGainBasicBolt = 10f;
+    public const float ResonanceGainFinisherBolt = 22f;
+    public const float ResonanceGainPerfectParry = 35f;
+    public const float ResonanceDecayDelaySeconds = 11f;
+    public const float ResonanceDecayPerSecond = 7f;
+
+    // โจมตีปกติระยะไกล: Arcane Bolt (LMB)
+    public const float BasicBoltRange = 14.5f;
+    public const float BasicBoltSpeed = 24.0f;
+    public const float BasicBoltHitRadius = 0.85f;
+    public const float BasicBoltAutoAimCone = 65f;
+    public const float BasicBoltReleaseDelay = 0.14f;
+    public const float BasicBoltDamageMultiplier = 0.92f;
+    public const float BasicBoltFinisherMultiplier = 1.28f;
+
+    // Skill 1 ([Q]): Astral Nova — ระเบิดวงเวทย์น้ำแข็ง-อาร์เคนรอบตัว 360° พร้อมผลักมอนสเตอร์ถอยหลัง
+    public const float Skill1TriggerFallbackDelay = 0.24f;
+    public const float Skill1KnockbackDistance = 3.8f;
+    public const float Skill1NormalStaggerSeconds = 0.80f;
+    public const float Skill1EmpoweredStaggerSeconds = 1.15f;
+    public const float Skill1EmpoweredHealRatio = 0.06f;
+
+    // Skill 2 ([X]): Arcane Comet — ล็อคเป้าระยะไกล เรียกดาวตกเวทย์ลงกลางวงทำ AoE Burst + Sunder
+    public const float Skill2AutoLockRange = 12.5f;
+    public const float Skill2AutoLockConeAngle = 72f;
+    public const float Skill2NoTargetDistance = 7.5f;
+    public const float Skill2CometFallDuration = 0.42f;
+    public const float Skill2EmpoweredAftershockDelay = 0.25f;
+    public const float Skill2EmpoweredAftershockMultiplier = 0.50f;
+    public const float Skill2SunderDurationSeconds = 5.0f;
+    public const float Skill2MobStaggerSeconds = 0.85f;
+    public const float Skill2EmpoweredBossStaggerSeconds = 0.90f;
+
+    public static readonly CharacterSkillSpec AstralNova = new CharacterSkillSpec
+    {
+        Slot = SkillSlotIndex.Skill1,
+        SkillName = "Astral Nova",
+        ThaiSubtitle = "แอสทรัลโนวา",
+        DefaultKey = Key.Q,
+        CooldownSeconds = 6.5f,
+        StaminaCost = 24f,
+        CastLockDuration = 0.70f,
+        BaseRadius = 4.6f,
+        EmpoweredRadius = 5.6f,
+        BaseDamageMultiplier = 1.45f,
+        EmpoweredCritMultiplier = 1.55f,
+        MaxTargets = 8,
+        AccentColor = new Color(0.28f, 0.78f, 1.00f, 1f)
+    };
+
+    public static readonly CharacterSkillSpec ArcaneComet = new CharacterSkillSpec
+    {
+        Slot = SkillSlotIndex.Skill2,
+        SkillName = "Arcane Comet",
+        ThaiSubtitle = "ดาวตกอาร์เคน",
+        DefaultKey = Key.X,
+        CooldownSeconds = 10.0f,
+        StaminaCost = 32f,
+        CastLockDuration = 0.86f,
+        BaseRadius = 3.10f,
+        EmpoweredRadius = 4.00f,
+        BaseDamageMultiplier = 2.15f,
+        EmpoweredCritMultiplier = 1.60f,
+        MaxTargets = 8,
+        AccentColor = new Color(0.68f, 0.44f, 1.00f, 1f)
+    };
+
+    public static CharacterSkillSpec GetSpec(SkillSlotIndex slot)
+    {
+        return slot == SkillSlotIndex.Skill1 ? AstralNova : ArcaneComet;
+    }
+}
+
+/// <summary>
+/// ตัวช่วยดึงข้อมูลสกิลและชื่อทรัพยากรตามตัวละคร (รองรับทั้ง Aurelia และ Elara แบบ Data-Driven)
+/// </summary>
+public static class CharacterSkillCatalog
+{
+    public static CharacterSkillSpec GetSpec(CharacterIdentityId id, SkillSlotIndex slot)
+    {
+        return id == CharacterIdentityId.Elara
+            ? ElaraSkillCatalog.GetSpec(slot)
+            : AureliaSkillCatalog.GetSpec(slot);
+    }
+
+    public static string GetResourceName(CharacterIdentityId id)
+    {
+        return id == CharacterIdentityId.Elara
+            ? ElaraSkillCatalog.ResourceName
+            : AureliaSkillCatalog.ResourceName;
+    }
+
+    public static string GetResourceShortTag(CharacterIdentityId id)
+    {
+        return id == CharacterIdentityId.Elara ? "RESONANCE" : "VALOR";
     }
 }

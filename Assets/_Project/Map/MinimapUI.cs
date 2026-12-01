@@ -415,8 +415,10 @@ public class MinimapUI : MonoBehaviour
         }
         else
         {
-            if (_frameRect != null && !_frameRect.gameObject.activeSelf)
-                _frameRect.gameObject.SetActive(true);
+            bool hideCorner = GameplayInput.IsBlocked;
+            if (_frameRect != null && _frameRect.gameObject.activeSelf == hideCorner)
+                _frameRect.gameObject.SetActive(!hideCorner);
+            if (hideCorner) return;
             if (_worldMode != _map.IsWorldMapOpen) ApplyMode(_map.IsWorldMapOpen);
         }
 

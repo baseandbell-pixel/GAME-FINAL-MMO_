@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using Firebase.Firestore;
@@ -19,13 +20,18 @@ public class NpcQuestConfig
     [Tooltip("รหัสเควสต์ห้ามซ้ำกัน เช่น quest_camp1_01 (ใช้บันทึกลง Firebase Firestore)")]
     public string questId = "quest_01";
     public string questTitle = "กำจัดมอนสเตอร์";
+    [Tooltip("รหัสเควสต์ก่อนหน้าที่ต้องส่งให้สำเร็จก่อนจึงจะปลดล็อกเควสต์นี้ (ปล่อยว่าง = รับได้ทันที)")]
+    public string prerequisiteQuestId = "";
+    [Min(1)]
+    public int recommendedLevel = 1;
+    public string targetZoneHint = "";
     [Tooltip("ติ๊กถูกหากต้องการให้รับเควสต์นี้ทำซ้ำได้เรื่อยๆ หลังส่งเควสต์แล้ว")]
     public bool isRepeatable = false;
 
     [Header("2. มอนสเตอร์เป้าหมาย & จำนวนที่ต้องสู้")]
     [Tooltip("ลาก Prefab ของ EnemyNPC ที่ต้องการให้ล่ามาใส่ (หรือปล่อยว่างเพื่อใช้ชื่อด้านล่าง / นับทุกตัว)")]
     public EnemyNPC targetMonsterPrefab;
-    [Tooltip("คำค้นหาชื่อมอนสเตอร์ (เช่น Camp 1, Golem) หากไม่ได้ลาก Prefab ใส่ — ปล่อยว่างทั้งคู่ = นับทุกตัว")]
+    [Tooltip("คำค้นหาชื่อมอนสเตอร์ (รองรับหลายตัวคั่นด้วยเครื่องหมายจุลภาค เช่น Troll,Golem) — ปล่อยว่างทั้งคู่ = นับทุกตัว")]
     public string targetMonsterNameContains = "";
     [Min(1)]
     public int requiredKillCount = 3;
@@ -37,6 +43,8 @@ public class NpcQuestConfig
     public int rewardItemAmount = 1;
     [Min(0)]
     public int rewardExp = 100;
+    [Min(0)]
+    public int rewardGold = 0;
 
     [Header("4. อนิเมชั่นของ NPC หลังกดรับ/ส่งเควสต์")]
     [Tooltip("ชื่อ Parameter (Trigger) ใน Animator ของ NPC ที่จะเล่นตอนกดรับเควสต์")]
@@ -104,10 +112,19 @@ public class NpcQuestConfig
 
         if (!string.IsNullOrWhiteSpace(targetMonsterNameContains))
         {
-            string filter = targetMonsterNameContains.Trim();
-            return cleanSceneName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   (!string.IsNullOrEmpty(speciesName) && speciesName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0) ||
-                   lockName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+            string[] tokens = targetMonsterNameContains.Split(',');
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                string filter = tokens[i].Trim();
+                if (string.IsNullOrEmpty(filter)) continue;
+                if (cleanSceneName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    (!string.IsNullOrEmpty(speciesName) && speciesName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    lockName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         return targetMonsterPrefab == null;
@@ -165,6 +182,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
     [Header("ตั้งค่าเควสต์ของ NPC ตัวนี้ (ปรับแต่งได้ครบทุกส่วน)")]
     public NpcQuestConfig quest = new NpcQuestConfig();
 
+    [Header("สายเควสต์ต่อเนื่อง (Main Quest Chain — ปลดล็อกทีละขั้นอัตโนมัติ)")]
+    public List<NpcQuestConfig> questChain = new List<NpcQuestConfig>();
+
     [Header("ระยะกดคุย & อนิเมชั่น")]
     [Min(1f)] public float interactRadius = 3.2f;
     // แยกปุ่มคุยกับ NPC เป็น [G] เพื่อไม่ให้ชนกับปุ่มเก็บของ [E] หรือปุ่มสกิลในอนาคต [Q]/[E]
@@ -193,11 +213,84 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
     private void Start()
     {
         var qm = QuestSystemManager.EnsureExists();
-        if (quest != null)
+        if (questChain != null && questChain.Count > 0)
+        {
+            for (int i = 0; i < questChain.Count; i++)
+            {
+                if (questChain[i] != null) qm.RegisterQuest(questChain[i]);
+            }
+            SyncActiveQuestFromChain();
+        }
+        else if (quest != null)
+        {
             qm.RegisterQuest(quest);
+        }
+
+        qm.QuestStateChanged -= OnQuestStateUpdated;
+        qm.QuestStateChanged += OnQuestStateUpdated;
 
         if (showOverheadMarker)
             BuildOverheadMarker();
+    }
+
+    private void OnQuestStateUpdated()
+    {
+        SyncActiveQuestFromChain();
+        RefreshOverheadMarker();
+    }
+
+    private bool _isSyncingChain;
+
+    /// <summary>
+    /// เลือกเควสต์ปัจจุบันจาก questChain โดยอัตโนมัติ (พร้อมส่ง -> กำลังทำ -> เควสต์แรกที่ปลดล็อกและยังไม่เสร็จ -> เควสต์สุดท้าย)
+    /// เพื่อให้ GrimoireQuestJournalView และป้าย !/? อัปเดตเองทันทีโดยไม่ต้องแก้โค้ด UI ของทีม
+    /// </summary>
+    public void SyncActiveQuestFromChain()
+    {
+        if (_isSyncingChain || questChain == null || questChain.Count == 0) return;
+        _isSyncingChain = true;
+        try
+        {
+            var qm = QuestSystemManager.Instance;
+            if (qm == null)
+            {
+                quest = questChain[0];
+                return;
+            }
+
+            // 1) เควสต์ที่พร้อมส่งหรือกำลังทำอยู่
+            for (int i = 0; i < questChain.Count; i++)
+            {
+                var c = questChain[i];
+                if (c == null) continue;
+                var p = qm.GetProgress(c);
+                if (p.status == QuestStatus.ReadyToTurnIn || p.status == QuestStatus.InProgress)
+                {
+                    quest = c;
+                    return;
+                }
+            }
+
+            // 2) เควสต์ถัดไปที่ยังไม่สำเร็จและปลดล็อกแล้ว
+            for (int i = 0; i < questChain.Count; i++)
+            {
+                var c = questChain[i];
+                if (c == null) continue;
+                var p = qm.GetProgress(c);
+                if (p.status != QuestStatus.Completed && qm.IsQuestUnlocked(c))
+                {
+                    quest = c;
+                    return;
+                }
+            }
+
+            // 3) เควสต์ทั้งหมดในสายนี้สำเร็จครบแล้ว -> แสดงเควสต์สุดท้าย
+            quest = questChain[questChain.Count - 1];
+        }
+        finally
+        {
+            _isSyncingChain = false;
+        }
     }
 
     private void OnEnable()
@@ -205,7 +298,7 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
         if (!All.Contains(this)) All.Add(this);
         InteractionManager.Register(this);
         if (QuestSystemManager.Instance != null)
-            QuestSystemManager.Instance.QuestStateChanged += RefreshOverheadMarker;
+            QuestSystemManager.Instance.QuestStateChanged += OnQuestStateUpdated;
     }
 
     private void OnDisable()
@@ -213,7 +306,7 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
         All.Remove(this);
         InteractionManager.Unregister(this);
         if (QuestSystemManager.Instance != null)
-            QuestSystemManager.Instance.QuestStateChanged -= RefreshOverheadMarker;
+            QuestSystemManager.Instance.QuestStateChanged -= OnQuestStateUpdated;
     }
 
     private void Update()
@@ -380,7 +473,17 @@ public class QuestSystemManager : MonoBehaviour
     private readonly HashSet<EnemyNPC> _subscribedEnemies = new HashSet<EnemyNPC>();
 
     private string _loadedForUuid;
+    private int _loadedProfileSlot = -999;
+    private long _loadedProfileTicks = -1;
     private bool _isLoadingFirestore;
+
+    [Serializable]
+    private class LocalQuestSaveEnvelope
+    {
+        public int profileSlot;
+        public long profileCreatedUtcTicks;
+        public List<QuestProgress> quests = new List<QuestProgress>();
+    }
 
     public static QuestSystemManager EnsureExists()
     {
@@ -428,22 +531,124 @@ public class QuestSystemManager : MonoBehaviour
             }
         }
 
-        if (!_isLoadingFirestore && GoogleAPI.instance != null && !string.IsNullOrEmpty(GoogleAPI.instance.uuid))
+        // แยกเซฟเควสต์ตาม Profile Slot อัตโนมัติ (Profile #1 Aurelia กับ Profile #2 Elara แยกกัน 100%)
+        int activeSlot = CharacterProfileManager.ActiveProfileSlot;
+        long activeTicks = CharacterProfileManager.ActiveProfileCreatedUtcTicks;
+        if (activeSlot >= 0 && (activeSlot != _loadedProfileSlot || activeTicks != _loadedProfileTicks))
         {
-            if (_loadedForUuid != GoogleAPI.instance.uuid)
+            _loadedProfileSlot = activeSlot;
+            _loadedProfileTicks = activeTicks;
+            _loadedForUuid = null;
+            LoadLocalQuestProgressForActiveProfile();
+        }
+
+        if (!_isLoadingFirestore && activeSlot >= 0 && GoogleAPI.instance != null && !string.IsNullOrEmpty(GoogleAPI.instance.uuid))
+        {
+            string scopedKey = $"{GoogleAPI.instance.uuid}_p{activeSlot}_{activeTicks}";
+            if (_loadedForUuid != scopedKey)
             {
-                _ = LoadFromFirestoreAsync(GoogleAPI.instance.uuid);
+                _ = LoadFromFirestoreAsync(GoogleAPI.instance.uuid, scopedKey);
             }
+        }
+    }
+
+    public bool IsQuestUnlocked(NpcQuestConfig config)
+    {
+        if (config == null) return false;
+        if (string.IsNullOrWhiteSpace(config.prerequisiteQuestId)) return true;
+        if (_progressById.TryGetValue(config.prerequisiteQuestId.Trim(), out var pre))
+            return pre != null && (pre.status == QuestStatus.Completed || pre.completedCount > 0);
+        return false;
+    }
+
+    private static string GetLocalQuestSavePath(int slotIndex)
+    {
+        int safeSlot = Mathf.Clamp(slotIndex, 0, CharacterProfileManager.MaxProfileSlots - 1);
+        return Path.Combine(Application.persistentDataPath, $"LocalQuestProgress_p{safeSlot + 1}.json");
+    }
+
+    private static string GetFirestoreQuestCollectionName(int slotIndex)
+    {
+        return slotIndex <= 0 ? "quests" : $"quests_p{slotIndex + 1}";
+    }
+
+    private void LoadLocalQuestProgressForActiveProfile()
+    {
+        // รีเซ็ตสถานะทุกเควสต์ที่ลงทะเบียนไว้เป็น NotStarted ก่อนโหลดของ Profile นี้
+        foreach (var kv in _questConfigById)
+        {
+            _progressById[kv.Key] = new QuestProgress
+            {
+                questId = kv.Key,
+                status = QuestStatus.NotStarted,
+                currentKills = 0,
+                completedCount = 0
+            };
+        }
+
+        string path = GetLocalQuestSavePath(_loadedProfileSlot);
+        if (File.Exists(path))
+        {
+            try
+            {
+                var env = JsonUtility.FromJson<LocalQuestSaveEnvelope>(File.ReadAllText(path));
+                bool ticksMatch = env != null &&
+                                  (_loadedProfileTicks <= 0 || env.profileCreatedUtcTicks <= 0 || env.profileCreatedUtcTicks == _loadedProfileTicks);
+                if (ticksMatch && env.quests != null)
+                {
+                    for (int i = 0; i < env.quests.Count; i++)
+                    {
+                        var q = env.quests[i];
+                        if (q == null || string.IsNullOrEmpty(q.questId)) continue;
+                        _progressById[q.questId] = q;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[Quest] Local quest load skipped: {ex.Message}");
+            }
+        }
+
+        QuestStateChanged?.Invoke();
+    }
+
+    private void SaveLocalQuestProgress()
+    {
+        if (_loadedProfileSlot < 0) return;
+        try
+        {
+            var env = new LocalQuestSaveEnvelope
+            {
+                profileSlot = _loadedProfileSlot,
+                profileCreatedUtcTicks = _loadedProfileTicks
+            };
+            foreach (var kv in _progressById)
+            {
+                if (kv.Value != null && !string.IsNullOrEmpty(kv.Value.questId))
+                    env.quests.Add(kv.Value);
+            }
+            string path = GetLocalQuestSavePath(_loadedProfileSlot);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonUtility.ToJson(env, true));
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(tmp, path);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[Quest] Local quest save skipped: {ex.Message}");
         }
     }
 
     public void RegisterQuest(NpcQuestConfig config)
     {
         if (config == null || string.IsNullOrWhiteSpace(config.questId)) return;
+        bool isNew = !_questConfigById.ContainsKey(config.questId);
         _questConfigById[config.questId] = config;
 
         if (!_progressById.ContainsKey(config.questId))
         {
+            isNew = true;
             _progressById[config.questId] = new QuestProgress
             {
                 questId = config.questId,
@@ -452,7 +657,8 @@ public class QuestSystemManager : MonoBehaviour
                 completedCount = 0
             };
         }
-        QuestStateChanged?.Invoke();
+        if (isNew)
+            QuestStateChanged?.Invoke();
     }
 
     public QuestProgress GetProgress(NpcQuestConfig config)
@@ -498,6 +704,12 @@ public class QuestSystemManager : MonoBehaviour
             return false;
         }
 
+        if (!IsQuestUnlocked(config))
+        {
+            failReason = GameLocalization.T("Complete the previous main quest first.", "กรุณาทำภารกิจหลักก่อนหน้าให้สำเร็จก่อน");
+            return false;
+        }
+
         // บังคับรับเควสต์ได้ทีละ 1 เควสต์เท่านั้น
         if (HasActiveQuest(out var existingQuest))
         {
@@ -518,6 +730,8 @@ public class QuestSystemManager : MonoBehaviour
         prog.status = QuestStatus.InProgress;
         prog.currentKills = 0;
 
+        SaveLocalQuestProgress();
+        GameAudioManager.Play(GameSfxCue.UiOpen);
         QuestStateChanged?.Invoke();
         _ = SaveQuestToFirestoreAsync(prog);
         return true;
@@ -543,6 +757,7 @@ public class QuestSystemManager : MonoBehaviour
         prog.status = QuestStatus.NotStarted;
         prog.currentKills = 0;
 
+        SaveLocalQuestProgress();
         QuestStateChanged?.Invoke();
         _ = SaveQuestToFirestoreAsync(prog);
         PlayerStatusHud.Instance?.ShowToast(
@@ -568,8 +783,17 @@ public class QuestSystemManager : MonoBehaviour
         for (int i = 0; i < QuestNPC.All.Count; i++)
         {
             var npc = QuestNPC.All[i];
-            if (npc != null && npc.quest != null && string.Equals(npc.quest.questId, questId, StringComparison.Ordinal))
+            if (npc == null) continue;
+            if (npc.quest != null && string.Equals(npc.quest.questId, questId, StringComparison.Ordinal))
                 return string.IsNullOrWhiteSpace(npc.npcName) ? "Quest NPC" : npc.npcName;
+            if (npc.questChain != null)
+            {
+                for (int k = 0; k < npc.questChain.Count; k++)
+                {
+                    if (npc.questChain[k] != null && string.Equals(npc.questChain[k].questId, questId, StringComparison.Ordinal))
+                        return string.IsNullOrWhiteSpace(npc.npcName) ? "Quest NPC" : npc.npcName;
+                }
+            }
         }
         return "";
     }
@@ -618,10 +842,20 @@ public class QuestSystemManager : MonoBehaviour
             PlayerCombat.Local.AddExperience(config.rewardExp);
         }
 
+        if (config.rewardGold > 0 && InventoryManager.Local != null && InventoryManager.Local.IsActivated)
+        {
+            InventoryManager.Local.AddGold(config.rewardGold);
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.Tf("Quest Reward: +{0:N0} Gold", "รางวัลภารกิจ: +{0:N0} Gold", config.rewardGold),
+                new Color(1f, 0.84f, 0.28f, 1f), 2.4f);
+        }
+
         prog.completedCount++;
         prog.status = config.isRepeatable ? QuestStatus.NotStarted : QuestStatus.Completed;
         prog.currentKills = 0;
 
+        SaveLocalQuestProgress();
+        GameAudioManager.Play(GameSfxCue.ForgeSuccess);
         PlayerSaveManager.Instance?.SaveNow("QuestRewardClaimed");
         QuestStateChanged?.Invoke();
         _ = SaveQuestToFirestoreAsync(prog);
@@ -666,6 +900,7 @@ public class QuestSystemManager : MonoBehaviour
                 }
 
                 anyUpdated = true;
+                SaveLocalQuestProgress();
                 _ = SaveQuestToFirestoreAsync(prog);
             }
         }
@@ -696,14 +931,16 @@ public class QuestSystemManager : MonoBehaviour
         return db;
     }
 
-    public async Task LoadFromFirestoreAsync(string uid)
+    public async Task LoadFromFirestoreAsync(string uid, string scopedKey = null)
     {
         if (string.IsNullOrEmpty(uid)) return;
+        string finalKey = string.IsNullOrEmpty(scopedKey) ? uid : scopedKey;
+        string colName = GetFirestoreQuestCollectionName(_loadedProfileSlot);
         _isLoadingFirestore = true;
         try
         {
             var db = GetFirestore();
-            var snapshot = await db.Collection("players").Document(uid).Collection("quests").GetSnapshotAsync();
+            var snapshot = await db.Collection("players").Document(uid).Collection(colName).GetSnapshotAsync();
             foreach (var doc in snapshot.Documents)
             {
                 if (!doc.Exists) continue;
@@ -729,13 +966,14 @@ public class QuestSystemManager : MonoBehaviour
                 };
             }
 
-            _loadedForUuid = uid;
+            _loadedForUuid = finalKey;
+            SaveLocalQuestProgress();
             QuestStateChanged?.Invoke();
         }
         catch (Exception ex)
         {
             Debug.LogWarning("[Quest] Firestore load skipped: " + ex.Message);
-            _loadedForUuid = uid;
+            _loadedForUuid = finalKey;
         }
         finally
         {
@@ -751,9 +989,10 @@ public class QuestSystemManager : MonoBehaviour
         try
         {
             var db = GetFirestore();
+            string colName = GetFirestoreQuestCollectionName(_loadedProfileSlot);
             var docRef = db.Collection("players")
                 .Document(GoogleAPI.instance.uuid)
-                .Collection("quests")
+                .Collection(colName)
                 .Document(prog.questId);
 
             var record = new FirestoreQuestRecord

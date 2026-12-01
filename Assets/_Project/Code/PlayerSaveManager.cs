@@ -53,11 +53,13 @@ public class SavedHotbarBindingData
 [Serializable]
 public class PlayerSaveData
 {
-    public int schemaVersion = 2;
+    public int schemaVersion = 3;
     public int saveRevision = 0; // เลขเวอร์ชันเซฟแบบเพิ่มทางเดียว (ป้องกันการย้อนเซฟ / Rollback)
     public string playerKey;
     public string playerName;
     public int avatarId = 0; // รหัสรูปโปรไฟล์จากหน้า Lobby (0..3)
+    public int characterIdentityId = 0; // รหัสตัวละครที่ล็อกผูกขาดกับ Profile นี้ (0=Aurelia, 1=Elara)
+    public long profileCreatedUtcTicks; // เวลาสร้าง Profile นี้ (กันเซฟเก่าบน Cloud จาก Profile ที่ถูกลบมาทับ Profile ใหม่)
     public long lastSavedUtcTicks;
     public bool hasInitializedOnce;
 
@@ -113,7 +115,7 @@ public class PlayerSaveManager : MonoBehaviour
     public static event Action<CloudSaveState, string> SaveStateChanged;
 
     private const string SaveIntegritySalt = "GMMO_V1_SAVE_SEAL_94A7";
-    private const int CurrentSchemaVersion = 2;
+    private const int CurrentSchemaVersion = 3;
     private const float FirestoreRetryCooldownSeconds = 30f;
 
     // พิกัด Safe Zone สำรองให้ตรงกับเมืองหลักของแผนที่ FinalTestv1 เสมอ
@@ -226,7 +228,8 @@ public class PlayerSaveManager : MonoBehaviour
 
     // ------------------------------------------------------------------ การระบุตัวตนผู้เล่นและที่อยู่ไฟล์เซฟ
 
-    public static string ResolveActivePlayerKey()
+    /// <summary>คืนค่าคีย์ระดับบัญชีหลัก (ก่อนแยกช่อง Profile 1/2/3)</summary>
+    public static string ResolveBaseAccountKey()
     {
         if (!string.IsNullOrEmpty(OverridePlayerKeyForTesting))
             return OverridePlayerKeyForTesting;
@@ -241,6 +244,18 @@ public class PlayerSaveManager : MonoBehaviour
 
         // แยกคีย์เซฟออฟไลน์ระหว่าง Unity Editor กับ Standalone Build (.exe) เพื่อไม่ให้เซฟทับกันเมื่อเปิดทดสอบ Co-op 2 จอบนเครื่องเดียว
         return Application.isEditor ? "LocalSandboxPlayer" : "LocalSandboxPlayer_Standalone";
+    }
+
+    public static string ResolveActivePlayerKey()
+    {
+        string baseKey = ResolveBaseAccountKey();
+        if (!string.IsNullOrEmpty(OverridePlayerKeyForTesting))
+            return baseKey;
+
+        if (CharacterProfileManager.HasSelectedProfileForSession && CharacterProfileManager.ActiveProfileSlot >= 0)
+            return CharacterProfileManager.ResolveSaveKeyForSlot(baseKey, CharacterProfileManager.ActiveProfileSlot);
+
+        return baseKey;
     }
 
     public static string GetSaveDirectory()
@@ -279,6 +294,11 @@ public class PlayerSaveManager : MonoBehaviour
         _hasCompletedInitialCloudReconcile = string.IsNullOrEmpty(firebaseUid);
 
         PlayerSaveData loaded = LoadFromDisk(key);
+        if (loaded != null && loaded.hasInitializedOnce && !IsSaveCompatibleWithActiveProfile(loaded))
+        {
+            Debug.LogWarning($"[PlayerSaveManager] Rejected incompatible local save '{key}' (saveHero={loaded.characterIdentityId}, activeHero={CharacterProfileManager.ActiveCharacterId}) — starting fresh Lv.1 profile.");
+            loaded = null;
+        }
 
         if (loaded != null && loaded.hasInitializedOnce)
         {
@@ -289,9 +309,11 @@ public class PlayerSaveManager : MonoBehaviour
         {
             _currentSaveRevision = 0;
             LastLoadWasReturningPlayer = false;
+            // ล้าง Static Waystones ที่อาจค้างมาจาก Profile อื่นในเซสชันเดียวกัน (กัน Waystone รั่วข้าม Profile!)
+            TeleportWaystone.ResetUnlockedForTesting();
             // แจกชุดเริ่มต้นสำหรับผู้เล่นใหม่ (ดาบ Iron GreatSword สวมใส่ในช่อง WEAPON + ยาเลือด Healing Potion x3 ผูกปุ่มลัดช่อง [2])
             GrantFirstTimeStarterKit(inv);
-            Debug.Log($"[PlayerSaveManager] FIRST-TIME PLAYER '{key}' -> granted starter kit, keeping New Player Start Point {combat.transform.position} and creating initial save.");
+            Debug.Log($"[PlayerSaveManager] FIRST-TIME PLAYER '{key}' -> cleared waystones, granted starter kit, keeping New Player Start Point {combat.transform.position} and creating initial save.");
             // หากล็อกอิน Google อยู่ จะรอให้ ReconcileWithFirestoreAsync อ่านเซฟจาก Cloud ก่อนแล้วค่อยอัปโหลด เพื่อป้องกันเครื่องใหม่ส่ง Rev.1 ไปชน Rev สูงกว่าบน Cloud
             SaveNow("InitialNewPlayerProfile");
         }
@@ -390,8 +412,9 @@ public class PlayerSaveManager : MonoBehaviour
         _cloudSyncInFlight = true;
         try
         {
+            string docName = CharacterProfileManager.ResolveFirestoreDocNameForActiveSlot();
             DocumentReference doc = db.Collection("players").Document(firebaseUid)
-                .Collection("profile").Document("save");
+                .Collection("profile").Document(docName);
             DocumentSnapshot snap = await doc.GetSnapshotAsync();
 
             if (this == null || combat == null || inv == null || !combat.IsSpawned)
@@ -400,7 +423,7 @@ public class PlayerSaveManager : MonoBehaviour
             if (snap != null && snap.Exists && snap.TryGetValue("payloadJson", out string cloudJson) && !string.IsNullOrWhiteSpace(cloudJson))
             {
                 PlayerSaveData cloudData = JsonUtility.FromJson<PlayerSaveData>(cloudJson);
-                if (cloudData != null && cloudData.hasInitializedOnce)
+                if (cloudData != null && cloudData.hasInitializedOnce && IsSaveCompatibleWithActiveProfile(cloudData))
                 {
                     if (!VerifyIntegrity(cloudData, out _))
                     {
@@ -464,8 +487,9 @@ public class PlayerSaveManager : MonoBehaviour
         NotifySaveState(CloudSaveState.Saving, "Saving Cloud...");
         try
         {
+            string docName = CharacterProfileManager.ResolveFirestoreDocNameForActiveSlot();
             DocumentReference doc = db.Collection("players").Document(firebaseUid)
-                .Collection("profile").Document("save");
+                .Collection("profile").Document(docName);
             var payload = new Dictionary<string, object>
             {
                 { "schemaVersion", data.schemaVersion },
@@ -514,8 +538,11 @@ public class PlayerSaveManager : MonoBehaviour
         _restoringNow = true;
         try
         {
-            ItemData starterSword = ItemRegistry.Get("iron_sword");
-            if (starterSword != null && inv.AddItemAtSlot(0, starterSword, 1, 0))
+            string starterWeaponId = CharacterProfileManager.ActiveCharacterId == CharacterIdentityId.Elara
+                ? "apprentice_arcane_staff"
+                : "iron_sword";
+            ItemData starterWeapon = ItemRegistry.Get(starterWeaponId) ?? ItemRegistry.Get("iron_sword");
+            if (starterWeapon != null && inv.AddItemAtSlot(0, starterWeapon, 1, 0))
             {
                 inv.EquipItem(0);
             }
@@ -555,6 +582,10 @@ public class PlayerSaveManager : MonoBehaviour
             ? GoogleAPI.instance.avatarId
             : (capsule != null ? capsule.AvatarIndex : 0);
 
+        int currentCharacterId = CharacterProfileManager.HasSelectedProfileForSession
+            ? (int)CharacterProfileManager.ActiveCharacterId
+            : (combat.GetComponent<PlayerSkillController>() != null ? (int)combat.GetComponent<PlayerSkillController>().CharacterIdentity : 0);
+
         string key = ResolveActivePlayerKey();
         _currentSaveRevision++;
         var data = new PlayerSaveData
@@ -564,8 +595,10 @@ public class PlayerSaveManager : MonoBehaviour
             playerKey = key,
             playerName = GoogleAPI.instance != null && !string.IsNullOrEmpty(GoogleAPI.instance.username)
                 ? GoogleAPI.instance.username
-                : (capsule != null && !string.IsNullOrEmpty(capsule.Nick.Value) ? capsule.Nick.Value : "Player"),
+                : (capsule != null && !string.IsNullOrEmpty(capsule.Nick.Value) ? capsule.Nick.Value : CharacterRosterCatalog.Get((CharacterIdentityId)currentCharacterId).DisplayName),
             avatarId = Mathf.Clamp(currentAvatar, 0, LobbyNetwork.AvatarCount - 1),
+            characterIdentityId = currentCharacterId,
+            profileCreatedUtcTicks = CharacterProfileManager.HasSelectedProfileForSession ? CharacterProfileManager.ActiveProfileCreatedUtcTicks : 0L,
             lastSavedUtcTicks = DateTime.UtcNow.Ticks,
             hasInitializedOnce = true
         };
@@ -648,6 +681,55 @@ public class PlayerSaveManager : MonoBehaviour
     }
 
     /// <summary>สร้างลายเซ็น SHA-256 จากข้อมูลสำคัญในไฟล์เซฟ (เลเวล, สเตตัส, เงิน, ช่องกระเป๋า, อุปกรณ์สวมใส่)</summary>
+    /// <summary>
+    /// ตรวจว่าไฟล์เซฟตรงกับตัวละครและรอบการสร้าง Profile ปัจจุบันหรือไม่
+    /// กันทั้งการแอบก๊อปไฟล์เซฟ Aurelia Lv.30 มาทับ Elara และกันเซฟเก่าบน Cloud ของ Profile ที่ถูกลบฟื้นคืนชีพมาทับ Profile ใหม่
+    /// </summary>
+    private static bool IsSaveCompatibleWithActiveProfile(PlayerSaveData data)
+    {
+        if (data == null) return false;
+        if (!CharacterProfileManager.HasSelectedProfileForSession) return true;
+
+        if (data.schemaVersion >= 3 && data.characterIdentityId != (int)CharacterProfileManager.ActiveCharacterId)
+            return false;
+
+        long activeCreated = CharacterProfileManager.ActiveProfileCreatedUtcTicks;
+        if (activeCreated > 0L)
+        {
+            // หากไฟล์เซฟบน Cloud ถูกบันทึกไว้ก่อนเวลาที่สร้าง Profile ช่องนี้ขึ้นมาใหม่ (เกิน 2 วินาที) ถือเป็นเซฟเก่าจาก Profile ที่ลบไปแล้ว
+            if (data.profileCreatedUtcTicks > 0L && data.profileCreatedUtcTicks < activeCreated - TimeSpan.TicksPerSecond * 2)
+                return false;
+            if (data.profileCreatedUtcTicks == 0L && data.lastSavedUtcTicks > 0L && data.lastSavedUtcTicks < activeCreated - TimeSpan.TicksPerSecond * 5)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>ลบเอกสารเซฟบน Firestore ของช่อง Profile ที่ถูกลบ (หากล็อกอิน Google/Firebase อยู่)</summary>
+    public static void RequestDeleteCloudSlot(int slotIndex)
+    {
+        string uid = ResolveLoggedInFirebaseUid();
+        if (string.IsNullOrEmpty(uid)) return;
+        _ = DeleteCloudSlotAsync(uid, slotIndex);
+    }
+
+    private static async Task DeleteCloudSlotAsync(string firebaseUid, int slotIndex)
+    {
+        try
+        {
+            var db = FirebaseFirestore.DefaultInstance;
+            if (db == null) return;
+            string docName = CharacterProfileManager.ResolveFirestoreDocNameForSlot(slotIndex);
+            await db.Collection("players").Document(firebaseUid).Collection("profile").Document(docName).DeleteAsync();
+            Debug.Log($"[PlayerSaveManager] Deleted cloud save doc 'players/{firebaseUid}/profile/{docName}' for deleted profile slot {slotIndex + 1}.");
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[PlayerSaveManager] Cloud delete skipped for slot {slotIndex + 1}: {ex.Message}");
+        }
+    }
+
     public static string ComputeIntegrityHash(PlayerSaveData data)
     {
         if (data == null) return string.Empty;
@@ -657,6 +739,8 @@ public class PlayerSaveManager : MonoBehaviour
           .Append(data.schemaVersion).Append('|');
         if (data.schemaVersion >= 2)
             sb.Append(data.saveRevision).Append('|');
+        if (data.schemaVersion >= 3)
+            sb.Append(data.characterIdentityId).Append('|');
         sb.Append(data.playerKey ?? string.Empty).Append('|')
           .Append(data.hasInitializedOnce ? '1' : '0').Append('|')
           .Append(data.level).Append('|')

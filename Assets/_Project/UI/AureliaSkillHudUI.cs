@@ -43,9 +43,13 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
     private static readonly Color ValorCrimson = new Color(0.88f, 0.22f, 0.28f, 1f);
     private static readonly Color ValorAmber = new Color(0.98f, 0.62f, 0.16f, 1f);
     private static readonly Color ValorGold = new Color(1f, 0.85f, 0.26f, 1f);
+    private static readonly Color ArcaneCyan = new Color(0.26f, 0.78f, 1.00f, 1f);
+    private static readonly Color ArcaneViolet = new Color(0.68f, 0.42f, 1.00f, 1f);
+    private static readonly Color ArcaneStarlight = new Color(0.86f, 0.78f, 1.00f, 1f);
 
     private Image _skill1IconImg;
     private Image _skill2IconImg;
+    private CharacterIdentityId _lastIconHero = (CharacterIdentityId)255;
     private GameObject _tooltipObj;
     private RectTransform _tooltipRect;
     private Text _tooltipTitle;
@@ -186,7 +190,31 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         if (_tooltipObj == null) return;
         _hoveredSkillIdx = skillIndex;
 
-        if (skillIndex == 1)
+        var skills = PlayerSkillController.Local;
+        bool isElara = skills != null && skills.CharacterIdentity == CharacterIdentityId.Elara;
+
+        if (isElara)
+        {
+            if (skillIndex == 1)
+            {
+                var spec = ElaraSkillCatalog.AstralNova;
+                _tooltipTitle.text = GameLocalization.T("[Q] Astral Nova", "[Q] แอสทรัลโนวา");
+                _tooltipBody.text = GameLocalization.Tf(
+                    "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\n360° Frost-Arcane shockwave around Elara that staggers nearby foes.\n<color=#8AEBFF>★ Empowered (100 Resonance):</color> Wider blast + restores 6% Max HP!",
+                    "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nระเบิดคลื่นเวทย์รอบตัว 360° ทำให้มอนสเตอร์ระยะใกล้ชะงัก\n<color=#8AEBFF>★ พลังเต็มพิกัด (100 Resonance):</color> วงกว้างขึ้นและฟื้นเลือด 6% Max HP!",
+                    spec.StaminaCost, spec.CooldownSeconds);
+            }
+            else
+            {
+                var spec = ElaraSkillCatalog.ArcaneComet;
+                _tooltipTitle.text = GameLocalization.T("[X] Arcane Comet", "[X] ดาวตกอาร์เคน");
+                _tooltipBody.text = GameLocalization.Tf(
+                    "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nAuto lock-on ranged starfall (12.5m) applying <b>Sundered (+15% DMG)</b>.\n<color=#D6A8FF>★ Empowered (100 Resonance):</color> Double starfall aftershock + boss stagger!",
+                    "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nล็อคเป้าระยะไกล (12.5m) เรียกดาวตกเวทย์พร้อมติด <b>เกราะแตก (+15% DMG)</b>\n<color=#D6A8FF>★ พลังเต็มพิกัด (100 Resonance):</color> ระเบิดดาวตกซ้ำรอบสองและหยุดบอสได้!",
+                    spec.StaminaCost, spec.CooldownSeconds);
+            }
+        }
+        else if (skillIndex == 1)
         {
             var spec = AureliaSkillCatalog.CrimsonCyclone;
             _tooltipTitle.text = GameLocalization.T("[Q] Crimson Cyclone", "[Q] พายุเพลิงสีชาด");
@@ -229,24 +257,38 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
     {
         var player = PlayerCombat.Local;
         var skills = PlayerSkillController.Local;
-        bool shouldShow = player != null && player.IsSpawned && skills != null && !GameplayInput.IsBlocked;
+        bool isSupportedHero = skills != null &&
+                               (skills.CharacterIdentity == CharacterIdentityId.Aurelia ||
+                                skills.CharacterIdentity == CharacterIdentityId.Elara);
+        bool shouldShow = player != null && player.IsSpawned && isSupportedHero &&
+                          !GameplayInput.IsBlocked;
 
         if (hudRoot != null && hudRoot.activeSelf != shouldShow)
             hudRoot.SetActive(shouldShow);
 
         if (!shouldShow) return;
 
+        bool isElara = skills.CharacterIdentity == CharacterIdentityId.Elara;
+        if (_lastIconHero != skills.CharacterIdentity)
+        {
+            _lastIconHero = skills.CharacterIdentity;
+            if (_skill1IconImg != null)
+                _skill1IconImg.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_IceShard" : "Icon_Fireball");
+            if (_skill2IconImg != null)
+                _skill2IconImg.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_Fireball" : "Icon_Battleaxe");
+        }
+
         bool inSafe = player.IsInSafeZone || SafeZone.IsPointInAnySafeZone(player.transform.position);
-        bool drawn = player.IsWeaponDrawn;
+        bool drawn = player.IsWeaponDrawn || isElara;
         bool dead = player.IsDead;
         float valor = skills.CurrentValor;
         float maxValor = Mathf.Max(1f, skills.MaxValor);
         bool empowered = skills.IsEmpoweredReady && !inSafe && !dead;
         bool poiseActive = skills.IsValorPoiseActive && !inSafe && !dead;
 
-        // 1. Header & Aegis Valor Bar
+        // 1. Header & Resource Bar (Aegis Valor / Astral Resonance)
         if (characterHeaderText != null)
-            characterHeaderText.text = $"{skills.CharacterName.ToUpperInvariant()}  •  VALOR";
+            characterHeaderText.text = $"{skills.CharacterName.ToUpperInvariant()}  •  {CharacterSkillCatalog.GetResourceShortTag(skills.CharacterIdentity)}";
 
         if (valorValueText != null)
             valorValueText.text = $"{Mathf.RoundToInt(valor)}/{Mathf.RoundToInt(maxValor)}";
@@ -254,7 +296,9 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         if (valorFillImage != null)
         {
             valorFillImage.fillAmount = Mathf.Clamp01(valor / maxValor);
-            valorFillImage.color = empowered ? ValorGold : (poiseActive ? ValorAmber : ValorCrimson);
+            valorFillImage.color = isElara
+                ? (empowered ? ArcaneStarlight : (poiseActive ? ArcaneViolet : ArcaneCyan))
+                : (empowered ? ValorGold : (poiseActive ? ValorAmber : ValorCrimson));
         }
 
         if (valorStateBadgeText != null)
@@ -272,16 +316,20 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             else if (empowered)
             {
                 valorStateBadgeText.text = GameLocalization.T("EMPOWERED READY!", "พลังเต็มพิกัดพร้อมใช้!");
-                valorStateBadgeText.color = ValorGold;
+                valorStateBadgeText.color = isElara ? ArcaneStarlight : ValorGold;
             }
             else if (poiseActive)
             {
-                valorStateBadgeText.text = GameLocalization.T("POISE  •  BLK -20%", "เกราะแกร่ง  •  กัน -20%");
-                valorStateBadgeText.color = ValorAmber;
+                valorStateBadgeText.text = isElara
+                    ? GameLocalization.T("SURGE  •  ARCANE FLOW", "คลื่นเวทย์  •  โฟลว์อาร์เคน")
+                    : GameLocalization.T("POISE  •  BLK -20%", "เกราะแกร่ง  •  กัน -20%");
+                valorStateBadgeText.color = isElara ? ArcaneViolet : ValorAmber;
             }
             else
             {
-                valorStateBadgeText.text = GameLocalization.T("OATH OF SUNBLADE", "คำสัตย์ดาบตะวัน");
+                valorStateBadgeText.text = isElara
+                    ? GameLocalization.T("LEYLINE ATTUNEMENT", "ผสานพลังเลย์ไลน์")
+                    : GameLocalization.T("OATH OF SUNBLADE", "คำสัตย์ดาบตะวัน");
                 valorStateBadgeText.color = new Color(0.75f, 0.78f, 0.84f, 1f);
             }
         }
@@ -291,7 +339,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             if (empowered)
             {
                 float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 6f);
-                panelBorderImage.color = Color.Lerp(BorderNormal, BorderEmpowered, pulse);
+                panelBorderImage.color = Color.Lerp(BorderNormal, isElara ? ArcaneStarlight : BorderEmpowered, pulse);
             }
             else
             {
@@ -299,14 +347,15 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             }
         }
 
-        // 2. Skill 1 ([Q] Crimson Cyclone)
+        // 2. Skill 1 ([Q])
+        var spec1 = CharacterSkillCatalog.GetSpec(skills.CharacterIdentity, SkillSlotIndex.Skill1);
         UpdateSkillSlot(
             skills,
             player,
             SkillSlotIndex.Skill1,
-            AureliaSkillCatalog.CrimsonCyclone,
+            spec1,
             skills.Skill1Key.ToString().ToUpperInvariant(),
-            GameLocalization.T("Cyclone", "พายุเพลิง"),
+            isElara ? GameLocalization.T("Nova", "โนวา") : GameLocalization.T("Cyclone", "พายุเพลิง"),
             inSafe,
             drawn,
             dead,
@@ -318,14 +367,15 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             skill1CooldownText,
             skill1CostText);
 
-        // 3. Skill 2 ([X] Sovereign Breaker)
+        // 3. Skill 2 ([X])
+        var spec2 = CharacterSkillCatalog.GetSpec(skills.CharacterIdentity, SkillSlotIndex.Skill2);
         UpdateSkillSlot(
             skills,
             player,
             SkillSlotIndex.Skill2,
-            AureliaSkillCatalog.SovereignBreaker,
+            spec2,
             skills.Skill2Key.ToString().ToUpperInvariant(),
-            GameLocalization.T("Breaker", "ทลายเกราะ"),
+            isElara ? GameLocalization.T("Comet", "ดาวตก") : GameLocalization.T("Breaker", "ทลายเกราะ"),
             inSafe,
             drawn,
             dead,
