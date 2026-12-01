@@ -209,6 +209,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 7ae72c85376fbe54ea0b4306fd4a8d86, type: 3}
       insertIndex: -1
       addedObject: {fileID: 8664827875442020340}
+    - targetCorrespondingSourceObject: {fileID: 6586420708654630158, guid: 7ae72c85376fbe54ea0b4306fd4a8d86, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 3375333345478567066}
   m_SourcePrefab: {fileID: 100100000, guid: 7ae72c85376fbe54ea0b4306fd4a8d86, type: 3}
 --- !u!4 &391202922131734236 stripped
 Transform:
@@ -230,6 +233,33 @@ Animator:
   m_CorrespondingSourceObject: {fileID: 5866666021909216657, guid: 7ae72c85376fbe54ea0b4306fd4a8d86, type: 3}
   m_PrefabInstance: {fileID: 8228574721021953345}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &2978690938129809487 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 6586420708654630158, guid: 7ae72c85376fbe54ea0b4306fd4a8d86, type: 3}
+  m_PrefabInstance: {fileID: 8228574721021953345}
+  m_PrefabAsset: {fileID: 0}
+--- !u!64 &3375333345478567066
+MeshCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2978690938129809487}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 5
+  m_Convex: 0
+  m_CookingOptions: 30
+  m_Mesh: {fileID: 0}
 --- !u!4 &4601980973843531467 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -3608438503596555382, guid: 7ae72c85376fbe54ea0b4306fd4a8d86, type: 3}
@@ -428,9 +458,9 @@ MonoBehaviour:
   Animator: {fileID: 2547718754096478416}
   ApplyTiming: 2
   SyncSettings: 79
-  StateHashes: 0000000007a349a024134a06e41446bd0a768ec8325a708301e955b4f09d878ea2c7f8a71be4f7ccf0277f31ee6b93dbf36c549cc23997a21c92d6c13270625b602a1d72e67a3208b4204d21649496e85727b3dfc3e5a5982d876ded79b4ac0197d66474ef84ab7601e6630383d2a95ca062aafa22ba2d1f110908280af96f70afbd88cf55b2f3237602f0852afa8626a8b5caa3c547dd451bec9c26acfee7c3d440efa2472b3256e8ab15c5fdd02bba13b2e3cf47812223a9e3ea56d1b125543fd3ed21722441ca9c4689bfb4736c0d0482d3530e226594bed3daca981262e328e3ddbd3b87067d8b76b9236a37f1e8e7058ec6c54b778e3cd28dc8a95c0524222f5a8329d284b58bf2ac382ec77b5cb855dd4edc2144568eec5e6f
+  StateHashes: 0000000007a349a024134a06e41446bd0a768ec8325a708301e955b4f09d878ea2c7f8a71be4f7ccf0277f31ee6b93dbf36c549cdeb4e6f8c425dc123270625b602a1d72e67a3208b4204d21649496e85727b3dfc3e5a5982d876ded79b4ac0197d6647483d2a95ca062aafa22ba2d1f1109082855b2f3237602f0852afa8626a8b5caa3c547dd451bec9c26fdd02bba13b2e3cf47812223a9e3ea56d1b125543fd3ed21722441ca9c4689bf058b12783638374fbfda1be18c693ed629ea1c961a5939a18a7f7808b9cc5d3f6a37f1e8e7058ec6c54b778e3cd28dc8ef84ab7601e66303a95c0524222f5a8329d284b58bf2ac38bd392bb8c895f9fa6b48bbc7741f96e74339e32c327780a20af96f707a08389d472b32560e44621cacfee7c368fe714a
   TriggerHashes: 00000000f09d878e28a981070d286c40d497bb99bc5c3a746a950e86a1609f624e205a8348c5428bca17a9239ae45b75399ea520e3bc11f6
-  TotalWords: 12
+  TotalWords: 13
 --- !u!114 &6315230284337436206
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -671,7 +701,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5f439f640a2009649be08bbb20d25e29, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerAnimationDriver
-  animator: {fileID: 0}
+  animator: {fileID: 2547718754096478416}
   networkAnimator: {fileID: 0}
   swordHand: {fileID: 0}
   swordBack: {fileID: 0}
