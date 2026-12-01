@@ -475,7 +475,7 @@ AnimatorController:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: minotaur1 Animator Controller
-  serializedVersion: 5
+  serializedVersion: 6
   m_AnimatorParameters: []
   m_AnimatorLayers:
   - serializedVersion: 5
@@ -490,6 +490,7 @@ AnimatorController:
     m_IKPass: 0
     m_SyncedLayerAffectsTiming: 0
     m_Controller: {fileID: 9100000}
+  m_EvaluateTransitionsOnStart: 0
 --- !u!1102 &40053415651929231
 AnimatorState:
   serializedVersion: 6
@@ -785,7 +786,7 @@ AnimatorState:
   m_TimeParameter: 
 --- !u!1107 &7840849047881356785
 AnimatorStateMachine:
-  serializedVersion: 6
+  serializedVersion: 7
   m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
@@ -806,7 +807,7 @@ AnimatorStateMachine:
     m_Position: {x: 40, y: 350, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 4295642788799033749}
-    m_Position: {x: 40, y: 410, z: 0}
+    m_Position: {x: 40, y: 440, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 5225882070241963276}
     m_Position: {x: 410, y: 670, z: 0}
@@ -818,31 +819,31 @@ AnimatorStateMachine:
     m_Position: {x: 400, y: 610, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -7722021239603620203}
-    m_Position: {x: 40, y: 470, z: 0}
+    m_Position: {x: 30, y: 520, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -8376558976065464558}
-    m_Position: {x: 30, y: 650, z: 0}
+    m_Position: {x: 60, y: 620, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -832294448751965676}
-    m_Position: {x: 30, y: 700, z: 0}
+    m_Position: {x: 50, y: 700, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 40053415651929231}
-    m_Position: {x: 30, y: 750, z: 0}
+    m_Position: {x: 30, y: 720, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -4605806833251069703}
-    m_Position: {x: -250, y: 690, z: 0}
+    m_Position: {x: -280, y: 690, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 8500261498757357174}
-    m_Position: {x: -250, y: 470, z: 0}
+    m_Position: {x: -260, y: 420, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 6687438458074856031}
-    m_Position: {x: -250, y: 630, z: 0}
+    m_Position: {x: -280, y: 640, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 5878033425913400114}
-    m_Position: {x: -250, y: 520, z: 0}
+    m_Position: {x: -270, y: 510, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -2694404653090339066}
-    m_Position: {x: -250, y: 570, z: 0}
+    m_Position: {x: -280, y: 570, z: 0}
   m_ChildStateMachines: []
   m_AnyStateTransitions: []
   m_EntryTransitions: []
