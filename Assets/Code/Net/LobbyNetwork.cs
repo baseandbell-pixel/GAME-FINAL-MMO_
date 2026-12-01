@@ -150,7 +150,42 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         return true;
     }
 
-    /// <summary>���ҧ��ͧ���� �ͧ�Ѻ��� Public ��� Private (��������ʼ�ҹ)</summary>
+    public async Task<bool> QuickJoinAsync()
+    {
+        if (_isLeaving) return false;
+
+        if (CurrentState == State.Idle || CurrentState == State.Failed || Runner == null)
+        {
+            if (!await ConnectToPhotonAsync()) return false;
+        }
+        if (CurrentState == State.Joining || CurrentState == State.InLobby) return false;
+
+        SetState(State.Joining, "Looking for a room...");
+
+        var result = await Runner.StartGame(new StartGameArgs
+        {
+            GameMode = GameMode.Shared,
+            SessionName = null,
+            PlayerCount = MaxPlayers,
+            MatchmakingMode = Photon.Realtime.MatchmakingMode.FillRoom,
+            EnableClientSessionCreation = true,
+            SceneManager = Runner.GetComponent<INetworkSceneManager>() ?? Runner.gameObject.AddComponent<NetworkSceneManagerDefault>(),
+            ObjectProvider = Runner.GetComponent<INetworkObjectProvider>() ?? Runner.gameObject.AddComponent<NetworkObjectProviderDefault>(),
+        });
+
+        if (!result.Ok)
+        {
+            await DestroyRunnerSafelyAsync(Runner);
+            SetState(State.Failed, $"Quick Join failed: {result.ShutdownReason}");
+            return false;
+        }
+
+        SpawnLocalPlayer();
+        SetState(State.InLobby, $"Joined room {Runner.SessionInfo.Name}");
+        return true;
+    }
+
+    /// <summary>สร้างห้องใหม่ รองรับทั้ง Public และ Private (กำหนดรหัสผ่าน)</summary>
     public async Task<bool> CreateRoomAsync(string customRoomName = null, bool isPrivate = false, string password = null)
     {
         if (_isLeaving) return false;
@@ -207,7 +242,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         return true;
     }
 
-    /// <summary>���������ͧ������������Ǩҡ��¡��</summary>
+    /// <summary>เข้าร่วมห้องที่มีอยู่แล้วจากรายการ</summary>
     public async Task<bool> JoinRoomAsync(string sessionName)
     {
         if (_isLeaving || string.IsNullOrEmpty(sessionName)) return false;

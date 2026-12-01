@@ -13,11 +13,11 @@ public enum CameraMode
 
 /// <summary>
 /// กล้องมุมมองบุคคลที่ 3 สไตล์ Action-RPG กำลังภายใน (Where Winds Meet Style):
-///   - นำโหมดมุมมองสูง (Top-Down / Tactical [V]) ออกถาวร เพื่อคงมุมกล้องแอ็กชันที่สมจริงและลื่นไหลตลอดการเล่น
-///   - หมุนกล้องด้วยเมาส์แบบ Smooth Exponential Damping (ตอบสนองไวแต่เนียนตา ไม่มีอาการสั่นกระตุก)
+///   - รองรับทั้ง Action Camera เต็มรูปแบบ และโหมด Legacy (Fixed-offset follow camera)
+///   - หมุนกล้องด้วยเมาส์แบบ Smooth Exponential Damping
 ///   - ซูมระยะกล้องเข้า-ออกได้อย่างอิสระด้วยลูกกลิ้งเมาส์ (Scroll Wheel: 3.2m – 7.6m)
-///   - เอฟเฟกต์กล้องถอยและเปิดมุมมอง FOV กว้างขึ้นอย่างนุ่มนวลขณะวิ่ง Sprint เพื่อให้ความรู้สึกพุ่งทะยานเหมือน Where Winds Meet
-///   - แยกความนุ่มนวลแกนราบ/แกนตั้ง (Steadicam) พร้อมระบบกันทะลุกำแพงและพื้นเนิน (SphereCast Anti-Clip)
+///   - เอฟเฟกต์กล้องถอยและเปิดมุมมอง FOV กว้างขึ้นอย่างนุ่มนวลขณะวิ่ง Sprint
+///   - แยกความนุ่มนวลแกนราบ/แกนตั้ง พร้อมระบบกันทะลุกำแพงและพื้นเนิน (SphereCast Anti-Clip)
 /// </summary>
 public class PlayerFollowCamera : MonoBehaviour
 {
@@ -108,7 +108,6 @@ public class PlayerFollowCamera : MonoBehaviour
     private Transform _boundTarget;
     private readonly RaycastHit[] _hits = new RaycastHit[12];
 
-    // ตัวแปรภายในสำหรับระบบสั่นกล้อง (ลบค่าเยื้องเดิมออกก่อนคำนวณเฟรมถัดไปเพื่อป้องกันกล้องไหล)
     private float _shakeIntensity;
     private float _shakeDuration;
     private float _shakeRemaining;
@@ -117,18 +116,12 @@ public class PlayerFollowCamera : MonoBehaviour
 
     // ------------------------------------------------------------------ public API
 
-    /// <summary>
-    /// สั่งสั่นกล้องบนกล้องที่ใช้งานอยู่ปัจจุบัน (ใช้เรียกจากระบบต่อสู้, Parry หรือบอส)
-    /// </summary>
     public static void ShakeActive(float intensity, float duration)
     {
         if (Active != null)
             Active.TriggerShake(intensity, duration);
     }
 
-    /// <summary>
-    /// สั่งสั่นกล้องด้วยความแรงและระยะเวลาที่กำหนด พร้อมลดทอนความแรงลงอย่างนุ่มนวล
-    /// </summary>
     public void TriggerShake(float intensity, float duration)
     {
         if (intensity <= 0f || duration <= 0f) return;
@@ -150,7 +143,6 @@ public class PlayerFollowCamera : MonoBehaviour
         }
     }
 
-    /// <summary>Enter (non-null) or leave (null) Target-Lock mode.</summary>
     public void SetLockTarget(Transform lockTarget)
     {
         _lockTarget = lockTarget;
@@ -192,7 +184,6 @@ public class PlayerFollowCamera : MonoBehaviour
     {
         if (target == null) return;
 
-        // ล้างค่าเยื้องจากแรงสั่นเฟรมก่อนออกก่อนคำนวณตำแหน่งกล้องใหม่ (ป้องกันกล้องไหล)
         if (_lastAppliedShakeOffset != Vector3.zero)
         {
             transform.position -= _lastAppliedShakeOffset;
@@ -215,9 +206,6 @@ public class PlayerFollowCamera : MonoBehaviour
         LogModeIfChanged();
     }
 
-    /// <summary>
-    /// ประมวลผลแรงสั่นของกล้องแบบ Perlin Noise และลดความแรงลงตามเวลาจริง (unscaledDeltaTime)
-    /// </summary>
     private void ApplyCameraShake(float dt)
     {
         if (_shakeRemaining <= 0f || _shakeDuration <= 0.001f) return;
@@ -272,7 +260,6 @@ public class PlayerFollowCamera : MonoBehaviour
             Debug.Log("[ActionCamera] Initialised Where Winds Meet third-person camera behind target.");
         }
 
-        // หากตัวละครวาร์ปข้ามระยะไกล (> 18 เมตร เช่น ใช้หินเทเลพอร์ตหรือเกิดใหม่) ให้ย้ายจุดหมุนกล้องตามทันทีไม่บินทะลุภูเขา
         if ((rawPivot - _smoothPivot).sqrMagnitude > 18f * 18f)
         {
             _smoothPivot = rawPivot;
@@ -280,13 +267,11 @@ public class PlayerFollowCamera : MonoBehaviour
             _currentDistance = _smoothedZoomDistance;
         }
 
-        // แยกความนุ่มนวลแกนราบ (ตอบสนองไว) กับแกนตั้ง (นุ่มนวลลดแรงกระแทกเวลาขึ้นเนิน/กระโดด)
         float sx = Mathf.SmoothDamp(_smoothPivot.x, rawPivot.x, ref _pivotVelX, pivotSmoothTime);
         float sy = Mathf.SmoothDamp(_smoothPivot.y, rawPivot.y, ref _pivotVelY, verticalSmoothTime);
         float sz = Mathf.SmoothDamp(_smoothPivot.z, rawPivot.z, ref _pivotVelZ, pivotSmoothTime);
         _smoothPivot = new Vector3(sx, sy, sz);
 
-        // ซูมเข้า-ออกด้วยลูกกลิ้งเมาส์ (Scroll Wheel) เมื่อไม่ได้เปิดหน้าต่าง UI
         var mouse = Mouse.current;
         if (mouse != null && LookEnabled && !GameplayInput.IsBlocked)
         {
@@ -299,7 +284,6 @@ public class PlayerFollowCamera : MonoBehaviour
         }
         _smoothedZoomDistance = Mathf.Lerp(_smoothedZoomDistance, _desiredZoomDistance, 1f - Mathf.Exp(-zoomSmoothSpeed * dt));
 
-        // ตรวจจับการวิ่ง Sprint เพื่อถอยกล้องและเปิด FOV กว้างขึ้นอย่างนุ่มนวลสไตล์ Where Winds Meet
         bool isSprintingNow = _boundCapsule != null
             && _boundCapsule.IsSprinting
             && _boundCapsule.NetworkMove.sqrMagnitude > 0.01f
@@ -350,13 +334,11 @@ public class PlayerFollowCamera : MonoBehaviour
         Vector3 right = rot * Vector3.right;
         Vector3 back = rot * Vector3.back;
 
-        // เมื่อเงยกล้องต่ำกว่าแนวระนาบ ให้ยกจุดหมุนขึ้นเล็กน้อยเพื่อให้เงยชมภูเขา/บอสได้ลื่นโดยกล้องไม่จมพื้นหญ้า
         float lowPitchLift = _pitch < 2f ? Mathf.InverseLerp(2f, minPitch, _pitch) * 0.18f : 0f;
         Vector3 origin = _smoothPivot + Vector3.up * lowPitchLift + right * shoulderOffset;
 
         float resolved = ResolveDistance(origin, back, desiredDistance);
 
-        // ดึงเข้าทันทีเมื่อติดกำแพง/เนิน (กันทะลุ 100%) และค่อยๆ คืนระยะอย่างนุ่มนวลเมื่อโล่ง
         if (resolved < _currentDistance) _currentDistance = resolved;
         else _currentDistance = Mathf.Lerp(_currentDistance, resolved, 1f - Mathf.Exp(-zoomOutSpeed * dt));
 
@@ -400,10 +382,8 @@ public class PlayerFollowCamera : MonoBehaviour
 
     private void UpdateCursor()
     {
-        var kb = Keyboard.current;
         var mouse = Mouse.current;
 
-        // ให้ปุ่ม [Esc] ควบคุมผ่าน GameSystemMenuUI (ซึ่งบล็อกอินพุตและปล่อยเมาส์อัตโนมัติผ่าน GameplayInput.IsBlocked)
         if (_manualUnlock && !GameplayInput.IsBlocked && mouse != null &&
             (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
             _manualUnlock = false;

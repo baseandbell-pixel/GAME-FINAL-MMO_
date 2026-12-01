@@ -1,3 +1,4 @@
+using System.Linq;
 using Fusion;
 using UnityEngine;
 
@@ -8,6 +9,8 @@ using UnityEngine;
 /// </summary>
 public class GameSceneController : MonoBehaviour
 {
+    public static GameSceneController Instance;
+
     [Header("Prefab")]
     [Tooltip("ใส่ Prefab ตัวละครหลัก เช่น GreatSwordGirl")]
     public NetworkObject characterPrefab;
@@ -23,9 +26,31 @@ public class GameSceneController : MonoBehaviour
     public SoulsCamera soulsCamera;
     public PlayerFollowCamera followCamera;
 
+    [Header("Stage Switches")]
+    public bool sw1 = false;
+    public bool sw2 = false;
+    public bool sw3 = false;
+
     NetworkRunner _runner;
     bool _spawnRequested;
     float _nextSpawnAttempt;
+
+    void Awake()
+    {
+        if (Instance == null)
+        {
+            Instance = this;
+        }
+        else
+        {
+            Destroy(gameObject);
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
 
     void Update()
     {
@@ -63,7 +88,7 @@ public class GameSceneController : MonoBehaviour
 
         if (Time.time < _nextSpawnAttempt) return;
 
-        int seat = _runner.LocalPlayer.PlayerId;
+        int seat = GetSeat();
         Vector3 spawnPos = GetSpawnPosition(seat);
         Quaternion spawnRot = GetSpawnRotation(seat);
 
@@ -81,7 +106,17 @@ public class GameSceneController : MonoBehaviour
             }
             else
             {
-                var capsule = _runner.Spawn(playerCapsulePrefab, spawnPos, spawnRot, _runner.LocalPlayer);
+                var capsule = _runner.Spawn(playerCapsulePrefab, spawnPos, spawnRot, _runner.LocalPlayer,
+                    (runner, obj) =>
+                    {
+                        var rb = obj.GetComponent<Rigidbody>();
+                        if (rb != null)
+                        {
+                            rb.position = spawnPos;
+                            rb.rotation = spawnRot;
+                        }
+                        Physics.SyncTransforms();
+                    });
                 _spawnRequested = true;
 
                 if (followCamera != null && capsule != null)
@@ -107,6 +142,13 @@ public class GameSceneController : MonoBehaviour
         {
             soulsCamera.lockSys = lockSys;
         }
+    }
+
+    int GetSeat()
+    {
+        var ordered = _runner.ActivePlayers.OrderBy(p => p.PlayerId).ToList();
+        int index = ordered.IndexOf(_runner.LocalPlayer);
+        return index >= 0 ? index : _runner.LocalPlayer.PlayerId;
     }
 
     Vector3 GetSpawnPosition(int seat)

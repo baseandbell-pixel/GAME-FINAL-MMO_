@@ -29,6 +29,14 @@ public class PlayerCapsule : NetworkBehaviour
     [SerializeField] private string moveYParameter = "MoveY";
     [SerializeField] private string sprintParameter = "IsSprinting";
 
+    // รองรับ Animator รุ่นเก่าที่ใช้ int "state" (จากไฟล์ของคุณ)
+    public const int AnimIdle = 0;
+    public const int AnimRun = 1;
+    public const int AnimJump = 2;
+    public const int AnimFalling = 3;
+    private static readonly int StateHash = Animator.StringToHash("state");
+    public float runThreshold = 0.2f;
+
     [Header("Overhead nameplate (ป้ายชื่อเหนือศีรษะ)")]
     [SerializeField] private float overheadNameFontSize = 2.6f;
     [SerializeField] private float overheadNameScale = 0.70f;
@@ -39,21 +47,14 @@ public class PlayerCapsule : NetworkBehaviour
     [SerializeField] private float remoteNameplateMaxDistance = 75f;
 
     [Header("Where Winds Meet Grounded Martial-Arts Movement (ความเร็วและน้ำหนักการเคลื่อนที่)")]
-    // ความเร็วเดินย่องลอบเร้น / เดินช้า (m/s)
     public float walkSpeed = 2.2f;
-    // ความเร็วเคลื่อนที่มาตรฐานขณะสำรวจและต่อสู้ (m/s) - สมดุลกับจังหวะก้าวเท้า
     public float moveSpeed = 3.8f;
-    // ตัวคูณความเร็วขณะกดวิ่ง Sprint (Shift) -> ~5.89 m/s สมจริงมีน้ำหนัก
     public float runSpeed = 1.55f;
-    // อัตราเร่งตอนออกตัว (ให้ความรู้สึกถ่ายน้ำหนักก่อนพุ่งตัว)
     public float acceleration = 18f;
-    // อัตราหน่วงตอนหยุดเดิน (หยุดเท้ามั่นคง ไม่ลื่นไถล)
     public float deceleration = 22f;
-    // ความเร็วในการหมุนตัวละคร
     public float rotationSpeed = 11f;
 
     [Header("Jump & Crouch Settings (การกระโดดปุ่ม Spacebar และก้มย่องปุ่ม C)")]
-    // ผูกปุ่มกระโดดเป็น Spacebar แทนปุ่ม F (ปุ่ม F ย้ายไปใช้สำหรับตั้งการ์ด Block/Parry เท่านั้น)
     public Key jumpKey = Key.Space;
     public Key crouchKey = Key.C;
     public float jumpVelocity = 5.8f;
@@ -63,9 +64,7 @@ public class PlayerCapsule : NetworkBehaviour
     public bool rotateTowardsMovement = true;
     [Tooltip("When true and an action camera (MovementReference) is active, the character faces the camera yaw while moving.")]
     public bool strafeInActionCamera = true;
-    // โหมดควบคุมสไตล์ Souls-like / Action RPG:
-    // - ขณะเดินอิสระ (ไม่ล็อกเป้าและไม่ตั้งการ์ด) ตัวละครจะหันหน้าไปตามทิศทางการเดินจริง (กด S จะหันหลังวิ่งกลับมา ไม่เดินถอยหลังแข็งๆ)
-    // - ขณะล็อกเป้า (Target Lock) หรือตั้งการ์ด (กด F) จะล็อกหน้าหันเข้าหาศัตรู/กล้องและเดิน Strafe โดยลดความเร็วตอนถอยหลังให้สมจริง
+
     [Header("Souls-Like Free-Look Rotation & Strafe (หันตามทิศเดินอิสระ + ลดความเร็วถอยหลังตอนล็อกเป้า)")]
     public bool freeLookRotateToMove = true;
     [Range(0.45f, 1.0f)] public float backwardSpeedMultiplier = 0.68f;
@@ -77,26 +76,16 @@ public class PlayerCapsule : NetworkBehaviour
     [Networked] public NetworkBool NetworkSprinting { get; set; }
     [Networked] public NetworkBool NetworkGrounded { get; set; } = true;
     [Networked] public NetworkBool NetworkCrouching { get; set; }
+    [Networked] public int AnimState { get; set; }
 
-    // ตัวละครของผู้เล่นเครื่องนี้ (Local Player)
     public static PlayerCapsule Local { get; private set; }
 
-    // ล็อกการเคลื่อนที่ชั่วคราว (เช่น ขณะตาย)
     public bool MovementLocked { get; set; }
-
-    // แกนอ้างอิงทิศทางจากกล้อง (PlayerFollowCamera)
     public Transform MovementReference { get; set; }
-
-    // เป้าหมายที่กำลังล็อกเป้าอยู่ (TargetLockSystem)
     public Transform FacingTarget { get; set; }
-
-    // ตัวคูณความเร็วเคลื่อนที่ (เช่น ลดความเร็วขณะตั้งการ์ดบล็อก)
     public float SpeedMultiplier { get; set; } = 1f;
-
-    // ทรานส์ฟอร์มของโมเดลตัวละคร
     public Transform CharacterVisual => characterVisual;
 
-    // สถานะพุ่งกลิ้งหลบ, แตะพื้น, ก้มย่อง, วิ่งเร็ว
     public bool IsDashing => Time.time < _dashUntil;
     public bool IsGrounded => Object != null && Object.IsValid ? (bool)NetworkGrounded : _localGrounded;
     public bool IsCrouching => Object != null && Object.IsValid ? (bool)NetworkCrouching : _crouchToggle;
@@ -138,7 +127,6 @@ public class PlayerCapsule : NetworkBehaviour
     private bool sprintHeld;
     private bool _jumpQueued;
     private float _overrideMoveUntil;
-    // คิววาร์ปสำหรับซิงก์ผ่าน FixedUpdateNetwork ของ Photon Fusion 2 (ป้องกันการเด้งกลับเมื่อเรียกจาก Coroutine/Respawn)
     private bool _hasPendingTeleport;
     private Vector3 _pendingTeleportPos;
 
@@ -148,11 +136,11 @@ public class PlayerCapsule : NetworkBehaviour
     private Vector3 _labelOffset = new Vector3(0f, 2.05f, 0f);
     private int _appliedAvatar = -1;
     private int _appliedLevel = -1;
+    private int _appliedAnimState = -1;
     private string _appliedNick;
 
     private void Awake()
     {
-        // ป้องกันค่าค้างจาก Prefab เก่าที่ยังผูกปุ่มกระโดดเป็น F -> บังคับย้ายเป็น Spacebar เสมอ
         if (jumpKey == Key.F)
             jumpKey = Key.Space;
 
@@ -163,7 +151,6 @@ public class PlayerCapsule : NetworkBehaviour
         _combat = GetComponent<PlayerCombat>();
         _networkTransform = GetComponent<NetworkTransform>();
 
-        // ปิด PlayerInput ชั่วคราวก่อน Spawned() เพื่อป้องกันตัวละครของเพื่อนใน Co-op แย่งรับอินพุตจากคีย์บอร์ด/เมาส์เครื่องนี้
         if (_playerInput != null)
             _playerInput.enabled = false;
 
@@ -184,13 +171,11 @@ public class PlayerCapsule : NetworkBehaviour
 
         _animationDriver = GetComponent<PlayerAnimationDriver>();
 
-        // ซ่อน Capsule Mesh ชั่วคราวเสมอ หากติดอยู่บน Root
         var rootMeshRenderer = GetComponent<MeshRenderer>();
         if (rootMeshRenderer != null) rootMeshRenderer.enabled = false;
         if (bodyRenderer != null && bodyRenderer.gameObject == gameObject)
             bodyRenderer.enabled = false;
 
-        // หากมี CharacterController ให้ใช้โหมด Kinematic Rigidbody เพื่อป้องกันการชนซ้อนกันใน PhysX
         if (_cc != null && rb != null)
         {
             rb.isKinematic = true;
@@ -203,7 +188,6 @@ public class PlayerCapsule : NetworkBehaviour
     {
         isOwner = IsLocallyControlled;
 
-        // เปิดใช้งาน PlayerInput เฉพาะตัวละครของผู้เล่นเครื่องนี้เท่านั้น (ป้องกัน Co-op แย่ง Input กัน)
         if (_playerInput != null)
             _playerInput.enabled = isOwner;
 
@@ -235,11 +219,13 @@ public class PlayerCapsule : NetworkBehaviour
             NetworkCrouching = false;
 
             Runner.SetPlayerObject(Runner.LocalPlayer, Object);
+
+            if (_networkTransform != null)
+                _networkTransform.Teleport(transform.position, transform.rotation);
         }
 
         if (_cc != null)
         {
-            // เปิด CharacterController บนเครื่องเจ้าของ และใช้เป็น Collider สำหรับตรวจ Hit ฝั่ง Remote
             _cc.enabled = isOwner;
             if (rb != null)
             {
@@ -259,9 +245,6 @@ public class PlayerCapsule : NetworkBehaviour
         ApplyLook(force: true);
     }
 
-    /// <summary>
-    /// อัปเดตรหัสโปรไฟล์ Avatar จากระบบเซฟหรือหน้า Lobby
-    /// </summary>
     public void SetAvatarIndex(int index)
     {
         int clamped = Mathf.Clamp(index, 0, LobbyNetwork.AvatarCount - 1);
@@ -272,13 +255,9 @@ public class PlayerCapsule : NetworkBehaviour
         ApplyLook(force: true);
     }
 
-    /// <summary>
-    /// วาร์ปตัวละครไปยังตำแหน่งเป้าหมายอย่างปลอดภัย (รองรับทั้ง CharacterController, Rigidbody และ Photon Fusion 2 FixedUpdateNetwork)
-    /// </summary>
     public void TeleportCharacter(Vector3 targetPosition)
     {
         ApplyTeleportImmediate(targetPosition);
-        // บันทึกคิวไว้ยืนยันอีกครั้งภายใน FixedUpdateNetwork เพื่อให้ NetworkTransform ซิงก์ตรงทุก Peer โดยไม่โดนดึงกลับ
         _hasPendingTeleport = true;
         _pendingTeleportPos = targetPosition;
     }
@@ -333,9 +312,12 @@ public class PlayerCapsule : NetworkBehaviour
         sprintHeld = value.isPressed;
     }
 
-    /// <summary>
-    /// จำลองการส่งคำสั่งเดิน/วิ่ง (ใช้สำหรับระบบทดสอบอัตโนมัติหรือ AI)
-    /// </summary>
+    public void OnJump(InputValue value)
+    {
+        if (value.isPressed && !MovementLocked && !IsDashing)
+            _jumpQueued = true;
+    }
+
     public void SetMoveInput(Vector2 move, bool sprint = false, float holdSeconds = 0.25f)
     {
         moveInput = Vector2.ClampMagnitude(move, 1f);
@@ -359,7 +341,6 @@ public class PlayerCapsule : NetworkBehaviour
         if (Time.time < _overrideMoveUntil) return;
         if (!Application.isFocused || GameplayInput.IsBlocked)
         {
-            // รีเซ็ตอินพุตการเดินทันทีเมื่อหลุดโฟกัสหรือเปิดเมนู เพื่อไม่ให้ตัวละครเดินค้าง
             moveInput = Vector2.zero;
             sprintHeld = false;
             return;
@@ -377,11 +358,9 @@ public class PlayerCapsule : NetworkBehaviour
             if (sprintHeld && _crouchToggle)
                 SetCrouch(false);
 
-            // กด C เพื่อสลับท่าย่อง (Crouch / Stealth)
             if (keyboard[crouchKey].wasPressedThisFrame && !MovementLocked && !IsDashing)
                 SetCrouch(!_crouchToggle);
 
-            // กด Spacebar เพื่อกระโดด (คิวไว้ประมวลผลใน FixedUpdateNetwork เพื่อไม่ให้เฟรมตกแล้วกดไม่ติด)
             if (keyboard[jumpKey].wasPressedThisFrame && !MovementLocked && !IsDashing)
                 _jumpQueued = true;
         }
@@ -391,21 +370,16 @@ public class PlayerCapsule : NetworkBehaviour
             moveInput = gamepad.leftStick.ReadValue();
     }
 
-    /// <summary>
-    /// ประมวลผลการเคลื่อนที่หลักภายใน FixedUpdateNetwork ของ Photon Fusion เพื่อซิงก์กับ NetworkTransform อย่างสมบูรณ์ (ไม่โดนดึงกลับ)
-    /// </summary>
     public override void FixedUpdateNetwork()
     {
         if (!isOwner) return;
 
-        // อัปเดต Area of Interest (AOI) สำหรับโหมด Shared Mode เมื่อเปิด Interest Management ใน NetworkProjectConfig
         if (Runner != null && Runner.IsRunning && Runner.GameMode == GameMode.Shared &&
             Runner.Config != null && Runner.Config.Simulation.AreaOfInterestEnabled)
         {
             Runner.AddPlayerAreaOfInterest(Runner.LocalPlayer, transform.position, 95f);
         }
 
-        // ประมวลผลการวาร์ปในรอบ FixedUpdateNetwork ของ Fusion เพื่อให้ NetworkTransform อัปเดตตำแหน่งถาวรไม่เด้งกลับ
         if (_hasPendingTeleport)
         {
             _hasPendingTeleport = false;
@@ -424,9 +398,6 @@ public class PlayerCapsule : NetworkBehaviour
         }
     }
 
-    /// <summary>
-    /// สั่งให้ตัวละครกระโดดขึ้นจากพื้น พร้อมส่งทิศทางเข้าสู่ Animator และ Network
-    /// </summary>
     public bool TryJump()
     {
         if (!isOwner || MovementLocked || IsDashing) return false;
@@ -453,7 +424,7 @@ public class PlayerCapsule : NetworkBehaviour
         return true;
     }
 
-    // ------------------------------------------------------------- การคำนวณการเคลื่อนที่ (CharacterController & Rigidbody)
+    // ------------------------------------------------------------- การคำนวณการเคลื่อนที่
 
     private void TickCharacterControllerStep(float dt)
     {
@@ -484,8 +455,6 @@ public class PlayerCapsule : NetworkBehaviour
             return;
         }
 
-        // ความเร็วสไตล์ Where Winds Meet: ย่อง (2.2) / เดินสำรวจ (3.8) / วิ่งเต็มสปีด (~5.9)
-        // และลดความเร็วตอนเดินถอยหลังเฉพาะโหมด Strafe (ล็อกเป้าหรือตั้งการ์ด) เพื่อไม่ให้วิ่งถอยหลังเร็วผิดธรรมชาติ
         float basePlusGearSpeed = Mathf.Min(TotalMoveSpeed, 5.2f);
         float sprintFactor = Mathf.Clamp(runSpeed, 1.35f, 1.75f);
         float stanceMult = _crouchToggle ? (walkSpeed / Mathf.Max(0.1f, moveSpeed)) : (effectiveSprint ? sprintFactor : 1f);
@@ -500,15 +469,22 @@ public class PlayerCapsule : NetworkBehaviour
         if (rb != null) rb.position = transform.position;
         _localGrounded = CheckGrounded();
 
+        UpdateLegacyAnimState(_localGrounded, _ccHorizontalVel, _ccVerticalVel);
         UpdateFacingAndNetworkParams(wanted, effectiveSprint, dt);
     }
 
     private void FixedUpdate()
     {
-        // หากใช้ CharacterController การเคลื่อนที่ทำงานใน FixedUpdateNetwork แล้ว
         if (!isOwner || (_cc != null && _cc.enabled)) return;
 
         _localGrounded = CheckGrounded();
+
+        if (_jumpQueued && _localGrounded)
+        {
+            _jumpQueued = false;
+            TryJump();
+        }
+        _jumpQueued = false;
 
         if (IsDashing)
         {
@@ -540,12 +516,22 @@ public class PlayerCapsule : NetworkBehaviour
         horizontal = Vector3.MoveTowards(horizontal, wantedVelocity, accelRate * Time.fixedDeltaTime);
         rb.linearVelocity = new Vector3(horizontal.x, velocity.y, horizontal.z);
 
+        UpdateLegacyAnimState(_localGrounded, horizontal, velocity.y);
         UpdateFacingAndNetworkParams(wanted, effectiveSprint, Time.fixedDeltaTime);
     }
 
-    /// <summary>
-    /// ตรวจสอบว่าตัวละครควรอยู่ในโหมดหันหน้าสู้ (Strafe) หรือโหมดหันตัวตามทิศทางเดินอิสระ (Souls-Like Free-Look)
-    /// </summary>
+    private void UpdateLegacyAnimState(bool grounded, Vector3 horizontalVel, float verticalVel)
+    {
+        if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+        int state;
+        if (grounded)
+            state = new Vector2(horizontalVel.x, horizontalVel.z).sqrMagnitude > runThreshold * runThreshold ? AnimRun : AnimIdle;
+        else
+            state = verticalVel > 0.1f ? AnimJump : AnimFalling;
+
+        if (AnimState != state) AnimState = state;
+    }
+
     private bool IsStrafeFacingActive()
     {
         if (FacingTarget != null) return true;
@@ -553,9 +539,6 @@ public class PlayerCapsule : NetworkBehaviour
         return !freeLookRotateToMove && MovementReference != null && strafeInActionCamera;
     }
 
-    /// <summary>
-    /// ลดความเร็วขณะเดินถอยหลังในโหมด Strafe (ล็อกเป้าหรือตั้งการ์ด) เพื่อให้จังหวะการต่อสู้สมจริงสไตล์ Souls-Like
-    /// </summary>
     private float ComputeBackwardSpeedFactor(Vector3 wanted)
     {
         if (wanted.sqrMagnitude <= 0.0001f || !IsStrafeFacingActive()) return 1f;
@@ -590,7 +573,6 @@ public class PlayerCapsule : NetworkBehaviour
         }
         else if (MovementReference != null && blocking && !MovementLocked)
         {
-            // ขณะตั้งการ์ด (กด F) ให้หันหน้าเข้าหาทิศกล้องเสมอเพื่อให้ยกโล่/ดาบรับการโจมตีได้แม่นยำ
             targetRotation = Quaternion.Euler(0f, MovementReference.eulerAngles.y, 0f);
             rotateApplied = true;
         }
@@ -601,7 +583,6 @@ public class PlayerCapsule : NetworkBehaviour
         }
         else if ((rotateTowardsMovement || freeLookRotateToMove) && wanted.sqrMagnitude > 0.0001f)
         {
-            // โหมดสำรวจอิสระสไตล์ Souls-Like: หันตัวละครไปตามทิศทางปุ่ม WASD จริง (กด S จะหมุนตัววิ่งกลับมาอย่างเป็นธรรมชาติ)
             targetRotation = Quaternion.LookRotation(wanted, Vector3.up);
             rotateApplied = true;
         }
@@ -625,7 +606,6 @@ public class PlayerCapsule : NetworkBehaviour
             Vector3 refSpace;
             if (!strafeMode && wanted.sqrMagnitude > 0.0001f)
             {
-                // ในโหมด Free-Look ตัวละครหมุนตามทิศทางเดินแล้ว จึงส่งค่าเดินไปข้างหน้า (0, magnitude) ให้ Blend Tree เล่นท่าวิ่งไปข้างหน้าอย่างลื่นไหล
                 refSpace = new Vector3(0f, 0f, Mathf.Clamp01(wanted.magnitude));
             }
             else if (MovementReference != null && strafeMode && FacingTarget == null)
@@ -666,9 +646,6 @@ public class PlayerCapsule : NetworkBehaviour
         return wanted;
     }
 
-    /// <summary>
-    /// สั่งพุ่งตัวเมื่อกดกลิ้งหลบ (Dodge Roll)
-    /// </summary>
     public void StartDash(Vector3 worldDirection, float distance, float duration)
     {
         if (!isOwner || duration <= 0f) return;
@@ -697,6 +674,19 @@ public class PlayerCapsule : NetworkBehaviour
         animator.SetFloat(moveXParameter, move.x, 0.1f, Time.deltaTime);
         animator.SetFloat(moveYParameter, move.y, 0.1f, Time.deltaTime);
         animator.SetBool(sprintParameter, sprint);
+
+        if (_appliedAnimState != AnimState)
+        {
+            _appliedAnimState = AnimState;
+            foreach (var p in animator.parameters)
+            {
+                if (p.nameHash == StateHash && p.type == AnimatorControllerParameterType.Int)
+                {
+                    animator.SetInteger(StateHash, AnimState);
+                    break;
+                }
+            }
+        }
     }
 
     private void SetUpNameLabel()
@@ -711,7 +701,6 @@ public class PlayerCapsule : NetworkBehaviour
             : overheadNameOffset;
         if (detachNameLabel) _labelTransform.SetParent(null, worldPositionStays: true);
 
-        // ซ่อนป้ายชื่อบนหัวตัวเองเพื่อไม่ให้บังเป้ากลางจอ (ชื่อตัวเองแสดงมุมขวาบนอยู่แล้ว ส่วนชื่อเพื่อนยังแสดงครบ)
         if (isOwner && !showLocalPlayerNameplate)
             _labelTransform.gameObject.SetActive(false);
     }
@@ -775,7 +764,6 @@ public class PlayerCapsule : NetworkBehaviour
             _appliedNick = nick;
             _appliedLevel = lvl;
             nameLabel.fontSize = overheadNameFontSize;
-            // แสดงป้าย [MAX] บนชื่อเหนือหัวเมื่อตัวละครถึงเพดาน Lv.30
             nameLabel.text = lvl >= PlayerCombat.MaxLevel
                 ? $"Lv.{PlayerCombat.MaxLevel} [MAX] {nick}"
                 : $"Lv.{lvl} {nick}";

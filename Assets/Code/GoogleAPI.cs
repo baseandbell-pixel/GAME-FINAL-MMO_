@@ -23,7 +23,7 @@ public class GoogleAPI : MonoBehaviour
     public string uuid = "";
     public int stage = 0;
     public string username = "";
-    
+
     //new
     public int avatarId = 0;
 
@@ -61,7 +61,7 @@ public class GoogleAPI : MonoBehaviour
     //end
     void Awake()
     {
-        if(instance == null)
+        if (instance == null)
         {
             instance = this;
             DontDestroyOnLoad(gameObject);

@@ -9,6 +9,10 @@ public class LobbyPanelUI : MonoBehaviour
     [Header("Cards (exactly 4 - one per seat)")]
     public PlayerCardUI[] cards = new PlayerCardUI[LobbyNetwork.MaxPlayers];
 
+    [Header("3D Lobby Stage & Slots")]
+    public GameObject lobbyStage;
+    public GameObject[] characterSlots = new GameObject[LobbyNetwork.MaxPlayers];
+
     [Header("Avatars (drop your 4 avatar sprites here)")]
     public Sprite[] avatarSprites = new Sprite[LobbyNetwork.AvatarCount];
 
@@ -44,6 +48,8 @@ public class LobbyPanelUI : MonoBehaviour
 
     void OnEnable()
     {
+        if (lobbyStage != null) lobbyStage.SetActive(true);
+
         if (readyButton) readyButton.onClick.AddListener(OnClickReady);
         if (playButton) playButton.onClick.AddListener(OnClickPlay);
         if (leaveButton)
@@ -58,6 +64,8 @@ public class LobbyPanelUI : MonoBehaviour
 
     void OnDisable()
     {
+        if (lobbyStage != null) lobbyStage.SetActive(false);
+
         if (readyButton) readyButton.onClick.RemoveListener(OnClickReady);
         if (playButton) playButton.onClick.RemoveListener(OnClickPlay);
         if (leaveButton) leaveButton.onClick.RemoveListener(OnClickLeave);
@@ -144,9 +152,17 @@ public class LobbyPanelUI : MonoBehaviour
         for (int i = 0; i < cards.Length; i++)
         {
             var card = cards[i];
+            bool hasPlayer = i < _sorted.Count;
+
+            if (characterSlots != null && i < characterSlots.Length && characterSlots[i] != null)
+            {
+                if (characterSlots[i].activeSelf != hasPlayer)
+                    characterSlots[i].SetActive(hasPlayer);
+            }
+
             if (card == null) continue;
 
-            if (i < _sorted.Count)
+            if (hasPlayer)
             {
                 var p = _sorted[i];
                 if (p.IsReady) readyCount++;
