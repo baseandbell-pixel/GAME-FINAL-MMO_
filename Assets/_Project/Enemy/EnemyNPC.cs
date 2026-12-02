@@ -2512,6 +2512,27 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         ApplyIncomingDamage(damage, isCrit, comboStep, hitPoint, hitDir, info);
     }
 
+    /// <summary>GM: สังหารมอนสเตอร์/บอสทันทีผ่าน StateAuthority (ให้ EXP / Loot / Camp Clear ทำงานครบตามปกติ)</summary>
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_GmInstantKill(RpcInfo info = default)
+    {
+        if (!IsSpawned || !Object.HasStateAuthority || !IsAlive) return;
+
+        PlayerRef sourceRef = info.Source;
+        if (sourceRef == PlayerRef.None && Runner != null)
+            sourceRef = Runner.LocalPlayer;
+
+        if (IsBoss && sourceRef != PlayerRef.None)
+            RegisterBossAttackerOnHit(sourceRef);
+
+        int before = Mathf.Max(1, CurrentHealth);
+        RecordPlayerDamage(sourceRef, before);
+        Vector3 hitPoint = LockPoint != null ? LockPoint.position : transform.position + Vector3.up * 1.2f;
+        CurrentHealth = 0;
+        RPC_HitFeedback(before, true, 3, sourceRef, hitPoint, -transform.forward);
+        Die(sourceRef);
+    }
+
     /// <summary>
     /// รับดาเมจจากสกิลประจำตัวละคร (เช่น Aurelia Crimson Cyclone [Q] / Sovereign Breaker [X]) บนฝั่ง StateAuthority:
     ///   - ตรวจ SafeZone, อาวุธที่ชักอยู่, ระยะ, และอัตราการส่งแพ็กเก็ตแยกจากตีปกติ

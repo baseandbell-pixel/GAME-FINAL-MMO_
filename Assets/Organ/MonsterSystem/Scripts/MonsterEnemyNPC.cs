@@ -141,6 +141,22 @@ public class MonsterEnemyNPC : EnemyNPC
     [Networked]
     public int ZoneSlotIndex { get; set; } = -1;
 
+    /// <summary>0 = use Config default, 1 = Melee, 2 = RangedCaster, 3 = SupportShaman (set by MonsterSpawnZone for mixed camps!).</summary>
+    [Networked, OnChangedRender(nameof(OnCombatRoleVisualChanged))]
+    public byte CombatRoleOverride { get; set; }
+
+    [Networked]
+    public float BossPoiseCurrent { get; set; }
+
+    [Networked]
+    public float BossPoiseMax { get; set; }
+
+    [Networked, OnChangedRender(nameof(OnChampionVisualChanged))]
+    public NetworkBool IsChampionNet { get; set; }
+
+    [Networked]
+    public NetworkBool IsHeroicNet { get; set; }
+
     // ---- Cached Base Field Reflection (isolates EnemyNPC private fields without editing EnemyNPC.cs) ----
     private static readonly FieldInfo BaseAnimatorField =
         typeof(EnemyNPC).GetField("animator", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -173,14 +189,38 @@ public class MonsterEnemyNPC : EnemyNPC
     private static Material s_slamInnerFillMat;
 
     // ---- Runtime Private State ----
-    private int _baseDefense;
+    [System.NonSerialized] private int _monsterBaseDefense;
     private int _consecutiveHits;
     private float _lastHitStamp = -100f;
     private float _lastDamageDealtToPlayerStamp = -100f;
     private float _nextAttackAt;
     private float _nextBossSlamAt;
     private float _nextBossCleaveAt;
+    private float _nextBossPhase2UltAt;
+    private float _nextRangedOrSupportAt;
     private float _nextLungeAllowedAt;
+    private bool _bossIntroPlayed;
+    private bool _goblinRallied;
+    private float _nextThreatEvalAt;
+    private float _bossFightStartStamp;
+    private float _localDeathElapsed;
+    private int _lastValidArenaHp;
+    private Transform _strikeBone;
+    private TrailRenderer _weaponTrail;
+    private ParticleSystem _championAuraPs;
+    private GameObject _activeArenaGimmickGo;
+    private Coroutine _arenaGimmickRoutine;
+    private float _nextFootstepDustAt;
+    private float _goblinFleeUntil;
+    private bool _goblinFledOnce;
+    private UnityEngine.AI.NavMeshPath _navPath;
+    private float _nextNavPathAt;
+    private Vector3 _navNextCorner;
+    private bool _hasNavCorner;
+    private GameObject _roleSignifierRoot;
+    private readonly List<EnemyNPC> _summonedMinions = new List<EnemyNPC>(3);
+    private Vector3 _moveStuckRefPos;
+    private float _moveStuckAccum;
     private float _attackLockUntil;
     private float _hitFlinchUntil;
     private float _hyperArmorUntil;
@@ -203,7 +243,7 @@ public class MonsterEnemyNPC : EnemyNPC
     private bool _capturedInitialScale;
     private Vector3 _initialPrefabScale = Vector3.one;
     private int _avoidDirSign;
-    private float _avoidSignUntil;
+    [System.NonSerialized] private float _monsterAvoidSignUntil;
     private int _strafeDirSign = 1;
     private float _nextStrafeFlipAt;
     private int _lastReactiveGuardSwingSeq = -1;
@@ -212,6 +252,13 @@ public class MonsterEnemyNPC : EnemyNPC
     private PlayerCombat _lastKnownAttacker;
 
     public bool IsConfiguredAsBoss => animatorBridge != null && animatorBridge.Config != null && animatorBridge.Config.isBoss;
+
+    public string BossDisplayTitle =>
+        animatorBridge != null && animatorBridge.Config != null && !string.IsNullOrWhiteSpace(animatorBridge.Config.bossTitleEn)
+            ? animatorBridge.Config.bossTitleEn
+            : (animatorBridge != null && animatorBridge.Config != null && !string.IsNullOrWhiteSpace(animatorBridge.Config.monsterName)
+                ? animatorBridge.Config.monsterName
+                : gameObject.name);
 
     private Coroutine _swingRoutine;
     private Coroutine _parryGlintRoutine;
@@ -290,29 +337,92 @@ public class MonsterEnemyNPC : EnemyNPC
         ApplySpeciesStatMultipliers();
         AlignHybridWorldUiAndRings();
 
+        float spawnPivotH = GetGroundPivotHeight();
+        animatorBridge?.SetExpectedGroundPivotHeight(spawnPivotH);
+
         if (Object.HasStateAuthority)
         {
             // Preserve CampId when spawned inside SandboxWorldSpawner (e.g. Camp 1) so Camp Clear Chest & Minimap work!
             // (MonsterSpawnZone explicitly sets CampId = 0 for standalone solo-pull zones.)
+            // Always prefer the HIGHEST walkable arena deck (e.g. Colosseum slab Y=6.20 over hidden grass Y=5.00 underneath!)
             Vector3 grounded = transform.position;
-            if (SnapToGround(ref grounded, searchUp: 5.0f, searchDown: 25.0f))
+            float approxFloor = grounded.y - Mathf.Min(1.2f, spawnPivotH);
+            grounded.y = approxFloor + spawnPivotH;
+            if (SnapToGround(ref grounded, searchUp: 6.5f, searchDown: 12.0f, preferHighestDeck: true))
+            {
                 transform.position = grounded;
+            }
+            else
+            {
+                float floorY = SandboxWorldSpawner.SampleGroundY(grounded, approxFloor);
+                transform.position = new Vector3(grounded.x, floorY + spawnPivotH, grounded.z);
+            }
 
             HomePosition = transform.position;
             NetworkMaxHealth = MaxHealth;
             CurrentHealth = MaxHealth;
-            _baseDefense = Defense;
+            _monsterBaseDefense = Defense;
             IsGuarding = false;
             IsStunnedNet = false;
             IsEnragedNet = false;
             _consecutiveHits = 0;
             _isSwinging = false;
             _isBossSlamming = false;
-            _nextBossSlamAt = Time.time + Random.Range(4.5f, 7.0f);
+            if (GetBossSkillKit() == BossSkillKit.UnknownFrostVoid)
+            {
+                // Stagger The Unknown Trio so all 3 bosses don't cast Void Rift / Blink on the exact same frame!
+                _nextBossSlamAt = Time.time + Random.Range(3.5f, 9.5f);
+                _nextBossCleaveAt = Time.time + Random.Range(6.5f, 12.5f);
+                _nextBossPhase2UltAt = Time.time + Random.Range(12.0f, 18.0f);
+            }
+            else
+            {
+                _nextBossSlamAt = Time.time + Random.Range(2.2f, 3.8f);
+                _nextBossCleaveAt = Time.time + Random.Range(4.0f, 6.0f);
+                _nextBossPhase2UltAt = Time.time + 10.0f;
+            }
+            _nextRangedOrSupportAt = Time.time + Random.Range(1.4f, 2.8f);
+            _bossIntroPlayed = false;
+            _goblinRallied = false;
+            _goblinFledOnce = false;
+            _goblinFleeUntil = 0f;
+            _nextThreatEvalAt = Time.time + 3.5f;
+            _bossFightStartStamp = 0f;
+            _moveStuckAccum = 0f;
+            _moveStuckRefPos = transform.position;
+            if (!IsBoss && !IsChampionNet && Random.value < 0.15f)
+            {
+                IsChampionNet = true;
+            }
+            if (IsBoss)
+            {
+                BossSkillKit k = GetBossSkillKit();
+                bool isTrio = k == BossSkillKit.UnknownFrostVoid || k == BossSkillKit.ThreeDemonsElite;
+                BossPoiseMax = isTrio ? 100f : 145f;
+                BossPoiseCurrent = BossPoiseMax;
+            }
+            else
+            {
+                BossPoiseMax = 0f;
+                BossPoiseCurrent = 0f;
+            }
             _returnStuckTimer = 0f;
             _lastReturnCheckPos = transform.position;
             _idleTimer = Random.Range(personalIdleWait.x, personalIdleWait.y);
         }
+
+        _localDeathElapsed = 0f;
+        _lastValidArenaHp = CurrentHealth;
+        _hasNavCorner = false;
+        CacheStrikeWeaponBone();
+        if (IsBoss && _strikeBone != null && _weaponTrail == null)
+            _weaponTrail = BossVfxFactory.AttachWeaponTrail(_strikeBone, GetBossSkillVfxColor(), 0.28f);
+        if (_weaponTrail != null) _weaponTrail.emitting = false;
+        BossBestiaryTracker.EnsureExists();
+        RefreshRoleSignifierVisual();
+        RefreshChampionVisual();
+        if (IsBoss && GetBossSkillKit() == BossSkillKit.DragonFlyInferno)
+            animatorBridge?.SetHoverAltitudeWorld(IsEnragedNet ? 2.45f : 1.65f);
 
         if (animatorBridge != null)
         {
@@ -335,6 +445,9 @@ public class MonsterEnemyNPC : EnemyNPC
     public override void Despawned(NetworkRunner runner, bool hasState)
     {
         StopAllCombatRoutines();
+        if (_arenaGimmickRoutine != null) { StopCoroutine(_arenaGimmickRoutine); _arenaGimmickRoutine = null; }
+        if (_activeArenaGimmickGo != null) { Destroy(_activeArenaGimmickGo); _activeArenaGimmickGo = null; }
+        if (_weaponTrail != null) _weaponTrail.emitting = false;
         SetGuardVfxVisible(false);
         SetStunVfxVisible(false);
         SetParryGlintVisible(false);
@@ -411,12 +524,31 @@ public class MonsterEnemyNPC : EnemyNPC
             ComputeNormalEnemyBaseStats(lvl, out baseHp, out baseAtk, out baseDef, out _);
 
         float coopHp = IsBoss ? ComputeCoopBossHealthMultiplier(coopCount) : 1f;
+        // Soften Co-op HP scaling on multi-boss arenas (The Unknown Trio / 3Demon) so 3 simultaneous bosses don't become an HP wall!
+        BossSkillKit kitForCoop = GetBossSkillKit();
+        if (IsBoss && coopHp > 1f && (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite))
+            coopHp = 1f + (coopHp - 1f) * 0.45f;
         float coopAtk = IsBoss ? ComputeCoopBossAttackMultiplier(coopCount) : 1f;
         float coopDef = IsBoss ? ComputeCoopBossDefenseMultiplier(coopCount) : 1f;
+        float championHpMult = (!IsBoss && IsChampionNet) ? 1.55f : 1.0f;
+        float championDmgMult = (!IsBoss && IsChampionNet) ? 1.20f : 1.0f;
+        float heroicHpMult = (IsBoss && IsHeroicNet) ? 1.55f : 1.0f;
+        float heroicDmgMult = (IsBoss && IsHeroicNet) ? 1.25f : 1.0f;
 
-        MaxHealth = Mathf.Max(20, Mathf.RoundToInt(baseHp * hpMult * coopHp));
-        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(baseAtk * dmgMult * coopAtk));
-        Defense = Mathf.Max(0, Mathf.RoundToInt(baseDef * coopDef) + defBonus);
+        MaxHealth = Mathf.Max(20, Mathf.RoundToInt(baseHp * hpMult * coopHp * championHpMult * heroicHpMult));
+        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(baseAtk * dmgMult * coopAtk * championDmgMult * heroicDmgMult));
+        Defense = Mathf.Max(0, Mathf.RoundToInt(baseDef * coopDef) + defBonus + ((!IsBoss && IsChampionNet) ? 2 : 0));
+
+        // Co-op Boss Poise Scaling so 3-4 players cannot stunlock a Boss endlessly!
+        if (IsBoss && Object != null && Object.HasStateAuthority)
+        {
+            float basePoise = (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite) ? 100f : 145f;
+            float scaledPoise = basePoise * (1f + 0.45f * Mathf.Max(0, coopCount - 1)) * (IsHeroicNet ? 1.25f : 1.0f);
+            float prevMax = BossPoiseMax > 0.1f ? BossPoiseMax : scaledPoise;
+            float ratio = Mathf.Clamp01(BossPoiseCurrent / prevMax);
+            BossPoiseMax = scaledPoise;
+            BossPoiseCurrent = Mathf.Clamp(scaledPoise * ratio, 1f, scaledPoise);
+        }
 
         if (cfg != null)
         {
@@ -545,9 +677,26 @@ public class MonsterEnemyNPC : EnemyNPC
         {
             _bossTickArgs[0] = dt;
             BaseTickBossCombatAndRegenMethod.Invoke(this, _bossTickArgs);
-            // เมื่อบอสฟื้นฟูเลือดกลับเต็ม 100% หลังจบไฟต์ ให้ปลดสถานะ Enrage กลับเป็นปกติ
-            if (IsEnragedNet && CurrentHealth >= MaxHealth && State != NpcState.Chasing && State != NpcState.Attacking)
-                IsEnragedNet = false;
+            // เมื่อบอสฟื้นฟูเลือดกลับเต็ม 100% หลังจบไฟต์ ให้ปลดสถานะ Enrage และ Poise กลับเป็นปกติ
+            if (CurrentHealth >= MaxHealth && State != NpcState.Chasing && State != NpcState.Attacking)
+            {
+                if (IsEnragedNet) IsEnragedNet = false;
+                if (BossPoiseMax > 0f && BossPoiseCurrent < BossPoiseMax) BossPoiseCurrent = BossPoiseMax;
+            }
+        }
+
+        // Boss Poise regeneration (refills +7/sec if boss hasn't been hit for 4.5s), Anti-Cheese HP Snapshot & Co-op Threat Table
+        if (IsBoss && IsAlive)
+        {
+            _lastValidArenaHp = CurrentHealth;
+            if (BossPoiseMax > 0f && BossPoiseCurrent < BossPoiseMax && Time.time - _lastHitStamp >= 4.5f && State != NpcState.Staggered)
+                BossPoiseCurrent = Mathf.Min(BossPoiseMax, BossPoiseCurrent + 7.5f * dt);
+
+            if ((State == NpcState.Chasing || State == NpcState.Attacking) && Time.time >= _nextThreatEvalAt)
+            {
+                _nextThreatEvalAt = Time.time + 3.5f;
+                TickBossThreatTableAuthority();
+            }
         }
 
         // 1. Staggered (from Friend's Perfect Parry -> NpcState.Staggered)
@@ -611,6 +760,28 @@ public class MonsterEnemyNPC : EnemyNPC
         // Keep base EnemyNPC's orange floor ring hidden every frame unless explicitly enabled
         if (!showPersonalZoneGroundRing)
             SyncPersonalZoneRingVisibility();
+
+        // Smooth corpse sink into ground during final 0.9s before despawn (no abrupt pop-out!)
+        if (State == NpcState.Dead)
+        {
+            _localDeathElapsed += Time.deltaTime;
+            float sinkStart = Mathf.Max(0.8f, corpseDespawnDelay - 0.95f);
+            if (_localDeathElapsed > sinkStart && animatorBridge != null && animatorBridge.VisualRoot != null)
+            {
+                float sinkStep = 1.65f * Time.deltaTime / Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.y));
+                animatorBridge.VisualRoot.localPosition -= new Vector3(0f, sinkStep, 0f);
+            }
+            if (_roleSignifierRoot != null && _roleSignifierRoot.activeSelf)
+                _roleSignifierRoot.SetActive(false);
+            return;
+        }
+
+        if (_roleSignifierRoot != null && _roleSignifierRoot.activeSelf)
+            _roleSignifierRoot.transform.Rotate(0f, 65f * Time.deltaTime, 0f, Space.Self);
+
+        // DragonFly True Flying Sky Dragon: keeps hovering smoothly aloft (higher in Phase 2!) while alive
+        if (IsBoss && GetBossSkillKit() == BossSkillKit.DragonFlyInferno)
+            animatorBridge?.SetHoverAltitudeWorld(IsEnragedNet ? 2.45f : 1.65f);
 
         // Client-side LOD: ข้ามการขยับเอฟเฟกต์โล่/มึนงงสำหรับมอนสเตอร์ที่อยู่ไกลเกิน 45m
         if (!IsBoss && MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position) > 45f * 45f)
@@ -752,6 +923,15 @@ public class MonsterEnemyNPC : EnemyNPC
             }
         }
 
+        // First combat engagement Intro Roar for World Bosses!
+        if (IsBoss && !_bossIntroPlayed)
+        {
+            _bossIntroPlayed = true;
+            if (_bossFightStartStamp <= 0f) _bossFightStartStamp = Time.time;
+            FaceInstant(target.transform.position);
+            RPC_BossIntroRoar();
+        }
+
         // Strict Anti-Slide: NEVER move feet while Attack or Hit_React animation is still playing!
         if (IsMovementAnimationLocked())
         {
@@ -771,9 +951,24 @@ public class MonsterEnemyNPC : EnemyNPC
         if (TryReactiveGuardAgainstIncomingSwing(target, dist))
             return;
 
+        // Normal Camp Ranged / Support Shaman AI (non-boss mixed camp roles!)
+        if (!IsBoss && !IsGuarding && !IsStunnedNet && !_isSwinging && Time.time >= _nextRangedOrSupportAt)
+        {
+            MonsterCombatRole role = GetEffectiveCombatRole();
+            if (role == MonsterCombatRole.SupportShaman && TryStartSupportHealAuthority())
+                return;
+            if ((role == MonsterCombatRole.RangedCaster || role == MonsterCombatRole.SupportShaman) &&
+                dist >= 3.4f && dist <= GetRangedAttackRange() && HasClearLineLocal(target.transform.position))
+            {
+                StartRangedProjectileAuthority(target);
+                return;
+            }
+        }
+
         // Skirmisher Archetype (Goblin / Slime): Gap-Closer Lunge when player kites in mid-range!
         MonsterArchetype arch = GetArchetype();
         if (arch == MonsterArchetype.Skirmisher &&
+            GetEffectiveCombatRole() == MonsterCombatRole.Melee &&
             Time.time >= _nextAttackAt &&
             Time.time >= _nextLungeAllowedAt &&
             dist > AttackRange * 1.15f &&
@@ -791,10 +986,57 @@ public class MonsterEnemyNPC : EnemyNPC
             return;
         }
 
-        if (IsBoss && !IsGuarding && !IsStunnedNet && !_isBossSlamming &&
-            Time.time >= _nextBossSlamAt && dist <= bossSlamRadius + 2.5f && HasClearLineLocal(target.transform.position))
+        // True Phase 2 Ultimate Skill (unlocked at <= 50% HP / Enraged!)
+        if (IsBoss && IsEnragedNet && !IsGuarding && !IsStunnedNet && !_isBossSlamming &&
+            Time.time >= _nextBossPhase2UltAt && dist <= 22.0f)
         {
-            StartBossSlamAuthority(target);
+            StartBossPhase2UltimateAuthority(target);
+            return;
+        }
+
+        if (IsBoss && !IsGuarding && !IsStunnedNet && !_isBossSlamming &&
+            Time.time >= _nextBossSlamAt && HasClearLineLocal(target.transform.position))
+        {
+            float primaryRange = GetBossPrimarySkillTriggerRange();
+            if (dist <= primaryRange)
+            {
+                StartBossPrimarySkillAuthority(target);
+                return;
+            }
+        }
+
+        // Secondary boss skills also fire proactively during Chasing so ALL 5 bosses feel active and dangerous!
+        if (IsBoss && !IsGuarding && !IsStunnedNet && !_isBossSlamming &&
+            Time.time >= _nextBossCleaveAt && HasClearLineLocal(target.transform.position))
+        {
+            BossSkillKit kit = GetBossSkillKit();
+            if ((kit == BossSkillKit.UnknownFrostVoid && dist >= 3.0f && dist <= 15.0f) ||
+                (kit == BossSkillKit.DragonFlyInferno && dist <= 18.0f) ||
+                (kit == BossSkillKit.ThreeDemonsElite && dist <= 16.0f) ||
+                (kit != BossSkillKit.DefaultOgre && dist <= GetBossSecondarySkillTriggerRange()))
+            {
+                StartBossSecondarySkillAuthority(target);
+                return;
+            }
+        }
+
+        // Goblin Living World Ecology: briefly flee away when critically injured (< 24% HP) to regroup!
+        if (!IsBoss && Time.time < _goblinFleeUntil)
+        {
+            Vector3 away = transform.position - target.transform.position;
+            away.y = 0f;
+            if (away.sqrMagnitude > 0.01f)
+            {
+                Vector3 fleeGoal = transform.position + away.normalized * 6.5f;
+                MoveTowardsLocal(fleeGoal, runMoveSpeed * 1.28f, dt);
+                return;
+            }
+        }
+
+        // Hold preferred spacing for Ranged Casters so they actually kite/cast instead of face-tanking!
+        if (!IsBoss && GetEffectiveCombatRole() == MonsterCombatRole.RangedCaster && dist <= GetRangedAttackRange() * 0.78f && dist >= 4.2f)
+        {
+            FaceTowards(target.transform.position, dt);
             return;
         }
 
@@ -802,6 +1044,13 @@ public class MonsterEnemyNPC : EnemyNPC
                        : (arch == MonsterArchetype.Brute ? runMoveSpeed * 0.85f : runMoveSpeed);
         if (IsEnragedNet) chaseSpd *= 1.18f;
         MoveTowardsLocal(target.transform.position, chaseSpd, dt);
+        // Heavy Footstep Dust for giant bosses / golems while running
+        if (Time.time >= _nextFootstepDustAt && (IsBoss || (animatorBridge?.Config != null && animatorBridge.Config.targetWorldHeight >= 3.2f)))
+        {
+            _nextFootstepDustAt = Time.time + 0.42f;
+            Vector3 dustPos = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
+            BossVfxFactory.SpawnFootstepDust(dustPos, IsBoss ? 1.15f : 0.8f);
+        }
     }
 
     private void TickAttackingAuthority(float dt)
@@ -841,17 +1090,27 @@ public class MonsterEnemyNPC : EnemyNPC
 
         MonsterArchetype arch = GetArchetype();
 
+        // True Phase 2 Ultimate Skill at close range too!
+        if (IsBoss && IsEnragedNet && !IsGuarding && !IsStunnedNet && !_isBossSlamming &&
+            Time.time >= _nextBossPhase2UltAt)
+        {
+            StartBossPhase2UltimateAuthority(target);
+            return;
+        }
+
         if (IsBoss && !IsGuarding && !IsStunnedNet && !_isBossSlamming &&
             Time.time >= _nextBossCleaveAt &&
-            ((IsEnragedNet && dist <= bossCleaveRadius) || HasPlayerFlankingBehind(bossCleaveRadius)))
+            ((IsEnragedNet && dist <= GetBossSecondarySkillTriggerRange()) ||
+             HasPlayerFlankingBehind(bossCleaveRadius) ||
+             (GetBossSkillKit() != BossSkillKit.DefaultOgre && dist <= GetBossSecondarySkillTriggerRange())))
         {
-            StartBossCleaveAuthority();
+            StartBossSecondarySkillAuthority(target);
             return;
         }
 
         if (IsBoss && !IsGuarding && !IsStunnedNet && !_isBossSlamming && Time.time >= _nextBossSlamAt)
         {
-            StartBossSlamAuthority(target);
+            StartBossPrimarySkillAuthority(target);
             return;
         }
 
@@ -999,6 +1258,15 @@ public class MonsterEnemyNPC : EnemyNPC
             CurrentHealth = MaxHealth;
             if (IsEnragedNet) IsEnragedNet = false;
         }
+        else
+        {
+            _bossIntroPlayed = false;
+            if (BossPoiseMax > 0f) BossPoiseCurrent = BossPoiseMax;
+            _lastHitStamp = -100f;
+            DespawnSummonedMinionsAuthority();
+            ClearActiveArenaGimmick();
+            RPC_MonsterSpeciesCallout("BOSS RESET", new Color(0.85f, 0.85f, 0.92f, 1f));
+        }
         TargetId = default;
         _consecutiveHits = 0;
         _returnStuckTimer = 0f;
@@ -1079,6 +1347,1148 @@ public class MonsterEnemyNPC : EnemyNPC
 
         RPC_MonsterPlayAttack(attackIndex, isCounter);
         _swingRoutine = StartCoroutine(MeleeSwingImpactRoutine(target, isCounter, isHeavyBrute));
+    }
+
+    // ------------------------------------------------------------------ Unique Multi-Boss Skill Kits (All 6 Boss Archetypes!)
+
+    public BossSkillKit GetBossSkillKit()
+    {
+        return animatorBridge != null && animatorBridge.Config != null
+            ? animatorBridge.Config.bossSkillKit
+            : BossSkillKit.DefaultOgre;
+    }
+
+    public Color GetBossSkillVfxColor()
+    {
+        if (animatorBridge != null && animatorBridge.Config != null)
+            return animatorBridge.Config.bossSkillVfxColor;
+        return new Color(1.0f, 0.22f, 0.12f, 1f);
+    }
+
+    private float GetBossPrimarySkillTriggerRange()
+    {
+        switch (GetBossSkillKit())
+        {
+            case BossSkillKit.SoulEaterDragon: return 19.0f;
+            case BossSkillKit.UnknownFrostVoid: return 16.5f;
+            case BossSkillKit.MinotaurWarbull: return 16.0f;
+            case BossSkillKit.DragonFlyInferno: return 15.0f;
+            case BossSkillKit.LordOfDeathNecro: return 19.0f;
+            default: return bossSlamRadius + 3.0f;
+        }
+    }
+
+    private float GetBossSecondarySkillTriggerRange()
+    {
+        switch (GetBossSkillKit())
+        {
+            case BossSkillKit.SoulEaterDragon: return 8.2f;
+            case BossSkillKit.UnknownFrostVoid: return 15.0f;
+            case BossSkillKit.MinotaurWarbull: return 8.0f;
+            case BossSkillKit.DragonFlyInferno: return 18.0f;
+            case BossSkillKit.LordOfDeathNecro: return 8.2f;
+            default: return bossCleaveRadius;
+        }
+    }
+
+    private void StartBossPrimarySkillAuthority(PlayerCombat target)
+    {
+        switch (GetBossSkillKit())
+        {
+            case BossSkillKit.SoulEaterDragon:
+                StartMultiPointBossSkillAuthority(target, skillCode: 1, maxTargets: 4, impactRadius: 4.6f, telegraphSec: 1.15f, dmgMult: 1.45f, healPctPerHit: 0.03f, castName: "SOUL FIREBALL VOLLEY", popupTag: "SOUL FIREBALL!");
+                break;
+            case BossSkillKit.UnknownFrostVoid:
+            {
+                string nm = animatorBridge?.Config != null ? animatorBridge.Config.monsterName : gameObject.name;
+                if (nm.IndexOf("Small", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    StartUnknownBlinkStrikeAuthority(target); // Small = Agile Dash Assassin!
+                else if (nm.IndexOf("Large", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    StartThemedRadialCleaveAuthority(radius: 7.4f, telegraphSec: 1.05f, dmgMult: 1.18f, castName: "GLACIAL TITAN SLAM", popupTag: "FROST SLAM!"); // Large = Juggernaut Tank!
+                else
+                    StartMultiPointBossSkillAuthority(target, skillCode: 2, maxTargets: 3, impactRadius: 3.3f, telegraphSec: 1.25f, dmgMult: 1.08f, healPctPerHit: 0f, castName: "VOID RIFT NOVA", popupTag: "VOID RIFT!"); // Medium = Archmage Caster!
+                break;
+            }
+            case BossSkillKit.MinotaurWarbull:
+                StartMinotaurChargeAuthority(target);
+                break;
+            case BossSkillKit.DragonFlyInferno:
+                StartDragonFlameBreathAuthority(target);
+                break;
+            case BossSkillKit.LordOfDeathNecro:
+                StartMultiPointBossSkillAuthority(target, skillCode: 4, maxTargets: 4, impactRadius: 4.6f, telegraphSec: 1.15f, dmgMult: 1.48f, healPctPerHit: 0.04f, castName: "SOUL REAPER CURSE", popupTag: "SOUL REAPER!");
+                break;
+            case BossSkillKit.ThreeDemonsElite:
+            {
+                string nm = animatorBridge?.Config != null ? animatorBridge.Config.monsterName : gameObject.name;
+                if (nm.IndexOf("Blue", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    StartMultiPointBossSkillAuthority(target, skillCode: 2, maxTargets: 3, impactRadius: 3.4f, telegraphSec: 1.15f, dmgMult: 1.18f, healPctPerHit: 0f, castName: "FROST SHARD VOLLEY", popupTag: "FROST SHARDS!");
+                else if (nm.IndexOf("Brown", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    StartBossLaneChargeAuthority(target, chargeLength: 12.0f, laneWidth: 3.8f, telegraphSec: 1.05f, castName: "BOULDER RAM CHARGE", popupTag: "EARTH RAM!", slamRadius: 5.5f);
+                else
+                    StartMultiPointBossSkillAuthority(target, skillCode: 3, maxTargets: 3, impactRadius: 3.5f, telegraphSec: 1.10f, dmgMult: 1.24f, healPctPerHit: 0f, castName: "HELLFIRE VOLLEY", popupTag: "HELLFIRE!");
+                break;
+            }
+            case BossSkillKit.AncientGolemElite:
+                StartThemedRadialCleaveAuthority(radius: 7.5f, telegraphSec: 1.05f, dmgMult: 1.42f, castName: "ANCIENT STONE QUAKE", popupTag: "STONE QUAKE!");
+                break;
+            default:
+                StartBossSlamAuthority(target);
+                break;
+        }
+    }
+
+    private void StartBossSecondarySkillAuthority(PlayerCombat target)
+    {
+        switch (GetBossSkillKit())
+        {
+            case BossSkillKit.SoulEaterDragon:
+                StartThemedRadialCleaveAuthority(radius: 8.2f, telegraphSec: 0.92f, dmgMult: 1.40f, castName: "TAIL SWEEP VORTEX", popupTag: "TAIL VORTEX!");
+                break;
+            case BossSkillKit.UnknownFrostVoid:
+            {
+                string nm = animatorBridge?.Config != null ? animatorBridge.Config.monsterName : gameObject.name;
+                if (nm.IndexOf("Small", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    StartMultiPointBossSkillAuthority(target, skillCode: 2, maxTargets: 2, impactRadius: 3.0f, telegraphSec: 1.20f, dmgMult: 1.02f, healPctPerHit: 0f, castName: "VOID RIFT NOVA", popupTag: "VOID RIFT!");
+                else if (nm.IndexOf("Large", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    StartBossLaneChargeAuthority(target, chargeLength: 13.0f, laneWidth: 4.2f, telegraphSec: 1.10f, castName: "GLACIAL BULLRUSH", popupTag: "FROST RUSH!", slamRadius: 5.8f);
+                else
+                    StartUnknownBlinkStrikeAuthority(target);
+                break;
+            }
+            case BossSkillKit.MinotaurWarbull:
+                StartThemedRadialCleaveAuthority(radius: 8.0f, telegraphSec: 0.92f, dmgMult: 1.45f, castName: "EARTHSHAKER STOMP", popupTag: "EARTHSHAKER!");
+                break;
+            case BossSkillKit.DragonFlyInferno:
+                StartMultiPointBossSkillAuthority(target, skillCode: 3, maxTargets: 4, impactRadius: 4.8f, telegraphSec: 1.15f, dmgMult: 1.50f, healPctPerHit: 0f, castName: "SKYFIRE METEOR BARRAGE", popupTag: "METEOR RAIN!");
+                break;
+            case BossSkillKit.LordOfDeathNecro:
+                StartThemedRadialCleaveAuthority(radius: 8.2f, telegraphSec: 0.92f, dmgMult: 1.45f, castName: "DEATH SCYTHE CLEAVE", popupTag: "SCYTHE HARVEST!");
+                break;
+            case BossSkillKit.ThreeDemonsElite:
+            {
+                string nm = animatorBridge?.Config != null ? animatorBridge.Config.monsterName : gameObject.name;
+                if (nm.IndexOf("Blue", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    StartThemedRadialCleaveAuthority(radius: 6.0f, telegraphSec: 0.98f, dmgMult: 1.18f, castName: "FROST NOVA", popupTag: "FROST NOVA!");
+                else if (nm.IndexOf("Brown", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    StartThemedRadialCleaveAuthority(radius: 6.4f, telegraphSec: 1.00f, dmgMult: 1.28f, castName: "EARTH CRUSH STOMP", popupTag: "EARTH CRUSH!");
+                else
+                    StartDragonFlameBreathAuthority(target); // Red Demon = Fiery Breath Cone!
+                break;
+            }
+            case BossSkillKit.AncientGolemElite:
+                StartBossLaneChargeAuthority(target, chargeLength: 14.0f, laneWidth: 4.4f, telegraphSec: 1.05f, castName: "TITAN RAM CHARGE", popupTag: "RAM CHARGE!", slamRadius: 6.2f);
+                break;
+            default:
+                StartBossCleaveAuthority();
+                break;
+        }
+    }
+
+    // ---- Shared Multi-Point Boss Skill (Soul Fireball Volley / Void Rift Nova / Skyfire Meteor Barrage / Soul Reaper Curse) ----
+
+    private void StartMultiPointBossSkillAuthority(
+        PlayerCombat target, byte skillCode, int maxTargets, float impactRadius,
+        float telegraphSec, float dmgMult, float healPctPerHit, string castName, string popupTag)
+    {
+        if (!IsAlive || !IsBoss || _isBossSlamming || target == null) return;
+        if (_swingRoutine != null) { StopCoroutine(_swingRoutine); _swingRoutine = null; _isSwinging = false; }
+        if (_bossSlamRoutine != null) StopCoroutine(_bossSlamRoutine);
+
+        _isBossSlamming = true;
+        float baseCd = Mathf.Max(4.5f, bossSlamCooldown);
+        float cd = IsEnragedNet ? Mathf.Max(3.8f, baseCd * 0.72f) : baseCd;
+        if (skillCode == 3)
+        {
+            _nextBossCleaveAt = Time.time + cd;
+            _nextBossSlamAt = Mathf.Max(_nextBossSlamAt, Time.time + 2.2f);
+        }
+        else
+        {
+            _nextBossSlamAt = Time.time + cd;
+            _nextBossCleaveAt = Mathf.Max(_nextBossCleaveAt, Time.time + 2.2f);
+        }
+        _nextAttackAt = Time.time + telegraphSec + 0.65f;
+        _hyperArmorUntil = Time.time + telegraphSec + 0.65f;
+
+        FaceInstant(target.transform.position);
+
+        // Gather up to maxTargets living players in 18m, and pad remaining impact zones around primary target so even solo fights look epic!
+        var centers = new List<Vector3>(maxTargets);
+        float floorRefY = transform.position.y - GetGroundPivotHeight();
+        for (int i = 0; i < PlayerCombat.All.Count && centers.Count < maxTargets; i++)
+        {
+            PlayerCombat p = PlayerCombat.All[i];
+            if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+            if (PlanarDistance(transform.position, p.transform.position) <= 18.5f)
+            {
+                Vector3 pt = p.transform.position;
+                pt.y = SandboxWorldSpawner.SampleGroundY(pt, floorRefY);
+                centers.Add(pt);
+            }
+        }
+        if (centers.Count == 0)
+        {
+            Vector3 pt = target.transform.position;
+            pt.y = SandboxWorldSpawner.SampleGroundY(pt, floorRefY);
+            centers.Add(pt);
+        }
+
+        Vector3 anchor = centers[0];
+        int extraIdx = 0;
+        while (centers.Count < maxTargets)
+        {
+            float ang = (extraIdx * 2.15f) + Random.Range(0f, 0.7f);
+            float r = Random.Range(3.4f, 5.8f);
+            Vector3 pt = new Vector3(anchor.x + Mathf.Cos(ang) * r, anchor.y, anchor.z + Mathf.Sin(ang) * r);
+            pt.y = SandboxWorldSpawner.SampleGroundY(pt, floorRefY);
+            centers.Add(pt);
+            extraIdx++;
+        }
+
+        _bossSlamRoutine = StartCoroutine(MultiPointBossSkillRoutine(
+            centers, skillCode, impactRadius, telegraphSec, dmgMult, healPctPerHit, castName, popupTag));
+    }
+
+    private IEnumerator MultiPointBossSkillRoutine(
+        List<Vector3> centers, byte skillCode, float impactRadius, float telegraphSec,
+        float dmgMult, float healPctPerHit, string castName, string popupTag)
+    {
+        float dur = IsEnragedNet ? Mathf.Max(0.85f, telegraphSec * 0.85f) : telegraphSec;
+        Vector3 p0 = centers.Count > 0 ? centers[0] : transform.position;
+        Vector3 p1 = centers.Count > 1 ? centers[1] : p0;
+        Vector3 p2 = centers.Count > 2 ? centers[2] : p0;
+        Vector3 p3 = centers.Count > 3 ? centers[3] : p0;
+        RPC_BossMultiPointTelegraph(skillCode, centers.Count, p0, p1, p2, p3, impactRadius, dur, castName, popupTag);
+
+        float endAt = Time.time + dur;
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+            yield return null;
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            RPC_BossMultiPointImpact(skillCode, centers.Count, p0, p1, p2, p3, impactRadius);
+
+            int rawDmg = Mathf.RoundToInt(AttackDamage * dmgMult);
+            int finalDmg = Mathf.Min(rawDmg, AttackDamage * 2);
+            _lastDamageDealtToPlayerStamp = Time.time;
+
+            int playersHit = 0;
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+
+                bool hitAny = false;
+                for (int c = 0; c < centers.Count; c++)
+                {
+                    if (PlanarDistance(centers[c], p.transform.position) <= impactRadius)
+                    {
+                        hitAny = true;
+                        break;
+                    }
+                }
+                if (hitAny)
+                {
+                    p.RPC_ReceiveNpcDamage(Object.Id, finalDmg);
+                    ApplyKitElementalStatusAuthority(p, skillCode);
+                    playersHit++;
+                }
+            }
+
+            if (healPctPerHit > 0f && playersHit > 0 && MaxHealth > 0 && CurrentHealth < MaxHealth)
+            {
+                int healAmt = Mathf.Max(15, Mathf.RoundToInt(MaxHealth * healPctPerHit * playersHit));
+                CurrentHealth = Mathf.Min(MaxHealth, CurrentHealth + healAmt);
+                RPC_BossHealPopup(healAmt);
+            }
+        }
+
+        yield return new WaitForSeconds(0.55f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    // ---- Minotaur & AncientGolem Signature Skill: BULLDOZER / TITAN RAM CHARGE (Telegraphed Lane Rush + Trample!) ----
+
+    private void StartMinotaurChargeAuthority(PlayerCombat target)
+    {
+        StartBossLaneChargeAuthority(target, chargeLength: 16.0f, laneWidth: 4.8f, telegraphSec: 1.05f, castName: "BULLDOZER CHARGE", popupTag: "CHARGE!", slamRadius: 6.5f);
+    }
+
+    private void StartBossLaneChargeAuthority(
+        PlayerCombat target, float chargeLength, float laneWidth, float telegraphSec,
+        string castName, string popupTag, float slamRadius)
+    {
+        if (!IsAlive || !IsBoss || _isBossSlamming || target == null) return;
+        if (_swingRoutine != null) { StopCoroutine(_swingRoutine); _swingRoutine = null; _isSwinging = false; }
+        if (_bossSlamRoutine != null) StopCoroutine(_bossSlamRoutine);
+
+        _isBossSlamming = true;
+        float cd = IsEnragedNet ? 4.4f : Mathf.Min(bossSlamCooldown, 6.2f);
+        _nextBossSlamAt = Time.time + cd;
+        _nextBossCleaveAt = Mathf.Max(_nextBossCleaveAt, Time.time + 2.4f);
+        _nextAttackAt = Time.time + 2.1f;
+        _hyperArmorUntil = Time.time + 2.4f;
+
+        FaceInstant(target.transform.position);
+        Vector3 dir = target.transform.position - transform.position;
+        dir.y = 0f;
+        if (dir.sqrMagnitude < 0.01f) dir = transform.forward;
+        dir.Normalize();
+
+        float floorRefY = transform.position.y - GetGroundPivotHeight();
+        Vector3 startFloor = new Vector3(transform.position.x, SandboxWorldSpawner.SampleGroundY(transform.position, floorRefY), transform.position.z);
+        _bossSlamRoutine = StartCoroutine(MinotaurChargeAuthorityRoutine(startFloor, dir, chargeLength, laneWidth, telegraphSec, castName, popupTag, slamRadius));
+    }
+
+    private IEnumerator MinotaurChargeAuthorityRoutine(
+        Vector3 startFloor, Vector3 dir, float chargeLength, float laneWidth, float telegraphSec,
+        string castName, string popupTag, float slamRadius)
+    {
+        float dur = IsEnragedNet ? Mathf.Max(0.82f, telegraphSec * 0.85f) : telegraphSec;
+        RPC_BossLaneTelegraph(startFloor, dir, chargeLength, laneWidth, dur, castName, popupTag);
+
+        float endAt = Time.time + dur;
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+        {
+            FaceDirection(dir, Time.deltaTime * 8f);
+            yield return null;
+        }
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            animatorBridge?.ReleaseSkill();
+            int trampleDmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * 1.65f), AttackDamage * 2);
+            var alreadyHit = new HashSet<PlayerCombat>();
+
+            const float rushDur = 0.68f;
+            float speed = chargeLength / rushDur;
+            float elapsed = 0f;
+            float nextTrailAt = 0f;
+            float maxArenaRad = Mathf.Max(16f, personalLeashRadius * 0.88f);
+
+            while (elapsed < rushDur && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+            {
+                float stepDt = Mathf.Min(Time.deltaTime, 0.05f);
+                elapsed += stepDt;
+                float stepDist = speed * stepDt;
+                Vector3 nextPos = transform.position + dir * stepDist;
+                nextPos.y = transform.position.y;
+
+                // Only stop on REAL vertical walls/pillars (probe high enough to clear the Colosseum center disc!), SafeZone, or Arena Barrier!
+                if (SafeZone.IsPointInAnySafeZone(nextPos, 1.0f)) break;
+                if (HomePosition != Vector3.zero && PlanarDistance(nextPos, HomePosition) > maxArenaRad) break;
+                if (ProbeObstacleLocal(transform.position, dir, Mathf.Max(1.6f, stepDist + 0.9f), out RaycastHit pillarHit, probeHeightOffset: 1.75f))
+                {
+                    // ARENA 3 GIMMICK — MINOTAUR WALL-SLAM COUNTER! Baiting Bulldozer Charge into a Colosseum Pillar STUNS Minotaur for 3.2s!
+                    if (GetBossSkillKit() == BossSkillKit.MinotaurWarbull)
+                    {
+                        _currentMoveSpeed = 0f;
+                        animatorBridge?.SetWorldSpeed(0f);
+                        _isBossSlamming = false;
+                        _bossSlamRoutine = null;
+                        State = NpcState.Staggered;
+                        BaseStaggerEndTimeField?.SetValue(this, Time.time + 3.2f);
+                        RPC_MinotaurPillarWallSlam(pillarHit.point);
+                        yield break;
+                    }
+                    break;
+                }
+
+                ResolveObstaclePenetrationLocal(ref nextPos);
+                nextPos.y = transform.position.y;
+                SnapToGround(ref nextPos, searchUp: 3.0f, searchDown: 4.5f);
+                transform.position = nextPos;
+                transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
+                _currentMoveSpeed = speed;
+                animatorBridge?.SetWorldSpeed(Mathf.Max(9.5f, speed * 0.55f));
+
+                if (elapsed >= nextTrailAt)
+                {
+                    nextTrailAt = elapsed + 0.11f;
+                    Vector3 trailFloor = new Vector3(nextPos.x, nextPos.y - GetGroundPivotHeight() + 0.15f, nextPos.z);
+                    RPC_BossChargeTrailBurst(trailFloor);
+                }
+
+                for (int i = 0; i < PlayerCombat.All.Count; i++)
+                {
+                    PlayerCombat p = PlayerCombat.All[i];
+                    if (p == null || !p.IsSpawned || p.IsDead || alreadyHit.Contains(p) || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                    if (IsWithin3DSkillHit(nextPos - Vector3.up * GetGroundPivotHeight(), p.transform.position, laneWidth * 0.62f + 1.15f, 3.2f))
+                    {
+                        alreadyHit.Add(p);
+                        _lastDamageDealtToPlayerStamp = Time.time;
+                        p.RPC_ReceiveNpcDamage(Object.Id, trampleDmg);
+                        SendPlayerStatusOrImpulseAuthority(p, BossStatusType.None, 0f, 0, p.transform.position - transform.position, 4.0f, 1);
+                    }
+                }
+                yield return null;
+            }
+            _currentMoveSpeed = 0f;
+            animatorBridge?.SetWorldSpeed(0f);
+            RPC_MonsterPlayAttack(2, isCounter: false);
+            Vector3 impactFloor = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
+            RPC_BossThemedWaveImpact(impactFloor, slamRadius, spinBoss: false);
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || alreadyHit.Contains(p) || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                if (IsWithin3DSkillHit(impactFloor, p.transform.position, slamRadius, 2.2f))
+                {
+                    p.RPC_ReceiveNpcDamage(Object.Id, Mathf.RoundToInt(trampleDmg * 0.85f));
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.None, 0f, 0, p.transform.position - impactFloor, 3.4f, 1);
+                }
+            }
+        }
+
+        yield return new WaitForSeconds(0.50f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    // ---- The Unknown Signature Skill 2: PHANTOM BLINK STRIKE (Shadow Dash + Parryable Void Slash!) ----
+
+    private void StartUnknownBlinkStrikeAuthority(PlayerCombat target)
+    {
+        if (!IsAlive || !IsBoss || _isBossSlamming || target == null) return;
+        if (_swingRoutine != null) { StopCoroutine(_swingRoutine); _swingRoutine = null; _isSwinging = false; }
+        if (_bossSlamRoutine != null) StopCoroutine(_bossSlamRoutine);
+
+        _isBossSlamming = true;
+        float baseCd = Mathf.Max(10.5f, bossCleaveCooldown);
+        float cd = IsEnragedNet ? Mathf.Max(7.8f, baseCd * 0.74f) : baseCd;
+        _nextBossCleaveAt = Time.time + cd;
+        _nextBossSlamAt = Mathf.Max(_nextBossSlamAt, Time.time + 3.2f);
+        _nextAttackAt = Time.time + 1.85f;
+        _hyperArmorUntil = Time.time + 1.45f;
+
+        FaceInstant(target.transform.position);
+        Vector3 toT = target.transform.position - transform.position;
+        toT.y = 0f;
+        float dist = Mathf.Clamp(toT.magnitude, 2.5f, 13.0f);
+        Vector3 dir = toT.sqrMagnitude > 0.01f ? toT.normalized : transform.forward;
+        float floorRefY = transform.position.y - GetGroundPivotHeight();
+        Vector3 startFloor = new Vector3(transform.position.x, SandboxWorldSpawner.SampleGroundY(transform.position, floorRefY), transform.position.z);
+
+        _bossSlamRoutine = StartCoroutine(UnknownBlinkStrikeRoutine(target, startFloor, dir, dist));
+    }
+
+    private IEnumerator UnknownBlinkStrikeRoutine(PlayerCombat target, Vector3 startFloor, Vector3 dir, float dist)
+    {
+        float telegraphSec = IsEnragedNet ? 0.92f : 1.10f;
+        RPC_BossLaneTelegraph(startFloor, dir, dist, 2.4f, telegraphSec, "PHANTOM BLINK STRIKE", "BLINK!");
+
+        float glintLead = Mathf.Clamp(parryTelegraphLeadTime, 0.16f, 0.28f);
+        float glintAt = Time.time + Mathf.Max(0f, telegraphSec - glintLead);
+        bool glintSent = false;
+        float endAt = Time.time + telegraphSec;
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+        {
+            if (!glintSent && Time.time >= glintAt)
+            {
+                glintSent = true;
+                RPC_MonsterParryTelegraph(glintLead, isHeavyBrute: true);
+            }
+            yield return null;
+        }
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            if (target != null && target.IsSpawned && !target.IsDead && !SafeZone.IsPlayerInAnySafeZone(target))
+            {
+                Vector3 behindOffset = -target.transform.forward * 2.1f;
+                behindOffset.y = 0f;
+                Vector3 endPos = target.transform.position + behindOffset;
+                endPos.y = transform.position.y;
+                if (!SafeZone.IsPointInAnySafeZone(endPos, 1.0f))
+                {
+                    // Visible high-speed 0.18s Phantom Dash down the rectangular lane (with frost burst trail!)
+                    Vector3 dashStart = transform.position;
+                    const float dashDur = 0.18f;
+                    float dashT = 0f;
+                    animatorBridge?.ReleaseSkill();
+                    while (dashT < dashDur && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+                    {
+                        dashT += Time.deltaTime;
+                        float u = Mathf.Clamp01(dashT / dashDur);
+                        Vector3 cur = Vector3.Lerp(dashStart, endPos, u);
+                        cur.y = transform.position.y;
+                        ResolveObstaclePenetrationLocal(ref cur);
+                        cur.y = transform.position.y;
+                        SnapToGround(ref cur, searchUp: 3.5f, searchDown: 4.5f);
+                        transform.position = cur;
+                        animatorBridge?.SetWorldSpeed(10f);
+                        yield return null;
+                    }
+                    animatorBridge?.SetWorldSpeed(0f);
+                    Vector3 trailFloor = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight() + 0.15f, transform.position.z);
+                    RPC_BossChargeTrailBurst(trailFloor);
+                }
+                FaceInstant(target.transform.position);
+            }
+
+            Vector3 slashFloor = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
+            RPC_BossThemedWaveImpact(slashFloor, 4.2f, spinBoss: false);
+            int blinkDmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * 1.12f), AttackDamage * 2);
+            _lastDamageDealtToPlayerStamp = Time.time;
+
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                if (PlanarDistance(transform.position, p.transform.position) <= 4.2f)
+                {
+                    p.RPC_ReceiveNpcDamage(Object.Id, blinkDmg);
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Chill, 3.5f, 0, Vector3.zero, 0f, 0);
+                }
+            }
+        }
+
+        yield return new WaitForSeconds(0.45f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    // ---- DragonFly Signature Skill 1: INFERNO FLAME BREATH (90° Cone Telegraph + 3 Scorching Waves!) ----
+
+    private void StartDragonFlameBreathAuthority(PlayerCombat target)
+    {
+        if (!IsAlive || !IsBoss || _isBossSlamming || target == null) return;
+        if (_swingRoutine != null) { StopCoroutine(_swingRoutine); _swingRoutine = null; _isSwinging = false; }
+        if (_bossSlamRoutine != null) StopCoroutine(_bossSlamRoutine);
+
+        _isBossSlamming = true;
+        float cd = IsEnragedNet ? 4.4f : 6.0f;
+        _nextBossSlamAt = Time.time + cd;
+        _nextBossCleaveAt = Mathf.Max(_nextBossCleaveAt, Time.time + 2.2f);
+        _nextAttackAt = Time.time + 2.1f;
+        _hyperArmorUntil = Time.time + 2.1f;
+
+        FaceInstant(target.transform.position);
+        Vector3 dir = target.transform.position - transform.position;
+        dir.y = 0f;
+        if (dir.sqrMagnitude < 0.01f) dir = transform.forward;
+        dir.Normalize();
+
+        float floorRefY = transform.position.y - GetGroundPivotHeight();
+        Vector3 originFloor = new Vector3(transform.position.x, SandboxWorldSpawner.SampleGroundY(transform.position, floorRefY), transform.position.z);
+        _bossSlamRoutine = StartCoroutine(DragonFlameBreathRoutine(originFloor, dir, coneRange: 15.0f, halfAngleDeg: 50f, telegraphSec: 1.05f));
+    }
+
+    private IEnumerator DragonFlameBreathRoutine(Vector3 originFloor, Vector3 dir, float coneRange, float halfAngleDeg, float telegraphSec)
+    {
+        float dur = IsEnragedNet ? Mathf.Max(0.85f, telegraphSec * 0.85f) : telegraphSec;
+        RPC_BossConeTelegraph(originFloor, dir, coneRange, halfAngleDeg, dur, "INFERNO FLAME BREATH", "FLAME BREATH!");
+
+        float endAt = Time.time + dur;
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+            yield return null;
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            RPC_BossConeBreathBurst(originFloor, dir, coneRange, halfAngleDeg);
+            int tickDmg = Mathf.Max(8, Mathf.RoundToInt(AttackDamage * 0.62f));
+            float cosLimit = Mathf.Cos(halfAngleDeg * Mathf.Deg2Rad);
+
+            for (int wave = 0; wave < 3 && IsAlive && !IsStunnedNet && State != NpcState.Staggered; wave++)
+            {
+                _lastDamageDealtToPlayerStamp = Time.time;
+                for (int i = 0; i < PlayerCombat.All.Count; i++)
+                {
+                    PlayerCombat p = PlayerCombat.All[i];
+                    if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                    Vector3 toP = p.transform.position - transform.position;
+                    toP.y = 0f;
+                    float d = toP.magnitude;
+                    if (d <= coneRange && (d < 1.2f || Vector3.Dot(dir, toP / d) >= cosLimit))
+                    {
+                        p.RPC_ReceiveNpcDamage(Object.Id, tickDmg);
+                        if (wave == 0)
+                            SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Burn, 4.0f, Mathf.Max(6, AttackDamage / 4), Vector3.zero, 0f, 0);
+                    }
+                }
+                yield return new WaitForSeconds(0.24f);
+            }
+        }
+
+        yield return new WaitForSeconds(0.45f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    // ---- Themed Radial Cleave (Tail Sweep Vortex / Earthshaker Stomp / Death Scythe Cleave — Parryable!) ----
+
+    private void StartThemedRadialCleaveAuthority(float radius, float telegraphSec, float dmgMult, string castName, string popupTag)
+    {
+        if (!IsAlive || !IsBoss || _isBossSlamming) return;
+        if (_swingRoutine != null) { StopCoroutine(_swingRoutine); _swingRoutine = null; _isSwinging = false; }
+        if (_bossSlamRoutine != null) StopCoroutine(_bossSlamRoutine);
+
+        _isBossSlamming = true;
+        float cd = IsEnragedNet ? 4.4f : Mathf.Min(bossCleaveCooldown, 6.2f);
+        _nextBossCleaveAt = Time.time + cd;
+        _nextBossSlamAt = Mathf.Max(_nextBossSlamAt, Time.time + 2.2f);
+        _nextAttackAt = Time.time + telegraphSec + 0.65f;
+        _hyperArmorUntil = Time.time + telegraphSec + 0.50f;
+
+        Vector3 groundCenter = transform.position;
+        float floorRefY = transform.position.y - GetGroundPivotHeight();
+        groundCenter.y = SandboxWorldSpawner.SampleGroundY(groundCenter, floorRefY);
+        _bossSlamRoutine = StartCoroutine(ThemedRadialCleaveRoutine(groundCenter, radius, telegraphSec, dmgMult, castName, popupTag));
+    }
+
+    private IEnumerator ThemedRadialCleaveRoutine(Vector3 groundCenter, float radius, float telegraphSec, float dmgMult, string castName, string popupTag)
+    {
+        float dur = IsEnragedNet ? Mathf.Max(0.72f, telegraphSec * 0.88f) : telegraphSec;
+        RPC_BossThemedCleaveTelegraph(groundCenter, radius, dur, castName, popupTag);
+
+        float glintLead = Mathf.Clamp(parryTelegraphLeadTime, 0.16f, Mathf.Max(0.16f, dur - 0.15f));
+        float glintAt = Time.time + Mathf.Max(0f, dur - glintLead);
+        bool glintSent = false;
+
+        float endAt = Time.time + dur;
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+        {
+            if (!glintSent && Time.time >= glintAt)
+            {
+                glintSent = true;
+                RPC_MonsterParryTelegraph(glintLead, isHeavyBrute: true);
+            }
+            yield return null;
+        }
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            RPC_BossThemedWaveImpact(groundCenter, radius, spinBoss: true);
+            int finalDmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * dmgMult), AttackDamage * 2);
+            _lastDamageDealtToPlayerStamp = Time.time;
+
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                if (IsWithin3DSkillHit(groundCenter, p.transform.position, radius, maxHeightDiff: IsGroundJumpableWaveKit() ? 1.35f : 3.6f))
+                {
+                    p.RPC_ReceiveNpcDamage(Object.Id, finalDmg);
+                    ApplyRadialCleaveStatusAuthority(p);
+                }
+            }
+        }
+
+        yield return new WaitForSeconds(0.50f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    // ---- True Phase 2 Boss Ultimate Skills (Unlocked at <= 50% HP!) ----
+
+    private void StartBossPhase2UltimateAuthority(PlayerCombat target)
+    {
+        if (!IsAlive || !IsBoss || !IsEnragedNet || _isBossSlamming || target == null) return;
+        if (_swingRoutine != null) { StopCoroutine(_swingRoutine); _swingRoutine = null; _isSwinging = false; }
+        if (_bossSlamRoutine != null) StopCoroutine(_bossSlamRoutine);
+
+        _isBossSlamming = true;
+        BossSkillKit kit = GetBossSkillKit();
+        _nextBossPhase2UltAt = Time.time + (kit == BossSkillKit.UnknownFrostVoid ? 18.0f : 13.5f);
+        _nextBossSlamAt = Mathf.Max(_nextBossSlamAt, Time.time + 3.8f);
+        _nextBossCleaveAt = Mathf.Max(_nextBossCleaveAt, Time.time + 3.8f);
+        _nextAttackAt = Time.time + 2.8f;
+        _hyperArmorUntil = Time.time + 3.2f;
+
+        FaceInstant(target.transform.position);
+
+        switch (kit)
+        {
+            case BossSkillKit.MinotaurWarbull:
+                _bossSlamRoutine = StartCoroutine(MinotaurTripleSeismicPhase2Routine());
+                break;
+            case BossSkillKit.SoulEaterDragon:
+                _bossSlamRoutine = StartCoroutine(PurpleEaterSingularityPhase2Routine());
+                break;
+            case BossSkillKit.UnknownFrostVoid:
+            {
+                string nm = animatorBridge?.Config != null ? animatorBridge.Config.monsterName : gameObject.name;
+                if (nm.IndexOf("Large", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    _bossSlamRoutine = StartCoroutine(MinotaurTripleSeismicPhase2Routine()); // Large Unknown = 3-wave Glacial Tremor!
+                else
+                    _bossSlamRoutine = StartCoroutine(UnknownCrossRiftPhase2Routine(target));
+                break;
+            }
+            case BossSkillKit.DragonFlyInferno:
+                _bossSlamRoutine = StartCoroutine(DragonFlyDiveBombPhase2Routine(target));
+                break;
+            case BossSkillKit.LordOfDeathNecro:
+                _bossSlamRoutine = StartCoroutine(LordOfDeathSummonNovaPhase2Routine());
+                break;
+            default:
+                _bossSlamRoutine = StartCoroutine(MinotaurTripleSeismicPhase2Routine());
+                break;
+        }
+    }
+
+    /// <summary>Minotaur / Ogre / Ancient Golem Phase 2 Ultimate: 3 expanding seismic shockwaves (5.5m -> 9.5m -> 13.5m) with heavy knockback!</summary>
+    private IEnumerator MinotaurTripleSeismicPhase2Routine()
+    {
+        Vector3 center = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
+        RPC_BossThemedCleaveTelegraph(center, 12.5f, 1.15f, "TITAN TREMOR (PHASE II)", "SEISMIC NOVA!");
+        yield return new WaitForSeconds(1.15f);
+
+        float[] radii = { 5.5f, 9.5f, 13.5f };
+        int dmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * 1.15f), AttackDamage * 2);
+        for (int w = 0; w < radii.Length && IsAlive && !IsStunnedNet && State != NpcState.Staggered; w++)
+        {
+            if (Object == null || !Object.IsValid || !Object.HasStateAuthority) break;
+            float r = radii[w];
+            RPC_BossThemedWaveImpact(center, r, spinBoss: false);
+            _lastDamageDealtToPlayerStamp = Time.time;
+
+            float innerR = w == 0 ? 0f : radii[w - 1] - 1.5f;
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                float d = PlanarDistance(center, p.transform.position);
+                // Jumpable Ground Shockwave! Jumping above +1.35m over the ground clears the seismic ring cleanly!
+                if (d >= innerR && d <= r && IsPlayerGroundedForWave(center.y, p.transform.position.y))
+                {
+                    p.RPC_ReceiveNpcDamage(Object.Id, dmg);
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.None, 0f, 0, p.transform.position - center, 3.2f, 1);
+                }
+            }
+            yield return new WaitForSeconds(0.55f);
+        }
+
+        yield return new WaitForSeconds(0.45f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    /// <summary>Purple Eater Phase 2 Ultimate: Swirling Soul Singularity pulls players inward for 1.35s, then explodes in a Parryable Soul Nova!</summary>
+    private IEnumerator PurpleEaterSingularityPhase2Routine()
+    {
+        Vector3 center = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
+        const float pullDur = 1.35f;
+        RPC_BossSingularityPullVfx(center, 11.5f, pullDur);
+
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            PlayerCombat p = PlayerCombat.All[i];
+            if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+            if (PlanarDistance(center, p.transform.position) <= 15.0f)
+                SendPlayerStatusOrImpulseAuthority(p, BossStatusType.SoulDrain, 3.2f, 0, center, 4.4f, 2);
+        }
+
+        float glintLead = 0.24f;
+        yield return new WaitForSeconds(Mathf.Max(0.1f, pullDur - glintLead));
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+            RPC_MonsterParryTelegraph(glintLead, isHeavyBrute: true);
+        yield return new WaitForSeconds(glintLead);
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            RPC_BossThemedWaveImpact(center, 9.5f, spinBoss: true);
+            int novaDmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * 1.55f), AttackDamage * 2);
+            _lastDamageDealtToPlayerStamp = Time.time;
+            int hits = 0;
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                if (PlanarDistance(center, p.transform.position) <= 9.5f)
+                {
+                    p.RPC_ReceiveNpcDamage(Object.Id, novaDmg);
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.SoulDrain, 3.5f, 0, p.transform.position - center, 3.2f, 1);
+                    hits++;
+                }
+            }
+            if (hits > 0 && MaxHealth > 0 && CurrentHealth < MaxHealth)
+            {
+                int heal = Mathf.Max(25, Mathf.RoundToInt(MaxHealth * 0.04f * hits));
+                CurrentHealth = Mathf.Min(MaxHealth, CurrentHealth + heal);
+                RPC_BossHealPopup(heal);
+            }
+
+            // ARENA 1 GIMMICK — PURPLE EATER SOUL SIPHON CRYSTAL! Stand in the violet ring for 1.2s to shatter it before it heals Purple Eater!
+            if (_arenaGimmickRoutine == null)
+            {
+                float ang = Random.Range(0f, Mathf.PI * 2f);
+                Vector3 crystalFloor = center + new Vector3(Mathf.Cos(ang) * 7.2f, 0f, Mathf.Sin(ang) * 7.2f);
+                crystalFloor.y = SandboxWorldSpawner.SampleGroundY(crystalFloor, center.y);
+                _arenaGimmickRoutine = StartCoroutine(PurpleEaterSoulCrystalGimmickRoutine(crystalFloor));
+            }
+        }
+
+        yield return new WaitForSeconds(0.50f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    /// <summary>The Unknown Phase 2 Ultimate: 4-way Abyssal Cross-Rift burst applying Chill!</summary>
+    private IEnumerator UnknownCrossRiftPhase2Routine(PlayerCombat target)
+    {
+        float floorRefY = transform.position.y - GetGroundPivotHeight();
+        Vector3 anchor = target != null ? target.transform.position : transform.position;
+        anchor.y = SandboxWorldSpawner.SampleGroundY(anchor, floorRefY);
+        Vector3 p0 = anchor + new Vector3(4.2f, 0f, 4.2f); p0.y = anchor.y;
+        Vector3 p1 = anchor + new Vector3(-4.2f, 0f, 4.2f); p1.y = anchor.y;
+        Vector3 p2 = anchor + new Vector3(4.2f, 0f, -4.2f); p2.y = anchor.y;
+        Vector3 p3 = anchor + new Vector3(-4.2f, 0f, -4.2f); p3.y = anchor.y;
+
+        RPC_BossMultiPointTelegraph(2, 4, p0, p1, p2, p3, 3.4f, 1.30f, "ABYSSAL CROSS-RIFT (PHASE II)", "CROSS RIFT!");
+        yield return new WaitForSeconds(1.30f);
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            RPC_BossMultiPointImpact(2, 4, p0, p1, p2, p3, 3.4f);
+            int dmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * 1.18f), AttackDamage * 2);
+            _lastDamageDealtToPlayerStamp = Time.time;
+            Vector3[] pts = { p0, p1, p2, p3 };
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                for (int k = 0; k < pts.Length; k++)
+                {
+                    if (PlanarDistance(pts[k], p.transform.position) <= 3.4f)
+                    {
+                        p.RPC_ReceiveNpcDamage(Object.Id, dmg);
+                        SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Chill, 3.5f, 0, Vector3.zero, 0f, 0);
+                        break;
+                    }
+                }
+            }
+        }
+
+        yield return new WaitForSeconds(0.50f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    /// <summary>DragonFly Phase 2 Ultimate: Ascends +5.2m into the sky, locks onto target with blazing telegraph, then dive-bombs down!</summary>
+    private IEnumerator DragonFlyDiveBombPhase2Routine(PlayerCombat target)
+    {
+        float floorRefY = transform.position.y - GetGroundPivotHeight();
+        Vector3 dropCenter = target != null ? target.transform.position : transform.position;
+        dropCenter.y = SandboxWorldSpawner.SampleGroundY(dropCenter, floorRefY);
+        const float hoverSec = 1.45f;
+        RPC_BossSkyDiveVisual(dropCenter, 8.5f, hoverSec);
+
+        yield return new WaitForSeconds(hoverSec);
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            Vector3 landPos = dropCenter;
+            landPos.y = transform.position.y;
+            if (!SafeZone.IsPointInAnySafeZone(landPos, 1.0f) && PlanarDistance(landPos, HomePosition) <= personalLeashRadius * 0.88f)
+            {
+                ResolveObstaclePenetrationLocal(ref landPos);
+                SnapToGround(ref landPos, searchUp: 4.0f, searchDown: 6.0f);
+                transform.position = landPos;
+            }
+
+            RPC_BossThemedWaveImpact(dropCenter, 8.5f, spinBoss: false);
+            // ARENA 4 GIMMICK — DRAGONFLY PHASE 2 PERSISTENT MAGMA POOL (controls arena space for 6.5s!)
+            RPC_BossPersistentHazardPool(dropCenter, 5.2f, 6.5f, isLava: true);
+            StartCoroutine(BossLavaPoolDamageAuthorityRoutine(dropCenter, 5.2f, 6.5f));
+            int dmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * 1.65f), AttackDamage * 2);
+            _lastDamageDealtToPlayerStamp = Time.time;
+
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                if (PlanarDistance(dropCenter, p.transform.position) <= 8.5f)
+                {
+                    p.RPC_ReceiveNpcDamage(Object.Id, dmg);
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Burn, 4.5f, Mathf.Max(8, AttackDamage / 4), p.transform.position - dropCenter, 4.0f, 1);
+                }
+            }
+        }
+
+        yield return new WaitForSeconds(0.55f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    /// <summary>Lord of the Death Phase 2 Ultimate: Emerald Death Nova + Summons up to 2 Spectral Minions (despawned on Lord's death)!</summary>
+    private IEnumerator LordOfDeathSummonNovaPhase2Routine()
+    {
+        Vector3 center = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
+        RPC_BossThemedCleaveTelegraph(center, 8.2f, 1.25f, "NECROMANCER'S HARVEST (PHASE II)", "RISE, UNDEAD!");
+        yield return new WaitForSeconds(1.25f);
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            RPC_BossThemedWaveImpact(center, 8.2f, spinBoss: true);
+            int dmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * 1.45f), AttackDamage * 2);
+            _lastDamageDealtToPlayerStamp = Time.time;
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                if (PlanarDistance(center, p.transform.position) <= 8.2f)
+                {
+                    p.RPC_ReceiveNpcDamage(Object.Id, dmg);
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Curse, 5.0f, Mathf.Max(8, AttackDamage / 4), Vector3.zero, 0f, 0);
+                }
+            }
+
+            // Summon up to 2 Spectral Minions if currently below cap
+            PruneDeadSummonedMinions();
+            int needed = Mathf.Max(0, 2 - _summonedMinions.Count);
+            if (needed > 0 && Runner != null && Runner.IsRunning)
+            {
+                EnemyNPC minionPrefab = FindSummonMinionPrefab();
+                if (minionPrefab != null)
+                {
+                    int minionLvl = Mathf.Clamp(ScaledLevel - 6, 1, PlayerCombat.MaxLevel);
+                    for (int m = 0; m < needed; m++)
+                    {
+                        float ang = (m == 0 ? 1.2f : -1.2f) + Random.Range(-0.35f, 0.35f);
+                        Vector3 sp = transform.position + new Vector3(Mathf.Cos(ang) * 4.5f, 0f, Mathf.Sin(ang) * 4.5f);
+                        sp.y = center.y + 1.2f;
+                        EnemyNPC summoned = Runner.Spawn(minionPrefab, sp, Quaternion.identity, null, (r, obj) =>
+                        {
+                            var e = obj.GetComponent<EnemyNPC>();
+                            if (e != null) { e.IsBoss = false; e.ApplyZoneLevel(minionLvl); }
+                        });
+                        if (summoned != null) _summonedMinions.Add(summoned);
+                    }
+                }
+            }
+
+            // ARENA 5 GIMMICK — LORD OF THE DEATH NECRO SUMMONING TOTEM! Step into emerald ring for 1.3s to purify totem & execute all minions!
+            if (_arenaGimmickRoutine == null)
+            {
+                float ang = Random.Range(0f, Mathf.PI * 2f);
+                Vector3 totemFloor = center + new Vector3(Mathf.Cos(ang) * 7.5f, 0f, Mathf.Sin(ang) * 7.5f);
+                totemFloor.y = SandboxWorldSpawner.SampleGroundY(totemFloor, center.y);
+                _arenaGimmickRoutine = StartCoroutine(LordOfDeathNecroTotemGimmickRoutine(totemFloor));
+            }
+        }
+
+        yield return new WaitForSeconds(0.55f);
+        _isBossSlamming = false;
+        _bossSlamRoutine = null;
+    }
+
+    private void PruneDeadSummonedMinions()
+    {
+        for (int i = _summonedMinions.Count - 1; i >= 0; i--)
+        {
+            var m = _summonedMinions[i];
+            if (m == null || !m.IsSpawned || !m.IsAlive)
+                _summonedMinions.RemoveAt(i);
+        }
+    }
+
+    private void DespawnSummonedMinionsAuthority()
+    {
+        if (Runner == null || !Runner.IsRunning) { _summonedMinions.Clear(); return; }
+        for (int i = 0; i < _summonedMinions.Count; i++)
+        {
+            var m = _summonedMinions[i];
+            if (m != null && m.IsSpawned && m.Object != null && m.Object.IsValid && m.Object.HasStateAuthority)
+                Runner.Despawn(m.Object);
+        }
+        _summonedMinions.Clear();
+    }
+
+    private static EnemyNPC FindSummonMinionPrefab()
+    {
+        for (int i = 0; i < MonsterSpawnZone.All.Count; i++)
+        {
+            var z = MonsterSpawnZone.All[i];
+            if (z == null || z.IsBossZone || z.MonsterPrefab == null) continue;
+            if (z.MonsterPrefab.name.IndexOf("Goblin", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return z.MonsterPrefab;
+        }
+        for (int i = 0; i < MonsterSpawnZone.All.Count; i++)
+        {
+            var z = MonsterSpawnZone.All[i];
+            if (z != null && !z.IsBossZone && z.MonsterPrefab != null)
+                return z.MonsterPrefab;
+        }
+        return null;
+    }
+
+    // ---- Elemental Status & Impulse Dispatch Helpers ----
+
+    private void ApplyKitElementalStatusAuthority(PlayerCombat p, byte skillCode)
+    {
+        switch (skillCode)
+        {
+            case 1: // Soul Fireball (Purple Eater)
+                SendPlayerStatusOrImpulseAuthority(p, BossStatusType.SoulDrain, 3.0f, 0, Vector3.zero, 0f, 0);
+                break;
+            case 2: // Void Rift (The Unknown)
+                SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Chill, 3.5f, 0, Vector3.zero, 0f, 0);
+                break;
+            case 3: // Skyfire Meteor / Demon Elemental Volley
+                SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Burn, 4.0f, Mathf.Max(6, AttackDamage / 4), Vector3.zero, 0f, 0);
+                break;
+            case 4: // Soul Reaper Curse (Lord of the Death)
+                SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Curse, 5.0f, Mathf.Max(7, AttackDamage / 4), Vector3.zero, 0f, 0);
+                break;
+        }
+    }
+
+    private void ApplyRadialCleaveStatusAuthority(PlayerCombat p)
+    {
+        switch (GetBossSkillKit())
+        {
+            case BossSkillKit.MinotaurWarbull:
+            case BossSkillKit.AncientGolemElite:
+            case BossSkillKit.DefaultOgre:
+                SendPlayerStatusOrImpulseAuthority(p, BossStatusType.None, 0f, 0, p.transform.position - transform.position, 3.4f, 1);
+                break;
+            case BossSkillKit.SoulEaterDragon:
+                SendPlayerStatusOrImpulseAuthority(p, BossStatusType.SoulDrain, 3.0f, 0, p.transform.position - transform.position, 2.2f, 1);
+                break;
+            case BossSkillKit.LordOfDeathNecro:
+                SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Curse, 4.5f, Mathf.Max(7, AttackDamage / 4), Vector3.zero, 0f, 0);
+                break;
+            case BossSkillKit.ThreeDemonsElite:
+            {
+                string nm = animatorBridge?.Config != null ? animatorBridge.Config.monsterName : gameObject.name;
+                if (nm.IndexOf("Blue", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Chill, 3.5f, 0, Vector3.zero, 0f, 0);
+                else if (nm.IndexOf("Brown", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.None, 0f, 0, p.transform.position - transform.position, 3.4f, 1);
+                else
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Burn, 3.5f, Mathf.Max(5, AttackDamage / 5), Vector3.zero, 0f, 0);
+                break;
+            }
+            case BossSkillKit.UnknownFrostVoid:
+            {
+                string nm = animatorBridge?.Config != null ? animatorBridge.Config.monsterName : gameObject.name;
+                bool isLarge = nm.IndexOf("Large", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Chill, 3.5f, 0,
+                    isLarge ? (p.transform.position - transform.position) : Vector3.zero, isLarge ? 3.2f : 0f, (byte)(isLarge ? 1 : 0));
+                break;
+            }
+        }
+    }
+
+    private void SendPlayerStatusOrImpulseAuthority(
+        PlayerCombat target, BossStatusType statusType, float duration, int dmgPerTick,
+        Vector3 impulseVec, float impulseStrength, byte impulseMode)
+    {
+        if (target == null || !target.IsSpawned || target.Object == null || !target.Object.IsValid) return;
+        PlayerRef pRef = target.Object.InputAuthority;
+        if (pRef == PlayerRef.None) pRef = target.Object.StateAuthority;
+        if (pRef == PlayerRef.None) return;
+        RPC_ApplyBossStatusOrImpulse(pRef, (byte)statusType, duration, dmgPerTick, impulseVec, impulseStrength, impulseMode);
+    }
+
+    // ---- Normal Camp Ranged Caster & Support Shaman AI ----
+
+    public MonsterCombatRole GetEffectiveCombatRole()
+    {
+        if (IsBoss) return MonsterCombatRole.Melee;
+        if (CombatRoleOverride == 1) return MonsterCombatRole.Melee;
+        if (CombatRoleOverride == 2) return MonsterCombatRole.RangedCaster;
+        if (CombatRoleOverride == 3) return MonsterCombatRole.SupportShaman;
+        return animatorBridge != null && animatorBridge.Config != null
+            ? animatorBridge.Config.combatRole
+            : MonsterCombatRole.Melee;
+    }
+
+    private float GetRangedAttackRange()
+    {
+        return animatorBridge != null && animatorBridge.Config != null
+            ? Mathf.Max(6.0f, animatorBridge.Config.rangedAttackRange)
+            : 11.5f;
+    }
+
+    private void StartRangedProjectileAuthority(PlayerCombat target)
+    {
+        if (target == null || !IsAlive || _isSwinging) return;
+        _isSwinging = true;
+        _nextRangedOrSupportAt = Time.time + Random.Range(2.8f, 3.8f);
+        _nextAttackAt = Time.time + 1.4f;
+        _attackLockUntil = Time.time + 0.85f;
+        FaceInstant(target.transform.position);
+        _swingRoutine = StartCoroutine(RangedProjectileAuthorityRoutine(target));
+    }
+
+    private IEnumerator RangedProjectileAuthorityRoutine(PlayerCombat target)
+    {
+        Vector3 origin = transform.position + Vector3.up * 0.85f;
+        Vector3 aimPos = target != null ? target.transform.position + Vector3.up * 0.75f : (origin + transform.forward * 7f);
+        Color col = animatorBridge != null && animatorBridge.Config != null
+            ? animatorBridge.Config.rangedProjectileColor
+            : new Color(0.45f, 1.0f, 0.30f, 1f);
+
+        RPC_MonsterRangedShot(origin, aimPos, col);
+        float dist = Mathf.Max(0.5f, Vector3.Distance(origin, aimPos));
+        float flightSec = Mathf.Clamp(dist / 13.5f, 0.18f, 1.25f);
+        yield return new WaitForSeconds(flightSec);
+
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            int dmg = Mathf.Max(3, Mathf.RoundToInt(AttackDamage * 0.88f));
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                if (PlanarDistance(aimPos, p.transform.position) <= 1.75f)
+                    p.RPC_ReceiveNpcDamage(Object.Id, dmg);
+            }
+        }
+        _isSwinging = false;
+        _swingRoutine = null;
+    }
+
+    private bool TryStartSupportHealAuthority()
+    {
+        EnemyNPC injuredAlly = null;
+        float lowestFrac = 0.74f;
+        for (int i = 0; i < All.Count; i++)
+        {
+            EnemyNPC e = All[i];
+            if (e == null || e == this || !e.IsSpawned || !e.IsAlive || e.IsBoss) continue;
+            if (PlanarDistance(transform.position, e.transform.position) > 14.5f) continue;
+            float frac = e.CurrentHealth / (float)Mathf.Max(1, e.MaxHealth);
+            if (frac < lowestFrac)
+            {
+                lowestFrac = frac;
+                injuredAlly = e;
+            }
+        }
+        if (injuredAlly == null) return false;
+
+        _isSwinging = true;
+        _nextRangedOrSupportAt = Time.time + 8.5f;
+        _attackLockUntil = Time.time + 1.55f;
+        FaceInstant(injuredAlly.transform.position);
+        _swingRoutine = StartCoroutine(SupportShamanHealRoutine(injuredAlly));
+        return true;
+    }
+
+    private IEnumerator SupportShamanHealRoutine(EnemyNPC ally)
+    {
+        if (ally == null || ally.Object == null || !ally.Object.IsValid)
+        {
+            _isSwinging = false;
+            _swingRoutine = null;
+            yield break;
+        }
+        RPC_MonsterSupportHealBeam(ally.Object.Id, 1.35f);
+        float endAt = Time.time + 1.35f;
+        // Interruptible! If the player hits/flinches/stuns the Shaman mid-channel, heal is cancelled!
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered && Time.time >= _hitFlinchUntil)
+            yield return null;
+
+        if (Time.time >= endAt && IsAlive && !IsStunnedNet && ally != null && ally.IsSpawned && ally.IsAlive && ally.Object.HasStateAuthority)
+        {
+            int healAmt = Mathf.Max(12, Mathf.RoundToInt(ally.MaxHealth * 0.22f));
+            ally.CurrentHealth = Mathf.Min(ally.MaxHealth, ally.CurrentHealth + healAmt);
+        }
+        _isSwinging = false;
+        _swingRoutine = null;
     }
 
     // ------------------------------------------------------------------ Boss AoE Ground Slam (Telegraphed & Dodgeable)
@@ -1266,25 +2676,46 @@ public class MonsterEnemyNPC : EnemyNPC
 
         yield return new WaitForSeconds(glintLead);
 
-        // Apply damage ONLY at actual swing impact, and only if player is still in strike cone & range (and monster wasn't parried/stunned)!
-        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && target != null && target.IsSpawned && !target.IsDead && !SafeZone.IsPlayerInAnySafeZone(target))
+        // Active Multi-Frame Bone / Weapon-Tip Directional Sweep Window (0.18s across real frames — sidestepping behind shoulder cleanly dodges!)
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered)
         {
-            Vector3 toTarget = target.transform.position - transform.position;
-            toTarget.y = 0f;
-            float dist = toTarget.magnitude;
-            bool inFront = dist < 0.85f || Vector3.Dot(transform.forward, toTarget / dist) >= (isHeavyBrute ? -0.10f : 0.10f);
-            float reach = AttackRange + Mathf.Max(0.95f, impactReachSlack) + (isHeavyBrute ? 0.35f : 0f);
+            float mult = isCounter ? counterDamageMultiplier : (isHeavyBrute ? 1.35f : 1.0f);
+            int rawDmg = Mathf.RoundToInt(AttackDamage * mult);
+            int maxAccepted = IsBoss ? AttackDamage * 2 : AttackDamage + 4;
+            int dmg = (isCounter || isHeavyBrute) ? Mathf.Min(rawDmg, maxAccepted) : AttackDamage;
+            float baseReach = AttackRange + Mathf.Max(0.45f, impactReachSlack * 0.55f) + (isHeavyBrute ? 0.35f : 0f);
+            float boneHitRadius = IsBoss ? 2.15f : 1.35f;
+            float minFrontDot = isHeavyBrute ? 0.15f : 0.37f; // ~±68° crisp forward weapon sweep arc (no phantom back hits!)
 
-            if (dist <= reach && inFront)
+            var hitThisSwing = new HashSet<PlayerCombat>();
+            const float sweepDuration = 0.18f;
+            float sweepEnd = Time.time + sweepDuration;
+            while (Time.time <= sweepEnd && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
             {
-                // Clamp boosted damage within PlayerCombat's accepted ceiling (ScaledAttackDamage + 4 for normal mobs)
-                float mult = isCounter ? counterDamageMultiplier : (isHeavyBrute ? 1.35f : 1.0f);
-                int rawDmg = Mathf.RoundToInt(AttackDamage * mult);
-                int maxAccepted = IsBoss ? AttackDamage * 2 : AttackDamage + 4;
-                int dmg = (isCounter || isHeavyBrute) ? Mathf.Min(rawDmg, maxAccepted) : AttackDamage;
+                Vector3 strikePos = _strikeBone != null ? _strikeBone.position : (transform.position + transform.forward * (AttackRange * 0.65f));
+                for (int i = 0; i < PlayerCombat.All.Count; i++)
+                {
+                    PlayerCombat p = PlayerCombat.All[i];
+                    if (p == null || !p.IsSpawned || p.IsDead || hitThisSwing.Contains(p) || SafeZone.IsPlayerInAnySafeZone(p)) continue;
 
-                _lastDamageDealtToPlayerStamp = Time.time;
-                target.RPC_ReceiveNpcDamage(Object.Id, dmg);
+                    Vector3 toP = p.transform.position - transform.position;
+                    float dy = Mathf.Abs(toP.y);
+                    if (dy > 2.65f) continue;
+                    toP.y = 0f;
+                    float dist = toP.magnitude;
+
+                    bool inCone = dist < 0.70f || Vector3.Dot(transform.forward, toP / dist) >= minFrontDot;
+                    bool boneSwept = Vector3.Distance(strikePos, p.transform.position + Vector3.up * 0.9f) <= boneHitRadius;
+                    if ((dist <= baseReach && inCone) || (boneSwept && inCone))
+                    {
+                        hitThisSwing.Add(p);
+                        _lastDamageDealtToPlayerStamp = Time.time;
+                        p.RPC_ReceiveNpcDamage(Object.Id, dmg);
+                        if (isHeavyBrute || isCounter || IsBoss)
+                            RPC_WeaponClashSparkAndHitStop(p.transform.position + Vector3.up * 1.0f, isHeavyBrute || IsBoss);
+                    }
+                }
+                yield return null;
             }
         }
 
@@ -1311,8 +2742,23 @@ public class MonsterEnemyNPC : EnemyNPC
         if (!Object.HasStateAuthority) return;
 
         PlayerCombat attacker = FindLikelyAttacker(7.5f);
+        if (attacker == null && IsBoss) attacker = FindLikelyAttacker(38.0f); // detect long-range archers/mages outside barrier!
         if (attacker != null)
             _lastKnownAttacker = attacker;
+
+        // Anti-Cheese Boss Arena Barrier Enforcement: reject free damage poked from OUTSIDE the active Fog Wall!
+        if (IsBoss && attacker != null && BossArenaBarrier.IsAttackerOutsideBossArena(this, attacker))
+        {
+            if (_lastValidArenaHp > CurrentHealth)
+                CurrentHealth = Mathf.Min(MaxHealth, _lastValidArenaHp);
+            RPC_MonsterSpeciesCallout("ENTER ARENA!", new Color(1.0f, 0.35f, 0.25f, 1f));
+            return;
+        }
+        _lastValidArenaHp = CurrentHealth;
+
+        // Visual Hit-Stop + Metallic Clash Sparks on Heavy / Guard-Break hits against Bosses!
+        if (IsBoss && IsGuardBreakingAttack(attacker) && attacker != null)
+            RPC_WeaponClashSparkAndHitStop(Vector3.Lerp(transform.position, attacker.transform.position, 0.45f) + Vector3.up * 1.2f, true);
         if (attacker != null && !TargetId.IsValid)
         {
             TargetId = attacker.Object.Id;
@@ -1342,6 +2788,15 @@ public class MonsterEnemyNPC : EnemyNPC
                 RPC_MonsterGuardFeedback((byte)MonsterGuardFeedback.Blocked);
                 if (attacker != null && !attacker.IsDead && !SafeZone.IsPlayerInAnySafeZone(attacker))
                 {
+                    // TurtleShell Species Mechanic: Shell Thorns reflects 25% damage back at light spammers!
+                    string spName = animatorBridge?.Config != null ? animatorBridge.Config.monsterName : gameObject.name;
+                    if (!IsBoss && spName.IndexOf("Turtle", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        int thornsDmg = Mathf.Max(5, Mathf.RoundToInt(AttackDamage * 0.45f));
+                        attacker.RPC_ReceiveNpcDamage(Object.Id, thornsDmg);
+                        RPC_MonsterSpeciesCallout("SHELL THORNS!", new Color(0.28f, 0.90f, 0.78f, 1f));
+                    }
+
                     FaceInstant(attacker.transform.position);
                     int counterIdx = animatorBridge != null && animatorBridge.AttackVariantCount >= 2 ? 1 : 0;
                     StartMeleeSwingAuthority(attacker, counterIdx, isCounter: true, isHeavyBrute: false);
@@ -1351,13 +2806,84 @@ public class MonsterEnemyNPC : EnemyNPC
             return;
         }
 
+        // Species Mechanics on Non-Guard Hit: Golem Heavy Weakness + Goblin Pack Rally!
+        {
+            string spName = animatorBridge?.Config != null ? animatorBridge.Config.monsterName : gameObject.name;
+            if (!IsBoss && spName.IndexOf("Golem", System.StringComparison.OrdinalIgnoreCase) >= 0 && IsGuardBreakingAttack(attacker) && CurrentHealth > 1)
+            {
+                int bonusCrack = Mathf.Max(12, Mathf.RoundToInt(MaxHealth * 0.06f));
+                CurrentHealth = Mathf.Max(1, CurrentHealth - bonusCrack);
+                RPC_MonsterSpeciesCallout("ARMOR CRACK!", new Color(1.0f, 0.78f, 0.28f, 1f));
+            }
+            else if (!IsBoss && !_goblinFledOnce && spName.IndexOf("Goblin", System.StringComparison.OrdinalIgnoreCase) >= 0 &&
+                     CurrentHealth > 0 && CurrentHealth <= Mathf.RoundToInt(MaxHealth * 0.24f))
+            {
+                _goblinFledOnce = true;
+                _goblinFleeUntil = Time.time + 1.85f;
+                RPC_MonsterSpeciesCallout("FLEEING!", new Color(1.0f, 0.85f, 0.30f, 1f));
+            }
+            else if (!IsBoss && !_goblinRallied && spName.IndexOf("Goblin", System.StringComparison.OrdinalIgnoreCase) >= 0 &&
+                     CurrentHealth > 0 && CurrentHealth <= Mathf.RoundToInt(MaxHealth * 0.55f))
+            {
+                _goblinRallied = true;
+                RallyNearbyAlliesAuthority(attacker, 11.5f);
+                RPC_MonsterSpeciesCallout("RALLY!", new Color(1.0f, 0.65f, 0.20f, 1f));
+            }
+        }
+
+        // Boss Exposed Stagger Crit (+45% bonus damage while Poise-Broken!) & Elemental/Class Weakness Matrix (+20%)
+        if (IsBoss && CurrentHealth > 1 && attacker != null)
+        {
+            int rawHit = Mathf.Max(1, _lastValidArenaHp - CurrentHealth);
+            if (State == NpcState.Staggered)
+            {
+                int exposedBonus = Mathf.Max(10, Mathf.RoundToInt(rawHit * 0.45f));
+                CurrentHealth = Mathf.Max(1, CurrentHealth - exposedBonus);
+                RPC_WeaponClashSparkAndHitStop(transform.position + Vector3.up * 1.4f, true);
+                RPC_MonsterSpeciesCallout($"EXPOSED +{exposedBonus}!", new Color(1.0f, 0.88f, 0.24f, 1f));
+            }
+            else
+            {
+                BossSkillKit kit = GetBossSkillKit();
+                bool hitWeakness =
+                    (kit == BossSkillKit.UnknownFrostVoid && attacker.IsMageCaster) ||
+                    (kit == BossSkillKit.MinotaurWarbull && IsGuardBreakingAttack(attacker)) ||
+                    (kit == BossSkillKit.DragonFlyInferno && attacker.IsMageCaster) ||
+                    (kit == BossSkillKit.SoulEaterDragon && attacker.ComboStep >= 3) ||
+                    (kit == BossSkillKit.LordOfDeathNecro && IsGuardBreakingAttack(attacker));
+                if (hitWeakness)
+                {
+                    int weakBonus = Mathf.Max(6, Mathf.RoundToInt(rawHit * 0.20f));
+                    CurrentHealth = Mathf.Max(1, CurrentHealth - weakBonus);
+                    RPC_MonsterSpeciesCallout($"WEAKNESS +{weakBonus}!", new Color(0.42f, 0.96f, 1.0f, 1f));
+                }
+            }
+        }
+
+        // Boss Live Poise / Posture Gauge Damage -> Triggers 4.0s Stagger on Poise Break!
+        if (IsBoss && BossPoiseMax > 0f && State != NpcState.Staggered)
+        {
+            float poiseDmg = IsGuardBreakingAttack(attacker) ? 28f : 10f;
+            BossPoiseCurrent = Mathf.Max(0f, BossPoiseCurrent - poiseDmg);
+            if (BossPoiseCurrent <= 0.01f)
+            {
+                BossPoiseCurrent = BossPoiseMax;
+                StopAllCombatRoutines();
+                State = NpcState.Staggered;
+                BaseStaggerEndTimeField?.SetValue(this, Time.time + 4.0f);
+                RPC_BossPoiseBreakFeedback();
+                return;
+            }
+        }
+
         // Boss Phase 2 Enrage check (< 50% HP while alive)
         if (IsBoss && !IsEnragedNet && CurrentHealth > 0 &&
             CurrentHealth <= Mathf.RoundToInt(MaxHealth * bossEnrageHpFraction))
         {
             IsEnragedNet = true;
-            _nextBossSlamAt = Mathf.Min(_nextBossSlamAt, Time.time + 2.2f);
-            _nextBossCleaveAt = Mathf.Min(_nextBossCleaveAt, Time.time + 1.4f);
+            _nextBossSlamAt = Mathf.Min(_nextBossSlamAt, Time.time + 4.5f);
+            _nextBossCleaveAt = Mathf.Min(_nextBossCleaveAt, Time.time + 5.5f);
+            _nextBossPhase2UltAt = Time.time + 2.4f;
             RPC_BossEnrageFeedback();
         }
 
@@ -1454,6 +2980,7 @@ public class MonsterEnemyNPC : EnemyNPC
             if (IsGuarding) ExitGuardAuthority();
             IsStunnedNet = false;
             IsEnragedNet = false;
+            DespawnSummonedMinionsAuthority();
             RollAndSpawnConfiguredLoot();
             RecordAndCheckZoneClearOnAuthority(killer);
         }
@@ -1465,13 +2992,52 @@ public class MonsterEnemyNPC : EnemyNPC
         animatorBridge?.SetDead(true);
         PlayClip(animatorBridge?.Config?.deathClip);
 
-        // Trigger teammate's Death Blood Pool VFX scaled to monster height (เฉพาะระยะใกล้เพื่อไม่ให้กินสเปกเมื่อเพื่อนฆ่ามอนไกลข้ามแมป)
+        // Trigger Death Blood + Boss Defeat Cinematic Banner & Golden Dissolve Particles!
         if (CombatHud.IsWithinCombatVisualRange(transform.position, IsBoss))
         {
             float modelHeight = animatorBridge?.Config != null ? Mathf.Max(0.8f, animatorBridge.Config.targetWorldHeight) : 2.15f;
             float bloodScale = Mathf.Clamp(modelHeight / 2.15f, 0.55f, 1.55f);
             Vector3 bloodPos = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight() + 0.05f, transform.position.z);
             MMOMonsterDeathBloodVFX.SpawnDeathBlood(bloodPos, bloodScale);
+
+            if (IsBoss)
+            {
+                Color accent = GetBossSkillVfxColor();
+                BossVfxFactory.SpawnBossDefeatDissolve(transform.position, accent, modelHeight);
+                string bName = animatorBridge?.Config != null && !string.IsNullOrWhiteSpace(animatorBridge.Config.monsterName)
+                    ? animatorBridge.Config.monsterName : gameObject.name;
+                BossStatusEffectController.ShowCinematicBannerLocal(
+                    GameLocalization.T("BOSS DEFEATED", "พิชิตบอสสำเร็จ!"),
+                    bName, new Color(1.0f, 0.84f, 0.28f, 1f), 3.6f);
+                if (PlayerFollowCamera.Active != null)
+                    PlayerFollowCamera.Active.TriggerDirectionalShake(Vector3.up, 0.42f, 0.35f, 3.0f);
+            }
+        }
+
+        // ARENA 2 GIMMICK — THE UNKNOWN TRIO SIBLING ENRAGE LINK! When one Unknown sibling dies, surviving siblings enter Brotherhood Fury!
+        if (IsBoss && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            ClearActiveArenaGimmick();
+            if (GetBossSkillKit() == BossSkillKit.UnknownFrostVoid)
+                TriggerUnknownSiblingEnrageLinkAuthority();
+        }
+
+        // Slime Species Mechanic: Toxic Acid Pool on death!
+        string deadSpecies = animatorBridge?.Config != null && !string.IsNullOrWhiteSpace(animatorBridge.Config.monsterName)
+            ? animatorBridge.Config.monsterName : gameObject.name;
+        if (!IsBoss && Object != null && Object.IsValid && Object.HasStateAuthority &&
+            deadSpecies.IndexOf("Slime", System.StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            Vector3 poolPos = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight() + 0.04f, transform.position.z);
+            RPC_SlimeDeathAcidPool(poolPos, 2.8f, 3.5f);
+            StartCoroutine(SlimeAcidPoolDamageAuthorityRoutine(poolPos, 2.8f, 3.5f));
+        }
+
+        // Bestiary & First-Clear Boss Bonus (+500G) if local player participated or was nearby!
+        if (CombatHud.IsWithinCombatVisualRange(transform.position, IsBoss))
+        {
+            float clearDur = (_bossFightStartStamp > 0.1f) ? (Time.time - _bossFightStartStamp) : 0f;
+            BossBestiaryTracker.NotifyLocalKill(deadSpecies, IsBoss, clearDur);
         }
 
         MonsterSystemManager.NotifyMonsterKilled(this, killer);
@@ -1587,7 +3153,8 @@ public class MonsterEnemyNPC : EnemyNPC
                         float dealt = (DamageDealtMap != null && DamageDealtMap.TryGetValue(targetRef, out float d)) ? d : totalDmg;
                         float share = totalDmg > 0f ? Mathf.Clamp01(dealt / totalDmg) : 1f;
                         // ผู้ร่วมตีทุกคนที่ผ่านเกณฑ์ได้รับ Gold อย่างน้อย 65% ถึง 100% ตามสัดส่วนดาเมจ (Solo = 100%)
-                        int award = Mathf.Max(1, Mathf.RoundToInt(baseGoldAmount * Mathf.Lerp(0.65f, 1.0f, share)));
+                        float goldBonusMult = (!IsBoss && IsChampionNet) ? 3.0f : ((IsBoss && IsHeroicNet) ? 1.5f : 1.0f);
+                        int award = Mathf.Max(1, Mathf.RoundToInt(baseGoldAmount * goldBonusMult * Mathf.Lerp(0.65f, 1.0f, share)));
                         RPC_GrantMonsterGold(targetRef, award, cleanSource);
                         if (verboseLogs) Debug.Log($"[MonsterEnemyNPC] {name} sent Targeted Gold RPC ({award}G) to {targetRef} (share={share * 100f:0}%).");
                     }
@@ -1595,9 +3162,53 @@ public class MonsterEnemyNPC : EnemyNPC
             }
         }
 
-        // 2. Item Loot Table (ItemData chosen by user in Config_<Monster>.asset)
+        // 2. Item Loot Table (ItemData chosen in Config_<Monster>.asset)
+        if (!IsBoss && IsChampionNet) dropRateMult *= 2.0f;
+        else if (IsBoss && IsHeroicNet) dropRateMult *= 1.5f;
         if (cfg.lootDrops == null || cfg.lootDrops.Count == 0 || dropRateMult <= 0f)
             return;
+
+        // Fair Co-op Personal Loot for Bosses: EVERY eligible contributor rolls their OWN personal Boss Signature Drops!
+        if (IsBoss)
+        {
+            LootDropSystem.AnalyzeDamageContribution(
+                DamageDealtMap, ResolveKillerPlayerRefStrict(), IsBoss,
+                out _, out _, out List<PlayerRef> eligibleLooters);
+            if (eligibleLooters.Count == 0 && _lastKnownAttacker != null && _lastKnownAttacker.Object != null)
+            {
+                PlayerRef pr = _lastKnownAttacker.Object.InputAuthority;
+                if (pr == PlayerRef.None) pr = _lastKnownAttacker.Object.StateAuthority;
+                if (pr != PlayerRef.None) eligibleLooters.Add(pr);
+            }
+
+            string cleanSrc = string.IsNullOrWhiteSpace(cfg.monsterName) ? name : cfg.monsterName;
+            if (cleanSrc.Length > 28) cleanSrc = cleanSrc.Substring(0, 28);
+            int maxCap = cfg.maxDropsPerKill > 0 ? cfg.maxDropsPerKill : int.MaxValue;
+
+            for (int pIdx = 0; pIdx < eligibleLooters.Count; pIdx++)
+            {
+                PlayerRef looter = eligibleLooters[pIdx];
+                if (looter == PlayerRef.None) continue;
+                int droppedForPlayer = 0;
+
+                for (int i = 0; i < cfg.lootDrops.Count && droppedForPlayer < maxCap; i++)
+                {
+                    MonsterLootDropEntry entry = cfg.lootDrops[i];
+                    if (entry == null || entry.item == null || string.IsNullOrEmpty(entry.item.itemId) || entry.dropRatePercent <= 0f) continue;
+                    float rate = Mathf.Clamp(entry.dropRatePercent * dropRateMult, 0f, 100f);
+                    if (Random.value * 100f < rate)
+                    {
+                        int qty = Random.Range(Mathf.Max(1, entry.minAmount), Mathf.Max(1, entry.maxAmount) + 1);
+                        float ang = (droppedForPlayer * 2.1f) + Random.Range(0f, 1.0f);
+                        float rad = 1.0f + droppedForPlayer * 0.45f;
+                        Vector3 dropPt = ResolveLootGroundPoint(new Vector3(transform.position.x + Mathf.Cos(ang) * rad, transform.position.y, transform.position.z + Mathf.Sin(ang) * rad));
+                        RPC_GrantPersonalBossLoot(looter, dropPt, entry.item.itemId, qty, cleanSrc);
+                        droppedForPlayer++;
+                    }
+                }
+            }
+            return;
+        }
 
         WorldItem worldItemPrefab = (mgr != null && mgr.sharedWorldItemPrefab != null)
             ? mgr.sharedWorldItemPrefab
@@ -1698,10 +3309,10 @@ public class MonsterEnemyNPC : EnemyNPC
     {
         if (!Object.HasStateAuthority || !IsAlive || IsGuarding) return;
         CancelActiveMeleeSwing();
-        _baseDefense = GetCanonicalBaseDefense();
+        _monsterBaseDefense = GetCanonicalBaseDefense();
         // High flat Guard defense absorbs the blocked blow (1 scratch dmg) so low-level monsters never die through an active Guard Shield!
         int scaledGuardDef = Mathf.Max(guardBonusDefense, 999, Mathf.RoundToInt(AttackDamage * 4.0f));
-        Defense = _baseDefense + scaledGuardDef;
+        Defense = _monsterBaseDefense + scaledGuardDef;
         IsGuarding = true;
         _guardUntil = Time.time + duration;
         _nextGuardAllowedAt = Time.time + duration + guardCooldown;
@@ -1736,6 +3347,7 @@ public class MonsterEnemyNPC : EnemyNPC
     {
         animatorBridge?.SetGuarding(false);
         animatorBridge?.TriggerAttack(attackIndex);
+        if (IsBoss) PulseWeaponTrailBrief(0.42f);
         PlayRandomClip(animatorBridge?.Config?.attackSwingClips);
         if (isCounter)
         {
@@ -1808,6 +3420,8 @@ public class MonsterEnemyNPC : EnemyNPC
             case MonsterGuardFeedback.Blocked:
                 animatorBridge?.SetGuarding(false);
                 animatorBridge?.PlayBlockFlash();
+                animatorBridge?.TriggerVisualHitStop(0.048f);
+                BossVfxFactory.SpawnWeaponClashSparks(transform.position + transform.forward * 1.1f + Vector3.up * 1.35f, new Color(1.0f, 0.92f, 0.42f, 1f), sparkCount: 28);
                 PlayClip(animatorBridge?.Config?.guardBlockClip);
                 FloatingDamagePopup.SpawnWarning(topPos, "BLOCKED!", new Color(0.95f, 0.85f, 0.25f, 1f));
                 break;
@@ -1817,6 +3431,8 @@ public class MonsterEnemyNPC : EnemyNPC
                 SetStunVfxVisible(true);
                 animatorBridge?.SetGuarding(false);
                 animatorBridge?.PlayHitFlash();
+                animatorBridge?.TriggerVisualHitStop(0.065f);
+                BossVfxFactory.SpawnWeaponClashSparks(transform.position + transform.forward * 1.1f + Vector3.up * 1.45f, new Color(1.0f, 0.45f, 0.14f, 1f), sparkCount: 42);
                 animatorBridge?.SetStunned(true);
                 PlayClip(animatorBridge?.Config?.guardBreakClip);
                 FloatingDamagePopup.SpawnWarning(topPos, "GUARD BREAK!", new Color(1.0f, 0.30f, 0.15f, 1f));
@@ -1874,6 +3490,452 @@ public class MonsterEnemyNPC : EnemyNPC
         _slamVfxRoutine = StartCoroutine(BossCleaveSpinAndWaveRoutine(groundCenter, radius));
     }
 
+    // ---- Unique Multi-Boss Skill RPCs & URP-Safe Colored VFX ----
+
+    private void PushBossCastBarUi(string castName, float duration)
+    {
+        float safeDur = Mathf.Max(0.10f, duration);
+        BaseTelegraphNameProp?.SetValue(this, castName);
+        BaseTelegraphDurationProp?.SetValue(this, safeDur);
+        BaseTelegraphEndTimeProp?.SetValue(this, Time.time + safeDur);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossMultiPointTelegraph(
+        byte skillCode, int count, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3,
+        float radius, float duration, NetworkString<_32> castName, NetworkString<_16> popupTag)
+    {
+        animatorBridge?.StartSkillCast(0);
+        Color accent = GetBossSkillVfxColor();
+        PushBossCastBarUi(castName.ToString(), duration);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.5f, popupTag.ToString(), accent, isBoss: IsBoss);
+        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
+        _slamVfxRoutine = StartCoroutine(BossMultiPointTelegraphVfxRoutine(count, p0, p1, p2, p3, radius, duration, accent));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossMultiPointImpact(byte skillCode, int count, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float radius)
+    {
+        ClearActiveSlamTelegraph();
+        animatorBridge?.ReleaseSkill();
+        PlayRandomClip(animatorBridge?.Config?.attackSwingClips);
+        Color accent = GetBossSkillVfxColor();
+        Color sec = skillCode == 3 ? new Color(1f, 0.85f, 0.25f, 1f) : Color.Lerp(accent, Color.white, 0.35f);
+        Vector3[] pts = { p0, p1, p2, p3 };
+        int n = Mathf.Clamp(count, 1, 4);
+        for (int i = 0; i < n; i++)
+        {
+            BossVfxFactory.SpawnImpactBurst(pts[i], radius, accent, sec, particleCount: 44);
+            BossVfxFactory.SpawnGroundDecal(pts[i], radius * 0.85f, accent, lingerSeconds: 4.4f);
+        }
+        TriggerLocalBossCameraShake(0.32f, 0.26f, 1.8f);
+        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
+        _slamVfxRoutine = StartCoroutine(BossMultiPointImpactVfxRoutine(skillCode, count, p0, p1, p2, p3, radius, accent));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossLaneTelegraph(
+        Vector3 startFloor, Vector3 dir, float length, float width, float duration,
+        NetworkString<_32> castName, NetworkString<_16> popupTag)
+    {
+        animatorBridge?.StartSkillCast(0);
+        Color accent = GetBossSkillVfxColor();
+        PushBossCastBarUi(castName.ToString(), duration);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.5f, popupTag.ToString(), accent, isBoss: IsBoss);
+        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
+        _slamVfxRoutine = StartCoroutine(BossLaneTelegraphVfxRoutine(startFloor, dir, length, width, duration, accent));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossConeTelegraph(
+        Vector3 originFloor, Vector3 dir, float range, float halfAngleDeg, float duration,
+        NetworkString<_32> castName, NetworkString<_16> popupTag)
+    {
+        animatorBridge?.StartSkillCast(0);
+        Color accent = GetBossSkillVfxColor();
+        PushBossCastBarUi(castName.ToString(), duration);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.5f, popupTag.ToString(), accent, isBoss: IsBoss);
+        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
+        _slamVfxRoutine = StartCoroutine(BossConeTelegraphVfxRoutine(originFloor, dir, range, halfAngleDeg, duration, accent));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossConeBreathBurst(Vector3 originFloor, Vector3 dir, float range, float halfAngleDeg)
+    {
+        ClearActiveSlamTelegraph();
+        animatorBridge?.ReleaseSkill();
+        PlayRandomClip(animatorBridge?.Config?.attackSwingClips);
+        Color accent = GetBossSkillVfxColor();
+        Vector3 mouthPos = transform.position + Vector3.up * 1.45f + dir.normalized * 1.6f;
+        BossVfxFactory.SpawnFlameBreathParticles(mouthPos, dir, range, halfAngleDeg, 0.90f);
+        TriggerLocalBossCameraShake(0.30f, 0.40f, 2.2f);
+        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
+        _slamVfxRoutine = StartCoroutine(BossConeBreathBurstVfxRoutine(originFloor, dir, range, halfAngleDeg, accent));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossThemedCleaveTelegraph(
+        Vector3 groundCenter, float radius, float duration,
+        NetworkString<_32> castName, NetworkString<_16> popupTag)
+    {
+        animatorBridge?.StartSkillCast(0);
+        Color accent = GetBossSkillVfxColor();
+        PushBossCastBarUi(castName.ToString(), duration);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.6f, popupTag.ToString(), accent, isBoss: IsBoss);
+        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
+        _slamVfxRoutine = StartCoroutine(BossColoredDiscTelegraphVfxRoutine(groundCenter, radius, duration, accent));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossThemedWaveImpact(Vector3 groundCenter, float radius, NetworkBool spinBoss)
+    {
+        ClearActiveSlamTelegraph();
+        animatorBridge?.ReleaseSkill();
+        int swingIdx = animatorBridge != null && animatorBridge.AttackVariantCount >= 2 ? 1 : 0;
+        animatorBridge?.TriggerAttack(swingIdx);
+        PlayRandomClip(animatorBridge?.Config?.attackSwingClips);
+        Color accent = GetBossSkillVfxColor();
+        BossVfxFactory.SpawnSlashArcParticles(groundCenter, transform.forward, radius, accent);
+        BossVfxFactory.SpawnImpactBurst(groundCenter, radius * 0.72f, accent, Color.white, particleCount: 38);
+        BossVfxFactory.SpawnGroundDecal(groundCenter, radius * 0.78f, accent, lingerSeconds: 4.8f);
+        PulseWeaponTrailBrief(0.45f);
+        TriggerLocalBossCameraShake(0.36f, 0.28f, 2.2f);
+        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
+        _slamVfxRoutine = StartCoroutine(BossColoredWaveVfxRoutine(groundCenter, radius, accent, spinBoss));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossHealPopup(int healAmount)
+    {
+        if (healAmount <= 0) return;
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.9f, $"+{healAmount:N0} SOUL DRAIN", new Color(0.45f, 1.0f, 0.62f, 1f), isBoss: IsBoss);
+    }
+
+    private static void AlignTelegraphToGroundSlope(Transform t, Vector3 floorCenter)
+    {
+        if (t == null) return;
+        if (Physics.Raycast(new Vector3(floorCenter.x, floorCenter.y + 2.5f, floorCenter.z), Vector3.down, out RaycastHit hit, 5.5f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.collider != null && hit.normal.y >= 0.65f)
+            {
+                t.position = hit.point + hit.normal * 0.08f;
+                t.rotation = Quaternion.FromToRotation(Vector3.up, hit.normal);
+            }
+        }
+    }
+
+    private static GameObject SpawnUrpColoredPrimitive(PrimitiveType type, string name, Transform parent, Color color)
+    {
+        GameObject go = GameObject.CreatePrimitive(type);
+        go.name = name;
+        var col = go.GetComponent<Collider>();
+        if (col != null) Destroy(col);
+        if (parent != null) go.transform.SetParent(parent, false);
+        var r = go.GetComponent<Renderer>();
+        if (r != null)
+            UrpMaterialHelper.ApplyTransparentColor(r, color, disableShadows: true);
+        return go;
+    }
+
+    private IEnumerator BossColoredDiscTelegraphVfxRoutine(Vector3 groundCenter, float radius, float duration, Color accent)
+    {
+        ClearActiveSlamTelegraph();
+        GameObject root = new GameObject("BossThemedDiscTelegraphVFX");
+        root.transform.position = new Vector3(groundCenter.x, groundCenter.y + 0.08f, groundCenter.z);
+        AlignTelegraphToGroundSlope(root.transform, groundCenter);
+        _activeSlamTelegraphGo = root;
+
+        Color outerCol = new Color(accent.r, accent.g, accent.b, 0.34f);
+        Color innerCol = new Color(Mathf.Min(1f, accent.r + 0.18f), Mathf.Min(1f, accent.g + 0.18f), Mathf.Min(1f, accent.b + 0.18f), 0.56f);
+        GameObject outer = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "Outer", root.transform, outerCol);
+        outer.transform.localScale = new Vector3(radius * 2f, 0.015f, radius * 2f);
+        GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "Inner", root.transform, innerCol);
+        inner.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+        inner.transform.localScale = new Vector3(0.3f, 0.02f, 0.3f);
+
+        float start = Time.time;
+        float safeDur = Mathf.Max(0.1f, duration);
+        while (Time.time - start < safeDur && _activeSlamTelegraphGo != null && IsAlive)
+        {
+            float t = Mathf.Clamp01((Time.time - start) / safeDur);
+            float d = Mathf.Lerp(0.35f, radius * 2f, t);
+            inner.transform.localScale = new Vector3(d, 0.02f, d);
+            yield return null;
+        }
+        ClearActiveSlamTelegraph();
+        _slamVfxRoutine = null;
+    }
+
+    private IEnumerator BossMultiPointTelegraphVfxRoutine(
+        int count, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float radius, float duration, Color accent)
+    {
+        ClearActiveSlamTelegraph();
+        GameObject root = new GameObject("BossMultiPointTelegraphVFX");
+        _activeSlamTelegraphGo = root;
+
+        Vector3[] pts = { p0, p1, p2, p3 };
+        int n = Mathf.Clamp(count, 1, 4);
+        var inners = new Transform[n];
+        Color outerCol = new Color(accent.r, accent.g, accent.b, 0.32f);
+        Color innerCol = new Color(Mathf.Min(1f, accent.r + 0.22f), Mathf.Min(1f, accent.g + 0.22f), Mathf.Min(1f, accent.b + 0.22f), 0.58f);
+
+        for (int i = 0; i < n; i++)
+        {
+            GameObject slot = new GameObject($"Point_{i}");
+            slot.transform.SetParent(root.transform, false);
+            slot.transform.position = new Vector3(pts[i].x, pts[i].y + 0.06f, pts[i].z);
+
+            GameObject outer = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "Outer", slot.transform, outerCol);
+            outer.transform.localScale = new Vector3(radius * 2f, 0.015f, radius * 2f);
+            GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "Inner", slot.transform, innerCol);
+            inner.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+            inner.transform.localScale = new Vector3(0.3f, 0.02f, 0.3f);
+            inners[i] = inner.transform;
+        }
+
+        float start = Time.time;
+        float safeDur = Mathf.Max(0.1f, duration);
+        while (Time.time - start < safeDur && _activeSlamTelegraphGo != null && IsAlive)
+        {
+            float t = Mathf.Clamp01((Time.time - start) / safeDur);
+            float d = Mathf.Lerp(0.35f, radius * 2f, t);
+            for (int i = 0; i < n; i++)
+                if (inners[i] != null) inners[i].localScale = new Vector3(d, 0.02f, d);
+            yield return null;
+        }
+        ClearActiveSlamTelegraph();
+        _slamVfxRoutine = null;
+    }
+
+    private IEnumerator BossMultiPointImpactVfxRoutine(
+        byte skillCode, int count, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float radius, Color accent)
+    {
+        GameObject root = new GameObject("BossMultiPointImpactVFX");
+        Vector3[] pts = { p0, p1, p2, p3 };
+        int n = Mathf.Clamp(count, 1, 4);
+        Color bright = new Color(Mathf.Min(1f, accent.r + 0.25f), Mathf.Min(1f, accent.g + 0.25f), Mathf.Min(1f, accent.b + 0.25f), 0.78f);
+
+        // skillCode 1 = Soul Fireballs (arc from mouth), 3 = Skyfire Meteors (drop from sky), 2 & 4 = Void/Necrotic Pillars (erupt from floor)
+        var projectiles = new Transform[n];
+        var starts = new Vector3[n];
+        var waves = new Transform[n];
+        Vector3 mouthOrigin = transform.position + Vector3.up * 2.2f + transform.forward * 1.1f;
+
+        for (int i = 0; i < n; i++)
+        {
+            if (skillCode == 1 || skillCode == 3)
+            {
+                GameObject orb = SpawnUrpColoredPrimitive(PrimitiveType.Sphere, $"Proj_{i}", root.transform, bright);
+                orb.transform.localScale = Vector3.one * (skillCode == 3 ? 2.15f : 1.55f);
+                starts[i] = skillCode == 3 ? (pts[i] + new Vector3(Random.Range(-2.0f, 2.0f), 15.0f, Random.Range(-2.0f, 2.0f))) : mouthOrigin;
+                orb.transform.position = starts[i];
+                projectiles[i] = orb.transform;
+            }
+            else
+            {
+                GameObject pillar = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, $"Pillar_{i}", root.transform, bright);
+                pillar.transform.position = new Vector3(pts[i].x, pts[i].y + 3.2f, pts[i].z);
+                pillar.transform.localScale = new Vector3(radius * 1.25f, 3.2f, radius * 1.25f);
+                projectiles[i] = pillar.transform;
+            }
+
+            GameObject wave = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, $"Wave_{i}", root.transform, new Color(accent.r, accent.g, accent.b, 0.52f));
+            wave.transform.position = new Vector3(pts[i].x, pts[i].y + 0.10f, pts[i].z);
+            wave.transform.localScale = new Vector3(0.4f, 0.06f, 0.4f);
+            waves[i] = wave.transform;
+        }
+
+        const float animDur = 0.42f;
+        float elapsed = 0f;
+        while (elapsed < animDur && root != null)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / animDur);
+            for (int i = 0; i < n; i++)
+            {
+                if (projectiles[i] != null)
+                {
+                    if (skillCode == 1 || skillCode == 3)
+                    {
+                        float arc = skillCode == 1 ? Mathf.Sin(t * Mathf.PI) * 2.4f : 0f;
+                        projectiles[i].position = Vector3.Lerp(starts[i], pts[i] + Vector3.up * 0.4f, t) + Vector3.up * arc;
+                    }
+                    else
+                    {
+                        float sx = Mathf.Lerp(radius * 1.25f, 0.25f, t);
+                        float sy = Mathf.Lerp(0.4f, 3.6f, Mathf.Sin(t * Mathf.PI));
+                        projectiles[i].localScale = new Vector3(sx, Mathf.Max(0.1f, sy), sx);
+                        projectiles[i].position = new Vector3(pts[i].x, pts[i].y + sy, pts[i].z);
+                    }
+                }
+                if (waves[i] != null)
+                {
+                    float d = Mathf.Lerp(radius * 0.4f, radius * 2.2f, t);
+                    waves[i].localScale = new Vector3(d, Mathf.Lerp(0.18f, 0.01f, t), d);
+                }
+            }
+            yield return null;
+        }
+
+        if (root != null) Destroy(root);
+        _slamVfxRoutine = null;
+    }
+
+    private IEnumerator BossLaneTelegraphVfxRoutine(Vector3 startFloor, Vector3 dir, float length, float width, float duration, Color accent)
+    {
+        ClearActiveSlamTelegraph();
+        GameObject root = new GameObject("BossLaneTelegraphVFX");
+        Vector3 flatDir = new Vector3(dir.x, 0f, dir.z);
+        if (flatDir.sqrMagnitude < 0.001f) flatDir = transform.forward;
+        flatDir.Normalize();
+        root.transform.position = new Vector3(startFloor.x, startFloor.y + 0.08f, startFloor.z);
+        root.transform.rotation = Quaternion.LookRotation(flatDir, Vector3.up);
+        _activeSlamTelegraphGo = root;
+
+        GameObject outer = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "LaneOuter", root.transform, new Color(accent.r, accent.g, accent.b, 0.32f));
+        outer.transform.localPosition = new Vector3(0f, 0f, length * 0.5f);
+        outer.transform.localScale = new Vector3(width, 0.03f, length);
+
+        GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "LaneInner", root.transform, new Color(Mathf.Min(1f, accent.r + 0.22f), Mathf.Min(1f, accent.g + 0.22f), Mathf.Min(1f, accent.b + 0.22f), 0.60f));
+        inner.transform.localPosition = new Vector3(0f, 0.02f, 0.2f);
+        inner.transform.localScale = new Vector3(width * 0.90f, 0.03f, 0.4f);
+
+        float start = Time.time;
+        float safeDur = Mathf.Max(0.1f, duration);
+        while (Time.time - start < safeDur && _activeSlamTelegraphGo != null && IsAlive)
+        {
+            float t = Mathf.Clamp01((Time.time - start) / safeDur);
+            float curLen = Mathf.Lerp(0.4f, length, t);
+            inner.transform.localPosition = new Vector3(0f, 0.02f, curLen * 0.5f);
+            inner.transform.localScale = new Vector3(width * 0.90f, 0.03f, curLen);
+            yield return null;
+        }
+        ClearActiveSlamTelegraph();
+        _slamVfxRoutine = null;
+    }
+
+    private IEnumerator BossConeTelegraphVfxRoutine(Vector3 originFloor, Vector3 dir, float range, float halfAngleDeg, float duration, Color accent)
+    {
+        ClearActiveSlamTelegraph();
+        GameObject root = new GameObject("BossConeTelegraphVFX");
+        Vector3 flatDir = new Vector3(dir.x, 0f, dir.z);
+        if (flatDir.sqrMagnitude < 0.001f) flatDir = transform.forward;
+        flatDir.Normalize();
+        root.transform.position = new Vector3(originFloor.x, originFloor.y + 0.08f, originFloor.z);
+        root.transform.rotation = Quaternion.LookRotation(flatDir, Vector3.up);
+        _activeSlamTelegraphGo = root;
+
+        // Build a crisp 5-ray fan cone out of flat URP bars so players immediately read the 90° breath zone!
+        const int rays = 5;
+        var fills = new Transform[rays];
+        Color outerCol = new Color(accent.r, accent.g, accent.b, 0.34f);
+        Color innerCol = new Color(1.0f, 0.56f, 0.16f, 0.62f);
+        for (int i = 0; i < rays; i++)
+        {
+            float frac = (i / (float)(rays - 1)) * 2f - 1f;
+            float ang = frac * halfAngleDeg;
+            GameObject rayPivot = new GameObject($"Ray_{i}");
+            rayPivot.transform.SetParent(root.transform, false);
+            rayPivot.transform.localRotation = Quaternion.Euler(0f, ang, 0f);
+
+            GameObject outer = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "Outer", rayPivot.transform, outerCol);
+            outer.transform.localPosition = new Vector3(0f, 0f, range * 0.5f);
+            outer.transform.localScale = new Vector3(2.4f, 0.03f, range);
+
+            GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "Inner", rayPivot.transform, innerCol);
+            inner.transform.localPosition = new Vector3(0f, 0.02f, 0.25f);
+            inner.transform.localScale = new Vector3(1.9f, 0.03f, 0.5f);
+            fills[i] = inner.transform;
+        }
+
+        float start = Time.time;
+        float safeDur = Mathf.Max(0.1f, duration);
+        while (Time.time - start < safeDur && _activeSlamTelegraphGo != null && IsAlive)
+        {
+            float t = Mathf.Clamp01((Time.time - start) / safeDur);
+            float curLen = Mathf.Lerp(0.5f, range, t);
+            for (int i = 0; i < rays; i++)
+            {
+                if (fills[i] == null) continue;
+                fills[i].localPosition = new Vector3(0f, 0.02f, curLen * 0.5f);
+                fills[i].localScale = new Vector3(1.9f, 0.03f, curLen);
+            }
+            yield return null;
+        }
+        ClearActiveSlamTelegraph();
+        _slamVfxRoutine = null;
+    }
+
+    private IEnumerator BossConeBreathBurstVfxRoutine(Vector3 originFloor, Vector3 dir, float range, float halfAngleDeg, Color accent)
+    {
+        GameObject root = new GameObject("BossFlameBreathVFX");
+        Vector3 flatDir = new Vector3(dir.x, 0f, dir.z);
+        if (flatDir.sqrMagnitude < 0.001f) flatDir = transform.forward;
+        flatDir.Normalize();
+        Vector3 mouth = originFloor + Vector3.up * 2.1f + flatDir * 1.4f;
+
+        const int flameCount = 22;
+        var flames = new Transform[flameCount];
+        var flameDirs = new Vector3[flameCount];
+        for (int i = 0; i < flameCount; i++)
+        {
+            float ang = Random.Range(-halfAngleDeg, halfAngleDeg);
+            flameDirs[i] = Quaternion.Euler(0f, ang, 0f) * flatDir;
+            Color c = i % 2 == 0 ? new Color(1.0f, 0.38f, 0.06f, 0.85f) : new Color(1.0f, 0.78f, 0.14f, 0.80f);
+            GameObject f = SpawnUrpColoredPrimitive(PrimitiveType.Sphere, $"Flame_{i}", root.transform, c);
+            f.transform.position = mouth;
+            f.transform.localScale = Vector3.one * 0.95f;
+            flames[i] = f.transform;
+        }
+
+        const float burstDur = 0.85f;
+        float elapsed = 0f;
+        while (elapsed < burstDur && root != null)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / burstDur);
+            for (int i = 0; i < flameCount; i++)
+            {
+                if (flames[i] == null) continue;
+                float phase = Mathf.Repeat(t * 2.2f + (i / (float)flameCount), 1f);
+                flames[i].position = mouth + flameDirs[i] * (range * phase) + Vector3.down * (phase * 1.2f);
+                float s = Mathf.Lerp(0.6f, 2.2f, phase) * (1f - t * 0.35f);
+                flames[i].localScale = Vector3.one * Mathf.Max(0.15f, s);
+            }
+            yield return null;
+        }
+
+        if (root != null) Destroy(root);
+        _slamVfxRoutine = null;
+    }
+
+    private IEnumerator BossColoredWaveVfxRoutine(Vector3 groundCenter, float radius, Color accent, bool spinBoss)
+    {
+        GameObject ring = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "BossThemedWaveVFX", null, new Color(accent.r, accent.g, accent.b, 0.62f));
+        ring.transform.position = new Vector3(groundCenter.x, groundCenter.y + 0.55f, groundCenter.z);
+
+        Quaternion startRot = transform.rotation;
+        const float waveDur = 0.30f;
+        float elapsed = 0f;
+        while (elapsed < waveDur && ring != null)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / waveDur);
+            if (spinBoss && Object != null && Object.IsValid && Object.HasStateAuthority && IsAlive)
+                transform.rotation = startRot * Quaternion.Euler(0f, 360f * t, 0f);
+
+            float diam = Mathf.Lerp(radius * 0.45f, radius * 2.15f, t);
+            float h = Mathf.Lerp(0.24f, 0.02f, t);
+            ring.transform.localScale = new Vector3(diam, h, diam);
+            yield return null;
+        }
+
+        if (spinBoss && Object != null && Object.IsValid && Object.HasStateAuthority && IsAlive)
+            transform.rotation = startRot;
+        if (ring != null) Destroy(ring);
+        _slamVfxRoutine = null;
+    }
+
     private IEnumerator BossCleaveSpinAndWaveRoutine(Vector3 groundCenter, float radius)
     {
         EnsureSharedVfxMaterials();
@@ -1918,7 +3980,380 @@ public class MonsterEnemyNPC : EnemyNPC
     {
         animatorBridge?.SetPersistentEnrageGlow(true);
         animatorBridge?.SetSpeedScale(1.18f);
-        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition(), "ENRAGE!", new Color(1.0f, 0.14f, 0.14f, 1f), isBoss: IsBoss);
+        Color accent = GetBossSkillVfxColor();
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition(), "PHASE II — AWAKENED!", accent, isBoss: IsBoss);
+        Vector3 floorPos = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
+        float h = animatorBridge?.Config != null ? animatorBridge.Config.targetWorldHeight : 4.0f;
+        BossVfxFactory.SpawnPhase2AwakeningBurst(floorPos, accent, h);
+        TriggerLocalBossCameraShake(0.45f, 0.42f, 3.2f);
+        if (CombatHud.IsWithinCombatVisualRange(transform.position, true))
+        {
+            string bName = animatorBridge?.Config != null && !string.IsNullOrWhiteSpace(animatorBridge.Config.monsterName)
+                ? animatorBridge.Config.monsterName : gameObject.name;
+            BossStatusEffectController.ShowCinematicBannerLocal(
+                GameLocalization.T("PHASE II  —  AWAKENED", "เฟส 2  —  ปลดปล่อยพลัง!"),
+                bName, accent, 2.8f);
+        }
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossIntroRoar()
+    {
+        animatorBridge?.StartSkillCast(0);
+        Color accent = GetBossSkillVfxColor();
+        Vector3 floorPos = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
+        BossVfxFactory.SpawnIntroRoarRipple(floorPos, accent, 7.5f);
+        BossVfxFactory.SpawnFootstepDust(floorPos, 1.5f, accent);
+        TriggerLocalBossCameraShake(0.32f, 0.34f, 2.0f);
+        if (CombatHud.IsWithinCombatVisualRange(transform.position, true))
+        {
+            string title = string.IsNullOrWhiteSpace(BossDisplayTitle) ? gameObject.name : BossDisplayTitle;
+            if (IsHeroicNet) title = "[HEROIC] " + title;
+            BossStatusEffectController.ShowBossIntroBanner(title, GetBossIntroSubtitleHint(), accent);
+        }
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossSingularityPullVfx(Vector3 floorCenter, float radius, float duration)
+    {
+        animatorBridge?.StartSkillCast(0);
+        Color accent = GetBossSkillVfxColor();
+        PushBossCastBarUi("SOUL SINGULARITY (PHASE II)", duration);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.6f, "SOUL VORTEX!", accent, isBoss: IsBoss);
+        BossVfxFactory.SpawnSoulSingularityVortex(floorCenter, radius, accent, duration);
+        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
+        _slamVfxRoutine = StartCoroutine(BossColoredDiscTelegraphVfxRoutine(floorCenter, 9.5f, duration, accent));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossSkyDiveVisual(Vector3 dropCenter, float radius, float hoverDuration)
+    {
+        animatorBridge?.StartSkillCast(0);
+        Color accent = GetBossSkillVfxColor();
+        PushBossCastBarUi("SKYFIRE DIVE BOMB (PHASE II)", hoverDuration);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.7f, "SKYFIRE DIVE!", accent, isBoss: IsBoss);
+        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
+        _slamVfxRoutine = StartCoroutine(BossSkyDiveAnimationRoutine(dropCenter, radius, hoverDuration, accent));
+    }
+
+    private IEnumerator BossSkyDiveAnimationRoutine(Vector3 dropCenter, float radius, float hoverDuration, Color accent)
+    {
+        StartCoroutine(BossColoredDiscTelegraphVfxRoutine(dropCenter, radius, hoverDuration, accent));
+        Transform vis = animatorBridge != null ? animatorBridge.VisualRoot : null;
+        if (vis == null) yield break;
+
+        Vector3 startLocal = vis.localPosition;
+        float liftLocal = 5.2f / Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.y));
+        float ascendDur = hoverDuration * 0.42f;
+        float diveDur = hoverDuration * 0.22f;
+        float holdDur = Mathf.Max(0.05f, hoverDuration - ascendDur - diveDur);
+
+        float t = 0f;
+        while (t < ascendDur && vis != null)
+        {
+            t += Time.deltaTime;
+            float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / ascendDur));
+            vis.localPosition = startLocal + Vector3.up * (liftLocal * u);
+            yield return null;
+        }
+        yield return new WaitForSeconds(holdDur);
+        t = 0f;
+        while (t < diveDur && vis != null)
+        {
+            t += Time.deltaTime;
+            float u = Mathf.Clamp01(t / diveDur);
+            vis.localPosition = startLocal + Vector3.up * (liftLocal * (1f - u * u));
+            yield return null;
+        }
+        if (vis != null) vis.localPosition = startLocal;
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_ApplyBossStatusOrImpulse(
+        [RpcTarget] PlayerRef targetPlayer, byte statusType, float duration, int dmgPerTick,
+        Vector3 impulseVec, float impulseStrength, byte impulseMode)
+    {
+        if (Runner == null) return;
+        if (targetPlayer != PlayerRef.None && Runner.LocalPlayer != targetPlayer) return;
+        var local = PlayerCombat.Local;
+        if (local == null || !local.IsSpawned || local.IsDead) return;
+        var ctrl = BossStatusEffectController.EnsureFor(local);
+        if (ctrl == null) return;
+
+        if (statusType != 0 && duration > 0.1f)
+            ctrl.ApplyStatus((BossStatusType)statusType, duration, dmgPerTick, Object.Id);
+
+        if (impulseMode == 1 && impulseStrength > 0.1f)
+            ctrl.ApplySafeKnockback(impulseVec, impulseStrength);
+        else if (impulseMode == 2 && impulseStrength > 0.1f)
+            ctrl.ApplyGentleVortexPull(impulseVec, impulseStrength, 1.35f);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_MonsterRangedShot(Vector3 origin, Vector3 aimPos, Color color)
+    {
+        animatorBridge?.TriggerAttack(0);
+        if (CombatHud.IsWithinCombatVisualRange(transform.position, false))
+            StartCoroutine(BossVfxFactory.FlyTrailProjectileRoutine(origin, aimPos, color, 13.5f, 0.75f));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_MonsterSupportHealBeam(NetworkId allyId, float duration)
+    {
+        animatorBridge?.StartSkillCast(0);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition(), "HEALING ALLY!", new Color(0.28f, 1.0f, 0.56f, 1f), isBoss: false);
+        if (!CombatHud.IsWithinCombatVisualRange(transform.position, false)) return;
+
+        Transform allyTr = null;
+        for (int i = 0; i < All.Count; i++)
+        {
+            if (All[i] != null && All[i].Object != null && All[i].Object.Id == allyId)
+            {
+                allyTr = All[i].transform;
+                break;
+            }
+        }
+        if (allyTr != null)
+            StartCoroutine(BossVfxFactory.SupportHealBeamRoutine(transform, allyTr, duration));
+    }
+
+    // ---- 3D Height-Aware Hitboxes, Co-op Threat Table, Role Signifiers, Personal Boss Loot & Species RPCs ----
+
+    private bool IsGroundJumpableWaveKit()
+    {
+        BossSkillKit k = GetBossSkillKit();
+        return k == BossSkillKit.MinotaurWarbull || k == BossSkillKit.AncientGolemElite || k == BossSkillKit.DefaultOgre;
+    }
+
+    private static bool IsPlayerGroundedForWave(float groundY, float playerY)
+    {
+        // Jumping clears ground shockwaves cleanly (player jump height ~1.5-2.0m above floor)!
+        return playerY <= groundY + 1.35f && playerY >= groundY - 2.2f;
+    }
+
+    private static bool IsWithin3DSkillHit(Vector3 centerFloor, Vector3 playerPos, float radius, float maxHeightDiff = 3.6f)
+    {
+        if (PlanarDistance(centerFloor, playerPos) > radius) return false;
+        return playerPos.y <= centerFloor.y + maxHeightDiff && playerPos.y >= centerFloor.y - 2.8f;
+    }
+
+    private void TickBossThreatTableAuthority()
+    {
+        if (!IsBoss || !IsAlive || DamageDealtMap == null || DamageDealtMap.Count < 2) return;
+
+        PlayerCombat currentTarget = ResolveCurrentTarget();
+        PlayerCombat bestThreatPlayer = null;
+        float bestThreatScore = -1f;
+        float currentTargetScore = -1f;
+
+        float maxRange = personalLeashRadius + 6.0f;
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            PlayerCombat p = PlayerCombat.All[i];
+            if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+            float dist = PlanarDistance(transform.position, p.transform.position);
+            if (dist > maxRange) continue;
+
+            PlayerRef pRef = p.Object != null ? (p.Object.InputAuthority != PlayerRef.None ? p.Object.InputAuthority : p.Object.StateAuthority) : PlayerRef.None;
+            float dealt = (pRef != PlayerRef.None && DamageDealtMap.TryGetValue(pRef, out float d)) ? d : 0f;
+            // Threat = Damage Dealt + Melee Tank Proximity Bonus (encourages tanks up close & pulls off eternal kiters!)
+            float proxBonus = Mathf.Clamp(12f - dist, 0f, 12f) * 18f;
+            float score = dealt + proxBonus;
+
+            if (p == currentTarget) currentTargetScore = score;
+            if (score > bestThreatScore)
+            {
+                bestThreatScore = score;
+                bestThreatPlayer = p;
+            }
+        }
+
+        if (bestThreatPlayer != null && bestThreatPlayer != currentTarget && bestThreatPlayer.Object != null &&
+            (currentTarget == null || bestThreatScore >= currentTargetScore * 1.15f))
+        {
+            TargetId = bestThreatPlayer.Object.Id;
+            RPC_MonsterSpeciesCallout("AGGRO SHIFT!", GetBossSkillVfxColor());
+        }
+    }
+
+    private void RallyNearbyAlliesAuthority(PlayerCombat target, float radius)
+    {
+        if (target == null || target.Object == null) return;
+        for (int i = 0; i < All.Count; i++)
+        {
+            if (All[i] is MonsterEnemyNPC ally && ally != this && ally.IsSpawned && ally.IsAlive && !ally.IsBoss)
+            {
+                if ((ally.State == NpcState.Idle || ally.State == NpcState.Patrol) &&
+                    PlanarDistance(transform.position, ally.transform.position) <= radius)
+                {
+                    ally.TargetId = target.Object.Id;
+                    ally.State = NpcState.Chasing;
+                }
+            }
+        }
+    }
+
+    private void OnCombatRoleVisualChanged()
+    {
+        RefreshRoleSignifierVisual();
+    }
+
+    private void RefreshRoleSignifierVisual()
+    {
+        if (IsBoss) return;
+        MonsterCombatRole role = GetEffectiveCombatRole();
+        if (role == MonsterCombatRole.Melee)
+        {
+            if (_roleSignifierRoot != null) _roleSignifierRoot.SetActive(false);
+            return;
+        }
+
+        // Append clear role tag to name so players instantly identify Shamans & Ranged Casters!
+        string roleTag = role == MonsterCombatRole.SupportShaman ? " [Shaman]" : " [Caster]";
+        if (!gameObject.name.Contains("[Shaman]") && !gameObject.name.Contains("[Caster]"))
+            gameObject.name += roleTag;
+
+        if (_roleSignifierRoot == null)
+        {
+            _roleSignifierRoot = new GameObject("RoleSignifierVFX");
+            _roleSignifierRoot.transform.SetParent(transform, false);
+
+            if (role == MonsterCombatRole.SupportShaman)
+            {
+                // Glowing emerald healing ring around feet -> instantly readable "KILL HEALER FIRST!"
+                float footLocalY = -GetGroundPivotHeight() / Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.y)) + 0.08f;
+                _roleSignifierRoot.transform.localPosition = new Vector3(0f, footLocalY, 0f);
+                var ring = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "ShamanHalo", _roleSignifierRoot.transform, new Color(0.20f, 1.0f, 0.52f, 0.45f));
+                ring.transform.localScale = new Vector3(2.1f, 0.025f, 2.1f);
+            }
+            else
+            {
+                // Orbiting arcane caster orb above shoulder
+                _roleSignifierRoot.transform.localPosition = new Vector3(0f, 1.35f, 0f);
+                Color col = animatorBridge?.Config != null ? animatorBridge.Config.rangedProjectileColor : new Color(0.55f, 0.35f, 1.0f, 0.9f);
+                var orb = SpawnUrpColoredPrimitive(PrimitiveType.Sphere, "CasterOrb", _roleSignifierRoot.transform, new Color(col.r, col.g, col.b, 0.90f));
+                orb.transform.localPosition = new Vector3(0.75f, 0f, 0f);
+                orb.transform.localScale = Vector3.one * 0.26f;
+            }
+        }
+        _roleSignifierRoot.SetActive(true);
+    }
+
+    private IEnumerator SlimeAcidPoolDamageAuthorityRoutine(Vector3 poolPos, float radius, float duration)
+    {
+        float endAt = Time.time + duration;
+        int tickDmg = Mathf.Max(4, Mathf.RoundToInt(AttackDamage * 0.45f));
+        while (Time.time < endAt && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                if (PlanarDistance(poolPos, p.transform.position) <= radius && IsPlayerGroundedForWave(poolPos.y, p.transform.position.y))
+                    p.RPC_ReceiveNpcDamage(Object.Id, tickDmg);
+            }
+            yield return new WaitForSeconds(0.85f);
+        }
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_SlimeDeathAcidPool(Vector3 poolPos, float radius, float duration)
+    {
+        if (!CombatHud.IsWithinCombatVisualRange(poolPos, false)) return;
+        StartCoroutine(SlimeAcidPoolVisualRoutine(poolPos, radius, duration));
+    }
+
+    private IEnumerator SlimeAcidPoolVisualRoutine(Vector3 poolPos, float radius, float duration)
+    {
+        BossVfxFactory.SpawnGroundDecal(poolPos, radius, new Color(0.28f, 0.96f, 0.22f, 0.92f), duration);
+        BossVfxFactory.SpawnImpactBurst(poolPos, radius * 0.8f, new Color(0.35f, 1f, 0.25f, 1f), new Color(0.15f, 0.65f, 0.12f, 1f), 20);
+        yield return new WaitForSeconds(duration);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossPoiseBreakFeedback()
+    {
+        ClearActiveSlamTelegraph();
+        animatorBridge?.SetStunned(true);
+        Color gold = new Color(1.0f, 0.86f, 0.22f, 1f);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.6f, "POISE BROKEN!", gold, isBoss: true);
+        BossVfxFactory.SpawnImpactBurst(transform.position, 4.2f, gold, Color.white, 36);
+        // Visual-Only Hit-Stop + Clash Sparks on Poise Break!
+        animatorBridge?.TriggerVisualHitStop(0.065f);
+        BossVfxFactory.SpawnWeaponClashSparks(transform.position + Vector3.up * 1.4f, gold, 34);
+        TriggerLocalBossCameraShake(0.42f, 0.32f, 2.8f);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_WeaponClashSparkAndHitStop(Vector3 impactPoint, NetworkBool triggerHitStop)
+    {
+        if (!CombatHud.IsWithinCombatVisualRange(impactPoint, IsBoss)) return;
+        Color sparkCol = IsBoss ? Color.Lerp(GetBossSkillVfxColor(), new Color(1f, 0.88f, 0.35f), 0.65f) : new Color(1f, 0.86f, 0.38f);
+        BossVfxFactory.SpawnWeaponClashSparks(impactPoint, sparkCol, triggerHitStop ? 28 : 16);
+        if (triggerHitStop)
+            animatorBridge?.TriggerVisualHitStop(0.052f);
+    }
+
+    private void CacheStrikeWeaponBone()
+    {
+        _strikeBone = null;
+        if (animatorBridge == null || animatorBridge.VisualRoot == null) return;
+        if (animatorBridge.Animator != null && animatorBridge.Animator.isHuman)
+        {
+            _strikeBone = animatorBridge.Animator.GetBoneTransform(HumanBodyBones.RightHand)
+                       ?? animatorBridge.Animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            if (_strikeBone != null) return;
+        }
+        Transform[] bones = animatorBridge.VisualRoot.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < bones.Length; i++)
+        {
+            string n = bones[i].name;
+            if (n.IndexOf("axe", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("weapon", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("scythe", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("hand_r", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("RightHand", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Jaw", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("hand.R", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                _strikeBone = bones[i];
+                return;
+            }
+        }
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_MonsterSpeciesCallout(NetworkString<_16> label, Color color)
+    {
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.45f, label.ToString(), color, isBoss: IsBoss);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossChargeTrailBurst(Vector3 floorPos)
+    {
+        if (!CombatHud.IsWithinCombatVisualRange(floorPos, true)) return;
+        Color accent = GetBossSkillVfxColor();
+        BossVfxFactory.SpawnImpactBurst(floorPos, 2.2f, accent, Color.white, 16);
+        TriggerLocalBossCameraShake(0.18f, 0.12f, 0.8f);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_GrantPersonalBossLoot([RpcTarget] PlayerRef targetPlayer, Vector3 dropPos, NetworkString<_32> itemId, int quantity, NetworkString<_32> source)
+    {
+        if (Runner == null) return;
+        if (targetPlayer != PlayerRef.None && Runner.LocalPlayer != targetPlayer) return;
+        LocalPersonalLoot.SpawnLocalById(dropPos, itemId.ToString(), Mathf.Max(1, quantity), 0, LocalPersonalLoot.DefaultLifetimeSeconds, source.ToString());
+    }
+
+    private void TriggerLocalBossCameraShake(float intensity, float duration, float fovPunch)
+    {
+        if (PlayerFollowCamera.Active == null) return;
+        var local = PlayerCombat.Local;
+        if (local == null || !local.IsSpawned) return;
+        float dist = PlanarDistance(transform.position, local.transform.position);
+        if (dist > 45f) return;
+        float falloff = Mathf.Clamp01(1f - (dist / 45f) * 0.65f);
+        PlayerFollowCamera.Active.TriggerDirectionalShake(local.transform.position - transform.position, intensity * falloff, duration, fovPunch * falloff);
     }
 
     /// <summary>
@@ -1974,7 +4409,7 @@ public class MonsterEnemyNPC : EnemyNPC
                 MaxHealth = NetworkMaxHealth;
                 if (CurrentHealth > MaxHealth) CurrentHealth = MaxHealth;
             }
-            _baseDefense = GetCanonicalBaseDefense();
+            _monsterBaseDefense = GetCanonicalBaseDefense();
             if (State == NpcState.Dead && _deathStamp <= 0f)
                 _deathStamp = Time.time;
         }
@@ -2461,7 +4896,42 @@ public class MonsterEnemyNPC : EnemyNPC
     private float MoveTowardsLocal(Vector3 destination, float speed, float dt)
     {
         Vector3 pos = transform.position;
-        Vector3 delta = destination - pos;
+        Vector3 navTarget = destination;
+
+        // Zero-Sink NavMesh A* Pathfinding (used automatically on arenas with baked NavMeshSurface like Arena 5 Swamp & Arena 3 Colosseum!)
+        // Routes intelligently around ponds, ribcages, bridges, and pillars WITHOUT enabling NavMeshAgent (zero Y-pivot sinking!).
+        float straightDist = PlanarDistance(pos, destination);
+        if (straightDist > 2.2f)
+        {
+            if (Time.time >= _nextNavPathAt)
+            {
+                _nextNavPathAt = Time.time + 0.38f;
+                if (_navPath == null) _navPath = new UnityEngine.AI.NavMeshPath();
+                float pivotH = GetGroundPivotHeight();
+                Vector3 startFloor = new Vector3(pos.x, pos.y - pivotH, pos.z);
+                Vector3 endFloor = new Vector3(destination.x, destination.y - pivotH, destination.z);
+                if (UnityEngine.AI.NavMesh.SamplePosition(startFloor, out UnityEngine.AI.NavMeshHit sHit, 3.0f, UnityEngine.AI.NavMesh.AllAreas) &&
+                    UnityEngine.AI.NavMesh.SamplePosition(endFloor, out UnityEngine.AI.NavMeshHit eHit, 4.5f, UnityEngine.AI.NavMesh.AllAreas) &&
+                    UnityEngine.AI.NavMesh.CalculatePath(sHit.position, eHit.position, UnityEngine.AI.NavMesh.AllAreas, _navPath) &&
+                    _navPath.corners != null && _navPath.corners.Length >= 2)
+                {
+                    _navNextCorner = _navPath.corners[1];
+                    _hasNavCorner = true;
+                }
+                else
+                {
+                    _hasNavCorner = false;
+                }
+            }
+            if (_hasNavCorner && PlanarDistance(pos, _navNextCorner) > 0.65f)
+                navTarget = _navNextCorner;
+        }
+        else
+        {
+            _hasNavCorner = false;
+        }
+
+        Vector3 delta = navTarget - pos;
         delta.y = 0f;
         float dist = delta.magnitude;
         if (dist < 0.0001f) return 0f;
@@ -2475,6 +4945,39 @@ public class MonsterEnemyNPC : EnemyNPC
 
         float step = Mathf.Min(speed * dt, dist);
         Vector3 nextPos = pos + finalDir * step;
+
+        // Anti-Cheese Boss Arena Boundary Clamp: keep active bosses cleanly inside their arena Fog Barrier!
+        if (IsBoss && (State == NpcState.Chasing || State == NpcState.Attacking) && HomePosition != Vector3.zero)
+        {
+            float maxArenaRad = Mathf.Max(14f, personalLeashRadius * 0.85f);
+            Vector3 fromHome = nextPos - HomePosition;
+            fromHome.y = 0f;
+            if (fromHome.magnitude > maxArenaRad)
+            {
+                Vector3 clamped = HomePosition + fromHome.normalized * maxArenaRad;
+                nextPos.x = clamped.x;
+                nextPos.z = clamped.z;
+            }
+        }
+
+        // Dense-obstacle stuck recovery (Swamp ribcages / Colosseum pillars): flip sidestep bias if pinned > 0.75s
+        if (PlanarDistance(pos, _moveStuckRefPos) < 0.25f && step > 0.02f)
+        {
+            _moveStuckAccum += dt;
+            if (_moveStuckAccum >= 0.75f)
+            {
+                _avoidDirSign = _avoidDirSign == 0 ? 1 : -_avoidDirSign;
+                _monsterAvoidSignUntil = Time.time + 1.4f;
+                Vector3 sidestep = new Vector3(-finalDir.z, 0f, finalDir.x) * (_avoidDirSign * step * 1.15f);
+                nextPos = pos + sidestep;
+                _moveStuckAccum = 0f;
+            }
+        }
+        else
+        {
+            _moveStuckRefPos = pos;
+            _moveStuckAccum = 0f;
+        }
 
         ResolveObstaclePenetrationLocal(ref nextPos);
         EnforceSafeZoneLocal(ref nextPos);
@@ -2496,36 +4999,63 @@ public class MonsterEnemyNPC : EnemyNPC
         return Mathf.Max(0.2f, 1.0f * Mathf.Abs(transform.lossyScale.y));
     }
 
-    private bool SnapToGround(ref Vector3 pos, float searchUp = 3.0f, float searchDown = 12.0f)
+    private bool SnapToGround(ref Vector3 pos, float searchUp = 3.0f, float searchDown = 12.0f, bool preferHighestDeck = false)
     {
-        // เลือกพื้นผิวที่เดินได้ซึ่งอยู่ใกล้ระดับเท้าปัจจุบันที่สุด (ป้องกันมอนสเตอร์ดีดขึ้นไปบนยอดต้นไม้ หลังคาเต็นท์ หรือยืนบนผิวน้ำ)
-        float currentFootY = pos.y - GetGroundPivotHeight();
+        // เลือกพื้นผิวที่เดินได้ที่ "สูงที่สุด" ภายในระยะก้าวขึ้น-ลงที่ปลอดภัย [currentFootY - minDrop .. currentFootY + maxStepUp]
+        // ป้องกันบอสบนลานหินยกสูง (เช่น โคลอสเซียม Minotaur Y=6.20 ที่มีหญ้า Y=5.00 ซ่อนอยู่ข้างใต้!) ตกทะลุลงไปเดินบนหญ้าใต้พื้นหินจนจมถึงเข่า!
+        float pivotH = GetGroundPivotHeight();
+        float currentFootY = pos.y - pivotH;
+        float maxStepUp = preferHighestDeck ? 3.2f : 2.15f;
+        float maxStepDown = preferHighestDeck ? 8.0f : (searchDown < 18f ? 2.6f : 12.0f);
+
         Vector3 origin = new Vector3(pos.x, pos.y + searchUp, pos.z);
         int count = Physics.RaycastNonAlloc(origin, Vector3.down, s_monsterCastBuf, searchUp + searchDown, ~0, QueryTriggerInteraction.Ignore);
-        float bestY = currentFootY;
-        float bestDelta = float.MaxValue;
-        bool found = false;
+
+        bool foundBand = false;
+        float highestBandY = float.MinValue;
+
+        bool foundFallback = false;
+        float bestFallbackY = currentFootY;
+        float bestFallbackDelta = float.MaxValue;
 
         for (int i = 0; i < count; i++)
         {
             RaycastHit h = s_monsterCastBuf[i];
             if (h.collider == null || h.collider == BodyCollider || h.normal.y < 0.45f) continue;
+            if (h.collider.attachedRigidbody != null) continue;
             if (h.collider.GetComponentInParent<EnemyNPC>() != null) continue;
             if (h.collider.GetComponentInParent<PlayerCombat>() != null) continue;
             if (h.collider.name.IndexOf("Water", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
-            float delta = Mathf.Abs(h.point.y - currentFootY);
-            if (!found || delta < bestDelta)
+            float y = h.point.y;
+            if (y >= currentFootY - maxStepDown && y <= currentFootY + maxStepUp)
             {
-                bestDelta = delta;
-                bestY = h.point.y;
-                found = true;
+                if (!foundBand || y > highestBandY)
+                {
+                    highestBandY = y;
+                    foundBand = true;
+                }
+            }
+            else if (preferHighestDeck || searchDown >= 18f)
+            {
+                float delta = Mathf.Abs(y - currentFootY);
+                if (!foundFallback || delta < bestFallbackDelta)
+                {
+                    bestFallbackDelta = delta;
+                    bestFallbackY = y;
+                    foundFallback = true;
+                }
             }
         }
 
-        if (found)
+        if (foundBand)
         {
-            pos.y = bestY + GetGroundPivotHeight();
+            pos.y = highestBandY + pivotH;
+            return true;
+        }
+        if (foundFallback)
+        {
+            pos.y = bestFallbackY + pivotH;
             return true;
         }
         return false;
@@ -2552,14 +5082,14 @@ public class MonsterEnemyNPC : EnemyNPC
         if (!ProbeObstacleLocal(pos, desiredDir, checkDist, out RaycastHit directHit))
             return desiredDir;
 
-        if (Time.time > _avoidSignUntil || _avoidDirSign == 0)
+        if (Time.time > _monsterAvoidSignUntil || _avoidDirSign == 0)
         {
             Vector3 right = new Vector3(desiredDir.z, 0f, -desiredDir.x);
             _avoidDirSign = Vector3.Dot(directHit.normal, right) >= 0f ? 1 : -1;
-            _avoidSignUntil = Time.time + 1.15f;
+            _monsterAvoidSignUntil = Time.time + 1.15f;
         }
 
-        float[] angles = { 30f, 55f, 80f, 110f, 140f };
+        float[] angles = { 22f, 45f, 70f, 98f, 130f };
         int[] signs = { _avoidDirSign, -_avoidDirSign };
 
         for (int s = 0; s < signs.Length; s++)
@@ -2572,7 +5102,7 @@ public class MonsterEnemyNPC : EnemyNPC
                 if (!ProbeObstacleLocal(pos, candidate, checkDist, out _))
                 {
                     _avoidDirSign = signs[s];
-                    _avoidSignUntil = Time.time + 0.9f;
+                    _monsterAvoidSignUntil = Time.time + 0.9f;
                     return candidate;
                 }
             }
@@ -2580,17 +5110,19 @@ public class MonsterEnemyNPC : EnemyNPC
         return desiredDir;
     }
 
-    private bool ProbeObstacleLocal(Vector3 pos, Vector3 dir, float distance, out RaycastHit closest)
+    private bool ProbeObstacleLocal(Vector3 pos, Vector3 dir, float distance, out RaycastHit closest, float probeHeightOffset = 0.95f)
     {
         closest = default;
         float footY = pos.y - GetGroundPivotHeight();
-        Vector3 origin = new Vector3(pos.x, footY + 0.95f, pos.z);
+        Vector3 origin = new Vector3(pos.x, footY + probeHeightOffset, pos.z);
         int count = Physics.SphereCastNonAlloc(origin, obstacleProbeRad, dir, s_monsterCastBuf, distance, ~0, QueryTriggerInteraction.Ignore);
         float bestDist = float.MaxValue;
         bool found = false;
         for (int i = 0; i < count; i++)
         {
             RaycastHit h = s_monsterCastBuf[i];
+            // CRITICAL: NEVER treat walkable floors, ramps, or the Colosseum center disc (normal.y >= 0.55) as a solid wall!
+            if (h.normal.y >= 0.55f) continue;
             if (!IsObstacleCollider(h.collider, footY)) continue;
             if (h.distance < bestDist) { bestDist = h.distance; closest = h; found = true; }
         }
@@ -2720,6 +5252,252 @@ public class MonsterEnemyNPC : EnemyNPC
         _listenersWired = false;
         onHit.RemoveListener(HandleBaseOnHit);
         onDeath.RemoveListener(HandleBaseOnDeath);
+    }
+
+    // ------------------------------------------------------------------ Group 1/2/4: Arena Gimmicks, Champion Visuals & Weapon Trails
+
+    private string GetBossIntroSubtitleHint()
+    {
+        return GetBossSkillKit() switch
+        {
+            BossSkillKit.MinotaurWarbull => GameLocalization.T(
+                "Colosseum Warbull  •  Bait Charge into Pillars to STUN!  •  Weak: Heavy/Parry",
+                "กระทิงยักษ์โคลอสเซียม  •  ล่อพุ่งชนเสาเพื่อ Stun!  •  แพ้ทาง: ตีหนัก/Parry"),
+            BossSkillKit.UnknownFrostVoid => GameLocalization.T(
+                "Frost Void Trio  •  Killing 1 Enrages Siblings!  •  Weak: Magic",
+                "บอสปริศนา 3 ร่าง  •  ฆ่า 1 ตัวปลุกความโกรธร่างที่เหลือ!  •  แพ้ทาง: เวทมนตร์"),
+            BossSkillKit.SoulEaterDragon => GameLocalization.T(
+                "Soul-Devouring Dragon  •  Step in Violet Crystal Ring to Stop Heal!  •  Weak: Combo 3+",
+                "มังกรกินวิญญาณ  •  เหยียบวงคริสตัลม่วงเพื่อหยุดฮีล!  •  แพ้ทาง: คอมโบ 3+"),
+            BossSkillKit.DragonFlyInferno => GameLocalization.T(
+                "Inferno Sky Dragon  •  Roll 2x to Extinguish Burn • Avoid Lava!  •  Weak: Magic",
+                "มังกรเพลิงเวหา  •  กลิ้ง 2 ครั้งดับไฟ • หลบบ่อลาวา!  •  แพ้ทาง: เวท/ระยะไกล"),
+            BossSkillKit.LordOfDeathNecro => GameLocalization.T(
+                "Sovereign of the Boneyard  •  Purify Emerald Totem to Execute Undead!  •  Weak: Heavy",
+                "จ้าวแห่งความตาย  •  เหยียบวงเสาเขียวทำลายสมุน!  •  แพ้ทาง: ตีหนัก/Purify"),
+            _ => BossDisplayTitle
+        };
+    }
+
+    private void PulseWeaponTrailBrief(float duration)
+    {
+        if (_weaponTrail == null || !gameObject.activeInHierarchy) return;
+        StartCoroutine(WeaponTrailPulseRoutine(duration));
+    }
+
+    private IEnumerator WeaponTrailPulseRoutine(float duration)
+    {
+        if (_weaponTrail != null) _weaponTrail.emitting = true;
+        yield return new WaitForSeconds(Mathf.Clamp(duration, 0.15f, 0.8f));
+        if (_weaponTrail != null) _weaponTrail.emitting = false;
+    }
+
+    private void OnChampionVisualChanged()
+    {
+        RefreshChampionVisual();
+    }
+
+    private void RefreshChampionVisual()
+    {
+        if (IsBoss) return;
+        if (IsChampionNet)
+        {
+            if (_capturedInitialScale)
+                transform.localScale = _initialPrefabScale * 1.24f;
+            if (!gameObject.name.Contains("[CHAMPION]"))
+                gameObject.name = "[CHAMPION] " + gameObject.name;
+            if (_championAuraPs == null)
+                _championAuraPs = BossVfxFactory.AttachChampionGoldenAura(transform, 0.65f);
+        }
+        else if (_championAuraPs != null)
+        {
+            Destroy(_championAuraPs.gameObject);
+            _championAuraPs = null;
+        }
+    }
+
+    private void ClearActiveArenaGimmick()
+    {
+        if (_arenaGimmickRoutine != null) { StopCoroutine(_arenaGimmickRoutine); _arenaGimmickRoutine = null; }
+        if (_activeArenaGimmickGo != null) { Destroy(_activeArenaGimmickGo); _activeArenaGimmickGo = null; }
+        if (Object != null && Object.IsValid && Object.HasStateAuthority)
+            RPC_BossArenaGimmickState(0, Vector3.zero, 0f);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_MinotaurPillarWallSlam(Vector3 wallPos)
+    {
+        ClearActiveSlamTelegraph();
+        animatorBridge?.ReleaseSkill();
+        animatorBridge?.SetStunned(true);
+        animatorBridge?.TriggerVisualHitStop(0.07f);
+        BossVfxFactory.SpawnWeaponClashSparks(wallPos + Vector3.up * 1.2f, new Color(1.0f, 0.78f, 0.22f, 1f), 46);
+        BossVfxFactory.SpawnFootstepDust(wallPos, 1.8f, new Color(0.95f, 0.82f, 0.65f, 0.85f));
+        BossVfxFactory.SpawnGroundDecal(wallPos, 3.8f, new Color(1.0f, 0.56f, 0.18f, 0.9f), 5.0f);
+        TriggerLocalBossCameraShake(0.48f, 0.42f, 2.8f);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.7f,
+            GameLocalization.T("WALL SLAM! STUNNED!", "ชนเสามึนงง!"), new Color(1.0f, 0.88f, 0.20f, 1f), isBoss: true);
+    }
+
+    private void TriggerUnknownSiblingEnrageLinkAuthority()
+    {
+        for (int i = 0; i < All.Count; i++)
+        {
+            if (All[i] is MonsterEnemyNPC sib && sib != this && sib.IsSpawned && sib.IsAlive && sib.IsBoss &&
+                sib.GetBossSkillKit() == BossSkillKit.UnknownFrostVoid &&
+                PlanarDistance(transform.position, sib.transform.position) <= 55f)
+            {
+                if (sib.Object != null && sib.Object.HasStateAuthority)
+                {
+                    sib.IsEnragedNet = true;
+                    sib.AttackDamage = Mathf.RoundToInt(sib.AttackDamage * 1.15f);
+                    sib._nextBossSlamAt = Mathf.Min(sib._nextBossSlamAt, Time.time + 2.0f);
+                    sib.RPC_BossEnrageFeedback();
+                    sib.RPC_MonsterSpeciesCallout("SIBLING ENRAGE LINK!", new Color(0.28f, 0.92f, 1.0f, 1f));
+                }
+            }
+        }
+    }
+
+    private IEnumerator PurpleEaterSoulCrystalGimmickRoutine(Vector3 crystalFloor)
+    {
+        const float disruptRadius = 2.9f;
+        RPC_BossArenaGimmickState(1, crystalFloor, disruptRadius);
+        float endAt = Time.time + 9.0f;
+        float nextHealAt = Time.time + 2.4f;
+        float disruptAccum = 0f;
+
+        while (Time.time < endAt && IsAlive && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            bool playerInside = false;
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p != null && p.IsSpawned && !p.IsDead && PlanarDistance(crystalFloor, p.transform.position) <= disruptRadius)
+                {
+                    playerInside = true;
+                    break;
+                }
+            }
+
+            if (playerInside)
+            {
+                disruptAccum += Time.deltaTime;
+                if (disruptAccum >= 1.15f)
+                {
+                    RPC_BossArenaGimmickState(0, crystalFloor, 0f);
+                    BossPoiseCurrent = Mathf.Max(1f, BossPoiseCurrent - 30f);
+                    RPC_WeaponClashSparkAndHitStop(crystalFloor + Vector3.up * 1.3f, true);
+                    RPC_MonsterSpeciesCallout("CRYSTAL SHATTERED!", new Color(0.85f, 0.45f, 1.0f, 1f));
+                    _arenaGimmickRoutine = null;
+                    yield break;
+                }
+            }
+            else
+            {
+                disruptAccum = Mathf.Max(0f, disruptAccum - Time.deltaTime * 0.5f);
+            }
+
+            if (Time.time >= nextHealAt)
+            {
+                nextHealAt = Time.time + 2.4f;
+                int heal = Mathf.Max(30, Mathf.RoundToInt(MaxHealth * 0.03f));
+                CurrentHealth = Mathf.Min(MaxHealth, CurrentHealth + heal);
+                RPC_BossHealPopup(heal);
+            }
+            yield return null;
+        }
+
+        RPC_BossArenaGimmickState(0, crystalFloor, 0f);
+        _arenaGimmickRoutine = null;
+    }
+
+    private IEnumerator LordOfDeathNecroTotemGimmickRoutine(Vector3 totemFloor)
+    {
+        const float disruptRadius = 2.9f;
+        RPC_BossArenaGimmickState(2, totemFloor, disruptRadius);
+        float endAt = Time.time + 11.0f;
+        float disruptAccum = 0f;
+
+        while (Time.time < endAt && IsAlive && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            bool playerInside = false;
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p != null && p.IsSpawned && !p.IsDead && PlanarDistance(totemFloor, p.transform.position) <= disruptRadius)
+                {
+                    playerInside = true;
+                    break;
+                }
+            }
+
+            if (playerInside)
+            {
+                disruptAccum += Time.deltaTime;
+                if (disruptAccum >= 1.25f)
+                {
+                    RPC_BossArenaGimmickState(0, totemFloor, 0f);
+                    DespawnSummonedMinionsAuthority();
+                    BossPoiseCurrent = Mathf.Max(1f, BossPoiseCurrent - 38f);
+                    RPC_WeaponClashSparkAndHitStop(totemFloor + Vector3.up * 1.4f, true);
+                    RPC_MonsterSpeciesCallout("TOTEM PURIFIED! UNDEAD BANISHED!", new Color(0.32f, 1.0f, 0.68f, 1f));
+                    _arenaGimmickRoutine = null;
+                    yield break;
+                }
+            }
+            else
+            {
+                disruptAccum = Mathf.Max(0f, disruptAccum - Time.deltaTime * 0.5f);
+            }
+            yield return null;
+        }
+
+        RPC_BossArenaGimmickState(0, totemFloor, 0f);
+        _arenaGimmickRoutine = null;
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossArenaGimmickState(byte kind, Vector3 floorPos, float radius)
+    {
+        if (_activeArenaGimmickGo != null) { Destroy(_activeArenaGimmickGo); _activeArenaGimmickGo = null; }
+        if (kind == 0) return;
+
+        Color c = kind == 1 ? new Color(0.76f, 0.24f, 1.0f, 1f) : new Color(0.24f, 0.96f, 0.56f, 1f);
+        string tag = kind == 1
+            ? GameLocalization.T("STAND IN CRYSTAL RING TO SHATTER!", "เหยียบวงคริสตัลม่วงเพื่อทำลาย!")
+            : GameLocalization.T("PURIFY EMERALD TOTEM!", "เหยียบวงเสาเขียวทำลายสมุน!");
+        _activeArenaGimmickGo = BossVfxFactory.SpawnArenaGimmickObject(floorPos, Mathf.Max(2.2f, radius), c, kind == 1 ? "SoulSiphonCrystal" : "NecroSummonTotem");
+        FloatingDamagePopup.SpawnWarning(floorPos + Vector3.up * 2.5f, tag, c, isBoss: true);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BossPersistentHazardPool(Vector3 poolFloor, float radius, float duration, NetworkBool isLava)
+    {
+        if (!CombatHud.IsWithinCombatVisualRange(poolFloor, true)) return;
+        Color col = isLava ? new Color(1.0f, 0.32f, 0.06f, 0.94f) : new Color(0.24f, 0.84f, 1.0f, 0.90f);
+        BossVfxFactory.SpawnGroundDecal(poolFloor, radius, col, duration);
+        BossVfxFactory.SpawnImpactBurst(poolFloor, radius * 0.65f, col, new Color(1.0f, 0.85f, 0.20f, 1f), 26);
+    }
+
+    private IEnumerator BossLavaPoolDamageAuthorityRoutine(Vector3 poolFloor, float radius, float duration)
+    {
+        float endAt = Time.time + duration;
+        int tickDmg = Mathf.Max(10, Mathf.RoundToInt(AttackDamage * 0.32f));
+        while (Time.time < endAt && IsAlive && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                if (PlanarDistance(poolFloor, p.transform.position) <= radius && IsPlayerGroundedForWave(poolFloor.y, p.transform.position.y))
+                {
+                    p.RPC_ReceiveNpcDamage(Object.Id, tickDmg);
+                    SendPlayerStatusOrImpulseAuthority(p, BossStatusType.Burn, 2.5f, Mathf.Max(6, AttackDamage / 5), Vector3.zero, 0f, 0);
+                }
+            }
+            yield return new WaitForSeconds(0.95f);
+        }
     }
 
     private void OnDrawGizmosSelected()

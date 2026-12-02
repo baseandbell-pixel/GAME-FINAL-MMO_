@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a50f769c8171e1d4ab1fb508bf69d8be, type: 3}
+  m_Name: Boss_SoulDragonEssence
+  m_EditorClassIdentifier: Assembly-CSharp::ItemData
+  itemId: boss_soul_essence
+  displayName: Soul Dragon Elixir
+  description: Restores +120 HP immediately and grants +15 Attack Damage for 90s.
+  obtainAndUseGuide: Guaranteed drop from Boss Purple Eater (Crystal Altar). Use
+    via Hotbar [2-7].
+  type: 0
+  tier: 3
+  requiredClass: 0
+  weaponArchetype: 0
+  icon: {fileID: 0}
+  worldColor: {r: 0.8, g: 0.28, b: 1, a: 1}
+  stackable: 1
+  maxStack: 10
+  healAmount: 120
+  staminaRestoreAmount: 0
+  attackBuffBonus: 15
+  attackBuffDuration: 90
+  damageBonus: 0
+  maxHealthBonus: 0
+  maxStaminaBonus: 0
+  defenseBonus: 0
+  moveSpeedBonus: 0
+  critChanceBonus: 0
+  droppable: 1

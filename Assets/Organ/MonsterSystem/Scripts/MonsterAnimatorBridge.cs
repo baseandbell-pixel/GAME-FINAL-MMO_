@@ -90,12 +90,44 @@ public class MonsterAnimatorBridge : MonoBehaviour
     private Color _enrageGlowColor = new Color(0.42f, 0.05f, 0.03f, 1f);
 
     private Transform _hipsBone;
-    private Vector2 _hipsBaseLocalXZ;
+    private Vector3 _hipsBaseLocalPos;
     private bool _hasHipsBase;
+
+    private Transform _leftFootBone;
+    private Transform _rightFootBone;
+    private Vector3 _visualBaseLocalPos;
+    private bool _hasVisualBase;
+    private float _expectedPivotH;
+    private float _footLiftWorld;
+    private float _targetHoverWorld;
+    private float _currentHoverWorld;
+    private float _baseSpeedScale = 1f;
+    private float _hitStopUntil;
+    private int _instantFootSnapFrames = 4;
 
     private Coroutine _flashRoutine;
     private MaterialPropertyBlock _flashMpb;
     private bool _parametersValid;
+
+    public void SetExpectedGroundPivotHeight(float pivotH)
+    {
+        if (pivotH > 0.1f)
+            _expectedPivotH = pivotH;
+    }
+
+    /// <summary>Sets smooth hovering altitude for flying bosses (e.g. DragonFly) without fighting the anti-sink floor guard.</summary>
+    public void SetHoverAltitudeWorld(float worldHeight)
+    {
+        _targetHoverWorld = Mathf.Clamp(worldHeight, 0f, 6.5f);
+    }
+
+    /// <summary>Visual-only Hit-Stop (0.045-0.07s animator freeze) for visceral impact — 100% Fusion multiplayer safe!</summary>
+    public void TriggerVisualHitStop(float duration = 0.055f)
+    {
+        if (animator == null || _isDead) return;
+        _hitStopUntil = Mathf.Max(_hitStopUntil, Time.unscaledTime + Mathf.Clamp(duration, 0.025f, 0.10f));
+        animator.speed = 0f;
+    }
 
     private void Awake()
     {
@@ -153,39 +185,79 @@ public class MonsterAnimatorBridge : MonoBehaviour
             }
         }
 
-        if (_hipsBone == null && visualRoot != null)
+        if (visualRoot != null && !_hasVisualBase)
         {
+            _visualBaseLocalPos = visualRoot.localPosition;
+            _hasVisualBase = true;
+        }
+
+        if (_expectedPivotH <= 0.1f)
+        {
+            CapsuleCollider cap = GetComponent<CapsuleCollider>();
+            if (cap != null)
+                _expectedPivotH = Mathf.Max(0.2f, (cap.height * 0.5f - cap.center.y) * Mathf.Abs(transform.lossyScale.y));
+        }
+
+        if (visualRoot != null && (_hipsBone == null || (_leftFootBone == null && _rightFootBone == null)))
+        {
+            if (animator != null && animator.isHuman)
+            {
+                _leftFootBone = animator.GetBoneTransform(HumanBodyBones.LeftToes) ?? animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                _rightFootBone = animator.GetBoneTransform(HumanBodyBones.RightToes) ?? animator.GetBoneTransform(HumanBodyBones.RightFoot);
+            }
+
             Transform fallbackRoot = null;
             foreach (Transform t in visualRoot.GetComponentsInChildren<Transform>(true))
             {
                 string n = t.name;
-                if (n == "mixamorig:Hips" ||
-                    n.EndsWith(":Hips", System.StringComparison.OrdinalIgnoreCase) ||
-                    n.Equals("Hips", System.StringComparison.OrdinalIgnoreCase) ||
-                    n.Equals("Pelvis", System.StringComparison.OrdinalIgnoreCase) ||
-                    n.EndsWith("Pelvis", System.StringComparison.OrdinalIgnoreCase) ||
-                    n.Equals("root.x", System.StringComparison.OrdinalIgnoreCase) ||
-                    n.Equals("cave_troll_Hub001", System.StringComparison.OrdinalIgnoreCase) ||
-                    n.Equals("COG", System.StringComparison.OrdinalIgnoreCase) ||
-                    n.Equals("DEF-hips", System.StringComparison.OrdinalIgnoreCase) ||
-                    n.Equals("Root_M", System.StringComparison.OrdinalIgnoreCase))
+                if (_hipsBone == null)
                 {
-                    _hipsBone = t;
-                    _hipsBaseLocalXZ = new Vector2(t.localPosition.x, t.localPosition.z);
-                    _hasHipsBase = true;
-                    break;
+                    if (n == "mixamorig:Hips" ||
+                        n.EndsWith(":Hips", System.StringComparison.OrdinalIgnoreCase) ||
+                        n.Equals("Hips", System.StringComparison.OrdinalIgnoreCase) ||
+                        n.Equals("Pelvis", System.StringComparison.OrdinalIgnoreCase) ||
+                        n.EndsWith("Pelvis", System.StringComparison.OrdinalIgnoreCase) ||
+                        n.Equals("Root_Pelvis", System.StringComparison.OrdinalIgnoreCase) ||
+                        n.Equals("root.x", System.StringComparison.OrdinalIgnoreCase) ||
+                        n.Equals("cave_troll_Hub001", System.StringComparison.OrdinalIgnoreCase) ||
+                        n.Equals("COG", System.StringComparison.OrdinalIgnoreCase) ||
+                        n.Equals("DEF-hips", System.StringComparison.OrdinalIgnoreCase) ||
+                        n.Equals("Root_M", System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        _hipsBone = t;
+                        _hipsBaseLocalPos = t.localPosition;
+                        _hasHipsBase = true;
+                    }
+                    else if (fallbackRoot == null &&
+                             (n.Equals("spine", System.StringComparison.Ordinal) ||
+                              n.Equals("Body", System.StringComparison.Ordinal) ||
+                              n.Equals("Root", System.StringComparison.Ordinal)))
+                    {
+                        fallbackRoot = t;
+                    }
                 }
-                if (fallbackRoot == null &&
-                    (n.Equals("spine", System.StringComparison.Ordinal) ||
-                     n.Equals("Body", System.StringComparison.Ordinal)))
+
+                if (_leftFootBone == null &&
+                    (n.Equals("ball_l", System.StringComparison.OrdinalIgnoreCase) ||
+                     n.Equals("Toe_Left", System.StringComparison.OrdinalIgnoreCase) ||
+                     n.Equals("MiddleToe02_L", System.StringComparison.OrdinalIgnoreCase) ||
+                     n.Equals("foot_l", System.StringComparison.OrdinalIgnoreCase)))
                 {
-                    fallbackRoot = t;
+                    _leftFootBone = t;
+                }
+                else if (_rightFootBone == null &&
+                         (n.Equals("ball_r", System.StringComparison.OrdinalIgnoreCase) ||
+                          n.Equals("Toe_Right", System.StringComparison.OrdinalIgnoreCase) ||
+                          n.Equals("MiddleToe02_R", System.StringComparison.OrdinalIgnoreCase) ||
+                          n.Equals("foot_r", System.StringComparison.OrdinalIgnoreCase)))
+                {
+                    _rightFootBone = t;
                 }
             }
             if (_hipsBone == null && fallbackRoot != null)
             {
                 _hipsBone = fallbackRoot;
-                _hipsBaseLocalXZ = new Vector2(fallbackRoot.localPosition.x, fallbackRoot.localPosition.z);
+                _hipsBaseLocalPos = fallbackRoot.localPosition;
                 _hasHipsBase = true;
             }
         }
@@ -207,12 +279,75 @@ public class MonsterAnimatorBridge : MonoBehaviour
         _lastWorldPos = transform.position;
         _hasLastWorldPos = true;
 
-        // Pin Hips local XZ while alive so Generic clips never slide away from the collider
+        // Axis-agnostic Hips pinning along real world-up (works cleanly for BOTH Y-up Mixamo/Unity rigs AND Z-up Blender/Unreal rigs like Minotaur!)
         bool pinHips = config == null || config.lockHipsXZInPlace;
         if (pinHips && !_isDead && _hipsBone != null && _hasHipsBase)
         {
-            Vector3 lp = _hipsBone.localPosition;
-            _hipsBone.localPosition = new Vector3(_hipsBaseLocalXZ.x, lp.y, _hipsBaseLocalXZ.y);
+            Vector3 upInParent = _hipsBone.parent != null
+                ? _hipsBone.parent.InverseTransformDirection(transform.up)
+                : Vector3.up;
+            if (upInParent.sqrMagnitude > 0.0001f)
+            {
+                upInParent.Normalize();
+                Vector3 delta = _hipsBone.localPosition - _hipsBaseLocalPos;
+                float vertDelta = Mathf.Clamp(Vector3.Dot(delta, upInParent), -0.22f, 0.70f);
+                _hipsBone.localPosition = _hipsBaseLocalPos + upInParent * vertDelta;
+            }
+        }
+
+        // Visual-Only Hit-Stop release (restores animator speed cleanly after 0.05s impact freeze!)
+        if (_hitStopUntil > 0f && Time.unscaledTime >= _hitStopUntil)
+        {
+            _hitStopUntil = 0f;
+            if (animator != null)
+                animator.speed = _isDead ? 1f : _baseSpeedScale;
+        }
+
+        // Zero-allocation Runtime Foot-vs-Floor Anti-Sink Guard + Flying Boss Hover Altitude!
+        if (visualRoot != null && _hasVisualBase && _expectedPivotH > 0.1f)
+        {
+            float scaleY = Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.y));
+            float wantedHover = _isDead ? 0f : _targetHoverWorld;
+            _currentHoverWorld = Mathf.MoveTowards(_currentHoverWorld, wantedHover, (_isDead ? 5.5f : 3.2f) * Time.deltaTime);
+            float hoverBob = (!_isDead && _currentHoverWorld > 0.25f) ? Mathf.Sin(Time.time * 4.2f) * 0.28f : 0f;
+            float totalHover = _currentHoverWorld + hoverBob;
+
+            if (_isDead)
+            {
+                if (_footLiftWorld > 0.001f || _currentHoverWorld > 0.001f)
+                {
+                    _footLiftWorld = Mathf.MoveTowards(_footLiftWorld, 0f, 4.5f * Time.deltaTime);
+                    visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + ((_footLiftWorld + totalHover) / scaleY), _visualBaseLocalPos.z);
+                }
+            }
+            else if (_leftFootBone != null || _rightFootBone != null)
+            {
+                float lowestFootY = float.MaxValue;
+                if (_leftFootBone != null && _leftFootBone.position.y < lowestFootY) lowestFootY = _leftFootBone.position.y;
+                if (_rightFootBone != null && _rightFootBone.position.y < lowestFootY) lowestFootY = _rightFootBone.position.y;
+
+                // Remove our previously applied lift + hover to obtain raw un-lifted foot height (prevents any feedback oscillation!)
+                float rawFootY = lowestFootY - _footLiftWorld - totalHover;
+                float floorY = transform.position.y - _expectedPivotH;
+                float neededLiftWorld = Mathf.Clamp((floorY + 0.03f) - rawFootY, 0f, 2.4f);
+
+                if (_instantFootSnapFrames > 0)
+                {
+                    _instantFootSnapFrames--;
+                    _footLiftWorld = neededLiftWorld;
+                }
+                else
+                {
+                    float rate = neededLiftWorld > _footLiftWorld ? 14f : 3.5f;
+                    _footLiftWorld = Mathf.MoveTowards(_footLiftWorld, neededLiftWorld, rate * Time.deltaTime);
+                }
+
+                visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + ((_footLiftWorld + totalHover) / scaleY), _visualBaseLocalPos.z);
+            }
+            else if (Mathf.Abs(totalHover) > 0.001f)
+            {
+                visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + (totalHover / scaleY), _visualBaseLocalPos.z);
+            }
         }
     }
 
@@ -279,8 +414,10 @@ public class MonsterAnimatorBridge : MonoBehaviour
 
     public void SetSpeedScale(float speedMultiplier)
     {
+        _baseSpeedScale = Mathf.Clamp(speedMultiplier, 0.5f, 2.0f);
         if (!EnsureAnimatorReady()) return;
-        animator.speed = Mathf.Clamp(speedMultiplier, 0.5f, 2.0f);
+        if (_hitStopUntil <= 0f)
+            animator.speed = _baseSpeedScale;
     }
 
     public void SetPersistentEnrageGlow(bool enraged)
@@ -442,6 +579,14 @@ public class MonsterAnimatorBridge : MonoBehaviour
         _lastHitReactTime = -100f;
         _lastWorldPos = transform.position;
         _hasLastWorldPos = true;
+        _footLiftWorld = 0f;
+        _targetHoverWorld = 0f;
+        _currentHoverWorld = 0f;
+        _hitStopUntil = 0f;
+        _baseSpeedScale = 1f;
+        _instantFootSnapFrames = 4;
+        if (visualRoot != null && _hasVisualBase)
+            visualRoot.localPosition = _visualBaseLocalPos;
 
         ClearHitFlash();
 

@@ -26,6 +26,7 @@ public static class UISortOrder
     public const int SystemMenu = 85;
     public const int Toast = 95;
     public const int PerformanceSettings = 120;
+    public const int GmModal = 130;
 }
 
 /// <summary>

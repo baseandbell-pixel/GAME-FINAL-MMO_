@@ -45,11 +45,15 @@ public class BossHudUI : MonoBehaviour
     }
 
     private PlayerCombat _localPlayer;
+    private TargetLockSystem _targetLock;
     private EnemyNPC _currentBoss;
     private Font _font;
 
     // องค์ประกอบ uGUI ของ Top-Center Boss HUD
     private GameObject _root;
+    private Image _badgeRingImage;
+    private Color _activeBossAccent = new Color(0.86f, 0.24f, 0.18f, 1f);
+    private Color _activeCastColor = new Color(0.95f, 0.28f, 0.16f, 0.95f);
     private Text _bossSubtitleText;
     private Text _bossNameText;
     private Text _hpValueText;
@@ -57,6 +61,8 @@ public class BossHudUI : MonoBehaviour
     private Image _hpFill;
     private Image _hpTrailFill;
     private float _displayedTrailFrac = 1f;
+    private GameObject _poiseRoot;
+    private Image _poiseFill;
 
     // แคชค่าเดิมสำหรับ Zero-GC Dirty Check
     private string _lastBossName;
@@ -83,6 +89,21 @@ public class BossHudUI : MonoBehaviour
     // ตารางอันดับผู้ทำดาเมจด้านขวาล่างใต้หลอดเลือดบอส
     private GameObject _damagePanel;
     private readonly DamageRowUI[] _damageRows = new DamageRowUI[MaxDamageRows];
+
+    // แถบย่อยสำหรับลานบอสหลายตัวพร้อมกัน (เช่น The Unknown Trio / 3Demon Trio) ด้านซ้ายล่างใต้หลอดบอสหลัก
+    private const int MaxTrioRows = 3;
+    private GameObject _trioPanel;
+    private readonly TrioBossRowUI[] _trioRows = new TrioBossRowUI[MaxTrioRows];
+    private readonly List<EnemyNPC> _nearbyBossBuffer = new List<EnemyNPC>(6);
+
+    private struct TrioBossRowUI
+    {
+        public GameObject root;
+        public Image border;
+        public Image hpFill;
+        public Text nameText;
+        public Text hpPctText;
+    }
 
     /// <summary>
     /// สร้างหรือคืนค่าอินสแตนซ์ของ BossHudUI สำหรับผู้เล่น Local
@@ -121,6 +142,7 @@ public class BossHudUI : MonoBehaviour
         }
         Instance = this;
         _localPlayer = GetComponent<PlayerCombat>();
+        _targetLock = GetComponent<TargetLockSystem>();
         _font = UITheme.GetFont();
         BuildUI();
     }
@@ -177,6 +199,7 @@ public class BossHudUI : MonoBehaviour
 
         // วงกลมไอคอนบอสด้านซ้ายของป้ายหัวเรื่อง
         var badgeRing = MakeImage(headerInner.transform, "BossBadgeRing", new Color(0.86f, 0.24f, 0.18f, 1f));
+        _badgeRingImage = badgeRing;
         badgeRing.sprite = HudIcons.GetSprite("circle");
         PlaceTopLeft(badgeRing.rectTransform, 12f, 2f, 38f, 38f);
 
@@ -280,6 +303,22 @@ public class BossHudUI : MonoBehaviour
         _hpFill.rectTransform.anchorMax = Vector2.one;
         _hpFill.rectTransform.offsetMin = Vector2.zero;
         _hpFill.rectTransform.offsetMax = Vector2.zero;
+
+        // แถบเกจ Poise / Posture สีเหลืองทองใต้หลอดเลือดบอส (บอกผู้เล่นว่าอีกกี่ฮิต/ตีหนักบอสจะล้ม Stagger!)
+        var poiseTrack = MakeImage(rootRt, "BossPoiseTrack", new Color(0.08f, 0.06f, 0.04f, 0.90f));
+        _poiseRoot = poiseTrack.gameObject;
+        var poiseRt = poiseTrack.rectTransform;
+        poiseRt.anchorMin = poiseRt.anchorMax = poiseRt.pivot = new Vector2(0.5f, 1f);
+        poiseRt.anchoredPosition = new Vector2(0f, -(trackY + trackH + 4f));
+        poiseRt.sizeDelta = new Vector2(540f, 7f);
+
+        _poiseFill = MakeImage(poiseRt, "PoiseFill", new Color(1.0f, 0.82f, 0.22f, 0.96f));
+        _poiseFill.sprite = UITheme.GetFillSprite();
+        _poiseFill.rectTransform.anchorMin = Vector2.zero;
+        _poiseFill.rectTransform.anchorMax = Vector2.one;
+        _poiseFill.rectTransform.offsetMin = new Vector2(1f, 1f);
+        _poiseFill.rectTransform.offsetMax = new Vector2(-1f, -1f);
+        _poiseRoot.SetActive(false);
 
         // เส้นแบ่งหลอดเลือด 5 ส่วน (4 ขีด) เพื่ออ่าน % เลือดได้ง่าย
         const int segments = 5;
@@ -421,6 +460,51 @@ public class BossHudUI : MonoBehaviour
             };
         }
 
+        // ============================================================
+        // 5. แถบหลอดเลือดรวมสำหรับลานบอสหลายตัวพร้อมกัน (Bottom-Left ใต้ปลายซ้ายของหลอดบอสหลัก)
+        // ============================================================
+        var trioGo = new GameObject("MultiBossTrioPanel", typeof(RectTransform));
+        trioGo.transform.SetParent(rootRt, false);
+        _trioPanel = trioGo;
+        var tprt = (RectTransform)trioGo.transform;
+        tprt.anchorMin = tprt.anchorMax = tprt.pivot = new Vector2(0f, 1f);
+        tprt.anchoredPosition = new Vector2(12f, -158f);
+        tprt.sizeDelta = new Vector2(316f, MaxTrioRows * 28f);
+
+        for (int i = 0; i < MaxTrioRows; i++)
+        {
+            var rBg = MakeImage(tprt, $"TrioBossRow_{i}", new Color(0.08f, 0.07f, 0.10f, 0.88f));
+            UITheme.ApplySlicedStyle(rBg, new Color(0.08f, 0.07f, 0.10f, 0.88f));
+            var rrt = rBg.rectTransform;
+            rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(0f, 1f);
+            rrt.anchoredPosition = new Vector2(0f, -i * 28f);
+            rrt.sizeDelta = new Vector2(316f, 24f);
+
+            var fill = MakeImage(rrt, "HpFill", new Color(0.26f, 0.78f, 1.0f, 0.42f));
+            fill.rectTransform.anchorMin = Vector2.zero;
+            fill.rectTransform.anchorMax = new Vector2(1f, 1f);
+            fill.rectTransform.offsetMin = new Vector2(3f, 2f);
+            fill.rectTransform.offsetMax = new Vector2(-3f, -2f);
+
+            var nTxt = MakeText(rrt, "Name", "", 12, FontStyle.Bold, TextAnchor.MiddleLeft, UITheme.TextPrimary);
+            nTxt.rectTransform.anchorMin = Vector2.zero;
+            nTxt.rectTransform.anchorMax = Vector2.one;
+            nTxt.rectTransform.offsetMin = new Vector2(8f, 0f);
+            nTxt.rectTransform.offsetMax = new Vector2(-84f, 0f);
+            UITheme.AddShadow(nTxt.gameObject, 1.0f);
+
+            var pTxt = MakeText(rrt, "Pct", "", 12, FontStyle.Bold, TextAnchor.MiddleRight, new Color(0.95f, 0.92f, 0.72f, 1f));
+            pTxt.rectTransform.anchorMin = Vector2.zero;
+            pTxt.rectTransform.anchorMax = Vector2.one;
+            pTxt.rectTransform.offsetMin = new Vector2(220f, 0f);
+            pTxt.rectTransform.offsetMax = new Vector2(-8f, 0f);
+            UITheme.AddShadow(pTxt.gameObject, 1.0f);
+
+            rBg.gameObject.SetActive(false);
+            _trioRows[i] = new TrioBossRowUI { root = rBg.gameObject, border = rBg, hpFill = fill, nameText = nTxt, hpPctText = pTxt };
+        }
+        _trioPanel.SetActive(false);
+
         _root.SetActive(false);
     }
 
@@ -453,12 +537,86 @@ public class BossHudUI : MonoBehaviour
             int maxInit = Mathf.Max(1, boss.ScaledMaxHealth);
             _displayedTrailFrac = Mathf.Clamp01(boss.CurrentHealth / (float)maxInit);
             InvalidateBossDirtyCaches();
+            ApplyBossVisualTheme(boss);
         }
 
         SetHudVisible(true);
         RefreshBossHeaderAndHp(boss);
+        RefreshBossPoiseBar(boss);
         RefreshBossCastBar(boss);
         RefreshDamageContributionList(boss);
+        RefreshMultiBossTrioPanel(boss);
+    }
+
+    private void RefreshBossPoiseBar(EnemyNPC boss)
+    {
+        if (_poiseRoot == null || _poiseFill == null) return;
+        var mNpc = boss as MonsterEnemyNPC;
+        bool hasPoise = mNpc != null && mNpc.BossPoiseMax > 1f;
+        if (_poiseRoot.activeSelf != hasPoise) _poiseRoot.SetActive(hasPoise);
+        if (!hasPoise) return;
+
+        float frac = Mathf.Clamp01(mNpc.BossPoiseCurrent / Mathf.Max(1f, mNpc.BossPoiseMax));
+        _poiseFill.rectTransform.anchorMax = new Vector2(Mathf.Max(0.005f, frac), 1f);
+        _poiseFill.color = frac <= 0.28f
+            ? new Color(1.0f, 0.48f, 0.14f, 0.98f)
+            : new Color(1.0f, 0.84f, 0.24f, 0.95f);
+    }
+
+    private void RefreshMultiBossTrioPanel(EnemyNPC activeBoss)
+    {
+        if (_trioPanel == null || _localPlayer == null) return;
+        _nearbyBossBuffer.Clear();
+
+        Vector3 pPos = _localPlayer.transform.position;
+        pPos.y = 0f;
+        for (int i = 0; i < EnemyNPC.All.Count; i++)
+        {
+            var e = EnemyNPC.All[i];
+            if (e == null || !e.IsSpawned || !e.IsBoss || !e.IsAlive) continue;
+            Vector3 bPos = e.transform.position;
+            bPos.y = 0f;
+            if (Vector3.Distance(pPos, bPos) <= 68f)
+                _nearbyBossBuffer.Add(e);
+        }
+
+        if (_nearbyBossBuffer.Count < 2)
+        {
+            if (_trioPanel.activeSelf) _trioPanel.SetActive(false);
+            return;
+        }
+
+        if (!_trioPanel.activeSelf) _trioPanel.SetActive(true);
+        _nearbyBossBuffer.Sort((a, b) => string.CompareOrdinal(FormatBossDisplayName(a), FormatBossDisplayName(b)));
+
+        for (int i = 0; i < MaxTrioRows; i++)
+        {
+            if (i >= _nearbyBossBuffer.Count)
+            {
+                _trioRows[i].root.SetActive(false);
+                continue;
+            }
+            EnemyNPC b = _nearbyBossBuffer[i];
+            bool isFocused = b == activeBoss;
+            float frac = Mathf.Clamp01(b.CurrentHealth / (float)Mathf.Max(1, b.ScaledMaxHealth));
+            int pct = Mathf.RoundToInt(frac * 100f);
+
+            Color accent = new Color(0.28f, 0.82f, 1.0f, 1f);
+            var br = b.GetComponent<MonsterAnimatorBridge>();
+            if (br != null && br.Config != null) accent = br.Config.bossHudAccentColor;
+            var mNpc = b as MonsterEnemyNPC;
+            bool p2 = mNpc != null && mNpc.IsEnragedNet;
+
+            _trioRows[i].root.SetActive(true);
+            _trioRows[i].border.color = isFocused
+                ? new Color(0.20f, 0.16f, 0.08f, 0.94f)
+                : new Color(0.08f, 0.07f, 0.10f, 0.82f);
+            _trioRows[i].hpFill.color = new Color(accent.r, accent.g, accent.b, isFocused ? 0.56f : 0.34f);
+            _trioRows[i].hpFill.rectTransform.anchorMax = new Vector2(Mathf.Max(0.02f, frac), 1f);
+            _trioRows[i].nameText.text = (isFocused ? "▶ " : "") + FormatBossDisplayName(b) + (p2 ? " [P2]" : "");
+            _trioRows[i].nameText.color = isFocused ? GrimoireTheme.BrassGoldBright : UITheme.TextPrimary;
+            _trioRows[i].hpPctText.text = $"{pct}%";
+        }
     }
 
     /// <summary>
@@ -467,6 +625,19 @@ public class BossHudUI : MonoBehaviour
     /// </summary>
     private EnemyNPC ResolveVisibleBoss()
     {
+        // 0. หากผู้เล่นกำลัง Lock-On บอสตัวใดอยู่ (สำคัญมากสำหรับบอส 3 ตัวพร้อมกันอย่าง The Unknown Trio) ให้โชว์หลอดบอสตัวนั้นทันที!
+        if (_targetLock == null && _localPlayer != null)
+            _targetLock = _localPlayer.GetComponent<TargetLockSystem>();
+        if (_targetLock != null && _targetLock.CurrentTarget is EnemyNPC lockedBoss &&
+            lockedBoss != null && lockedBoss.IsSpawned && lockedBoss.IsBoss && lockedBoss.IsAlive)
+        {
+            Vector3 pA = _localPlayer.transform.position;
+            Vector3 pB = lockedBoss.transform.position;
+            pA.y = 0f; pB.y = 0f;
+            if (Vector3.Distance(pA, pB) <= 72f)
+                return lockedBoss;
+        }
+
         // 1. หากผู้เล่นอยู่ใน Boss Arena ของ SandboxWorldSpawner และบอสหลักยังมีชีวิต ให้แสดงบอสหลักทันที
         if (SandboxWorldSpawner.Instance != null && SandboxWorldSpawner.Instance.IsLocalPlayerInBossArena)
         {
@@ -528,6 +699,48 @@ public class BossHudUI : MonoBehaviour
         _lastCastName = null;
     }
 
+    private void ApplyBossVisualTheme(EnemyNPC boss)
+    {
+        _activeBossAccent = new Color(0.86f, 0.24f, 0.18f, 1f);
+        _activeCastColor = new Color(0.95f, 0.28f, 0.16f, 0.95f);
+
+        if (boss != null)
+        {
+            var bridge = boss.GetComponent<MonsterAnimatorBridge>();
+            if (bridge != null && bridge.Config != null)
+            {
+                _activeBossAccent = bridge.Config.bossHudAccentColor;
+                Color skCol = bridge.Config.bossSkillVfxColor;
+                _activeCastColor = new Color(skCol.r, skCol.g, skCol.b, 0.95f);
+            }
+        }
+
+        if (_badgeRingImage != null)
+            _badgeRingImage.color = _activeBossAccent;
+        if (_hpFill != null)
+            _hpFill.color = Color.Lerp(new Color(0.74f, 0.12f, 0.14f, 1f), _activeBossAccent, 0.55f);
+    }
+
+    private static string ResolveBossTitleText(EnemyNPC boss)
+    {
+        if (boss != null)
+        {
+            var bridge = boss.GetComponent<MonsterAnimatorBridge>();
+            if (bridge != null && bridge.Config != null)
+            {
+                string en = bridge.Config.bossTitleEn;
+                string th = bridge.Config.bossTitleTh;
+                if (!string.IsNullOrWhiteSpace(en) || !string.IsNullOrWhiteSpace(th))
+                {
+                    return GameLocalization.T(
+                        string.IsNullOrWhiteSpace(en) ? "World Boss" : en,
+                        string.IsNullOrWhiteSpace(th) ? (string.IsNullOrWhiteSpace(en) ? "บอสโลก" : en) : th);
+                }
+            }
+        }
+        return GameLocalization.T("World Boss", "บอสโลก");
+    }
+
     private void RefreshBossHeaderAndHp(EnemyNPC boss)
     {
         int curHp = Mathf.Max(0, boss.CurrentHealth);
@@ -560,7 +773,8 @@ public class BossHudUI : MonoBehaviour
                 ? GameLocalization.T("  •  REGEN +25%", "  •  ฟื้นฟู +25%")
                 : (resetSec > 0 ? GameLocalization.Tf("  •  Reset {0}s", "  •  รีเซ็ต {0}วิ", resetSec) : string.Empty);
 
-            _bossSubtitleText.text = GameLocalization.Tf("Lv.{0} World Boss{1}{2}{3}", "เลเวล {0} บอสโลก{1}{2}{3}", scaledLevel, coopSuffix, staggerSuffix, regenSuffix);
+            string bossRoleTitle = ResolveBossTitleText(boss);
+            _bossSubtitleText.text = GameLocalization.Tf("Lv.{0} {1}{2}{3}{4}", "เลเวล {0} {1}{2}{3}{4}", scaledLevel, bossRoleTitle, coopSuffix, staggerSuffix, regenSuffix);
             _bossSubtitleText.color = isStaggered
                 ? new Color(1f, 0.90f, 0.25f, 1f)
                 : (isRegen
@@ -641,7 +855,7 @@ public class BossHudUI : MonoBehaviour
             return;
         }
 
-        _castFill.color = new Color(0.95f, 0.28f, 0.16f, 0.95f);
+        _castFill.color = _activeCastColor;
         _castLabelText.color = Color.white;
         float frac = Mathf.Clamp01(1f - (remain / boss.ActiveTelegraphDuration));
         _castFill.rectTransform.anchorMax = new Vector2(frac, 1f);
@@ -789,6 +1003,18 @@ public class BossHudUI : MonoBehaviour
             raw = raw.Substring(5);
         raw = raw.Replace('_', ' ').Trim();
         if (string.IsNullOrEmpty(raw)) return "World Boss";
+
+        // Pretty names for multi-size & themed world bosses
+        if (raw.Equals("LordOfDeath", System.StringComparison.OrdinalIgnoreCase)) return "Lord of the Death";
+        if (raw.Equals("TheUnknownSmall", System.StringComparison.OrdinalIgnoreCase)) return "The Unknown (Small)";
+        if (raw.Equals("TheUnknownMedium", System.StringComparison.OrdinalIgnoreCase)) return "The Unknown (Medium)";
+        if (raw.Equals("TheUnknownLarge", System.StringComparison.OrdinalIgnoreCase)) return "The Unknown (Large)";
+        if (raw.Equals("PurpleEater", System.StringComparison.OrdinalIgnoreCase)) return "Purple Eater";
+        if (raw.Equals("DragonFly", System.StringComparison.OrdinalIgnoreCase)) return "Dragon Fly";
+        if (raw.Equals("DemonBlue", System.StringComparison.OrdinalIgnoreCase)) return "Frost Imp Fiend (Blue)";
+        if (raw.Equals("DemonBrown", System.StringComparison.OrdinalIgnoreCase)) return "Earth Imp Fiend (Brown)";
+        if (raw.Equals("DemonRed", System.StringComparison.OrdinalIgnoreCase)) return "Inferno Imp Fiend (Red)";
+        if (raw.Equals("AncientGolem", System.StringComparison.OrdinalIgnoreCase)) return "Ancient Stone Golem";
 
         // Split PascalCase cleanly (e.g. "BossOgre" -> "Boss Ogre", "SovereignGolem" -> "Sovereign Golem")
         var sb = new System.Text.StringBuilder(raw.Length + 6);

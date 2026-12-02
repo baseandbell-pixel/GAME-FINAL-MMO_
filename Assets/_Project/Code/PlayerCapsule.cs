@@ -92,6 +92,14 @@ public class PlayerCapsule : NetworkBehaviour
 
     // ตัวคูณความเร็วเคลื่อนที่ (เช่น ลดความเร็วขณะตั้งการ์ดบล็อก)
     public float SpeedMultiplier { get; set; } = 1f;
+    // ตัวคูณความเร็วจากดีบัฟธาตุ (เช่น ถูกแช่แข็ง/หน่วงความเร็วจากบอส)
+    public float StatusSpeedMultiplier { get; set; } = 1f;
+
+    // ---- GM System Hooks (ควบคุมจาก GMSystemManager เท่านั้น) ----
+    public float GmSpeedMultiplier { get; set; } = 1f;
+    public bool GmFlyEnabled { get; set; }
+    public float GmFlySpeed { get; set; } = 18f;
+    public bool GmNoClip { get; set; }
 
     // ทรานส์ฟอร์มของโมเดลตัวละคร
     public Transform CharacterVisual => characterVisual;
@@ -136,6 +144,8 @@ public class PlayerCapsule : NetworkBehaviour
 
     private Vector2 moveInput;
     private bool sprintHeld;
+    private float _flyVerticalInput;
+    private bool _wasGmFlyEnabled;
     private bool _jumpQueued;
     private float _overrideMoveUntil;
     // คิววาร์ปสำหรับซิงก์ผ่าน FixedUpdateNetwork ของ Photon Fusion 2 (ป้องกันการเด้งกลับเมื่อเรียกจาก Coroutine/Respawn)
@@ -362,6 +372,7 @@ public class PlayerCapsule : NetworkBehaviour
             // รีเซ็ตอินพุตการเดินทันทีเมื่อหลุดโฟกัสหรือเปิดเมนู เพื่อไม่ให้ตัวละครเดินค้าง
             moveInput = Vector2.zero;
             sprintHeld = false;
+            _flyVerticalInput = 0f;
             return;
         }
 
@@ -374,16 +385,28 @@ public class PlayerCapsule : NetworkBehaviour
             moveInput = direct;
             sprintHeld = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
 
-            if (sprintHeld && _crouchToggle)
-                SetCrouch(false);
+            if (GmFlyEnabled)
+            {
+                float up = keyboard.spaceKey.isPressed ? 1f : 0f;
+                float down = (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed || keyboard[crouchKey].isPressed) ? 1f : 0f;
+                _flyVerticalInput = up - down;
+                if (_crouchToggle) SetCrouch(false);
+            }
+            else
+            {
+                _flyVerticalInput = 0f;
 
-            // กด C เพื่อสลับท่าย่อง (Crouch / Stealth)
-            if (keyboard[crouchKey].wasPressedThisFrame && !MovementLocked && !IsDashing)
-                SetCrouch(!_crouchToggle);
+                if (sprintHeld && _crouchToggle)
+                    SetCrouch(false);
 
-            // กด Spacebar เพื่อกระโดด (คิวไว้ประมวลผลใน FixedUpdateNetwork เพื่อไม่ให้เฟรมตกแล้วกดไม่ติด)
-            if (keyboard[jumpKey].wasPressedThisFrame && !MovementLocked && !IsDashing)
-                _jumpQueued = true;
+                // กด C เพื่อสลับท่าย่อง (Crouch / Stealth)
+                if (keyboard[crouchKey].wasPressedThisFrame && !MovementLocked && !IsDashing)
+                    SetCrouch(!_crouchToggle);
+
+                // กด Spacebar เพื่อกระโดด (คิวไว้ประมวลผลใน FixedUpdateNetwork เพื่อไม่ให้เฟรมตกแล้วกดไม่ติด)
+                if (keyboard[jumpKey].wasPressedThisFrame && !MovementLocked && !IsDashing)
+                    _jumpQueued = true;
+            }
         }
 
         var gamepad = Gamepad.current;
@@ -413,15 +436,113 @@ public class PlayerCapsule : NetworkBehaviour
             return;
         }
 
-        if (_cc != null && _cc.enabled)
+        if (_cc != null)
         {
-            if (_jumpQueued)
+            bool wantNoClip = GmFlyEnabled && GmNoClip;
+            bool shouldCcEnable = isOwner && !wantNoClip;
+            if (_cc.enabled != shouldCcEnable)
+                _cc.enabled = shouldCcEnable;
+
+            float dt = Runner != null ? Runner.DeltaTime : Time.fixedDeltaTime;
+            if (GmFlyEnabled)
             {
+                _wasGmFlyEnabled = true;
                 _jumpQueued = false;
-                TryJump();
+                TickGmFlyStep(dt);
+                return;
             }
-            TickCharacterControllerStep(Runner != null ? Runner.DeltaTime : Time.fixedDeltaTime);
+
+            if (_wasGmFlyEnabled)
+            {
+                _wasGmFlyEnabled = false;
+                _ccVerticalVel = 0f;
+                _ccHorizontalVel = Vector3.zero;
+            }
+
+            if (_cc.enabled)
+            {
+                if (_jumpQueued)
+                {
+                    _jumpQueued = false;
+                    TryJump();
+                }
+                TickCharacterControllerStep(dt);
+            }
         }
+        else if (GmFlyEnabled)
+        {
+            _wasGmFlyEnabled = true;
+            _jumpQueued = false;
+            TickGmFlyStep(Runner != null ? Runner.DeltaTime : Time.fixedDeltaTime);
+        }
+        else if (_wasGmFlyEnabled)
+        {
+            _wasGmFlyEnabled = false;
+            if (rb != null)
+            {
+                rb.useGravity = true;
+                rb.linearVelocity = Vector3.zero;
+            }
+        }
+    }
+
+    /// <summary>
+    /// โหมดบินอิสระของ GM (WASD บินตามมุมกล้อง, Space บินขึ้น, Ctrl/C บินลง, Shift เร่งความเร็ว, รองรับ NoClip ทะลุกำแพง)
+    /// </summary>
+    private void TickGmFlyStep(float dt)
+    {
+        if (dt <= 0f) return;
+
+        Transform refCam = MovementReference != null
+            ? MovementReference
+            : (Camera.main != null ? Camera.main.transform : transform);
+
+        Vector3 forward = refCam != null ? refCam.forward : transform.forward;
+        Vector3 right = refCam != null ? refCam.right : transform.right;
+        forward.y = 0f;
+        right.y = 0f;
+        if (forward.sqrMagnitude > 0.0001f) forward.Normalize();
+        else forward = transform.forward;
+        if (right.sqrMagnitude > 0.0001f) right.Normalize();
+        else right = transform.right;
+
+        Vector3 moveDir = MovementLocked
+            ? Vector3.zero
+            : (forward * moveInput.y + right * moveInput.x + Vector3.up * _flyVerticalInput);
+        if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
+
+        float flySpeed = Mathf.Clamp(GmFlySpeed, 2f, 120f) * (sprintHeld ? 2.2f : 1f);
+        Vector3 step = moveDir * (flySpeed * dt);
+
+        _ccVerticalVel = 0f;
+        _ccHorizontalVel = new Vector3(moveDir.x, 0f, moveDir.z) * flySpeed;
+
+        if (_cc != null && _cc.enabled && !GmNoClip)
+        {
+            _cc.Move(step);
+            if (rb != null) rb.position = transform.position;
+        }
+        else
+        {
+            Vector3 nextPos = transform.position + step;
+            transform.position = nextPos;
+            if (rb != null)
+            {
+                rb.useGravity = false;
+                if (!rb.isKinematic)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+                rb.position = nextPos;
+            }
+            Physics.SyncTransforms();
+        }
+
+        _localGrounded = true;
+        Vector3 flatWanted = new Vector3(moveDir.x, 0f, moveDir.z);
+        if (flatWanted.sqrMagnitude > 1f) flatWanted.Normalize();
+        UpdateFacingAndNetworkParams(flatWanted, sprintHeld && flatWanted.sqrMagnitude > 0.01f, dt);
     }
 
     /// <summary>
@@ -490,10 +611,12 @@ public class PlayerCapsule : NetworkBehaviour
         float sprintFactor = Mathf.Clamp(runSpeed, 1.35f, 1.75f);
         float stanceMult = _crouchToggle ? (walkSpeed / Mathf.Max(0.1f, moveSpeed)) : (effectiveSprint ? sprintFactor : 1f);
         float backMult = ComputeBackwardSpeedFactor(wanted);
-        float speed = basePlusGearSpeed * stanceMult * backMult * Mathf.Max(0f, SpeedMultiplier);
+        float gmMult = Mathf.Clamp(GmSpeedMultiplier, 0.1f, 20f);
+        float statusMult = Mathf.Clamp(StatusSpeedMultiplier, 0.35f, 1.5f);
+        float speed = basePlusGearSpeed * stanceMult * backMult * Mathf.Max(0f, SpeedMultiplier) * statusMult * gmMult;
 
         Vector3 wantedHorizontal = wanted * speed;
-        float accelRate = isMoving ? acceleration : deceleration;
+        float accelRate = (isMoving ? acceleration : deceleration) * Mathf.Max(1f, gmMult);
         _ccHorizontalVel = Vector3.MoveTowards(_ccHorizontalVel, wantedHorizontal, accelRate * dt);
 
         _cc.Move((_ccHorizontalVel + Vector3.up * _ccVerticalVel) * dt);
@@ -505,8 +628,8 @@ public class PlayerCapsule : NetworkBehaviour
 
     private void FixedUpdate()
     {
-        // หากใช้ CharacterController การเคลื่อนที่ทำงานใน FixedUpdateNetwork แล้ว
-        if (!isOwner || (_cc != null && _cc.enabled)) return;
+        // หากใช้ CharacterController หรือกำลังเปิดโหมดบิน GM การเคลื่อนที่ทำงานใน FixedUpdateNetwork แล้ว
+        if (!isOwner || GmFlyEnabled || (_cc != null && _cc.enabled)) return;
 
         _localGrounded = CheckGrounded();
 
@@ -530,13 +653,15 @@ public class PlayerCapsule : NetworkBehaviour
         float sprintFactor = Mathf.Clamp(runSpeed, 1.35f, 1.75f);
         float stanceMult = _crouchToggle ? (walkSpeed / Mathf.Max(0.1f, moveSpeed)) : (effectiveSprint ? sprintFactor : 1f);
         float backMult = ComputeBackwardSpeedFactor(wanted);
-        float speed = basePlusGearSpeed * stanceMult * backMult * Mathf.Max(0f, SpeedMultiplier);
+        float gmMult = Mathf.Clamp(GmSpeedMultiplier, 0.1f, 20f);
+        float statusMult = Mathf.Clamp(StatusSpeedMultiplier, 0.35f, 1.5f);
+        float speed = basePlusGearSpeed * stanceMult * backMult * Mathf.Max(0f, SpeedMultiplier) * statusMult * gmMult;
 
         Vector3 wantedVelocity = wanted * speed;
         Vector3 velocity = rb.linearVelocity;
         Vector3 horizontal = new Vector3(velocity.x, 0f, velocity.z);
 
-        float accelRate = isMoving ? acceleration : deceleration;
+        float accelRate = (isMoving ? acceleration : deceleration) * Mathf.Max(1f, gmMult);
         horizontal = Vector3.MoveTowards(horizontal, wantedVelocity, accelRate * Time.fixedDeltaTime);
         rb.linearVelocity = new Vector3(horizontal.x, velocity.y, horizontal.z);
 

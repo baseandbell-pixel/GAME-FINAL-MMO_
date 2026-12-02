@@ -1,0 +1,25 @@
+=== FIVE NEW BOSSES VERIFICATION (5-New-Bosses-Complete-1234-v10) ===
+Timestamp: 2569-12-02 19:23:43
+[PASS] Boss PurpleEater Prefab + AOC(14/14) + UniqueKit(SoulEaterDragon) -> Comp=True, Clips=14/14, Renderers=1, Avatar=True, Title='Soul-Devouring Dragon'
+[PASS] Boss TheUnknownSmall Prefab + AOC(14/14) + UniqueKit(UnknownFrostVoid) -> Comp=True, Clips=14/14, Renderers=10, Avatar=False, Title='Frost Void Stalker (Small)'
+[PASS] Boss TheUnknownMedium Prefab + AOC(14/14) + UniqueKit(UnknownFrostVoid) -> Comp=True, Clips=14/14, Renderers=10, Avatar=False, Title='Frost Void Sentinel (Medium)'
+[PASS] Boss TheUnknownLarge Prefab + AOC(14/14) + UniqueKit(UnknownFrostVoid) -> Comp=True, Clips=14/14, Renderers=10, Avatar=False, Title='Frost Void Overlord (Large)'
+[PASS] Boss Minotaur Prefab + AOC(14/14) + UniqueKit(MinotaurWarbull) -> Comp=True, Clips=14/14, Renderers=17, Avatar=True, Title='Colosseum Warbull'
+[PASS] Boss DragonFly Prefab + AOC(14/14) + UniqueKit(DragonFlyInferno) -> Comp=True, Clips=14/14, Renderers=1, Avatar=True, Title='Inferno Sky Dragon'
+[PASS] Boss LordOfDeath Prefab + AOC(14/14) + UniqueKit(LordOfDeathNecro) -> Comp=True, Clips=14/14, Renderers=3, Avatar=True, Title='Sovereign of the Boneyard'
+[PASS] Zone_PurpleEater.prefab Ready (IsBossZone) -> SpawnCount=1, Lv.24-27
+[PASS] Zone_TheUnknown.prefab Ready (IsBossZone) -> SpawnCount=3, Lv.22-26
+[PASS] Zone_Minotaur.prefab Ready (IsBossZone) -> SpawnCount=1, Lv.21-24
+[PASS] Zone_DragonFly.prefab Ready (IsBossZone) -> SpawnCount=1, Lv.25-28
+[PASS] Zone_LordOfDeath.prefab Ready (IsBossZone) -> SpawnCount=1, Lv.26-30
+--- Scene Placements (Dev_Kulpat.unity) ---
+Arena 1 PurpleEater -> (-1250.00, 10.57, 80.00) | Waystone -> (-1191.70, 10.57, 65.83) (outsideDist=60.0m) | NavMesh + Pedestal
+Arena 2 TheUnknown (3 sizes) -> (-1160.00, 21.73, -1120.00) | Waystone -> (-1113.57, 21.73, -1088.69) (outsideDist=56.0m) | NavMesh + Pedestal
+Arena 3 Minotaur -> (-850.00, 7.25, 1050.00) | Waystone -> (-816.07, 6.20, 988.77) (outsideDist=70.0m) | NavMesh + Pedestal
+Arena 4 DragonFly -> (760.00, 6.06, 1230.00) | Waystone -> (722.74, 6.06, 1188.20) (outsideDist=56.0m) | NavMesh + Pedestal
+Arena 5 LordOfDeath -> (1288.81, -0.50, 60.37) | Waystone -> (1229.75, -0.26, 33.23) (outsideDist=65.0m) | NavMesh + Pedestal
+Removed deprecated ThreeDemons & AncientGolem objects from scene -> 0
+Open-World Density Boost -> Placed 6/6 extra normal monster camps inside MonsterSystem_Manager
+Hierarchy Organized -> 5/5 Boss Zones inside MonsterSystem_Manager (with normal monsters), 0 NavMesh surfaces grouped under 'NavMeshZones'
+Boss Quests Wired on Town QuestNPC -> 5/5 (mq_07_minotaur .. mq_11_lord_of_death)
+TOTAL: 12 | PASSED: 12 | FAILED: 0

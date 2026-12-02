@@ -15,6 +15,14 @@ MonoBehaviour:
   monsterName: Golem
   archetype: 2
   isBoss: 0
+  combatRole: 0
+  rangedProjectileColor: {r: 0.45, g: 1, b: 0.3, a: 1}
+  rangedAttackRange: 11.5
+  bossSkillKit: 0
+  bossTitleEn: 
+  bossTitleTh: 
+  bossHudAccentColor: {r: 0.86, g: 0.24, b: 0.18, a: 1}
+  bossSkillVfxColor: {r: 1, g: 0.22, b: 0.12, a: 1}
   healthMultiplier: 1.45
   damageMultiplier: 1.2
   defenseBonus: 4
@@ -22,8 +30,16 @@ MonoBehaviour:
   attackImpactDelay: 0.48
   counterImpactDelay: 0.4
   lootRollMode: 0
-  maxDropsPerKill: 0
-  lootDrops: []
+  maxDropsPerKill: 1
+  lootDrops:
+  - item: {fileID: 11400000, guid: 9dfa8936c0a8b7a4f8c9238fa8febe1a, type: 2}
+    dropRatePercent: 38
+    minAmount: 1
+    maxAmount: 1
+  - item: {fileID: 11400000, guid: 66518aeb82a2b494a954e37fe830aa80, type: 2}
+    dropRatePercent: 22
+    minAmount: 1
+    maxAmount: 1
   goldDropChancePercent: 50
   minGold: 80
   maxGold: 130

@@ -46,6 +46,8 @@ public class MonsterSpawnZone : MonoBehaviour
     [Header("1. มอนสเตอร์และจำนวนที่เกิดในโซนนี้")]
     [Tooltip("Prefab มอนสเตอร์ของโซนนี้ (เช่น Enemy_Orc.prefab)")]
     [SerializeField] private EnemyNPC monsterPrefab = null;
+    [Tooltip("ไม่บังคับ: รายชื่อ Prefab แยกตามแต่ละสล็อต (เช่น บอส The Unknown 3 ขนาด เล็ก/กลาง/ใหญ่ ให้เกิดรวมกันในแคมป์เดียว!)")]
+    [SerializeField] private EnemyNPC[] slotVariantPrefabs = null;
     [Tooltip("จำนวนมอนสเตอร์สูงสุดในโซนนี้")]
     [Min(1)] [SerializeField] private int spawnCount = 4;
     [Tooltip("จุดเกิดแบบกำหนดเอง (ถ้าเว้นว่าง ระบบจะกระจายจุดเกิดรอบโซนตามระยะห่างให้อัตโนมัติ)")]
@@ -110,6 +112,32 @@ public class MonsterSpawnZone : MonoBehaviour
     private float _clientEstimatedRespawnAt = -1f;
     private LootChest _activeRewardChest;
     private MonsterSystemManager _parentManager;
+    private bool _heroicModeEnabled;
+
+    public bool HeroicModeEnabled => _heroicModeEnabled;
+
+    public void SetHeroicMode(bool enabled)
+    {
+        _heroicModeEnabled = enabled;
+        for (int i = 0; i < _slots.Count; i++)
+        {
+            if (_slots[i].ActiveInstance is MonsterEnemyNPC m && m.IsSpawned && m.IsAlive && m.IsBoss &&
+                m.Object != null && m.Object.HasStateAuthority &&
+                m.State != NpcState.Chasing && m.State != NpcState.Attacking)
+            {
+                m.IsHeroicNet = enabled;
+            }
+        }
+    }
+
+    public bool TryForceInstantRespawn()
+    {
+        _campWaveRespawnAt = Time.time;
+        _clientEstimatedRespawnAt = Time.time;
+        for (int i = 0; i < _slots.Count; i++)
+            _slots[i].RespawnAt = Time.time;
+        return true;
+    }
 
     public EnemyNPC MonsterPrefab => monsterPrefab;
     public int SpawnCount => spawnCount;
@@ -118,7 +146,34 @@ public class MonsterSpawnZone : MonoBehaviour
     public int ZoneMinLevel => Mathf.Max(1, Mathf.Min(zoneMinLevel, zoneMaxLevel));
     public int ZoneMaxLevel => Mathf.Max(ZoneMinLevel, Mathf.Max(zoneMinLevel, zoneMaxLevel));
     public bool ShowOnWorldMap => showOnWorldMap;
-    public bool IsBossZone => monsterPrefab is MonsterEnemyNPC mNpc && mNpc.IsConfiguredAsBoss;
+    public bool IsBossZone
+    {
+        get
+        {
+            if (monsterPrefab is MonsterEnemyNPC mNpc && mNpc.IsConfiguredAsBoss)
+                return true;
+            if (slotVariantPrefabs != null)
+            {
+                for (int i = 0; i < slotVariantPrefabs.Length; i++)
+                {
+                    if (slotVariantPrefabs[i] is MonsterEnemyNPC vNpc && vNpc.IsConfiguredAsBoss)
+                        return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private EnemyNPC ResolvePrefabForSlot(int slotIndex)
+    {
+        if (slotVariantPrefabs != null && slotVariantPrefabs.Length > 0)
+        {
+            int idx = Mathf.Abs(slotIndex) % slotVariantPrefabs.Length;
+            if (slotVariantPrefabs[idx] != null)
+                return slotVariantPrefabs[idx];
+        }
+        return monsterPrefab;
+    }
     public bool IsZoneCleared => (_everSawLivingMonster || _campWaveWaiting || _zoneClearRewarded) && GetNetworkLivingCount() == 0;
 
     /// <summary>
@@ -346,6 +401,8 @@ public class MonsterSpawnZone : MonoBehaviour
         _parentManager = GetComponentInParent<MonsterSystemManager>();
         _zoneSignature = ComputeZoneSignature();
         BuildSlots();
+        if (IsBossZone && GetComponent<BossArenaBarrier>() == null)
+            gameObject.AddComponent<BossArenaBarrier>();
     }
 
     private void Start()
@@ -563,7 +620,7 @@ public class MonsterSpawnZone : MonoBehaviour
             TickCampWaveRespawn(runner);
     }
 
-    private int GetNetworkLivingCount()
+    public int GetNetworkLivingCount()
     {
         int living = 0;
         for (int i = 0; i < EnemyNPC.All.Count; i++)
@@ -919,7 +976,8 @@ public class MonsterSpawnZone : MonoBehaviour
 
     private bool TrySpawnIntoSlot(NetworkRunner runner, SpawnSlotState slot, bool ignoreAntiPopIn)
     {
-        if (runner == null || !runner.IsRunning || monsterPrefab == null) return false;
+        EnemyNPC prefabToSpawn = ResolvePrefabForSlot(slot.SlotIndex);
+        if (runner == null || !runner.IsRunning || prefabToSpawn == null) return false;
         if (!ignoreAntiPopIn && IsAnyPlayerTooClose(slot.AnchorPosition, antiPopInPlayerRadius)) return false;
 
         Vector3 spawnPos = slot.AnchorPosition;
@@ -936,7 +994,7 @@ public class MonsterSpawnZone : MonoBehaviour
         int sig = _zoneSignature;
         int slotIdx = slot.SlotIndex;
 
-        EnemyNPC spawned = runner.Spawn(monsterPrefab, spawnPos, rot, null, (r, obj) =>
+        EnemyNPC spawned = runner.Spawn(prefabToSpawn, spawnPos, rot, null, (r, obj) =>
         {
             var monsterNpc = obj.GetComponent<MonsterEnemyNPC>();
             bool configuredBoss = monsterNpc != null && monsterNpc.IsConfiguredAsBoss;
@@ -954,7 +1012,18 @@ public class MonsterSpawnZone : MonoBehaviour
                 monsterNpc.ZoneSignature = sig;
                 monsterNpc.ZoneSlotIndex = slotIdx;
                 if (configuredBoss)
+                {
+                    monsterNpc.IsHeroicNet = _heroicModeEnabled;
                     monsterNpc.SuppressBaseBossPrimitives();
+                }
+                else if (spawnCount >= 3)
+                {
+                    // Mixed tactical camp roles: keep frontliners Melee, designate last slot as RangedCaster and (4+ camps) second-to-last as SupportShaman!
+                    if (slotIdx == spawnCount - 1)
+                        monsterNpc.CombatRoleOverride = 2; // RangedCaster
+                    else if (spawnCount >= 4 && slotIdx == spawnCount - 2)
+                        monsterNpc.CombatRoleOverride = 3; // SupportShaman
+                }
             }
         });
 

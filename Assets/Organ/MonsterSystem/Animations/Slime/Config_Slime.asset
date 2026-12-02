@@ -15,6 +15,14 @@ MonoBehaviour:
   monsterName: Slime
   archetype: 1
   isBoss: 0
+  combatRole: 0
+  rangedProjectileColor: {r: 0.45, g: 1, b: 0.3, a: 1}
+  rangedAttackRange: 11.5
+  bossSkillKit: 0
+  bossTitleEn: 
+  bossTitleTh: 
+  bossHudAccentColor: {r: 0.86, g: 0.24, b: 0.18, a: 1}
+  bossSkillVfxColor: {r: 1, g: 0.22, b: 0.12, a: 1}
   healthMultiplier: 0.85
   damageMultiplier: 0.85
   defenseBonus: 0
@@ -22,8 +30,16 @@ MonoBehaviour:
   attackImpactDelay: 0.4
   counterImpactDelay: 0.36
   lootRollMode: 0
-  maxDropsPerKill: 0
-  lootDrops: []
+  maxDropsPerKill: 1
+  lootDrops:
+  - item: {fileID: 11400000, guid: bbba2b3fa07839146a5fad9b4ea71da6, type: 2}
+    dropRatePercent: 28
+    minAmount: 1
+    maxAmount: 1
+  - item: {fileID: 11400000, guid: 7095152d0ac2312499adbb494ed45520, type: 2}
+    dropRatePercent: 16
+    minAmount: 1
+    maxAmount: 1
   goldDropChancePercent: 35
   minGold: 8
   maxGold: 16

@@ -15,6 +15,14 @@ MonoBehaviour:
   monsterName: TurtleShell
   archetype: 0
   isBoss: 0
+  combatRole: 0
+  rangedProjectileColor: {r: 0.45, g: 1, b: 0.3, a: 1}
+  rangedAttackRange: 11.5
+  bossSkillKit: 0
+  bossTitleEn: 
+  bossTitleTh: 
+  bossHudAccentColor: {r: 0.86, g: 0.24, b: 0.18, a: 1}
+  bossSkillVfxColor: {r: 1, g: 0.22, b: 0.12, a: 1}
   healthMultiplier: 1.1
   damageMultiplier: 0.95
   defenseBonus: 3
@@ -22,8 +30,16 @@ MonoBehaviour:
   attackImpactDelay: 0.42
   counterImpactDelay: 0.36
   lootRollMode: 0
-  maxDropsPerKill: 0
-  lootDrops: []
+  maxDropsPerKill: 1
+  lootDrops:
+  - item: {fileID: 11400000, guid: 93deed7cf9ffd3949aa6a7e444c0151c, type: 2}
+    dropRatePercent: 30
+    minAmount: 1
+    maxAmount: 1
+  - item: {fileID: 11400000, guid: 40b3d18690372fb45b1df2b6ee65a761, type: 2}
+    dropRatePercent: 18
+    minAmount: 1
+    maxAmount: 1
   goldDropChancePercent: 35
   minGold: 22
   maxGold: 38

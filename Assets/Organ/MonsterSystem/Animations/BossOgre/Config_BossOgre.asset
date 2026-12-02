@@ -15,6 +15,14 @@ MonoBehaviour:
   monsterName: BossOgre
   archetype: 2
   isBoss: 1
+  combatRole: 0
+  rangedProjectileColor: {r: 0.45, g: 1, b: 0.3, a: 1}
+  rangedAttackRange: 11.5
+  bossSkillKit: 0
+  bossTitleEn: 
+  bossTitleTh: 
+  bossHudAccentColor: {r: 0.86, g: 0.24, b: 0.18, a: 1}
+  bossSkillVfxColor: {r: 1, g: 0.22, b: 0.12, a: 1}
   healthMultiplier: 1.1
   damageMultiplier: 1.1
   defenseBonus: 3
@@ -22,8 +30,16 @@ MonoBehaviour:
   attackImpactDelay: 0.46
   counterImpactDelay: 0.38
   lootRollMode: 0
-  maxDropsPerKill: 0
-  lootDrops: []
+  maxDropsPerKill: 1
+  lootDrops:
+  - item: {fileID: 11400000, guid: 3055c778a4651e641958630b2805be4b, type: 2}
+    dropRatePercent: 30
+    minAmount: 1
+    maxAmount: 1
+  - item: {fileID: 11400000, guid: 08c8aabea3362fb44940825bd6bcc6ce, type: 2}
+    dropRatePercent: 30
+    minAmount: 1
+    maxAmount: 1
   goldDropChancePercent: 100
   minGold: 350
   maxGold: 500

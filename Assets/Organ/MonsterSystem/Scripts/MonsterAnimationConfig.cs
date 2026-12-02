@@ -12,6 +12,39 @@ public enum MonsterArchetype
     Brute = 2
 }
 
+public enum MonsterCombatRole
+{
+    /// <summary>นักรบประชิดมาตรฐาน (เดินเข้าตี/ยกการ์ด/พุ่งกระโจน)</summary>
+    Melee = 0,
+    /// <summary>สายยิงไกล (รักษาระยะ 6-11m แล้วยิงลูกพลัง Projectile ให้ผู้เล่นกลิ้งหลบ)</summary>
+    RangedCaster = 1,
+    /// <summary>สายซัพพอร์ต/หมอผีแคมป์ (ร่ายลำแสงสีเขียวฮีลเพื่อนที่บาดเจ็บในแคมป์ — ขัดจังหวะได้ด้วยการตี!)</summary>
+    SupportShaman = 2
+}
+
+/// <summary>
+/// ชุดสกิลเฉพาะตัวสำหรับบอสแต่ละสายพันธุ์ (ทำงานเมื่อ <see cref="MonsterAnimationConfig.isBoss"/> = true)
+/// </summary>
+public enum BossSkillKit
+{
+    /// <summary>BossOgre เดิม: Ground Slam + 360° Cleave</summary>
+    DefaultOgre = 0,
+    /// <summary>Purple Eater (มังกรกินวิญญาณ): Soul Fireball Volley (ยิงลูกแก้ววิญญาณ 3 ลูกดูดเลือด) + Tail Sweep Vortex</summary>
+    SoulEaterDragon = 1,
+    /// <summary>The Unknown (บอสปริศนา 3 ขนาด): Void Rift Nova (ระเบิดรอยแยกน้ำแข็งใต้เท้า) + Phantom Blink Strike (พุ่งวาปฟัน)</summary>
+    UnknownFrostVoid = 2,
+    /// <summary>Minotaur (บอสกระทิง): Bulldozer Charge (พุ่งชนเป็นเส้นตรงยาว) + Earthshaker Stomp (กระทืบคลื่นช็อกเวฟ)</summary>
+    MinotaurWarbull = 3,
+    /// <summary>DragonFly (มังกรบินพ่นไฟ): Inferno Flame Breath (พ่นไฟกรวย 90°) + Skyfire Meteor Barrage (ฝนอุกกาบาต 4 ลูก)</summary>
+    DragonFlyInferno = 4,
+    /// <summary>Lord of the Death (บอสกระโหลก): Soul Reaper Curse (เสามรณะดูดเลือดใต้เท้าทุกคน) + Death Scythe Cleave</summary>
+    LordOfDeathNecro = 5,
+    /// <summary>3Demon Trio (ปีศาจสามธาตุ Blue/Brown/Red): ยิงบอลธาตุ + ระเบิดวงไฟ/น้ำแข็ง</summary>
+    ThreeDemonsElite = 6,
+    /// <summary>Ancient Golem Elite (โกเลมโบราณ): ทุบพื้นสั่นสะเทือน + คลื่นหินกระเด็น</summary>
+    AncientGolemElite = 7
+}
+
 public enum MonsterLootRollMode
 {
     /// <summary>Each entry rolls independently against its Drop Rate (%). If all miss, nothing drops.</summary>
@@ -45,6 +78,24 @@ public class MonsterAnimationConfig : ScriptableObject
     public MonsterArchetype archetype = MonsterArchetype.Warrior;
     [Tooltip("ติ๊กถ้ามอนตัวนี้เป็นบอส (เปิด Super Armor ตีไม่สะดุ้งอัตโนมัติ)")]
     public bool isBoss = false;
+    [Tooltip("บทบาทการต่อสู้สำหรับมอนสเตอร์ทั่วไป: Melee / RangedCaster / SupportShaman")]
+    public MonsterCombatRole combatRole = MonsterCombatRole.Melee;
+    [Tooltip("สีลูกพลังของมอนสายยิงไกล (RangedCaster)")]
+    public Color rangedProjectileColor = new Color(0.45f, 1.0f, 0.30f, 1f);
+    [Tooltip("ระยะโจมตีของมอนสายยิงไกล (เมตร)")]
+    [Min(4.0f)] public float rangedAttackRange = 11.5f;
+
+    [Header("1.5 ชุดสกิลเฉพาะตัว & ธีม UI ของบอส (ใช้เมื่อ isBoss = true)")]
+    [Tooltip("เลือกชุดสกิลเฉพาะตัวที่ตรงกับลักษณะและแอนิเมชันของบอสตัวนี้")]
+    public BossSkillKit bossSkillKit = BossSkillKit.DefaultOgre;
+    [Tooltip("ฉายาบอสภาษาอังกฤษที่แสดงบน BossHudUI (เว้นว่าง = World Boss)")]
+    public string bossTitleEn = "";
+    [Tooltip("ฉายาบอสภาษาไทยที่แสดงบน BossHudUI (เว้นว่าง = บอสโลก)")]
+    public string bossTitleTh = "";
+    [Tooltip("สีประจำตัวบอสบน BossHudUI (วงไอคอน + ขอบแถบเลือด + Cast Bar)")]
+    public Color bossHudAccentColor = new Color(0.86f, 0.24f, 0.18f, 1f);
+    [Tooltip("สีหลักของเอฟเฟกต์วงเตือนสกิล/ลูกพลังของบอสตัวนี้")]
+    public Color bossSkillVfxColor = new Color(1.0f, 0.22f, 0.12f, 1f);
 
     [Header("2. ตัวคูณสเตตัสเฉพาะสายพันธุ์ (คูณเพิ่มจากเลเวลโซน)")]
     [Tooltip("ตัวคูณเลือด (เช่น 1.35 จะได้เลือด ~162 ที่ Lv.1 สมดุลโซนเริ่มต้น และยังโตตามเลเวลโซน)")]

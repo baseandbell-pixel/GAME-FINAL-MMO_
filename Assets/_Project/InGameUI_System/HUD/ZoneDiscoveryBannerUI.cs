@@ -167,7 +167,7 @@ public sealed class ZoneDiscoveryBannerUI : MonoBehaviour
             return;
         }
 
-        // ตรวจลานบอสโลกในระยะ 46 เมตร
+        // ตรวจลานบอสโลกในระยะ 46 เมตร (รองรับบอสใหม่ทุกสายพันธุ์พร้อมฉายาและสีประจำตัว!)
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             var e = EnemyNPC.All[i];
@@ -175,10 +175,19 @@ public sealed class ZoneDiscoveryBannerUI : MonoBehaviour
             if ((e.transform.position - pos).sqrMagnitude <= 46f * 46f)
             {
                 string bName = !string.IsNullOrEmpty(e.LockName) ? e.LockName : e.name.Replace("(Clone)", "").Replace("Boss_", "").Trim();
+                var bridge = e.GetComponent<MonsterAnimatorBridge>();
+                string titleEn = bridge != null && bridge.Config != null ? bridge.Config.bossTitleEn : string.Empty;
+                string titleTh = bridge != null && bridge.Config != null ? bridge.Config.bossTitleTh : string.Empty;
+                Color accent = bridge != null && bridge.Config != null ? bridge.Config.bossHudAccentColor : new Color(1.0f, 0.48f, 0.34f, 1f);
+
                 zoneId = "boss_" + bName;
                 title = GameLocalization.Tf("{0} ARENA", "ลานประลอง {0}", bName.ToUpperInvariant());
-                subtitle = GameLocalization.T("World Boss Territory  •  Danger!", "อาณาเขตบอสโลก  •  ระวังอันตราย!");
-                titleCol = new Color(1.0f, 0.48f, 0.34f, 1f);
+                subtitle = (!string.IsNullOrWhiteSpace(titleEn) || !string.IsNullOrWhiteSpace(titleTh))
+                    ? GameLocalization.T(
+                        $"{(string.IsNullOrWhiteSpace(titleEn) ? "World Boss" : titleEn)}  •  Danger!",
+                        $"{(string.IsNullOrWhiteSpace(titleTh) ? titleEn : titleTh)}  •  ระวังอันตราย!")
+                    : GameLocalization.T("World Boss Territory  •  Danger!", "อาณาเขตบอสโลก  •  ระวังอันตราย!");
+                titleCol = Color.Lerp(accent, Color.white, 0.25f);
                 return;
             }
         }

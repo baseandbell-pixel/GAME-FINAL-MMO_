@@ -15,6 +15,14 @@ MonoBehaviour:
   monsterName: Troll
   archetype: 2
   isBoss: 0
+  combatRole: 0
+  rangedProjectileColor: {r: 0.45, g: 1, b: 0.3, a: 1}
+  rangedAttackRange: 11.5
+  bossSkillKit: 0
+  bossTitleEn: 
+  bossTitleTh: 
+  bossHudAccentColor: {r: 0.86, g: 0.24, b: 0.18, a: 1}
+  bossSkillVfxColor: {r: 1, g: 0.22, b: 0.12, a: 1}
   healthMultiplier: 1.3
   damageMultiplier: 1.15
   defenseBonus: 2
@@ -22,8 +30,16 @@ MonoBehaviour:
   attackImpactDelay: 0.46
   counterImpactDelay: 0.38
   lootRollMode: 0
-  maxDropsPerKill: 0
-  lootDrops: []
+  maxDropsPerKill: 1
+  lootDrops:
+  - item: {fileID: 11400000, guid: 50f5b0632d7f0e54991bb0e98989d8eb, type: 2}
+    dropRatePercent: 35
+    minAmount: 1
+    maxAmount: 1
+  - item: {fileID: 11400000, guid: 66518aeb82a2b494a954e37fe830aa80, type: 2}
+    dropRatePercent: 18
+    minAmount: 1
+    maxAmount: 1
   goldDropChancePercent: 45
   minGold: 50
   maxGold: 85

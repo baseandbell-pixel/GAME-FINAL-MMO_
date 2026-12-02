@@ -1169,7 +1169,10 @@ public sealed class PlayerSkillController : NetworkBehaviour
 
         npc.RPC_ApplySunder(AureliaSkillCatalog.Skill2SunderDurationSeconds);
         SunderApplied?.Invoke(npc);
-        npc.RPC_TakeSkillDamage(rawDamage, isCrit: empowered, (byte)SkillSlotIndex.Skill2, empowered, hitPoint, hitDir);
+        if (_combat != null && _combat.GmOneHitKill)
+            npc.RPC_GmInstantKill();
+        else
+            npc.RPC_TakeSkillDamage(rawDamage, isCrit: empowered, (byte)SkillSlotIndex.Skill2, empowered, hitPoint, hitDir);
 
         if (staggerDur > 0.05f)
             npc.RPC_ApplySkillStagger(staggerDur, allowBossStagger: empowered);
@@ -1322,7 +1325,10 @@ public sealed class PlayerSkillController : NetworkBehaviour
                 SunderApplied?.Invoke(npc);
             }
 
-            npc.RPC_TakeSkillDamage(rawDamage, isCrit, (byte)slot, empowered, hitPoint, hitDir);
+            if (_combat != null && _combat.GmOneHitKill)
+                npc.RPC_GmInstantKill();
+            else
+                npc.RPC_TakeSkillDamage(rawDamage, isCrit, (byte)slot, empowered, hitPoint, hitDir);
 
             if (staggerDuration > 0.05f)
             {

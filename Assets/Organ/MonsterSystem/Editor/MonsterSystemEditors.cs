@@ -120,8 +120,18 @@ public class MonsterAnimationConfigEditor : Editor
         EditorGUILayout.LabelField("1. ชื่อ ระดับ & นิสัย AI ของมอนสเตอร์", EditorStyles.boldLabel);
         Prop("monsterName", "ชื่อมอนสเตอร์", "ชื่อที่จะแสดงบนหลอดเลือดและตอนล็อกเป้า");
         Prop("archetype", "นิสัยการต่อสู้ (Archetype)", "Warrior = ยกการ์ด/สวน | Skirmisher = ไว/พุ่งกระโจน | Brute = Super Armor/ฟาดหนักมีวงแดง");
-        Prop("isBoss", "เป็นบอส (BOSS)", "ติ๊กเพื่อเปิด Super Armor ตีไม่สะดุ้ง");
-        Prop("targetWorldHeight", "ความสูงโมเดลในโลกจริง (เมตร)", "เช่น Orc 2.15 ม. | Goblin 1.35 ม. | บอส 3.2 ม.");
+        Prop("isBoss", "เป็นบอส (BOSS)", "ติ๊กเพื่อเปิด Super Armor ตีไม่สะดุ้งและระบบสกิลบอส");
+        if (cfg.isBoss)
+        {
+            EditorGUI.indentLevel++;
+            Prop("bossSkillKit", "ชุดสกิลเฉพาะตัวของบอส (Boss Skill Kit)", "เลือกชุดสกิลที่ตรงกับแอนิเมชันและเอกลักษณ์ของบอสตัวนี้");
+            Prop("bossTitleEn", "ฉายาบอส (อังกฤษ)", "แสดงใต้ชื่อบอสบน BossHudUI (โหมดภาษาอังกฤษ)");
+            Prop("bossTitleTh", "ฉายาบอส (ไทย)", "แสดงใต้ชื่อบอสบน BossHudUI (โหมดภาษาไทย)");
+            Prop("bossHudAccentColor", "สีประจำตัวบน Boss HUD", "สีวงไอคอนและโทนสีหลอดเลือดบอส");
+            Prop("bossSkillVfxColor", "สีหลักเอฟเฟกต์สกิลบอส", "สีวงเตือนพื้น / ลูกพลัง / Cast Bar ของบอสตัวนี้");
+            EditorGUI.indentLevel--;
+        }
+        Prop("targetWorldHeight", "ความสูงโมเดลในโลกจริง (เมตร)", "เช่น Orc 2.15 ม. | Goblin 1.35 ม. | บอส 3.2-4.2 ม.");
 
         EditorGUILayout.Space(5);
 
@@ -222,6 +232,7 @@ public class MonsterSystemManagerEditor : Editor
 {
     private static readonly string[] QuickAddRow1 = { "Orc", "Goblin", "Slime", "TurtleShell" };
     private static readonly string[] QuickAddRow2 = { "Troll", "Golem", "BossOgre" };
+    private static readonly string[] QuickAddBossRow = { "PurpleEater", "TheUnknown", "Minotaur", "DragonFly", "LordOfDeath" };
 
     public override void OnInspectorGUI()
     {
@@ -280,6 +291,24 @@ public class MonsterSystemManagerEditor : Editor
                 }
             }
             EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.BeginHorizontal();
+            foreach (string sp in QuickAddBossRow)
+            {
+                if (GUILayout.Button($"+ {sp}", GUILayout.Height(24)))
+                {
+                    MonsterAnimatorBuilder.AddZoneAsChildOfHub(mgr, sp);
+                    serializedObject.Update();
+                }
+            }
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(3);
+            if (GUILayout.Button("★ บิลด์และวางบอสใหม่ทั้ง 5 ลาน + เสาวาร์ป (Waystones) ลงฉาก Dev_Kulpat", GUILayout.Height(28)))
+            {
+                FiveBossesWorldBuilder.BuildAndPlaceAllFiveBossesMenu();
+                serializedObject.Update();
+            }
 
             EditorGUILayout.Space(3);
             EditorGUILayout.BeginHorizontal();
@@ -408,6 +437,7 @@ public class MonsterSpawnZoneEditor : Editor
 
         EditorGUILayout.LabelField("1. มอนสเตอร์และจำนวนในโซน", EditorStyles.boldLabel);
         Prop("monsterPrefab", "พรีแฟบมอนสเตอร์", "ลาก Enemy_Orc.prefab (หรือมอนตัวอื่น) มาวาง");
+        Prop("slotVariantPrefabs", "พรีแฟบแยกตามสล็อต (ไม่บังคับ เช่น บอส 3 ขนาด)", "ถ้าใส่หลายตัว ระบบจะเสกสลับตามสล็อตในแคมป์เดียวกัน (เช่น TheUnknown เล็ก/กลาง/ใหญ่)", includeChildren: true);
         Prop("spawnCount", "จำนวนมอนสเตอร์สูงสุด", "จำนวนตัวที่จะเกิดในโซนนี้");
         Prop("customSpawnPoints", "จุดเกิดแบบกำหนดเอง (ไม่บังคับ)", "ถ้าเว้นว่าง ระบบจะกระจายจุดเกิดรอบโซนอัตโนมัติ", includeChildren: true);
         Prop("slotSpacing", "ระยะห่างระหว่างแต่ละตัว (เมตร)", "แนะนำ 10-14 เมตร เพื่อให้ผู้เล่นลากตีทีละตัวง่าย");

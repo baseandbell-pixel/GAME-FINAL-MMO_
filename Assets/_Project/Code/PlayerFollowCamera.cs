@@ -118,6 +118,7 @@ public class PlayerFollowCamera : MonoBehaviour
     private float _fovPunchCurrent;
     private float _fovPunchVelocity;
     private Vector3 _lastAppliedShakeOffset;
+    private float _bossLockZoomBonus;
 
     // ------------------------------------------------------------------ public API
 
@@ -377,7 +378,21 @@ public class PlayerFollowCamera : MonoBehaviour
             _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, wantedFov, 1f - Mathf.Exp(-14f * dt));
         }
 
-        float desiredDistance = _smoothedZoomDistance + sprintDistanceBonus * _sprintBlend;
+        float bossZoomTarget = 0f;
+        if (_lockTarget != null)
+        {
+            EnemyNPC lockedEnemy = _lockTarget.GetComponentInParent<EnemyNPC>();
+            if (lockedEnemy != null && lockedEnemy.IsBoss)
+            {
+                var br = lockedEnemy.GetComponent<MonsterAnimatorBridge>();
+                float h = (br != null && br.Config != null) ? br.Config.targetWorldHeight : 3.5f;
+                // Giant Bosses (4.2m - 5.2m like Minotaur / DragonFly / AncientGolem) automatically pull camera back so overhead wind-ups stay visible!
+                bossZoomTarget = Mathf.Clamp((h - 2.2f) * 1.05f, 1.2f, 3.2f);
+            }
+        }
+        _bossLockZoomBonus = Mathf.Lerp(_bossLockZoomBonus, bossZoomTarget, 1f - Mathf.Exp(-6.0f * dt));
+
+        float desiredDistance = _smoothedZoomDistance + sprintDistanceBonus * _sprintBlend + _bossLockZoomBonus;
 
         if (_lockTarget != null)
         {

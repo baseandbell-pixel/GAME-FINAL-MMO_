@@ -528,6 +528,12 @@ public class InventoryManager : MonoBehaviour
             appliedAny = true;
         }
 
+        if (item.itemId == "purify_elixir" && BossStatusEffectController.LocalInstance != null)
+        {
+            if (BossStatusEffectController.LocalInstance.CleanseAllStatuses())
+                appliedAny = true;
+        }
+
         if (!appliedAny) return false;
 
         // สั่งเล่นอนิเมชัน Buff บนโมเดล GreatSword และซิงก์ให้ทุกเครื่องเห็น

@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a50f769c8171e1d4ab1fb508bf69d8be, type: 3}
+  m_Name: Drop_SlimeGel
+  m_EditorClassIdentifier: Assembly-CSharp::ItemData
+  itemId: slime_gel
+  displayName: Slime Acid Tonic
+  description: Refined Slime gel restoring +35 HP and +25 Stamina.
+  obtainAndUseGuide: Drops from Slimes in Starter Meadow. Quick early-game recovery
+    tonic.
+  type: 0
+  tier: 0
+  requiredClass: 0
+  weaponArchetype: 0
+  icon: {fileID: 0}
+  worldColor: {r: 0.35, g: 0.92, b: 0.45, a: 1}
+  stackable: 1
+  maxStack: 15
+  healAmount: 35
+  staminaRestoreAmount: 25
+  attackBuffBonus: 0
+  attackBuffDuration: 0
+  damageBonus: 0
+  maxHealthBonus: 0
+  maxStaminaBonus: 0
+  defenseBonus: 0
+  moveSpeedBonus: 0
+  critChanceBonus: 0
+  droppable: 1

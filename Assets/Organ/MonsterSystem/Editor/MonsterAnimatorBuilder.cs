@@ -24,7 +24,7 @@ using UnityEngine.SceneManagement;
 /// </summary>
 public static class MonsterAnimatorBuilder
 {
-    public const string SystemRoot = "Assets/MonsterSystem";
+    public const string SystemRoot = "Assets/Organ/MonsterSystem";
     public const string ModelsRoot = SystemRoot + "/Models";
     public const string AnimRoot = SystemRoot + "/Animations";
     public const string BaseControllerPath = AnimRoot + "/AC_Monster_Base.controller";
@@ -424,7 +424,7 @@ public static class MonsterAnimatorBuilder
         }
     }
 
-    private const string DevKulpatScenePath = "Assets/_Project/Scenes/Sandboxes/Dev_Kulpat.unity";
+    private const string DevKulpatScenePath = "Assets/Scenes/Dev_Kulpat.unity";
 
     [MenuItem("Tools/ระบบมอนสเตอร์ (Monster System)/3b. จัดวางแคมป์มอนสเตอร์ครบทั้ง 7 ตัวลงฉากนี้ (4 แคมป์หลัก + 2 แคมป์เสริม + บอส)")]
     public static void AssignAllCampsAndBossToSpawnerMenu()

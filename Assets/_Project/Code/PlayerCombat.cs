@@ -355,6 +355,12 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public float SkillBlockStaminaMultiplier { get; set; } = 1f;
     /// <summary>True เมื่อตัวละครได้รับ Light Poise จาก Passive (ไม่เสียจังหวะสกิลจากฮิตเบาของมอนสเตอร์ทั่วไป)</summary>
     public bool HasSkillLightPoise { get; set; }
+
+    // ---- GM System Hooks (ควบคุมจาก GMSystemManager เท่านั้น) ----
+    public bool GmGodMode { get; set; }
+    public bool GmInfiniteStamina { get; set; }
+    public bool GmOneHitKill { get; set; }
+
     public Collider WeaponHitbox => weaponHitbox;
     public BladeSweepDetector BladeSweep => _bladeSweep;
 
@@ -1328,6 +1334,13 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     {
         if (!_isSpawned || IsDead) return false;
 
+        if (GmInfiniteStamina)
+        {
+            _sprintExhaustedCooldown = false;
+            if (Object.HasStateAuthority) NetworkStamina = MaxStamina;
+            return true;
+        }
+
         // วิ่ง Sprint ฟรีเมื่ออยู่ใน SafeZone หรืออยู่นอกการต่อสู้ (Out-of-Combat) เพื่อสำรวจแผนที่ FinalTestv1 ได้ไม่เหนื่อย
         if (IsFreeExplorationSprintActive)
         {
@@ -1359,6 +1372,12 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     private bool TryConsumeAuthorityStamina(float cost)
     {
         if (!Object.HasStateAuthority) return false;
+        if (GmInfiniteStamina)
+        {
+            NetworkStamina = MaxStamina;
+            _sprintExhaustedCooldown = false;
+            return true;
+        }
         if (NetworkStamina <= 0f) return false;
 
         NetworkStamina = Mathf.Max(0f, NetworkStamina - cost);
@@ -1374,6 +1393,12 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public bool TryConsumeStaminaForSkill(float cost)
     {
         if (!_isSpawned || !Object.HasStateAuthority || IsDead) return false;
+        if (GmInfiniteStamina)
+        {
+            NetworkStamina = MaxStamina;
+            _sprintExhaustedCooldown = false;
+            return true;
+        }
         if (cost <= 0f) return true;
         if (NetworkStamina + 0.01f < cost) return false;
         return TryConsumeAuthorityStamina(cost);
@@ -2105,9 +2130,19 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         int finalDamage = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult));
         _lastCombatActivityTime = Time.time;
 
-        npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, comboStep, hitPoint, hitDir);
-        HitLanded?.Invoke(npc, finalDamage, isCrit);
-        DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, comboStep);
+        if (GmOneHitKill)
+        {
+            int lethal = Mathf.Max(finalDamage, npc.CurrentHealth);
+            npc.RPC_GmInstantKill();
+            HitLanded?.Invoke(npc, lethal, true);
+            DetailedHitLanded?.Invoke(npc, lethal, true, comboStep);
+        }
+        else
+        {
+            npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, comboStep, hitPoint, hitDir);
+            HitLanded?.Invoke(npc, finalDamage, isCrit);
+            DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, comboStep);
+        }
 
         if (IsLocallyControlled)
         {
@@ -2525,9 +2560,19 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         _lastCombatActivityTime = Time.time;
 
         Debug.Log($"[PlayerCombat] Swing #{CurrentSequence} ({CurrentAttackKind}, Combo {ComboStep}, x{appliedMult:0.00}{(isCrit ? " CRIT!" : "")}{(isParryCounter ? " PARRY-COUNTER!" : "")}) hit NPC {npc.name} (id={id}) for {finalDamage} (TotalATK={totalAtk}) at {hitPoint}.");
-        npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, ComboStep, hitPoint, hitDir);
-        HitLanded?.Invoke(npc, finalDamage, isCrit);
-        DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, ComboStep);
+        if (GmOneHitKill)
+        {
+            int lethal = Mathf.Max(finalDamage, npc.CurrentHealth);
+            npc.RPC_GmInstantKill();
+            HitLanded?.Invoke(npc, lethal, true);
+            DetailedHitLanded?.Invoke(npc, lethal, true, ComboStep);
+        }
+        else
+        {
+            npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, ComboStep, hitPoint, hitDir);
+            HitLanded?.Invoke(npc, finalDamage, isCrit);
+            DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, ComboStep);
+        }
 
         // ตอบสนองความหนักแน่นของการฟันฝั่งเครื่องผู้เล่น (Network-Safe Hit-Stop + Directional Camera Shake + FOV Punch)
         if (IsLocallyControlled)
@@ -2594,9 +2639,76 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public void HealSelf(int amount)
     {
         if (!_isSpawned || !Object.HasStateAuthority || IsDead || amount <= 0) return;
+        int effectiveAmount = amount;
+        if (IsLocallyControlled && BossStatusEffectController.LocalInstance != null && BossStatusEffectController.LocalInstance.IsCursed)
+        {
+            effectiveAmount = Mathf.Max(1, Mathf.RoundToInt(amount * BossStatusEffectController.LocalInstance.HealingEfficiencyMultiplier));
+            FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 2.15f,
+                GameLocalization.T("CURSED (-50% HEAL)", "คำสาป (-50% ฮีล)"), new Color(0.28f, 0.96f, 0.52f, 1f), isBoss: false);
+        }
         int before = NetworkHealth;
-        NetworkHealth = Mathf.Min(MaxHealth, NetworkHealth + amount);
+        NetworkHealth = Mathf.Min(MaxHealth, NetworkHealth + effectiveAmount);
         Debug.Log($"[PlayerCombat] Healed {NetworkHealth - before} ({before} -> {NetworkHealth}/{MaxHealth}).");
+    }
+
+    /// <summary>GM: ฟื้นฟู HP และ Stamina เต็มทันที</summary>
+    public void GmFullRestore()
+    {
+        if (!_isSpawned || !Object.HasStateAuthority) return;
+        if (IsDead)
+        {
+            GmReviveSelf();
+            return;
+        }
+        NetworkHealth = MaxHealth;
+        NetworkStamina = MaxStamina;
+        _sprintExhaustedCooldown = false;
+        HealthChanged?.Invoke(NetworkHealth, MaxHealth);
+        StaminaChanged?.Invoke(NetworkStamina, MaxStamina);
+    }
+
+    /// <summary>GM: ชุบชีวิตตัวเองทันที ณ ตำแหน่งปัจจุบันพร้อม HP/Stamina เต็ม</summary>
+    public void GmReviveSelf()
+    {
+        if (!_isSpawned || !Object.HasStateAuthority) return;
+        if (_respawnRoutine != null)
+        {
+            StopCoroutine(_respawnRoutine);
+            _respawnRoutine = null;
+        }
+        _lastHitSequenceByAttacker.Clear();
+        NetworkHealth = MaxHealth;
+        NetworkStamina = MaxStamina;
+        _sprintExhaustedCooldown = false;
+        _reviveInvulnerableUntil = Time.time + 2.0f;
+        ApplyHealthState(forceNotify: true);
+    }
+
+    /// <summary>GM: เพิ่มแต้มสเตตัส (Stat Points) โดยตรง</summary>
+    public void GmAddStatPoints(int amount)
+    {
+        if (!_isSpawned || !Object.HasStateAuthority || amount <= 0) return;
+        NetworkUnspentStatPoints = Mathf.Clamp(NetworkUnspentStatPoints + amount, 0, 999);
+        ProgressionChanged?.Invoke();
+        PlayerSaveManager.RequestAutoSave("GM_AddStatPoints");
+    }
+
+    /// <summary>GM: ปรับเลเวลตัวละครตรงไปยังเป้าหมาย (1..MaxLevel)</summary>
+    public void GmSetLevel(int targetLevel)
+    {
+        if (!_isSpawned || !Object.HasStateAuthority) return;
+        int clamped = Mathf.Clamp(targetLevel, 1, MaxLevel);
+        int delta = clamped - NetworkLevel;
+        NetworkLevel = clamped;
+        if (clamped >= MaxLevel) NetworkExperience = 0;
+        if (delta > 0) NetworkUnspentStatPoints += delta * StatPointsPerLevel;
+        NetworkHealth = MaxHealth;
+        NetworkStamina = MaxStamina;
+        _sprintExhaustedCooldown = false;
+        ProgressionChanged?.Invoke();
+        HealthChanged?.Invoke(NetworkHealth, MaxHealth);
+        StaminaChanged?.Invoke(NetworkStamina, MaxStamina);
+        PlayerSaveManager.RequestAutoSave("GM_SetLevel");
     }
 
     // ------------------------------------------------------------------ 5. health, defense, timed parry & block stamina drain
@@ -2613,6 +2725,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     private void ApplyIncomingDamageAuthority(int damage, EnemyNPC attackerNpc)
     {
         if (!Object.HasStateAuthority) return;
+        if (GmGodMode) return;
         if (IsDead || IsDodging || Time.time < _reviveInvulnerableUntil) return;
         if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) return;
 

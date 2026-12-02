@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a50f769c8171e1d4ab1fb508bf69d8be, type: 3}
+  m_Name: Boss_EmberDragonScale
+  m_EditorClassIdentifier: Assembly-CSharp::ItemData
+  itemId: boss_ember_scale
+  displayName: Ember Skyfire Tonic
+  description: 'Grants blazing dragon strength: +16 Attack Damage for 120s.'
+  obtainAndUseGuide: Guaranteed drop from Boss Dragon Fly (Ember Peak Arena). Use
+    via Hotbar [2-7].
+  type: 0
+  tier: 3
+  requiredClass: 0
+  weaponArchetype: 0
+  icon: {fileID: 0}
+  worldColor: {r: 1, g: 0.44, b: 0.12, a: 1}
+  stackable: 1
+  maxStack: 10
+  healAmount: 0
+  staminaRestoreAmount: 0
+  attackBuffBonus: 16
+  attackBuffDuration: 120
+  damageBonus: 0
+  maxHealthBonus: 0
+  maxStaminaBonus: 0
+  defenseBonus: 0
+  moveSpeedBonus: 0
+  critChanceBonus: 0
+  droppable: 1
