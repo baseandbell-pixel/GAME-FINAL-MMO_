@@ -39,7 +39,15 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
     private Text _abandonBtnText;
     private Text _feedbackText;
 
+    private struct QuestEntry
+    {
+        public QuestNPC npc;
+        public NpcQuestConfig config;
+        public int chainIndex;
+    }
+
     private QuestNPC _selectedNpc;
+    private NpcQuestConfig _selectedQuest;
 
     public static GrimoireQuestJournalView Create(Transform leftPage, Transform rightPage, Font font, System.Action onOpenWorldMap)
     {
@@ -115,12 +123,15 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
 
         var listCard = MakeParchmentCard(root.transform, "QuestListCard", 6f, 48f, 468f, 540f, Color.white);
 
-        var scrollGo = new GameObject("ScrollView", typeof(RectTransform), typeof(ScrollRect), typeof(Image), typeof(Mask));
+        var scrollGo = new GameObject("ScrollView", typeof(RectTransform), typeof(ScrollRect), typeof(Image), typeof(RectMask2D));
         scrollGo.transform.SetParent(listCard.transform, false);
-        FillWithPadding((RectTransform)scrollGo.transform, 8f);
+        var sRt = (RectTransform)scrollGo.transform;
+        sRt.anchorMin = Vector2.zero;
+        sRt.anchorMax = Vector2.one;
+        sRt.offsetMin = new Vector2(8f, 8f);
+        sRt.offsetMax = new Vector2(-22f, -8f);
         var maskImg = scrollGo.GetComponent<Image>();
-        maskImg.color = new Color(1f, 1f, 1f, 0.01f);
-        scrollGo.GetComponent<Mask>().showMaskGraphic = false;
+        maskImg.color = new Color(1f, 1f, 1f, 0.004f);
 
         var contentGo = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
         contentGo.transform.SetParent(scrollGo.transform, false);
@@ -142,12 +153,41 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
         var csf = contentGo.GetComponent<ContentSizeFitter>();
         csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
+        // แถบสไลด์ Scrollbar สีทองเหลืองสำหรับเลื่อนดูเควสต์ต่อเนื่อง 11+ เควสต์
+        var sbGo = new GameObject("VerticalScrollbar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Scrollbar));
+        sbGo.transform.SetParent(listCard.transform, false);
+        var sbRt = (RectTransform)sbGo.transform;
+        sbRt.anchorMin = new Vector2(1f, 0f);
+        sbRt.anchorMax = new Vector2(1f, 1f);
+        sbRt.pivot = new Vector2(1f, 0.5f);
+        sbRt.offsetMin = new Vector2(-16f, 10f);
+        sbRt.offsetMax = new Vector2(-6f, -10f);
+        UITheme.ApplySlicedStyle(sbGo.GetComponent<Image>(), new Color(0.24f, 0.17f, 0.11f, 0.52f));
+
+        var slideArea = new GameObject("SlidingArea", typeof(RectTransform));
+        slideArea.transform.SetParent(sbRt, false);
+        FillWithPadding((RectTransform)slideArea.transform, 1f);
+
+        var handleGo = new GameObject("Handle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        handleGo.transform.SetParent(slideArea.transform, false);
+        FillWithPadding((RectTransform)handleGo.transform, 0f);
+        var handleImg = handleGo.GetComponent<Image>();
+        UITheme.ApplySlicedStyle(handleImg, GrimoireTheme.BrassGold);
+
+        var scrollbar = sbGo.GetComponent<Scrollbar>();
+        scrollbar.direction = Scrollbar.Direction.BottomToTop;
+        scrollbar.handleRect = (RectTransform)handleGo.transform;
+        scrollbar.targetGraphic = handleImg;
+
         var sr = scrollGo.GetComponent<ScrollRect>();
         sr.content = crt;
         sr.viewport = (RectTransform)scrollGo.transform;
         sr.horizontal = false;
         sr.vertical = true;
-        sr.scrollSensitivity = 28f;
+        sr.movementType = ScrollRect.MovementType.Clamped;
+        sr.scrollSensitivity = 34f;
+        sr.verticalScrollbar = scrollbar;
+        sr.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
 
         _listContent = contentGo.transform;
     }
@@ -241,37 +281,75 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
         _listRows.Clear();
 
         var qm = QuestSystemManager.EnsureExists();
-        var npcs = new List<QuestNPC>();
+        var entries = new List<QuestEntry>();
+        var seenQuestIds = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+
         for (int i = 0; i < QuestNPC.All.Count; i++)
         {
             var n = QuestNPC.All[i];
-            if (n != null && n.quest != null && n.isActiveAndEnabled)
-                npcs.Add(n);
+            if (n == null || !n.isActiveAndEnabled) continue;
+
+            if (n.questChain != null && n.questChain.Count > 0)
+            {
+                for (int c = 0; c < n.questChain.Count; c++)
+                {
+                    var cfg = n.questChain[c];
+                    if (cfg == null || string.IsNullOrWhiteSpace(cfg.questId)) continue;
+                    if (seenQuestIds.Add(cfg.questId))
+                        entries.Add(new QuestEntry { npc = n, config = cfg, chainIndex = c });
+                }
+            }
+            else if (n.quest != null && !string.IsNullOrWhiteSpace(n.quest.questId))
+            {
+                if (seenQuestIds.Add(n.quest.questId))
+                    entries.Add(new QuestEntry { npc = n, config = n.quest, chainIndex = 0 });
+            }
         }
 
         int activeCount = 0;
         int doneCount = 0;
-        for (int i = 0; i < npcs.Count; i++)
+        for (int i = 0; i < entries.Count; i++)
         {
-            var st = qm.GetProgress(npcs[i].quest).status;
+            var st = qm.GetProgress(entries[i].config).status;
             if (st == QuestStatus.InProgress || st == QuestStatus.ReadyToTurnIn) activeCount++;
             else if (st == QuestStatus.Completed) doneCount++;
         }
         if (_leftSummaryText != null)
-            _leftSummaryText.text = GameLocalization.Tf("Active: {0}  •  Completed: {1}", "กำลังทำ: {0}  •  สำเร็จ: {1}", activeCount, doneCount);
+            _leftSummaryText.text = GameLocalization.Tf(
+                "Active: {0}  •  Done: {1}/{2}",
+                "กำลังทำ: {0}  •  สำเร็จ: {1}/{2}",
+                activeCount, doneCount, entries.Count);
 
-        npcs.Sort((a, b) =>
+        entries.Sort((a, b) =>
         {
-            int pa = GetStatusSortOrder(qm.GetProgress(a.quest).status);
-            int pb = GetStatusSortOrder(qm.GetProgress(b.quest).status);
+            var stA = qm.GetProgress(a.config).status;
+            var stB = qm.GetProgress(b.config).status;
+            int pa = GetStatusSortOrder(stA, qm.IsQuestUnlocked(a.config));
+            int pb = GetStatusSortOrder(stB, qm.IsQuestUnlocked(b.config));
             if (pa != pb) return pa.CompareTo(pb);
-            return string.Compare(a.quest.questTitle, b.quest.questTitle, System.StringComparison.OrdinalIgnoreCase);
+            if (a.npc == b.npc) return a.chainIndex.CompareTo(b.chainIndex);
+            return string.Compare(a.config.questTitle, b.config.questTitle, System.StringComparison.OrdinalIgnoreCase);
         });
 
-        if (_selectedNpc == null || !npcs.Contains(_selectedNpc))
-            _selectedNpc = npcs.Count > 0 ? npcs[0] : null;
+        bool selectedStillValid = false;
+        if (_selectedNpc != null && _selectedQuest != null)
+        {
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (entries[i].npc == _selectedNpc && entries[i].config == _selectedQuest)
+                {
+                    selectedStillValid = true;
+                    break;
+                }
+            }
+        }
+        if (!selectedStillValid)
+        {
+            _selectedNpc = entries.Count > 0 ? entries[0].npc : null;
+            _selectedQuest = entries.Count > 0 ? entries[0].config : null;
+        }
 
-        if (npcs.Count == 0)
+        if (entries.Count == 0)
         {
             var empty = new GameObject("EmptyRow", typeof(RectTransform), typeof(LayoutElement));
             empty.transform.SetParent(_listContent, false);
@@ -279,16 +357,18 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
             _listRows.Add(empty);
             MakeLabel(empty.transform, "EmptyTxt",
                 GameLocalization.T("No Quest NPCs found in this region yet.", "ยังไม่พบผู้มอบหมายภารกิจในพื้นที่นี้"),
-                13, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkMuted, 10f, 12f, 424f, 52f);
+                13, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkMuted, 10f, 12f, 410f, 52f);
             return;
         }
 
-        for (int i = 0; i < npcs.Count; i++)
+        for (int i = 0; i < entries.Count; i++)
         {
-            var npc = npcs[i];
-            var q = npc.quest;
+            var entry = entries[i];
+            var npc = entry.npc;
+            var q = entry.config;
             var prog = qm.GetProgress(q);
-            bool selected = npc == _selectedNpc;
+            bool unlocked = qm.IsQuestUnlocked(q);
+            bool selected = npc == _selectedNpc && q == _selectedQuest;
 
             var rowGo = new GameObject($"QuestRow_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
             rowGo.transform.SetParent(_listContent, false);
@@ -296,37 +376,43 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
             _listRows.Add(rowGo);
 
             var bg = rowGo.GetComponent<Image>();
-            Color tint = selected ? new Color(1.00f, 0.95f, 0.80f, 1f) : new Color(0.95f, 0.91f, 0.84f, 0.92f);
+            Color tint = selected
+                ? new Color(1.00f, 0.95f, 0.80f, 1f)
+                : (unlocked ? new Color(0.95f, 0.91f, 0.84f, 0.92f) : new Color(0.86f, 0.82f, 0.76f, 0.78f));
             GrimoireTheme.ApplySliced(bg, GrimoireTheme.GetParchmentInsetSprite(), tint);
 
             var btn = rowGo.GetComponent<Button>();
             btn.targetGraphic = bg;
-            QuestNPC captured = npc;
+            QuestNPC capturedNpc = npc;
+            NpcQuestConfig capturedQuest = q;
             btn.onClick.AddListener(() =>
             {
                 GameAudioManager.Play(GameSfxCue.UiClick);
-                _selectedNpc = captured;
+                _selectedNpc = capturedNpc;
+                _selectedQuest = capturedQuest;
                 RebuildQuestList();
                 RefreshSelectedDetail();
             });
 
-            string badge = FormatStatusBadge(prog.status, out Color badgeCol);
-            MakeLabel(rowGo.transform, "Title", q.questTitle, 14, FontStyle.Bold, TextAnchor.MiddleLeft,
-                selected ? GrimoireTheme.InkCrimson : GrimoireTheme.InkPrimary, 12f, 8f, 300f, 24f);
+            string badge = FormatStatusBadge(prog.status, unlocked, out Color badgeCol);
+            MakeLabel(rowGo.transform, "Title", q.questTitle, 13, FontStyle.Bold, TextAnchor.MiddleLeft,
+                selected ? GrimoireTheme.InkCrimson : (unlocked ? GrimoireTheme.InkPrimary : GrimoireTheme.InkMuted), 12f, 8f, 286f, 24f);
             MakeLabel(rowGo.transform, "Badge", badge, 11, FontStyle.Bold, TextAnchor.MiddleRight,
-                badgeCol, 314f, 8f, 118f, 24f);
+                badgeCol, 300f, 8f, 116f, 24f);
 
             string progStr = prog.status == QuestStatus.Completed
                 ? GameLocalization.T("Completed", "สำเร็จแล้ว")
-                : $"{q.GetTargetDisplayName()}: {prog.currentKills}/{q.requiredKillCount}";
+                : (!unlocked
+                    ? GameLocalization.T("Complete previous quest to unlock", "จบภารกิจก่อนหน้าเพื่อปลดล็อก")
+                    : $"{q.GetTargetDisplayName()}: {prog.currentKills}/{q.requiredKillCount}");
             MakeLabel(rowGo.transform, "Sub", $"{npc.npcName}   •   {progStr}", 11, FontStyle.Normal, TextAnchor.MiddleLeft,
-                GrimoireTheme.InkSecondary, 12f, 38f, 420f, 22f);
+                GrimoireTheme.InkSecondary, 12f, 38f, 404f, 22f);
         }
     }
 
     private void RefreshSelectedDetail()
     {
-        if (_selectedNpc == null || _selectedNpc.quest == null)
+        if (_selectedNpc == null || _selectedQuest == null)
         {
             if (_detailQuestName != null) _detailQuestName.text = GameLocalization.T("Select a quest", "เลือกภารกิจทางด้านซ้าย");
             if (_detailNpcLine != null) _detailNpcLine.text = "";
@@ -340,12 +426,13 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
         }
 
         var qm = QuestSystemManager.EnsureExists();
-        var q = _selectedNpc.quest;
+        var q = _selectedQuest;
         var prog = qm.GetProgress(q);
+        bool unlocked = qm.IsQuestUnlocked(q);
 
         if (_rightStatusBadge != null)
         {
-            _rightStatusBadge.text = FormatStatusBadge(prog.status, out Color col);
+            _rightStatusBadge.text = FormatStatusBadge(prog.status, unlocked, out Color col);
             _rightStatusBadge.color = col;
         }
         if (_detailQuestName != null) _detailQuestName.text = q.questTitle;
@@ -361,22 +448,27 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
 
         if (_detailObjectiveBody != null)
         {
-            _detailObjectiveBody.text = prog.status == QuestStatus.ReadyToTurnIn
-                ? GameLocalization.Tf("Return to {0} to claim your reward!", "กลับไปหา {0} เพื่อรับของรางวัล!", _selectedNpc.npcName)
-                : GameLocalization.Tf("Defeat {0} ({1} / {2})", "กำจัด {0} ({1} / {2})", q.GetTargetDisplayName(), prog.currentKills, q.requiredKillCount);
+            _detailObjectiveBody.text = !unlocked
+                ? GameLocalization.T("Locked — Complete the previous campaign quest first.", "ยังล็อกอยู่ — จบภารกิจต่อเนื่องก่อนหน้านี้เพื่อปลดล็อก")
+                : (prog.status == QuestStatus.ReadyToTurnIn
+                    ? GameLocalization.Tf("Return to {0} to claim your reward!", "กลับไปหา {0} เพื่อรับของรางวัล!", _selectedNpc.npcName)
+                    : GameLocalization.Tf("Defeat {0} ({1} / {2})", "กำจัด {0} ({1} / {2})", q.GetTargetDisplayName(), prog.currentKills, q.requiredKillCount));
         }
 
         float frac = q.requiredKillCount > 0 ? Mathf.Clamp01(prog.currentKills / (float)q.requiredKillCount) : 1f;
         if (prog.status == QuestStatus.Completed) frac = 1f;
+        if (!unlocked) frac = 0f;
         if (_progressFill != null)
         {
             _progressFill.rectTransform.anchorMax = new Vector2(frac, 1f);
             _progressFill.color = frac >= 1f ? GrimoireTheme.InkEmerald : GrimoireTheme.BrassGold;
         }
         if (_progressText != null)
-            _progressText.text = prog.status == QuestStatus.Completed
-                ? GameLocalization.T("COMPLETED", "สำเร็จแล้ว")
-                : $"{prog.currentKills} / {q.requiredKillCount}  ({Mathf.RoundToInt(frac * 100f)}%)";
+            _progressText.text = !unlocked
+                ? GameLocalization.T("LOCKED", "ล็อกอยู่")
+                : (prog.status == QuestStatus.Completed
+                    ? GameLocalization.T("COMPLETED", "สำเร็จแล้ว")
+                    : $"{prog.currentKills} / {q.requiredKillCount}  ({Mathf.RoundToInt(frac * 100f)}%)");
 
         if (_detailStoryText != null)
         {
@@ -407,11 +499,16 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
         {
             _rewardNameText.text = q.rewardItem != null
                 ? $"{q.rewardItem.displayName}  x{q.rewardItemAmount}  [{GameLocalization.TierName(q.rewardItem.tier)}]"
-                : GameLocalization.T("Experience Reward", "รางวัลค่าประสบการณ์");
+                : GameLocalization.T("Gold & Experience Reward", "รางวัลเงินทองและค่าประสบการณ์");
             _rewardNameText.color = q.rewardItem != null ? GrimoireTheme.GetInkTierColor(q.rewardItem.tier) : GrimoireTheme.InkPrimary;
         }
         if (_rewardSubText != null)
-            _rewardSubText.text = q.rewardExp > 0 ? $"+{q.rewardExp:N0} EXP" : GameLocalization.T("Special Quest Item", "ไอเทมรางวัลพิเศษ");
+        {
+            var parts = new List<string>(2);
+            if (q.rewardExp > 0) parts.Add($"+{q.rewardExp:N0} EXP");
+            if (q.rewardGold > 0) parts.Add(GameLocalization.Tf("+{0:N0} Gold", "+{0:N0} ทอง", q.rewardGold));
+            _rewardSubText.text = parts.Count > 0 ? string.Join("   •   ", parts) : GameLocalization.T("Special Quest Reward", "ของรางวัลภารกิจพิเศษ");
+        }
 
         if (_trackMapBtn != null) _trackMapBtn.interactable = true;
         bool canAbandon = prog.status == QuestStatus.InProgress || prog.status == QuestStatus.ReadyToTurnIn;
@@ -419,11 +516,13 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
 
         if (_feedbackText != null)
         {
-            _feedbackText.text = prog.status == QuestStatus.NotStarted
-                ? GameLocalization.T("Walk to the NPC and press [G] to accept this quest.", "เดินไปหา NPC แล้วกด [G] เพื่อรับภารกิจนี้")
-                : (prog.status == QuestStatus.ReadyToTurnIn
-                    ? GameLocalization.T("Objective complete! Return to the NPC and press [G] to turn in.", "ทำเป้าหมายครบแล้ว! กลับไปหา NPC แล้วกด [G] เพื่อส่งภารกิจ")
-                    : GameLocalization.T("Use 'Track NPC on Map' to place a glowing directional pin.", "กด 'ปักหมุดหา NPC' เพื่อสร้างหมุดนำทางบนหน้าจอและแผนที่"));
+            _feedbackText.text = !unlocked
+                ? GameLocalization.T("Finish the previous quest in this NPC's chain to unlock.", "ทำภารกิจก่อนหน้าของ NPC คนนี้ให้เสร็จก่อนเพื่อปลดล็อก")
+                : (prog.status == QuestStatus.NotStarted
+                    ? GameLocalization.T("Walk to the NPC and press [G] to accept this quest.", "เดินไปหา NPC แล้วกด [G] เพื่อรับภารกิจนี้")
+                    : (prog.status == QuestStatus.ReadyToTurnIn
+                        ? GameLocalization.T("Objective complete! Return to the NPC and press [G] to turn in.", "ทำเป้าหมายครบแล้ว! กลับไปหา NPC แล้วกด [G] เพื่อส่งภารกิจ")
+                        : GameLocalization.T("Use 'Track NPC on Map' to place a glowing directional pin.", "กด 'ปักหมุดหา NPC' เพื่อสร้างหมุดนำทางบนหน้าจอและแผนที่")));
         }
     }
 
@@ -451,19 +550,21 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
         }
     }
 
-    private static int GetStatusSortOrder(QuestStatus st)
+    private static int GetStatusSortOrder(QuestStatus st, bool unlocked)
     {
-        return st switch
-        {
-            QuestStatus.ReadyToTurnIn => 0,
-            QuestStatus.InProgress => 1,
-            QuestStatus.NotStarted => 2,
-            _ => 3
-        };
+        if (st == QuestStatus.ReadyToTurnIn) return 0;
+        if (st == QuestStatus.InProgress) return 1;
+        if (st == QuestStatus.NotStarted) return unlocked ? 2 : 3;
+        return 4;
     }
 
-    private static string FormatStatusBadge(QuestStatus st, out Color col)
+    private static string FormatStatusBadge(QuestStatus st, bool unlocked, out Color col)
     {
+        if (st == QuestStatus.NotStarted && !unlocked)
+        {
+            col = GrimoireTheme.InkMuted;
+            return GameLocalization.T("LOCKED", "ล็อกอยู่");
+        }
         switch (st)
         {
             case QuestStatus.ReadyToTurnIn:

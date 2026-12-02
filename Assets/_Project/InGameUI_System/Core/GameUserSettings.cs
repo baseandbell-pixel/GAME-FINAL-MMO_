@@ -17,7 +17,7 @@ public static class GameUserSettings
     private const string PrefDisplayMode = "GameOpt_DisplayMode";
     private const string PrefDamageNumbers = "GameOpt_ShowDamageNumbers";
     private const string PrefLowHpVignette = "GameOpt_ShowLowHpVignette";
-    private const string PrefControlsHint = "GameOpt_ShowControlsHint";
+    private const string PrefControlsHint = "GameOpt_ShowControlsHintV2";
     private const string PrefDirectionalMarkers = "GameOpt_ShowDirectionalMarkers";
     private const string PrefWorldLootLabels = "GameOpt_ShowWorldLootLabels";
 
@@ -33,7 +33,7 @@ public static class GameUserSettings
     public static FullScreenMode DisplayMode { get; private set; } = FullScreenMode.FullScreenWindow;
     public static bool ShowDamageNumbers { get; private set; } = true;
     public static bool ShowLowHpVignette { get; private set; } = true;
-    public static bool ShowControlsHint { get; private set; } = true;
+    public static bool ShowControlsHint { get; private set; } = false;
     public static bool ShowDirectionalMarkers { get; private set; } = true;
     public static bool ShowWorldLootLabels { get; private set; } = true;
 
@@ -77,7 +77,7 @@ public static class GameUserSettings
 
         ShowDamageNumbers = PlayerPrefs.GetInt(PrefDamageNumbers, 1) == 1;
         ShowLowHpVignette = PlayerPrefs.GetInt(PrefLowHpVignette, 1) == 1;
-        ShowControlsHint = PlayerPrefs.GetInt(PrefControlsHint, 1) == 1;
+        ShowControlsHint = PlayerPrefs.GetInt(PrefControlsHint, 0) == 1;
         ShowDirectionalMarkers = PlayerPrefs.GetInt(PrefDirectionalMarkers, 1) == 1;
         ShowWorldLootLabels = PlayerPrefs.GetInt(PrefWorldLootLabels, 1) == 1;
 

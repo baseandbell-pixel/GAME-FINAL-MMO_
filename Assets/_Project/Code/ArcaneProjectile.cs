@@ -18,6 +18,8 @@ public sealed class ArcaneProjectile : MonoBehaviour
     private bool _isEmpoweredFinisher;
     private EnemyNPC _homingTarget;
     private Action<EnemyNPC, Vector3, Vector3> _onHitEnemy;
+    private PlayerCombat _pvpOwner;
+    private Action<PlayerCombat, Vector3, Vector3> _onHitPvpPlayer;
 
     private Transform _ringVisual;
     private bool _impacted;
@@ -36,7 +38,9 @@ public sealed class ArcaneProjectile : MonoBehaviour
         bool isFinisher,
         bool authoritativeDamage,
         EnemyNPC homingTarget,
-        Action<EnemyNPC, Vector3, Vector3> onHitEnemy)
+        Action<EnemyNPC, Vector3, Vector3> onHitEnemy,
+        PlayerCombat pvpOwner = null,
+        Action<PlayerCombat, Vector3, Vector3> onHitPvpPlayer = null)
     {
         var go = new GameObject(isFinisher ? "VFX_Elara_ArcaneSurgeBolt" : "VFX_Elara_ArcaneBolt");
         go.transform.position = origin;
@@ -44,7 +48,7 @@ public sealed class ArcaneProjectile : MonoBehaviour
         go.transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
 
         var proj = go.AddComponent<ArcaneProjectile>();
-        proj.Init(dir, speed, maxRange, hitRadius, isFinisher, authoritativeDamage, homingTarget, onHitEnemy);
+        proj.Init(dir, speed, maxRange, hitRadius, isFinisher, authoritativeDamage, homingTarget, onHitEnemy, pvpOwner, onHitPvpPlayer);
         return proj;
     }
 
@@ -56,7 +60,9 @@ public sealed class ArcaneProjectile : MonoBehaviour
         bool isFinisher,
         bool authoritativeDamage,
         EnemyNPC homingTarget,
-        Action<EnemyNPC, Vector3, Vector3> onHitEnemy)
+        Action<EnemyNPC, Vector3, Vector3> onHitEnemy,
+        PlayerCombat pvpOwner,
+        Action<PlayerCombat, Vector3, Vector3> onHitPvpPlayer)
     {
         _speed = Mathf.Max(6f, speed);
         _velocity = dir * _speed;
@@ -66,6 +72,8 @@ public sealed class ArcaneProjectile : MonoBehaviour
         _authoritativeDamage = authoritativeDamage;
         _homingTarget = homingTarget;
         _onHitEnemy = onHitEnemy;
+        _pvpOwner = pvpOwner;
+        _onHitPvpPlayer = onHitPvpPlayer;
 
         BuildVisual(isFinisher);
     }
@@ -156,6 +164,22 @@ public sealed class ArcaneProjectile : MonoBehaviour
             return;
         }
 
+        // PvP: ตรวจชนผู้เล่นฝ่ายตรงข้ามที่เปิดธง PvP เหมือนกันทั้งสองฝั่ง
+        if (_pvpOwner != null && _pvpOwner.IsPvpFlagged)
+        {
+            PlayerCombat hitPlayer = FindHitPvpPlayerAlongSegment(_pvpOwner, startPos, startPos + step, _hitRadius);
+            if (hitPlayer != null)
+            {
+                Vector3 impactPoint = hitPlayer.transform.position + Vector3.up * 1.1f;
+                _impacted = true;
+                SpawnBurstVisual(impactPoint, _isEmpoweredFinisher ? 1.15f : 0.78f, _isEmpoweredFinisher);
+                if (_authoritativeDamage)
+                    _onHitPvpPlayer?.Invoke(hitPlayer, impactPoint, dir);
+                Destroy(gameObject);
+                return;
+            }
+        }
+
         transform.position = startPos + step;
         transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
         if (_ringVisual != null)
@@ -206,6 +230,33 @@ public sealed class ArcaneProjectile : MonoBehaviour
             {
                 bestDistSq = distSq;
                 closest = npc;
+            }
+        }
+        return closest;
+    }
+
+    private static PlayerCombat FindHitPvpPlayerAlongSegment(PlayerCombat owner, Vector3 segStart, Vector3 segEnd, float hitRadius)
+    {
+        PlayerCombat closest = null;
+        float bestDistSq = float.MaxValue;
+        Vector3 seg = segEnd - segStart;
+        float segLenSq = seg.sqrMagnitude;
+        float combinedR = hitRadius + 0.65f;
+
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            var p = PlayerCombat.All[i];
+            if (!PlayerCombat.CanPvpDamage(owner, p)) continue;
+            Vector3 center = p.transform.position + Vector3.up * 1.05f;
+            float t = segLenSq > 0.00001f
+                ? Mathf.Clamp01(Vector3.Dot(center - segStart, seg) / segLenSq)
+                : 0f;
+            Vector3 closestOnSeg = segStart + seg * t;
+            float distSq = (center - closestOnSeg).sqrMagnitude;
+            if (distSq <= combinedR * combinedR && distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                closest = p;
             }
         }
         return closest;

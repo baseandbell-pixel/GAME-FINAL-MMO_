@@ -267,6 +267,8 @@ public class MonsterAnimatorBridge : MonoBehaviour
     {
         if (animator == null) return;
         animator.applyRootMotion = false;
+        if (animator.gameObject.GetComponent<MonsterAnimationEventReceiver>() == null)
+            animator.gameObject.AddComponent<MonsterAnimationEventReceiver>();
         _parametersValid = animator.runtimeAnimatorController != null && animator.isActiveAndEnabled;
     }
 
@@ -686,4 +688,25 @@ public class MonsterAnimatorBridge : MonoBehaviour
             _parametersValid = animator.runtimeAnimatorController != null && animator.isActiveAndEnabled;
         return _parametersValid && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null;
     }
+}
+
+/// <summary>
+/// Lightweight receiver auto-attached to monster/boss VisualRoot Animators so baked FBX AnimationEvents
+/// (FootL, FootR, FootStep, Hit, Land, AttackHit, Shoot, etc.) never spam "has no receiver!" Console errors!
+/// </summary>
+[DisallowMultipleComponent]
+public sealed class MonsterAnimationEventReceiver : MonoBehaviour
+{
+    public void FootL() { }
+    public void FootR() { }
+    public void FootStep() { }
+    public void Footstep() { }
+    public void Hit() { }
+    public void AttackHit() { }
+    public void EndAttack() { }
+    public void Shoot() { }
+    public void Land() { }
+    public void Roar() { }
+    public void Scream() { }
+    public void NewEvent() { }
 }

@@ -72,6 +72,7 @@ public sealed class PartyHudUI : MonoBehaviour
     private GameObject _readyBtnRow;
     private Text _readyYesBtnText;
     private Text _readyNoBtnText;
+    private ScrollRect _roomListScrollRect;
 
     private void Awake()
     {
@@ -86,6 +87,8 @@ public sealed class PartyHudUI : MonoBehaviour
 
         if (memberRowTemplate != null) memberRowTemplate.SetActive(false);
         if (roomPlayerRowTemplate != null) roomPlayerRowTemplate.SetActive(false);
+        if (roomPlayerContainer != null)
+            _roomListScrollRect = GrimoireScrollHelper.WrapVerticalScroll(roomPlayerContainer);
         if (partyListRoot != null) partyListRoot.SetActive(false);
         if (partyModalRoot != null) partyModalRoot.SetActive(false);
         if (invitePopupRoot != null) invitePopupRoot.SetActive(false);
@@ -698,6 +701,11 @@ public sealed class PartyHudUI : MonoBehaviour
             GameObject row = Instantiate(roomPlayerRowTemplate, roomPlayerContainer);
             row.name = $"RoomPlayer_{pc.name}";
             row.SetActive(true);
+            var rowRt = row.GetComponent<RectTransform>();
+            var rowLe = row.GetComponent<LayoutElement>();
+            if (rowLe == null) rowLe = row.AddComponent<LayoutElement>();
+            if (rowLe.preferredHeight <= 1f)
+                rowLe.preferredHeight = (rowRt != null && rowRt.sizeDelta.y > 10f) ? rowRt.sizeDelta.y : 52f;
             _roomRows.Add(row);
 
             var rowBg = row.GetComponent<Image>();

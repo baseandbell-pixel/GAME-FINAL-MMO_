@@ -85,6 +85,9 @@ public class BossStatusEffectController : MonoBehaviour
         public GameObject root;
         public Image bg;
         public Text label;
+        public BossStatusType lastType;
+        public int lastTenths;
+        public GameLanguage lastLang;
     }
 
     public static BossStatusEffectController EnsureFor(PlayerCombat combat)
@@ -307,6 +310,11 @@ public class BossStatusEffectController : MonoBehaviour
     private void UpdateCinematicBanner(float dt)
     {
         if (_bannerGroup == null || _bannerTimer <= 0f) return;
+        if (GameplayInput.IsBlocked)
+        {
+            _bannerGroup.alpha = 0f;
+            return;
+        }
         _bannerTimer -= dt;
         if (_bannerTimer <= 0f)
         {
@@ -327,25 +335,38 @@ public class BossStatusEffectController : MonoBehaviour
     {
         if (_debuffBarRoot == null) return;
         bool hide = GameplayInput.IsBlocked || _combat.IsDead || _statuses.Count == 0;
-        _debuffBarRoot.gameObject.SetActive(!hide);
+        if (_debuffBarRoot.gameObject.activeSelf == hide)
+            _debuffBarRoot.gameObject.SetActive(!hide);
         if (hide) return;
 
         float now = Time.time;
+        GameLanguage curLang = GameLocalization.Current;
         for (int i = 0; i < _debuffPills.Count; i++)
         {
+            var pill = _debuffPills[i];
             if (i >= _statuses.Count)
             {
-                _debuffPills[i].root.SetActive(false);
+                if (pill.root.activeSelf) pill.root.SetActive(false);
                 continue;
             }
             var st = _statuses[i];
             float rem = Mathf.Max(0f, st.expiresAt - now);
-            Color c1, c2;
-            GetStatusColors(st.type, out c1, out c2);
-            _debuffPills[i].root.SetActive(true);
-            _debuffPills[i].bg.color = new Color(c1.r * 0.28f, c1.g * 0.28f, c1.b * 0.28f, 0.88f);
-            _debuffPills[i].label.color = Color.Lerp(c1, Color.white, 0.35f);
-            _debuffPills[i].label.text = $"{GetStatusLabel(st.type)}  {rem:0.0}s";
+            int tenths = Mathf.RoundToInt(rem * 10f);
+            if (!pill.root.activeSelf) pill.root.SetActive(true);
+
+            if (pill.lastType != st.type || pill.lastTenths != tenths || pill.lastLang != curLang)
+            {
+                pill.lastType = st.type;
+                pill.lastTenths = tenths;
+                pill.lastLang = curLang;
+                _debuffPills[i] = pill;
+
+                Color c1, c2;
+                GetStatusColors(st.type, out c1, out c2);
+                pill.bg.color = Color.Lerp(new Color(0.24f, 0.16f, 0.14f, 0.94f), c1, 0.24f);
+                pill.label.color = Color.Lerp(c1, Color.white, 0.42f);
+                pill.label.text = $"{GetStatusLabel(st.type)}  {tenths * 0.1f:0.0}s";
+            }
         }
     }
 
@@ -353,7 +374,7 @@ public class BossStatusEffectController : MonoBehaviour
     {
         return t switch
         {
-            BossStatusType.Burn => GameLocalization.T("BURN", "เผาไหม้"),
+            BossStatusType.Burn => GameLocalization.T("BURN (Roll 2x)", "ไฟไหม้ (กลิ้ง 2x)"),
             BossStatusType.Chill => GameLocalization.T("CHILL -28%", "หนาวสั่น -28%"),
             BossStatusType.Curse => GameLocalization.T("CURSE -50% HEAL", "คำสาป -50% ฮีล"),
             BossStatusType.SoulDrain => GameLocalization.T("SOUL DRAIN", "สูบวิญญาณ"),
@@ -389,22 +410,18 @@ public class BossStatusEffectController : MonoBehaviour
         Font font = UITheme.GetFont();
         var cGo = new GameObject("BossStatusAndBannerCanvas");
         cGo.transform.SetParent(transform, false);
-        _canvas = cGo.AddComponent<Canvas>();
-        _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        _canvas.sortingOrder = UISortOrder.BossHud + 2;
+        UITheme.ConfigureCanvas(cGo, UISortOrder.BossHud + 2, addRaycaster: false);
+        _canvas = cGo.GetComponent<Canvas>();
 
-        var scaler = cGo.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
 
-        // 1. Debuff Pills Strip (above bottom-center hotbar)
+        // 1. แถบป้ายดีบัฟบอสธีม Grimoire (วางเหนือ Hotbar + เว้นพ้น InteractionPrompt ไม่ซ้อนทับกัน)
         var stripGo = new GameObject("DebuffStrip", typeof(RectTransform), typeof(HorizontalLayoutGroup));
         stripGo.transform.SetParent(cGo.transform, false);
         _debuffBarRoot = (RectTransform)stripGo.transform;
         _debuffBarRoot.anchorMin = _debuffBarRoot.anchorMax = _debuffBarRoot.pivot = new Vector2(0.5f, 0f);
-        _debuffBarRoot.anchoredPosition = new Vector2(0f, 138f);
-        _debuffBarRoot.sizeDelta = new Vector2(560f, 34f);
+        _debuffBarRoot.anchoredPosition = new Vector2(0f, 168f);
+        _debuffBarRoot.sizeDelta = new Vector2(790f, 36f);
 
         var hlg = stripGo.GetComponent<HorizontalLayoutGroup>();
         hlg.spacing = 10f;
@@ -414,35 +431,40 @@ public class BossStatusEffectController : MonoBehaviour
 
         for (int i = 0; i < 4; i++)
         {
-            var pillGo = new GameObject($"DebuffPill_{i}", typeof(RectTransform), typeof(Image));
+            var pillGo = new GameObject($"DebuffPill_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             pillGo.transform.SetParent(_debuffBarRoot, false);
             var prt = (RectTransform)pillGo.transform;
-            prt.sizeDelta = new Vector2(138f, 28f);
+            prt.sizeDelta = new Vector2(186f, 32f);
             var bg = pillGo.GetComponent<Image>();
             bg.raycastTarget = false;
-            UITheme.ApplySlicedStyle(bg, new Color(0.15f, 0.08f, 0.08f, 0.88f));
+            if (plaque != null)
+                GrimoireTheme.ApplySliced(bg, plaque, new Color(0.92f, 0.86f, 0.80f, 0.94f));
+            else
+                UITheme.ApplySlicedStyle(bg, new Color(0.15f, 0.08f, 0.08f, 0.90f));
+            UITheme.AddShadow(pillGo, 2f);
 
-            var txtGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            var txtGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
             txtGo.transform.SetParent(pillGo.transform, false);
             var trt = (RectTransform)txtGo.transform;
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
-            trt.offsetMin = Vector2.zero;
-            trt.offsetMax = Vector2.zero;
+            trt.offsetMin = new Vector2(10f, 2f);
+            trt.offsetMax = new Vector2(-10f, -2f);
             var txt = txtGo.GetComponent<Text>();
             txt.font = font;
-            txt.fontSize = 13;
+            txt.fontSize = 12;
             txt.fontStyle = FontStyle.Bold;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.raycastTarget = false;
+            GameLocalization.EnsureThaiVerticalSafe(txt);
             UITheme.AddOutline(txtGo);
 
             pillGo.SetActive(false);
-            _debuffPills.Add(new DebuffPillUI { root = pillGo, bg = bg, label = txt });
+            _debuffPills.Add(new DebuffPillUI { root = pillGo, bg = bg, label = txt, lastTenths = -1, lastLang = (GameLanguage)(-1) });
         }
         stripGo.SetActive(false);
 
-        // 2. Cinematic Banner ("PHASE II — AWAKENED" / "BOSS DEFEATED")
+        // 2. Cinematic Banner ธีม Grimoire ("PHASE II — AWAKENED" / "BOSS DEFEATED")
         var bGo = new GameObject("BossCinematicBanner", typeof(RectTransform), typeof(CanvasGroup));
         bGo.transform.SetParent(cGo.transform, false);
         _bannerGroup = bGo.GetComponent<CanvasGroup>();
@@ -451,80 +473,108 @@ public class BossStatusEffectController : MonoBehaviour
         var brt = (RectTransform)bGo.transform;
         brt.anchorMin = brt.anchorMax = brt.pivot = new Vector2(0.5f, 0.5f);
         brt.anchoredPosition = new Vector2(0f, 155f);
-        brt.sizeDelta = new Vector2(780f, 118f);
+        brt.sizeDelta = new Vector2(820f, 124f);
 
         var bgImg = bGo.AddComponent<Image>();
-        bgImg.color = new Color(0.04f, 0.03f, 0.05f, 0.72f);
+        if (plaque != null)
+            GrimoireTheme.ApplySliced(bgImg, plaque, new Color(0.28f, 0.22f, 0.18f, 0.86f));
+        else
+            bgImg.color = new Color(0.06f, 0.04f, 0.04f, 0.80f);
         bgImg.raycastTarget = false;
 
-        var lineGo = new GameObject("AccentLine", typeof(RectTransform), typeof(Image));
+        var lineGo = new GameObject("AccentLine", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         lineGo.transform.SetParent(bGo.transform, false);
         var lrt = (RectTransform)lineGo.transform;
-        lrt.anchorMin = new Vector2(0.12f, 0.48f);
-        lrt.anchorMax = new Vector2(0.88f, 0.50f);
+        lrt.anchorMin = new Vector2(0.14f, 0.46f);
+        lrt.anchorMax = new Vector2(0.86f, 0.52f);
         lrt.offsetMin = Vector2.zero;
         lrt.offsetMax = Vector2.zero;
         _bannerAccentLine = lineGo.GetComponent<Image>();
+        Sprite goldDiv = GrimoireTheme.GetDividerGoldSprite();
+        if (goldDiv != null) _bannerAccentLine.sprite = goldDiv;
         _bannerAccentLine.raycastTarget = false;
 
-        var titleGo = new GameObject("Title", typeof(RectTransform), typeof(Text));
+        var titleGo = new GameObject("Title", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         titleGo.transform.SetParent(bGo.transform, false);
         var t1 = (RectTransform)titleGo.transform;
         t1.anchorMin = new Vector2(0f, 0.52f);
-        t1.anchorMax = new Vector2(1f, 0.98f);
-        t1.offsetMin = Vector2.zero;
-        t1.offsetMax = Vector2.zero;
+        t1.anchorMax = new Vector2(1f, 0.96f);
+        t1.offsetMin = new Vector2(20f, 0f);
+        t1.offsetMax = new Vector2(-20f, 0f);
         _bannerTitleText = titleGo.GetComponent<Text>();
         _bannerTitleText.font = font;
-        _bannerTitleText.fontSize = 38;
+        _bannerTitleText.fontSize = 36;
         _bannerTitleText.fontStyle = FontStyle.Bold;
         _bannerTitleText.alignment = TextAnchor.MiddleCenter;
         _bannerTitleText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_bannerTitleText);
+        UITheme.AddOutline(titleGo, new Color(0.05f, 0.02f, 0.02f, 0.95f), 1.6f);
         UITheme.AddShadow(titleGo, 2.5f);
 
-        var subGo = new GameObject("Subtitle", typeof(RectTransform), typeof(Text));
+        var subGo = new GameObject("Subtitle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         subGo.transform.SetParent(bGo.transform, false);
         var t2 = (RectTransform)subGo.transform;
-        t2.anchorMin = new Vector2(0f, 0.04f);
+        t2.anchorMin = new Vector2(0f, 0.06f);
         t2.anchorMax = new Vector2(1f, 0.46f);
-        t2.offsetMin = Vector2.zero;
-        t2.offsetMax = Vector2.zero;
+        t2.offsetMin = new Vector2(20f, 0f);
+        t2.offsetMax = new Vector2(-20f, 0f);
         _bannerSubText = subGo.GetComponent<Text>();
         _bannerSubText.font = font;
-        _bannerSubText.fontSize = 20;
+        _bannerSubText.fontSize = 18;
         _bannerSubText.fontStyle = FontStyle.Bold;
-        _bannerSubText.color = new Color(0.95f, 0.90f, 0.78f, 1f);
+        _bannerSubText.color = GrimoireTheme.ParchmentLight;
         _bannerSubText.alignment = TextAnchor.MiddleCenter;
         _bannerSubText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_bannerSubText);
+        UITheme.AddOutline(subGo, new Color(0.05f, 0.02f, 0.02f, 0.92f), 1.2f);
         UITheme.AddShadow(subGo, 1.5f);
 
         bGo.SetActive(false);
 
-        // 3. Co-op Boss Aggro Warning Pill (shows when a World Boss is actively locking onto YOU!)
-        var agGo = new GameObject("BossAggroPill", typeof(RectTransform), typeof(Image));
+        // 3. ป้ายเตือน Boss Aggro ธีม Grimoire แท้ (Ribbon แดง + ไอคอนตราสัญลักษณ์บอส — ลบก้อนสี่เหลี่ยมแดงบังหน้าจอออก 100%!)
+        var agGo = new GameObject("BossAggroPill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         agGo.transform.SetParent(cGo.transform, false);
         var agrt = (RectTransform)agGo.transform;
         agrt.anchorMin = agrt.anchorMax = agrt.pivot = new Vector2(0.5f, 0f);
-        agrt.anchoredPosition = new Vector2(0f, 178f);
-        agrt.sizeDelta = new Vector2(280f, 28f);
+        agrt.anchoredPosition = new Vector2(0f, 208f);
+        agrt.sizeDelta = new Vector2(360f, 40f);
         var agBg = agGo.GetComponent<Image>();
         agBg.raycastTarget = false;
-        UITheme.ApplySlicedStyle(agBg, new Color(0.58f, 0.08f, 0.08f, 0.90f));
+        Sprite ribbonRed = GrimoireTheme.GetRibbonRedSprite() ?? GrimoireTheme.GetBannerRedSprite();
+        if (ribbonRed != null)
+            GrimoireTheme.ApplySliced(agBg, ribbonRed, Color.white);
+        else if (plaque != null)
+            GrimoireTheme.ApplySliced(agBg, plaque, new Color(0.88f, 0.28f, 0.22f, 0.94f));
+        else
+            UITheme.ApplySlicedStyle(agBg, new Color(0.58f, 0.08f, 0.08f, 0.92f));
+        UITheme.AddShadow(agGo, 2.5f);
 
-        var agTxtGo = new GameObject("AggroLabel", typeof(RectTransform), typeof(Text));
+        var crestGo = new GameObject("BossAggroCrest", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        crestGo.transform.SetParent(agGo.transform, false);
+        var crestRt = (RectTransform)crestGo.transform;
+        crestRt.anchorMin = crestRt.anchorMax = crestRt.pivot = new Vector2(0f, 0.5f);
+        crestRt.anchoredPosition = new Vector2(24f, 0f);
+        crestRt.sizeDelta = new Vector2(24f, 24f);
+        var crestImg = crestGo.GetComponent<Image>();
+        crestImg.sprite = GrimoireTheme.GetPinBoss() ?? GrimoireTheme.GetRpgIcon("Icon_Battleaxe");
+        crestImg.preserveAspect = true;
+        crestImg.raycastTarget = false;
+
+        var agTxtGo = new GameObject("AggroLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         agTxtGo.transform.SetParent(agGo.transform, false);
         var agTrt = (RectTransform)agTxtGo.transform;
         agTrt.anchorMin = Vector2.zero;
         agTrt.anchorMax = Vector2.one;
-        agTrt.offsetMin = Vector2.zero;
-        agTrt.offsetMax = Vector2.zero;
+        agTrt.offsetMin = new Vector2(48f, 2f);
+        agTrt.offsetMax = new Vector2(-18f, -2f);
         _aggroPillText = agTxtGo.GetComponent<Text>();
         _aggroPillText.font = font;
-        _aggroPillText.fontSize = 13;
+        _aggroPillText.fontSize = 14;
         _aggroPillText.fontStyle = FontStyle.Bold;
-        _aggroPillText.color = new Color(1.0f, 0.88f, 0.35f, 1f);
+        _aggroPillText.color = GrimoireTheme.BrassGoldBright;
         _aggroPillText.alignment = TextAnchor.MiddleCenter;
         _aggroPillText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_aggroPillText);
         UITheme.AddOutline(agTxtGo);
         agGo.SetActive(false);
         _aggroPillRoot = agGo;
@@ -532,15 +582,27 @@ public class BossStatusEffectController : MonoBehaviour
 
     public static void ShowBossIntroBanner(string bossName, string subtitle, Color accent)
     {
-        var inst = LocalInstance ?? (PlayerCombat.Local != null ? EnsureFor(PlayerCombat.Local) : null);
+        var inst = LocalInstance != null ? LocalInstance : (PlayerCombat.Local != null ? EnsureFor(PlayerCombat.Local) : null);
         if (inst == null) return;
         inst.ShowBannerInternal(bossName.ToUpperInvariant(), subtitle, accent, duration: 2.35f);
     }
 
     private void UpdateBossAggroIndicator()
     {
+        // เอฟเฟกต์กระพริบเรืองแสงเบาๆ บนแถบ Ribbon แจ้งเตือน Boss Aggro
+        if (_aggroPillRoot != null && _aggroPillRoot.activeSelf)
+        {
+            float pulse = 0.90f + Mathf.Sin(Time.unscaledTime * 6.5f) * 0.10f;
+            var img = _aggroPillRoot.GetComponent<Image>();
+            if (img != null) img.color = new Color(1f, pulse, pulse, 1f);
+        }
+
+        // หมุนป้าย Co-op Teammate Aggro Badge เข้าหากล้องตลอดเวลา
+        if (_coopAggroBeacon != null && _coopAggroBeacon.activeSelf && Camera.main != null)
+            _coopAggroBeacon.transform.rotation = Quaternion.LookRotation(_coopAggroBeacon.transform.position - Camera.main.transform.position, Vector3.up);
+
         if (Time.unscaledTime < _nextAggroScanAt) return;
-        _nextAggroScanAt = Time.unscaledTime + 0.20f;
+        _nextAggroScanAt = Time.unscaledTime + 0.18f;
 
         MonsterEnemyNPC activeBoss = null;
         float bestDist = 48f;
@@ -560,49 +622,93 @@ public class BossStatusEffectController : MonoBehaviour
         bool targetingLocal = activeBoss != null && _combat != null && _combat.Object != null && activeBoss.TargetId == _combat.Object.Id;
         if (_aggroPillRoot != null)
         {
-            _aggroPillRoot.SetActive(targetingLocal && !_combat.IsDead);
-            if (targetingLocal && _aggroPillText != null)
+            bool showAggro = targetingLocal && !_combat.IsDead && !GameplayInput.IsBlocked;
+            if (_aggroPillRoot.activeSelf != showAggro)
+                _aggroPillRoot.SetActive(showAggro);
+            if (showAggro && _aggroPillText != null)
             {
                 string bn = string.IsNullOrWhiteSpace(activeBoss.BossDisplayTitle) ? activeBoss.gameObject.name : activeBoss.BossDisplayTitle;
-                _aggroPillText.text = GameLocalization.T($"! BOSS AGGRO: {bn} !", $"! บอสกำลังเล็งคุณ: {bn} !");
+                _aggroPillText.text = GameLocalization.Tf("BOSS TARGET: {0}", "เป้าหมายบอส: {0}", bn);
             }
         }
 
-        // 3D Crimson Diamond Marker above whichever Co-op teammate holds Boss Aggro
-        Transform targetTr = null;
-        if (activeBoss != null)
+        // โหมด Co-op เท่านั้น: แสดงป้าย Grimoire Ribbon สวยๆ เหนือหัว "เพื่อนร่วมทีม" ที่บอสกำลังเล็งอยู่ (ไม่แสดงบนหัวตัวเองเด็ดขาดเพื่อไม่บังวิวบอส!)
+        Transform teammateTr = null;
+        if (activeBoss != null && !targetingLocal)
         {
             for (int i = 0; i < PlayerCombat.All.Count; i++)
             {
                 var p = PlayerCombat.All[i];
-                if (p != null && p.IsSpawned && !p.IsDead && p.Object != null && p.Object.Id == activeBoss.TargetId)
+                if (p != null && p != _combat && p.IsSpawned && !p.IsDead && p.Object != null && p.Object.Id == activeBoss.TargetId)
                 {
-                    targetTr = p.transform;
+                    teammateTr = p.transform;
                     break;
                 }
             }
         }
 
-        if (targetTr != null)
+        if (teammateTr != null)
         {
             if (_coopAggroBeacon == null)
-            {
-                _coopAggroBeacon = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                _coopAggroBeacon.name = "BossAggroTargetBeacon";
-                var c = _coopAggroBeacon.GetComponent<Collider>();
-                if (c != null) Destroy(c);
-                _coopAggroBeacon.transform.localScale = new Vector3(0.28f, 0.28f, 0.28f);
-                var mr = _coopAggroBeacon.GetComponent<Renderer>();
-                if (mr != null) UrpMaterialHelper.ApplyTransparentColor(mr, new Color(1.0f, 0.16f, 0.14f, 0.92f), disableShadows: true);
-            }
+                _coopAggroBeacon = BuildCoopTeammateAggroBadge();
             _coopAggroBeacon.SetActive(true);
-            float bob = Mathf.Sin(Time.time * 6.5f) * 0.14f;
-            _coopAggroBeacon.transform.position = targetTr.position + Vector3.up * (2.65f + bob);
-            _coopAggroBeacon.transform.rotation = Quaternion.Euler(45f, Time.time * 140f, 45f);
+            float bob = Mathf.Sin(Time.time * 4.2f) * 0.08f;
+            _coopAggroBeacon.transform.position = teammateTr.position + Vector3.up * (2.55f + bob);
         }
         else if (_coopAggroBeacon != null && _coopAggroBeacon.activeSelf)
         {
             _coopAggroBeacon.SetActive(false);
         }
+    }
+
+    private static GameObject BuildCoopTeammateAggroBadge()
+    {
+        var cGo = new GameObject("CoopBossAggroBadgeCanvas", typeof(Canvas), typeof(CanvasScaler));
+        var canvas = cGo.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        cGo.transform.localScale = Vector3.one * 0.0056f;
+        var crt = (RectTransform)cGo.transform;
+        crt.sizeDelta = new Vector2(188f, 46f);
+
+        var bgGo = new GameObject("RibbonBg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        bgGo.transform.SetParent(cGo.transform, false);
+        var brt = (RectTransform)bgGo.transform;
+        brt.anchorMin = Vector2.zero;
+        brt.anchorMax = Vector2.one;
+        brt.offsetMin = Vector2.zero;
+        brt.offsetMax = Vector2.zero;
+        var bg = bgGo.GetComponent<Image>();
+        Sprite rib = GrimoireTheme.GetRibbonRedSprite() ?? GrimoireTheme.GetBannerRedSprite();
+        if (rib != null) GrimoireTheme.ApplySliced(bg, rib, Color.white);
+        else UITheme.ApplySlicedStyle(bg, new Color(0.68f, 0.10f, 0.10f, 0.92f));
+
+        var icGo = new GameObject("Icon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        icGo.transform.SetParent(bgGo.transform, false);
+        var irt = (RectTransform)icGo.transform;
+        irt.anchorMin = irt.anchorMax = irt.pivot = new Vector2(0f, 0.5f);
+        irt.anchoredPosition = new Vector2(16f, 0f);
+        irt.sizeDelta = new Vector2(26f, 26f);
+        var icImg = icGo.GetComponent<Image>();
+        icImg.sprite = GrimoireTheme.GetPinBoss() ?? GrimoireTheme.GetRpgIcon("Icon_Battleaxe");
+        icImg.preserveAspect = true;
+
+        var tGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        tGo.transform.SetParent(bgGo.transform, false);
+        var trt = (RectTransform)tGo.transform;
+        trt.anchorMin = Vector2.zero;
+        trt.anchorMax = Vector2.one;
+        trt.offsetMin = new Vector2(44f, 0f);
+        trt.offsetMax = new Vector2(-12f, 0f);
+        var txt = tGo.GetComponent<Text>();
+        txt.font = UITheme.GetFont();
+        txt.fontSize = 20;
+        txt.fontStyle = FontStyle.Bold;
+        txt.alignment = TextAnchor.MiddleCenter;
+        txt.color = GrimoireTheme.BrassGoldBright;
+        txt.text = "AGGRO";
+        GameLocalization.EnsureThaiVerticalSafe(txt);
+        UITheme.AddOutline(tGo);
+
+        return cGo;
     }
 }

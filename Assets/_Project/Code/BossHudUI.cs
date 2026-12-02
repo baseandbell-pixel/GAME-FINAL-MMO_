@@ -304,13 +304,13 @@ public class BossHudUI : MonoBehaviour
         _hpFill.rectTransform.offsetMin = Vector2.zero;
         _hpFill.rectTransform.offsetMax = Vector2.zero;
 
-        // แถบเกจ Poise / Posture สีเหลืองทองใต้หลอดเลือดบอส (บอกผู้เล่นว่าอีกกี่ฮิต/ตีหนักบอสจะล้ม Stagger!)
-        var poiseTrack = MakeImage(rootRt, "BossPoiseTrack", new Color(0.08f, 0.06f, 0.04f, 0.90f));
+        // แถบเกจ Poise / Posture สีเหลืองทองใต้หลอดเลือดบอสพร้อมป้ายขนาดจิ๋ว (บอกผู้เล่นว่าอีกกี่ฮิตบอสจะล้ม Stagger!)
+        var poiseTrack = MakeImage(rootRt, "BossPoiseTrack", new Color(0.08f, 0.06f, 0.04f, 0.92f));
         _poiseRoot = poiseTrack.gameObject;
         var poiseRt = poiseTrack.rectTransform;
         poiseRt.anchorMin = poiseRt.anchorMax = poiseRt.pivot = new Vector2(0.5f, 1f);
         poiseRt.anchoredPosition = new Vector2(0f, -(trackY + trackH + 4f));
-        poiseRt.sizeDelta = new Vector2(540f, 7f);
+        poiseRt.sizeDelta = new Vector2(540f, 10f);
 
         _poiseFill = MakeImage(poiseRt, "PoiseFill", new Color(1.0f, 0.82f, 0.22f, 0.96f));
         _poiseFill.sprite = UITheme.GetFillSprite();
@@ -318,6 +318,10 @@ public class BossHudUI : MonoBehaviour
         _poiseFill.rectTransform.anchorMax = Vector2.one;
         _poiseFill.rectTransform.offsetMin = new Vector2(1f, 1f);
         _poiseFill.rectTransform.offsetMax = new Vector2(-1f, -1f);
+
+        var poiseLbl = MakeText(poiseRt, "PoiseLbl", "POISE", 8, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.96f, 0.82f, 0.92f));
+        FillWithPadding(poiseLbl.rectTransform, 0f);
+        UITheme.AddOutline(poiseLbl.gameObject, new Color(0.05f, 0.03f, 0.02f, 0.95f), 0.9f);
         _poiseRoot.SetActive(false);
 
         // เส้นแบ่งหลอดเลือด 5 ส่วน (4 ขีด) เพื่ออ่าน % เลือดได้ง่าย
@@ -471,10 +475,14 @@ public class BossHudUI : MonoBehaviour
         tprt.anchoredPosition = new Vector2(12f, -158f);
         tprt.sizeDelta = new Vector2(316f, MaxTrioRows * 28f);
 
+        Sprite trioPlaque = GrimoireTheme.GetTooltipDarkSprite();
         for (int i = 0; i < MaxTrioRows; i++)
         {
             var rBg = MakeImage(tprt, $"TrioBossRow_{i}", new Color(0.08f, 0.07f, 0.10f, 0.88f));
-            UITheme.ApplySlicedStyle(rBg, new Color(0.08f, 0.07f, 0.10f, 0.88f));
+            if (trioPlaque != null)
+                GrimoireTheme.ApplySliced(rBg, trioPlaque, new Color(0.92f, 0.88f, 0.82f, 0.92f));
+            else
+                UITheme.ApplySlicedStyle(rBg, new Color(0.08f, 0.07f, 0.10f, 0.88f));
             var rrt = rBg.rectTransform;
             rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(0f, 1f);
             rrt.anchoredPosition = new Vector2(0f, -i * 28f);
@@ -483,21 +491,23 @@ public class BossHudUI : MonoBehaviour
             var fill = MakeImage(rrt, "HpFill", new Color(0.26f, 0.78f, 1.0f, 0.42f));
             fill.rectTransform.anchorMin = Vector2.zero;
             fill.rectTransform.anchorMax = new Vector2(1f, 1f);
-            fill.rectTransform.offsetMin = new Vector2(3f, 2f);
-            fill.rectTransform.offsetMax = new Vector2(-3f, -2f);
+            fill.rectTransform.offsetMin = new Vector2(4f, 3f);
+            fill.rectTransform.offsetMax = new Vector2(-4f, -3f);
 
             var nTxt = MakeText(rrt, "Name", "", 12, FontStyle.Bold, TextAnchor.MiddleLeft, UITheme.TextPrimary);
             nTxt.rectTransform.anchorMin = Vector2.zero;
             nTxt.rectTransform.anchorMax = Vector2.one;
-            nTxt.rectTransform.offsetMin = new Vector2(8f, 0f);
+            nTxt.rectTransform.offsetMin = new Vector2(10f, 0f);
             nTxt.rectTransform.offsetMax = new Vector2(-84f, 0f);
+            GameLocalization.EnsureThaiVerticalSafe(nTxt);
             UITheme.AddShadow(nTxt.gameObject, 1.0f);
 
             var pTxt = MakeText(rrt, "Pct", "", 12, FontStyle.Bold, TextAnchor.MiddleRight, new Color(0.95f, 0.92f, 0.72f, 1f));
             pTxt.rectTransform.anchorMin = Vector2.zero;
             pTxt.rectTransform.anchorMax = Vector2.one;
             pTxt.rectTransform.offsetMin = new Vector2(220f, 0f);
-            pTxt.rectTransform.offsetMax = new Vector2(-8f, 0f);
+            pTxt.rectTransform.offsetMax = new Vector2(-10f, 0f);
+            GameLocalization.EnsureThaiVerticalSafe(pTxt);
             UITheme.AddShadow(pTxt.gameObject, 1.0f);
 
             rBg.gameObject.SetActive(false);
@@ -587,6 +597,12 @@ public class BossHudUI : MonoBehaviour
         }
 
         if (!_trioPanel.activeSelf) _trioPanel.SetActive(true);
+        // เลื่อนแผง Trio ลงหลบอัตโนมัติเมื่อป้ายเกราะแตก (_sunderedRoot) กำลังแสดงอยู่ ไม่ให้ซ้อนทับกัน!
+        var tprt = (RectTransform)_trioPanel.transform;
+        float wantTrioY = (_sunderedRoot != null && _sunderedRoot.activeSelf) ? -190f : -158f;
+        if (!Mathf.Approximately(tprt.anchoredPosition.y, wantTrioY))
+            tprt.anchoredPosition = new Vector2(12f, wantTrioY);
+
         _nearbyBossBuffer.Sort((a, b) => string.CompareOrdinal(FormatBossDisplayName(a), FormatBossDisplayName(b)));
 
         for (int i = 0; i < MaxTrioRows; i++)

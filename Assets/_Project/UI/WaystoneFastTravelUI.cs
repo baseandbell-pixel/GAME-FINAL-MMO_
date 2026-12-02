@@ -25,6 +25,7 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
 
     private TeleportWaystone _sourceWaystone;
     private readonly List<GameObject> _spawnedRows = new List<GameObject>();
+    private ScrollRect _listScrollRect;
 
     private void Awake()
     {
@@ -38,6 +39,8 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
 
         if (closeButton != null) closeButton.onClick.AddListener(Close);
         if (rowTemplate != null) rowTemplate.SetActive(false);
+        if (rowContainer != null)
+            _listScrollRect = GrimoireScrollHelper.WrapVerticalScroll(rowContainer);
         if (panelRoot != null) panelRoot.SetActive(false);
     }
 
@@ -201,6 +204,11 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
             GameObject row = Instantiate(rowTemplate, rowContainer);
             row.name = $"WaystoneRow_{ws.WaystoneId}";
             row.SetActive(true);
+            var rowRt = row.GetComponent<RectTransform>();
+            var rowLe = row.GetComponent<LayoutElement>();
+            if (rowLe == null) rowLe = row.AddComponent<LayoutElement>();
+            if (rowLe.preferredHeight <= 1f)
+                rowLe.preferredHeight = (rowRt != null && rowRt.sizeDelta.y > 10f) ? rowRt.sizeDelta.y : 68f;
             _spawnedRows.Add(row);
 
             var rowBg = row.GetComponent<Image>();

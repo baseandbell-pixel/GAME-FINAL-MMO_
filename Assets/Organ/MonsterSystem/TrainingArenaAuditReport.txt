@@ -1,0 +1,4 @@
+=== TRAINING ARENA & BLINK DUMMY SETUP (TrainingArena-SceneDummyTarget-PvP-v2) ===
+[PASS] Built 'Assets/Organ/MonsterSystem/Prefabs/Monsters/Enemy_TrainingDummy.prefab' from User Scene 'DummyTarget' (Height=2.13m, NetworkObject + TrainingDummyNPC).
+[PASS] Promoted user's scene 'DummyTarget' into Enemy_TrainingDummy.prefab and removed standalone scene copy.
+[PASS] Town_TrainingArenaZone placed at (105.00, 10.60, 104.94) (Radius=22.0m) | Hidden Old Dummies=1 | Spawn Slots=5

@@ -6,16 +6,17 @@
 
 ## 1. สคริปต์ใหม่ในโฟลเดอร์นี้ (`Assets/_Project/InGameUI_System/`)
 
-### `Core/` — ระบบภาษาและการตั้งค่ากลาง
+### `Core/` — ระบบภาษา การตั้งค่ากลาง และตัวช่วย Scrollbar
 | ไฟล์ | หน้าที่หลัก |
 |---|---|
 | `Core/GameLocalization.cs` | ระบบสลับภาษา **English ↔ ภาษาไทย** ยกชุดทั้งเกม + โหลด Dynamic OS Thai Fallback Font ให้ TMP (`HideFlags.DontSave`) และ `EnsureThaiVerticalSafe` |
 | `Core/GameUserSettings.cs` | จัดเก็บและ Apply ค่าตั้งค่าเกมทั้งหมดลง `PlayerPrefs`: Mouse Sensitivity, Camera FOV, Camera Shake, Invert Y, Hold RMB Look, Display Mode, VSync, Damage Numbers, Low-HP Vignette, Controls Hint, Directional Markers, World Loot Labels |
+| `Core/GrimoireScrollHelper.cs` | ตัวช่วยห่อ Container ของหน้าต่าง UI ใดๆ ด้วย `ScrollRect + RectMask2D + Scrollbar` สีทองเหลืองธีม Grimoire เพื่อให้รายการยาว (เสาวาร์ป 10 จุด, รายชื่อผู้เล่น 10 คน ฯลฯ) เลื่อนได้ไม่ล้นจอ |
 
 ### `Grimoire/` — แท็บใหม่ในสมุด Adventurer's Grimoire
 | ไฟล์ | หน้าที่หลัก |
 |---|---|
-| `Grimoire/GrimoireQuestJournalView.cs` | แท็บที่ 5 **Quests / ภารกิจ** ในสมุด Grimoire แสดงรายการเควสต์ทั้งหมด, หลอดความคืบหน้า, ของรางวัล, ปุ่มปักหมุดหา NPC บนแผนที่ และปุ่มยกเลิกภารกิจ |
+| `Grimoire/GrimoireQuestJournalView.cs` | แท็บที่ 5 **Quests / ภารกิจ** ในสมุด Grimoire รองรับเควสต์ต่อเนื่อง `questChain` ทั้ง 11 เควสต์ (6 เควสต์หลัก + 5 เควสต์บอสโลก), สถานะล็อก/ปลดล็อก, รางวัล Gold+EXP+Item, Scrollbar ทองเหลือง และปุ่มปักหมุดหา NPC |
 
 ### `HUD/` — ระบบช่วยเล่นและ HUD บนหน้าจอ
 | ไฟล์ | หน้าที่หลัก |

@@ -70,7 +70,16 @@ public class PlayerStatusHud : MonoBehaviour
     }
 
     private GameObject _safeZoneBanner;
+    private CanvasGroup _safeZoneBannerGroup;
     private Text _safeZoneBannerText;
+    private bool _safeZoneBannerInited;
+    private bool _lastSafeZoneBannerState;
+    private bool _lastTrainingArenaBannerState;
+    private float _safeZoneBannerElapsed = 999f;
+    private const float SafeZoneBannerFadeIn = 0.22f;
+    private const float SafeZoneBannerHold = 2.05f;
+    private const float SafeZoneBannerFadeOut = 0.70f;
+    private const float SafeZoneBannerTotal = SafeZoneBannerFadeIn + SafeZoneBannerHold + SafeZoneBannerFadeOut;
     private GameObject _toastBanner;
     private RectTransform _toastRect;
     private readonly FeedRowUI[] _feedRows = new FeedRowUI[MaxFeedRows];
@@ -333,6 +342,10 @@ public class PlayerStatusHud : MonoBehaviour
         }
         UITheme.AddShadow(szOuter.gameObject, 2f);
         _safeZoneBanner = szOuter.gameObject;
+        _safeZoneBannerGroup = _safeZoneBanner.AddComponent<CanvasGroup>();
+        _safeZoneBannerGroup.blocksRaycasts = false;
+        _safeZoneBannerGroup.interactable = false;
+        _safeZoneBannerGroup.alpha = 0f;
         var szrt = szOuter.rectTransform;
         if (_hasGoldSafeBanner)
         {
@@ -730,18 +743,79 @@ public class PlayerStatusHud : MonoBehaviour
             }
         }
 
-        // 2. อัปเดตสถานะเขตปลอดภัย (Safe Zone) และสถานะการต่อสู้
+        // 2. อัปเดตสถานะเขตปลอดภัย (Safe Zone) และลานฝึกซ้อม (แสดงแล้วค่อยๆ เฟดหายอัตโนมัติไม่บังจอ!)
         bool inSafeZone = (_combat.IsInSafeZone || SafeZone.IsPlayerInAnySafeZone(_combat)) && !_combat.IsDead;
+        bool inTrainingArena = !_combat.IsDead && TrainingArenaZone.IsPointInTrainingArena(_combat.transform.position);
         bool inCombat = _combat.IsInCombat;
 
-        if (_safeZoneBanner != null && _safeZoneBanner.activeSelf != inSafeZone)
-            _safeZoneBanner.SetActive(inSafeZone);
+        if (!_safeZoneBannerInited)
+        {
+            _safeZoneBannerInited = true;
+            _lastSafeZoneBannerState = inSafeZone;
+            _lastTrainingArenaBannerState = inTrainingArena;
+            if (inSafeZone || inTrainingArena)
+            {
+                _safeZoneBannerElapsed = 0f;
+                if (_safeZoneBannerText != null)
+                {
+                    _safeZoneBannerText.text = inTrainingArena
+                        ? GameLocalization.T("Training Arena — Practice & PvP", "ลานฝึกซ้อม — ซ้อมสกิล & ประลอง PvP")
+                        : GameLocalization.T("Safe Zone — Combat Disabled", "เขตปลอดภัย — งดการต่อสู้");
+                }
+            }
+        }
+        else
+        {
+            if (inSafeZone && !_lastSafeZoneBannerState)
+            {
+                _safeZoneBannerElapsed = 0f;
+                if (_safeZoneBannerText != null)
+                    _safeZoneBannerText.text = GameLocalization.T("Safe Zone — Combat Disabled", "เขตปลอดภัย — งดการต่อสู้");
+            }
+            else if (inTrainingArena && !_lastTrainingArenaBannerState)
+            {
+                _safeZoneBannerElapsed = 0f;
+                if (_safeZoneBannerText != null)
+                    _safeZoneBannerText.text = GameLocalization.T("Training Arena — Practice & PvP", "ลานฝึกซ้อม — ซ้อมสกิล & ประลอง PvP");
+            }
+            else if (!inSafeZone && !inTrainingArena)
+            {
+                _safeZoneBannerElapsed = SafeZoneBannerTotal + 1f;
+            }
+            _lastSafeZoneBannerState = inSafeZone;
+            _lastTrainingArenaBannerState = inTrainingArena;
+        }
+
+        bool bannerVisibleNow = false;
+        if (_safeZoneBanner != null)
+        {
+            if (_safeZoneBannerElapsed < SafeZoneBannerTotal)
+            {
+                _safeZoneBannerElapsed += Time.unscaledDeltaTime;
+                float alpha;
+                if (_safeZoneBannerElapsed < SafeZoneBannerFadeIn)
+                    alpha = Mathf.Clamp01(_safeZoneBannerElapsed / SafeZoneBannerFadeIn);
+                else if (_safeZoneBannerElapsed < SafeZoneBannerFadeIn + SafeZoneBannerHold)
+                    alpha = 1f;
+                else
+                    alpha = 1f - Mathf.Clamp01((_safeZoneBannerElapsed - SafeZoneBannerFadeIn - SafeZoneBannerHold) / SafeZoneBannerFadeOut);
+
+                bannerVisibleNow = alpha > 0.01f;
+                if (!_safeZoneBanner.activeSelf && bannerVisibleNow) _safeZoneBanner.SetActive(true);
+                if (_safeZoneBannerGroup != null) _safeZoneBannerGroup.alpha = alpha;
+                if (!bannerVisibleNow && _safeZoneBanner.activeSelf) _safeZoneBanner.SetActive(false);
+            }
+            else if (_safeZoneBanner.activeSelf)
+            {
+                _safeZoneBanner.SetActive(false);
+            }
+        }
 
         // อัปเดตแถบไอคอนบัฟสด (Blade Oil / Parry Counter / Guard) และจัดตำแหน่ง Toast ให้เรียงต่อลงมาไม่ทับกัน
-        int activeBuffCount = UpdateActiveBuffBar(inSafeZone);
+        int activeBuffCount = UpdateActiveBuffBar(bannerVisibleNow);
         if (_toastRect != null)
         {
-            float baseBelowCard = inSafeZone ? (_hasGoldSafeBanner ? -268f : -224f) : -186f;
+            float baseBelowCard = bannerVisibleNow ? (_hasGoldSafeBanner ? -268f : -224f) : -186f;
             float targetToastY = activeBuffCount > 0 ? baseBelowCard - 50f : baseBelowCard;
             if (!Mathf.Approximately(_toastRect.anchoredPosition.y, targetToastY))
                 _toastRect.anchoredPosition = new Vector2(-18f, targetToastY);

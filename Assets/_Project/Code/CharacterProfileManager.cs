@@ -33,7 +33,12 @@ public struct CharacterProfileSummary
     public string ProfileName;
     public CharacterIdentityId CharacterId;
     public int Level;
+    public int Experience;
     public int Gold;
+    public int StatSTR;
+    public int StatVIT;
+    public int StatEND;
+    public int StatAGI;
     public bool HasSaveFile;
 }
 
@@ -261,7 +266,12 @@ public static class CharacterProfileManager
             if (save != null && save.hasInitializedOnce)
             {
                 summary.Level = Mathf.Max(1, save.level);
+                summary.Experience = Mathf.Max(0, save.experience);
                 summary.Gold = Mathf.Max(0, save.gold);
+                summary.StatSTR = Mathf.Max(0, save.statSTR);
+                summary.StatVIT = Mathf.Max(0, save.statVIT);
+                summary.StatEND = Mathf.Max(0, save.statEND);
+                summary.StatAGI = Mathf.Max(0, save.statAGI);
                 summary.HasSaveFile = true;
             }
         }

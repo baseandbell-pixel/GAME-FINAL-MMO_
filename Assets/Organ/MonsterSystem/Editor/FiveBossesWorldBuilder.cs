@@ -1700,10 +1700,20 @@ public static class FiveBossesWorldBuilder
 
         NavMeshSurface surface = surfaceGo.GetComponent<NavMeshSurface>();
         if (surface == null) surface = surfaceGo.AddComponent<NavMeshSurface>();
+        NavMeshZoneSizer sizer = surfaceGo.GetComponent<NavMeshZoneSizer>();
+        if (sizer == null)
+        {
+            sizer = surfaceGo.AddComponent<NavMeshZoneSizer>();
+            sizer.lockCustomSize = false;
+        }
 
         surface.collectObjects = CollectObjects.Volume;
-        surface.center = new Vector3(0f, 2f, 0f);
-        surface.size = new Vector3(arenaRadius * 2.6f, 28f, arenaRadius * 2.6f);
+        if (!sizer.lockCustomSize || surface.size.x < 10f)
+        {
+            surface.center = new Vector3(0f, 2f, 0f);
+            surface.size = new Vector3(arenaRadius * 2.6f, 28f, arenaRadius * 2.6f);
+            sizer.savedVolumeSize = surface.size;
+        }
         surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
         surface.layerMask = ~0;
         surface.overrideVoxelSize = true;

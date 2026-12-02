@@ -1291,7 +1291,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
             _sTargetBuffer.Add(npc);
         }
 
-        if (_sTargetBuffer.Count == 0) return 0;
+        if (_sTargetBuffer.Count == 0)
+            return ApplyPvpSkillAreaDamage(origin, radius, damageMultiplier, isCrit);
 
         _sTargetBuffer.Sort((a, b) =>
         {
@@ -1338,6 +1339,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
             appliedHits++;
         }
 
+        appliedHits += ApplyPvpSkillAreaDamage(origin, radius, damageMultiplier, isCrit);
+
         if (appliedHits > 0)
         {
             _combat.MarkCombatActivity();
@@ -1345,6 +1348,28 @@ public sealed class PlayerSkillController : NetworkBehaviour
         }
 
         return appliedHits;
+    }
+
+    private int ApplyPvpSkillAreaDamage(Vector3 origin, float radius, float damageMultiplier, bool isCrit)
+    {
+        if (_combat == null || !_combat.IsPvpFlagged || _combat.Object == null || !_combat.Object.IsValid) return 0;
+        int baseAtk = Mathf.Max(1, _combat.TotalAttackDamage);
+        int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(baseAtk * damageMultiplier * 0.55f));
+        int hits = 0;
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            PlayerCombat target = PlayerCombat.All[i];
+            if (!PlayerCombat.CanPvpDamage(_combat, target)) continue;
+            Vector3 diff = target.transform.position - origin;
+            if (Mathf.Abs(diff.y) > 3.5f) continue;
+            diff.y = 0f;
+            if (diff.magnitude > radius + 0.7f) continue;
+
+            Vector3 hitDir = diff.sqrMagnitude > 0.001f ? diff.normalized : transform.forward;
+            target.RPC_ReceivePvpDamage(_combat.Object.Id, pvpDmg, isCrit, target.transform.position + Vector3.up * 1.1f, hitDir);
+            hits++;
+        }
+        return hits;
     }
 
     // ------------------------------------------------------------------ Networked Animation & Owner-Bound VFX RPCs

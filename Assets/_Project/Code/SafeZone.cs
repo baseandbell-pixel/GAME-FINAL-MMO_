@@ -206,6 +206,10 @@ public class SafeZone : MonoBehaviour
 
     public bool IsPointInside(Vector3 worldPos, float extraMargin = 0f)
     {
+        // Carve out the circular Town Training Arena pocket so players can draw weapons, test ALL skills on Training Dummies & spar PvP!
+        if (extraMargin <= 0.01f && TrainingArenaZone.IsPointInTrainingArena(worldPos))
+            return false;
+
         Vector3 a = transform.position;
         Vector3 b = worldPos;
         a.y = 0f;
