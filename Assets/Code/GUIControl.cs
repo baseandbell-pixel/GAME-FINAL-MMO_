@@ -45,6 +45,7 @@ public class GUIControl : MonoBehaviour
     public GameObject lobbyPanel;         // หน้า Lobby รอผู้เล่น 4 คน
     public LobbyNetwork lobbyNetwork;
     public GameObject mainMenu3DScene;    // ฉาก 3D หน้าเมนูหลักของคุณ
+    public GameObject lobbyStage3D;       // ฉาก 3D หน้าล็อบบี้ (ตัวละคร 4 ช่อง)
 
     [Header("Sub Panels (Options & Credit)")]
     public GameObject optionsPanel;
@@ -264,6 +265,7 @@ public class GUIControl : MonoBehaviour
         if (optionsPanel) optionsPanel.SetActive(false);
         if (creditPanel) creditPanel.SetActive(false);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(false);
+        if (lobbyStage3D) lobbyStage3D.SetActive(false);
     }
 
     public void OpenRegisterWindow()
@@ -287,6 +289,7 @@ public class GUIControl : MonoBehaviour
         if (registerWindow) registerWindow.SetActive(false);
         if (createRoomPanel) createRoomPanel.SetActive(false);
         if (lobbyPanel) lobbyPanel.SetActive(false);
+        if (lobbyStage3D) lobbyStage3D.SetActive(false);
         if (optionsPanel) optionsPanel.SetActive(false);
         if (creditPanel) creditPanel.SetActive(false);
 
@@ -340,12 +343,14 @@ public class GUIControl : MonoBehaviour
         if (mainMenu3DScene) mainMenu3DScene.SetActive(false);
         if (createRoomPanel) createRoomPanel.SetActive(false);
         if (lobbyPanel) lobbyPanel.SetActive(true);
+        if (lobbyStage3D) lobbyStage3D.SetActive(true);
     }
 
     public void BackToMenuPanel()
     {
         if (createRoomPanel) createRoomPanel.SetActive(false);
         if (lobbyPanel) lobbyPanel.SetActive(false);
+        if (lobbyStage3D) lobbyStage3D.SetActive(false);
         if (menuPanel) menuPanel.SetActive(true);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
     }
@@ -551,6 +556,7 @@ public class GUIControl : MonoBehaviour
         if (menuPanel) menuPanel.SetActive(false);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(false);
         if (lobbyPanel) lobbyPanel.SetActive(false);
+        if (lobbyStage3D) lobbyStage3D.SetActive(false);
         if (createRoomPanel) createRoomPanel.SetActive(true);
     }
 
@@ -562,6 +568,7 @@ public class GUIControl : MonoBehaviour
         if (menuPanel) menuPanel.SetActive(false);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(false);
         if (lobbyPanel) lobbyPanel.SetActive(true);
+        if (lobbyStage3D) lobbyStage3D.SetActive(true);
 
         if (lobbyNetwork != null)
         {
@@ -577,6 +584,7 @@ public class GUIControl : MonoBehaviour
         }
 
         if (lobbyPanel) lobbyPanel.SetActive(false);
+        if (lobbyStage3D) lobbyStage3D.SetActive(false);
         if (createRoomPanel != null)
         {
             createRoomPanel.SetActive(true);
@@ -604,6 +612,7 @@ public class GUIControl : MonoBehaviour
             if (lobbyPanel && lobbyPanel.activeSelf)
             {
                 lobbyPanel.SetActive(false);
+                if (lobbyStage3D) lobbyStage3D.SetActive(false);
                 if (createRoomPanel)
                 {
                     createRoomPanel.SetActive(true);
