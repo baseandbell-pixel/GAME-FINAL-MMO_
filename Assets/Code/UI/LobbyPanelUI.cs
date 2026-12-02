@@ -1,18 +1,32 @@
 using System.Collections.Generic;
-using TMPro;
 using Fusion;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
+/// <summary>
+/// หน้า Lobby รอผู้เล่น 4 คนสไตล์ Dark-Fantasy Campfire (จัดระเบียบแถบ Header / Left Grimoire Sidebar / Footer Bar คมชัดไร้การทับซ้อน):
+///   - ปิด UI สี่เหลี่ยมเดิมของ Prefab ถาวร (ไม่ปล่อยให้ปุ่ม PLAY เก่าเด้งกลับมาซ้อนทับ!)
+///   - ขอบจอใส่ Vignette อุ่นบางๆ เพิ่มมิติให้ฉาก 3D ตรงกลางโดดเด่นเต็มตา
+///   - แถบซ้าย Grimoire Leather Sidebar (96px) พร้อมตรา CompassRose ด้านบน, 4 ปุ่มสล็อตวาดมือพร้อมป้ายชื่อย่ออ่านง่าย และตราครั่ง WaxSeal ด้านล่าง
+///   - แถบบนจัดเรียงสมมาตร: ป้ายผู้เล่น 4 ที่นั่ง (236x64) + แถบทรัพย์สินและฮีโร่ (Gold | Level | Hero) สูงเท่ากับปุ่มสลับภาษา EN ⇄ ไทย เป๊ะ
+///   - แถบล่างจัดเรียงเป็นระเบียบ: ← LEAVE [ESC] + แถบสถานะปาร์ตี้ฝั่งซ้าย และปุ่ม PLAY (Host) + READY เรืองแสงฝั่งขวาพร้อม Auto-Fit ฟอนต์ไม่ล้นกรอบ
+/// </summary>
 public class LobbyPanelUI : MonoBehaviour
 {
     [Header("Cards (exactly 4 - one per seat)")]
     public PlayerCardUI[] cards = new PlayerCardUI[LobbyNetwork.MaxPlayers];
 
-    [Header("Avatars (drop your 4 avatar sprites here)")]
+    [Header("3D Lobby Stage & Slots")]
+    public GameObject lobbyStage;
+    public GameObject[] characterSlots = new GameObject[LobbyNetwork.MaxPlayers];
+
+    [Header("Avatars (drop your avatar sprites here)")]
     public Sprite[] avatarSprites = new Sprite[LobbyNetwork.AvatarCount];
 
-    [Header("Controls")]
+    [Header("Controls (Preserved Prefab Refs)")]
     public Button readyButton;
     public TMP_Text readyButtonLabel;
     public Button playButton;
@@ -37,41 +51,178 @@ public class LobbyPanelUI : MonoBehaviour
     [Tooltip("How long the 'new host' message stays on the status line, in seconds.")]
     public float hostNoticeDuration = 4f;
 
+    // พาเล็ตสี Dark Fantasy Campfire & Grimoire Gold
+    private static readonly Color GoldBright = new Color(0.98f, 0.85f, 0.46f, 1f);
+    private static readonly Color GoldAntique = new Color(0.78f, 0.64f, 0.36f, 1f);
+    private static readonly Color IvoryText = new Color(0.96f, 0.94f, 0.89f, 1f);
+    private static readonly Color MutedGold = new Color(0.78f, 0.72f, 0.58f, 0.92f);
+    private static readonly Color CrimsonGlow = new Color(0.92f, 0.18f, 0.15f, 1f);
+    private static readonly Color EmeraldGlow = new Color(0.24f, 0.82f, 0.46f, 1f);
+
+    private struct SeatCrestUI
+    {
+        public Image plaqueImg;
+        public Button seatButton;
+        public Button kickButton;
+        public GameObject filledGroup;
+        public Image avatarImg;
+        public Image hostCrownImg;
+        public Text nameText;
+        public Image readyRibbonImg;
+        public Text readyText;
+        public GameObject emptyGroup;
+        public Text emptyText;
+    }
+
     float _nextRefresh;
     string _notice;
     float _noticeUntil;
     readonly List<LobbyPlayer> _sorted = new List<LobbyPlayer>();
 
+    // Campfire Grimoire HUD Elements
+    private Font _font;
+    private GameObject _hudOverlayRoot;
+    private readonly SeatCrestUI[] _seatCrests = new SeatCrestUI[LobbyNetwork.MaxPlayers];
+
+    // Live 3D Hero Swap in Lobby Seats
+    private readonly int[] _seatVisualHeroIds = { -1, -1, -1, -1 };
+    private readonly GameObject[] _seatDynamicModels = new GameObject[LobbyNetwork.MaxPlayers];
+    private readonly float[] _seatGroundWorldY = new float[LobbyNetwork.MaxPlayers];
+    private readonly bool[] _seatHasGroundY = new bool[LobbyNetwork.MaxPlayers];
+    private readonly bool[] _seatNeedsGroundSnap = new bool[LobbyNetwork.MaxPlayers];
+
+    // Lobby Chat & Copy Room
+    private readonly List<string> _lobbyChatLines = new List<string>(24);
+    private CanvasGroup _lobbyChatGroup;
+    private Text _lobbyChatFeedText;
+    private InputField _lobbyChatInput;
+    private Text _lobbyChatPlaceholder;
+    private Text _lobbyChatSendLabel;
+    private float _lobbyChatLastActivityAt = -100f;
+    private Button _copyRoomBtn;
+    private Text _copyRoomLabel;
+
+    // Left Rail
+    private readonly Image[] _railSlotBgs = new Image[4];
+    private readonly Text[] _railCaptionTexts = new Text[4];
+    private GameObject _railTooltipObj;
+    private RectTransform _railTooltipRect;
+    private Text _railTooltipText;
+
+    // Optional Side Info Drawer (Room Info / Controls Guide)
+    private GameObject _sideDrawerObj;
+    private Text _sideDrawerTitle;
+    private Text _sideDrawerBody;
+    private int _activeDrawerMode; // 0 = closed, 1 = room info, 2 = controls guide
+
+    // Top-Right Profile & Gold Bar
+    private Text _topGoldText;
+    private Text _topLevelText;
+    private Image _topHeroCrestIcon;
+    private Text _topHeroNameText;
+
+    // Bottom-Left Controls
+    private Button _newLeaveBtn;
+    private Text _newLeaveLabel;
+    private Text _newStatusText;
+
+    // Bottom-Right Action Cluster
+    private Image _readyGlowImg;
+    private Button _newReadyBtn;
+    private Image _newReadyImg;
+    private Text _newReadyLabel;
+    private Image _playGlowImg;
+    private Button _newPlayBtn;
+    private Image _newPlayImg;
+    private Text _newPlayLabel;
+    private bool _cachedLocalReady;
+    private bool _cachedCanStartPlay;
+
+    // Procedural Sprites
+    private readonly List<Texture2D> _genTextures = new List<Texture2D>();
+    private readonly List<Sprite> _genSprites = new List<Sprite>();
+    private Sprite _edgeVignetteSprite;
+    private Sprite _radialGlowSprite;
+    private Sprite _circleMaskSprite;
+
+    void Awake()
+    {
+        _font = UITheme.GetFont();
+        BuildCampfireLobbyHud();
+    }
+
+    void OnDestroy()
+    {
+        GameLocalization.LanguageChanged -= OnLanguageChanged;
+        for (int i = 0; i < _genSprites.Count; i++)
+            if (_genSprites[i] != null) Destroy(_genSprites[i]);
+        _genSprites.Clear();
+        for (int i = 0; i < _genTextures.Count; i++)
+            if (_genTextures[i] != null) Destroy(_genTextures[i]);
+        _genTextures.Clear();
+    }
+
     void OnEnable()
     {
-        if (readyButton) readyButton.onClick.AddListener(OnClickReady);
-        if (playButton) playButton.onClick.AddListener(OnClickPlay);
-        if (leaveButton)
-        {
-            leaveButton.interactable = true;
-            leaveButton.onClick.AddListener(OnClickLeave);
-        }
-        if (editPlayerButton) editPlayerButton.onClick.AddListener(OnClickEditPlayer);
+        if (lobbyStage != null) lobbyStage.SetActive(true);
+        EnsureLegacyChildrenHidden();
+
+        _activeDrawerMode = 0;
+        if (_sideDrawerObj != null) _sideDrawerObj.SetActive(false);
+        HideRailTooltip();
+
+        if (_newLeaveBtn != null) _newLeaveBtn.interactable = true;
+
         if (LobbyNetwork.Instance != null) LobbyNetwork.Instance.OnMasterClientChanged += OnMasterClientChanged;
+        GameLocalization.LanguageChanged -= OnLanguageChanged;
+        GameLocalization.LanguageChanged += OnLanguageChanged;
+        LobbyPlayer.OnLobbyChatReceived -= OnLobbyChatMessage;
+        LobbyPlayer.OnLobbyChatReceived += OnLobbyChatMessage;
+        LobbyPlayer.OnLocalKicked -= OnLocalKickedByHost;
+        LobbyPlayer.OnLocalKicked += OnLocalKickedByHost;
+
+        _lobbyChatLines.Clear();
+        AppendSystemChatLine(GameLocalization.T(
+            "Welcome to the Party Lobby! Press [Enter] to chat with teammates.",
+            "ยินดีต้อนรับสู่ห้องปาร์ตี้! กด [Enter] เพื่อพิมพ์แชทกับเพื่อนร่วมทีม"));
+
+        RefreshRailCaptions();
+        RefreshProfileWealthHeader();
         Refresh();
     }
 
     void OnDisable()
     {
-        if (readyButton) readyButton.onClick.RemoveListener(OnClickReady);
-        if (playButton) playButton.onClick.RemoveListener(OnClickPlay);
-        if (leaveButton) leaveButton.onClick.RemoveListener(OnClickLeave);
-        if (editPlayerButton) editPlayerButton.onClick.RemoveListener(OnClickEditPlayer);
+        if (lobbyStage != null) lobbyStage.SetActive(false);
         if (LobbyNetwork.Instance != null) LobbyNetwork.Instance.OnMasterClientChanged -= OnMasterClientChanged;
+        GameLocalization.LanguageChanged -= OnLanguageChanged;
+        LobbyPlayer.OnLobbyChatReceived -= OnLobbyChatMessage;
+        LobbyPlayer.OnLocalKicked -= OnLocalKickedByHost;
+    }
+
+    void OnLanguageChanged()
+    {
+        RefreshRailCaptions();
+        RefreshProfileWealthHeader();
+        RefreshLobbyChatLabels();
+        Refresh();
+        if (_activeDrawerMode > 0) RefreshDrawerContent();
     }
 
     void OnMasterClientChanged(PlayerRef master, bool localIsMaster)
     {
         _notice = localIsMaster
-            ? "The host left - you are the host now."
-            : $"The host left - {NickOf(master)} is the host now.";
+            ? GameLocalization.T("The host left — you are the host now.", "หัวหน้าห้องออกแล้ว — คุณคือหัวหน้าห้องคนใหม่")
+            : GameLocalization.Tf("The host left — {0} is the host now.", "หัวหน้าห้องออกแล้ว — {0} เป็นหัวหน้าห้องคนใหม่", NickOf(master));
         _noticeUntil = Time.unscaledTime + hostNoticeDuration;
+        AppendSystemChatLine(_notice);
         Refresh();
+    }
+
+    private void OnLocalKickedByHost(string hostName)
+    {
+        _notice = GameLocalization.Tf("Removed from room by {0}.", "ถูกเชิญออกจากห้องโดย {0}", hostName);
+        _noticeUntil = Time.unscaledTime + 5f;
     }
 
     string NickOf(PlayerRef player)
@@ -86,20 +237,115 @@ public class LobbyPanelUI : MonoBehaviour
 
     void Update()
     {
+        float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.2f);
+        if (_readyGlowImg != null)
+        {
+            Color rc = _cachedLocalReady ? EmeraldGlow : CrimsonGlow;
+            rc.a = _cachedLocalReady ? (0.30f + 0.16f * pulse) : (0.38f + 0.22f * pulse);
+            _readyGlowImg.color = rc;
+        }
+        if (_playGlowImg != null)
+        {
+            Color pc = GoldBright;
+            pc.a = _cachedCanStartPlay ? (0.34f + 0.24f * pulse) : 0f;
+            _playGlowImg.color = pc;
+        }
+
+        // จางกล่อง Lobby Chat เล็กน้อยตอนไม่ใช้งาน เพื่อไม่ให้แย่งซีนฉาก 3D
+        bool chatFocused = _lobbyChatInput != null && _lobbyChatInput.isFocused;
+        if (_lobbyChatGroup != null)
+        {
+            float targetAlpha = (chatFocused || Time.unscaledTime - _lobbyChatLastActivityAt < 10f) ? 0.96f : 0.48f;
+            _lobbyChatGroup.alpha = Mathf.MoveTowards(_lobbyChatGroup.alpha, targetAlpha, Time.unscaledDeltaTime * 2.5f);
+        }
+
+        var kb = Keyboard.current;
+        bool charSelectOpen = CharacterSelectPopupUI.Instance != null && CharacterSelectPopupUI.Instance.IsOpen;
+        bool confirmOpen = GrimoireConfirmModalUI.IsAnyOpen;
+
+        // กด [Enter] เพื่อเปิด/ส่ง Lobby Chat ทันที
+        if (kb != null && !charSelectOpen && !confirmOpen &&
+            (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
+        {
+            if (chatFocused)
+            {
+                OnClickSendLobbyChat();
+            }
+            else if (_lobbyChatInput != null)
+            {
+                _lobbyChatInput.ActivateInputField();
+                _lobbyChatLastActivityAt = Time.unscaledTime;
+            }
+        }
+
+        // กด [Esc]: ปิดแชท -> ปิด Drawer -> ถามยืนยันออกจากห้อง
+        if (kb != null && kb.escapeKey.wasPressedThisFrame && !confirmOpen && !GameplayInput.WasEscapeConsumedThisFrame)
+        {
+            if (!charSelectOpen)
+            {
+                if (chatFocused && EventSystem.current != null)
+                {
+                    EventSystem.current.SetSelectedGameObject(null);
+                }
+                else if (_activeDrawerMode > 0)
+                    SetDrawerMode(0);
+                else if (_newLeaveBtn != null && _newLeaveBtn.interactable)
+                    OnClickLeave();
+            }
+        }
+
         if (Time.unscaledTime < _nextRefresh) return;
         _nextRefresh = Time.unscaledTime + refreshInterval;
         Refresh();
     }
 
+    // ------------------------------------------------------------------ Actions
+
     public void OnClickReady()
     {
         if (LobbyPlayer.Local == null) return;
+        PlayUiClick();
         LobbyPlayer.Local.ToggleReady();
         Refresh();
     }
 
     public void OnClickEditPlayer()
     {
+        OpenCharacterShowcase(startInAccountProfileTab: false);
+    }
+
+    public void OnClickEditAccountProfile()
+    {
+        OpenCharacterShowcase(startInAccountProfileTab: true);
+    }
+
+    private void OpenCharacterShowcase(bool startInAccountProfileTab)
+    {
+        PlayUiClick();
+        SetDrawerMode(0);
+
+        var charSelect = CharacterSelectPopupUI.Instance != null
+            ? CharacterSelectPopupUI.Instance
+            : FindAnyObjectByType<CharacterSelectPopupUI>(FindObjectsInactive.Include);
+
+        if (charSelect != null)
+        {
+            bool restoreStage = lobbyStage != null && lobbyStage.activeSelf;
+            if (restoreStage) lobbyStage.SetActive(false);
+
+            charSelect.OpenForLobbyEdit(() =>
+            {
+                if (this != null && gameObject.activeInHierarchy && restoreStage && lobbyStage != null)
+                    lobbyStage.SetActive(true);
+                if (this != null)
+                {
+                    RefreshProfileWealthHeader();
+                    Refresh();
+                }
+            }, startInAccountProfileTab);
+            return;
+        }
+
         if (editPlayerPanel == null) return;
         if (editPlayerPanel.lobbyPanel == null) editPlayerPanel.lobbyPanel = this;
         editPlayerPanel.Open();
@@ -109,22 +355,328 @@ public class LobbyPanelUI : MonoBehaviour
     {
         var net = LobbyNetwork.Instance;
         if (net == null || !net.IsFirstPlayer) return;
-        if (playButton) playButton.interactable = false;
+        PlayUiClick();
+        if (_newPlayBtn != null) _newPlayBtn.interactable = false;
         net.StartGame();
     }
 
     public void OnClickLeave()
     {
-        if (leaveButton) leaveButton.interactable = false;
-        if (readyButton) readyButton.interactable = false;
-        if (playButton) playButton.interactable = false;
+        PlayUiClick();
+        GrimoireConfirmModalUI.Show(
+            GameLocalization.T("LEAVE PARTY ROOM?", "ออกจากห้องปาร์ตี้หรือไม่?"),
+            GameLocalization.T(
+                "Return to the Room Browser? You can rejoin or create a new realm anytime.",
+                "ต้องการออกจากห้องนี้เพื่อกลับหน้ารวมห้องหรือไม่?"),
+            GameLocalization.T("Leave Room", "ออกจากห้อง"),
+            GameLocalization.T("Stay", "อยู่ต่อ"),
+            ExecuteLeaveLobbyNow,
+            isDanger: true);
+    }
+
+    private void ExecuteLeaveLobbyNow()
+    {
+        if (_newLeaveBtn != null) _newLeaveBtn.interactable = false;
+        if (_newReadyBtn != null) _newReadyBtn.interactable = false;
+        if (_newPlayBtn != null) _newPlayBtn.interactable = false;
 
         if (LobbyNetwork.Instance != null)
             LobbyNetwork.Instance.LeaveLobby();
     }
 
+    private void OnClickKickSeat(int seatIdx)
+    {
+        if (seatIdx < 0 || seatIdx >= _sorted.Count) return;
+        var net = LobbyNetwork.Instance;
+        if (net == null || !net.IsFirstPlayer) return;
+
+        var target = _sorted[seatIdx];
+        if (target == null || target == LobbyPlayer.Local) return;
+        string targetName = !string.IsNullOrWhiteSpace(target.Nick.Value) ? target.Nick.Value : $"Player #{seatIdx + 1}";
+
+        GrimoireConfirmModalUI.Show(
+            GameLocalization.T("KICK PLAYER?", "เชิญผู้เล่นออกจากห้อง?"),
+            GameLocalization.Tf(
+                "Remove {0} from this party lobby?",
+                "ต้องการเชิญ {0} ออกจากห้องปาร์ตี้นี้หรือไม่?",
+                targetName),
+            GameLocalization.T("Kick", "เชิญออก"),
+            GameLocalization.T("Cancel", "ยกเลิก"),
+            () =>
+            {
+                if (LobbyPlayer.Local != null && target != null)
+                {
+                    LobbyPlayer.Local.RequestKickFromHost(target);
+                    AppendSystemChatLine(GameLocalization.Tf("Host removed {0} from the room.", "หัวหน้าห้องได้เชิญ {0} ออกจากห้องแล้ว", targetName));
+                }
+            },
+            isDanger: true);
+    }
+
+    private void OnClickCopyRoomName()
+    {
+        PlayUiClick();
+        string roomName = GetCurrentRoomDisplayName();
+        GUIUtility.systemCopyBuffer = roomName;
+        _notice = GameLocalization.Tf("✓ Copied room name: {0}", "✓ คัดลอกชื่อห้องแล้ว: {0}", roomName);
+        _noticeUntil = Time.unscaledTime + 3.0f;
+        AppendSystemChatLine(_notice);
+        Refresh();
+    }
+
+    private string GetCurrentRoomDisplayName()
+    {
+        var net = LobbyNetwork.Instance;
+        if (net != null && net.Runner != null && net.Runner.SessionInfo.IsValid)
+        {
+            if (net.Runner.SessionInfo.Properties != null &&
+                net.Runner.SessionInfo.Properties.TryGetValue("roomName", out var prop) &&
+                prop.IsString)
+                return (string)prop;
+            return net.Runner.SessionInfo.Name;
+        }
+        return "Realm Lobby";
+    }
+
+    private void OnClickSendLobbyChat()
+    {
+        if (_lobbyChatInput == null) return;
+        string txt = _lobbyChatInput.text != null ? _lobbyChatInput.text.Trim() : string.Empty;
+        _lobbyChatInput.text = string.Empty;
+        _lobbyChatLastActivityAt = Time.unscaledTime;
+
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(null);
+
+        if (string.IsNullOrEmpty(txt)) return;
+
+        if (LobbyPlayer.Local != null)
+            LobbyPlayer.Local.SendLobbyChat(txt);
+        else
+            OnLobbyChatMessage("You", txt);
+    }
+
+    private void OnLobbyChatMessage(string sender, string message)
+    {
+        if (string.IsNullOrEmpty(message)) return;
+        string safeSender = string.IsNullOrEmpty(sender) ? "Adventurer" : sender;
+        _lobbyChatLines.Add($"<color=#F8DA76>{safeSender}:</color> {message}");
+        if (_lobbyChatLines.Count > 24) _lobbyChatLines.RemoveAt(0);
+        _lobbyChatLastActivityAt = Time.unscaledTime;
+        RefreshLobbyChatFeed();
+    }
+
+    private void AppendSystemChatLine(string message)
+    {
+        if (string.IsNullOrEmpty(message)) return;
+        _lobbyChatLines.Add($"<color=#96D9A6>• {message}</color>");
+        if (_lobbyChatLines.Count > 24) _lobbyChatLines.RemoveAt(0);
+        _lobbyChatLastActivityAt = Time.unscaledTime;
+        RefreshLobbyChatFeed();
+    }
+
+    private void RefreshLobbyChatFeed()
+    {
+        if (_lobbyChatFeedText == null) return;
+        int start = Mathf.Max(0, _lobbyChatLines.Count - 6);
+        var sb = new System.Text.StringBuilder();
+        for (int i = start; i < _lobbyChatLines.Count; i++)
+        {
+            if (i > start) sb.Append('\n');
+            sb.Append(_lobbyChatLines[i]);
+        }
+        _lobbyChatFeedText.text = sb.ToString();
+    }
+
+    private void RefreshLobbyChatLabels()
+    {
+        if (_lobbyChatPlaceholder != null)
+            _lobbyChatPlaceholder.text = GameLocalization.T("Press [Enter] to chat...", "กด [Enter] เพื่อพิมพ์แชท...");
+        if (_lobbyChatSendLabel != null)
+            _lobbyChatSendLabel.text = GameLocalization.T("SEND", "ส่ง");
+        if (_copyRoomLabel != null)
+            _copyRoomLabel.text = GameLocalization.T("COPY ROOM", "คัดลอกชื่อห้อง");
+    }
+
+    private void SyncLobby3DHeroSlot(int slotIndex, bool hasPlayer, int heroId)
+    {
+        if (characterSlots == null || slotIndex < 0 || slotIndex >= characterSlots.Length) return;
+        GameObject slotObj = characterSlots[slotIndex];
+        if (slotObj == null) return;
+
+        if (slotObj.activeSelf != hasPlayer)
+            slotObj.SetActive(hasPlayer);
+
+        if (!hasPlayer) return;
+        if (_seatVisualHeroIds[slotIndex] == heroId && _seatDynamicModels[slotIndex] != null) return;
+
+        var charSelect = CharacterSelectPopupUI.Instance != null
+            ? CharacterSelectPopupUI.Instance
+            : FindAnyObjectByType<CharacterSelectPopupUI>(FindObjectsInactive.Include);
+
+        GameObject prefab = null;
+        if (charSelect != null)
+            prefab = heroId == 1 ? charSelect.ElaraPreviewPrefab : charSelect.AureliaPreviewPrefab;
+
+        if (prefab == null) return;
+
+        // 1. วัดระดับพื้นถนน/พื้นยืนจริงของช่องนี้ก่อนซ่อนหุ่นเดิม (ป้องกันขาตัวละครจมดินหรือลอย!)
+        if (!_seatHasGroundY[slotIndex])
+        {
+            _seatGroundWorldY[slotIndex] = MeasureSeatGroundWorldY(slotObj);
+            _seatHasGroundY[slotIndex] = true;
+        }
+
+        // ล้างโมเดลชั่วคราวเดิมของช่องนี้ก่อนสร้างฮีโร่ใหม่
+        if (_seatDynamicModels[slotIndex] != null)
+        {
+            Destroy(_seatDynamicModels[slotIndex]);
+            _seatDynamicModels[slotIndex] = null;
+        }
+
+        // ซ่อนเมชหุ่นเดิมใน Slot เพื่อแสดงฮีโร่ตัวจริงแทน
+        for (int c = 0; c < slotObj.transform.childCount; c++)
+            slotObj.transform.GetChild(c).gameObject.SetActive(false);
+
+        var rootRenderers = slotObj.GetComponents<Renderer>();
+        for (int r = 0; r < rootRenderers.Length; r++)
+            rootRenderers[r].enabled = false;
+
+        // สร้างใน Parent ปิดชั่วคราวแล้วถอดสคริปต์ระบบเกมออกทันที (กัน Awake/Physics/RootMotion ขยับตัวละคร)
+        var tempHolder = new GameObject("TempInactiveHeroSpawn");
+        tempHolder.SetActive(false);
+        GameObject inst = Instantiate(prefab, tempHolder.transform);
+        inst.name = $"LobbyHeroVisual_{(heroId == 1 ? "Elara" : "Aurelia")}";
+
+        foreach (var mb in inst.GetComponentsInChildren<MonoBehaviour>(true))
+            DestroyImmediate(mb);
+        foreach (var cc in inst.GetComponentsInChildren<CharacterController>(true))
+            DestroyImmediate(cc);
+        foreach (var rb in inst.GetComponentsInChildren<Rigidbody>(true))
+            DestroyImmediate(rb);
+        foreach (var col in inst.GetComponentsInChildren<Collider>(true))
+            DestroyImmediate(col);
+        foreach (var anim in inst.GetComponentsInChildren<Animator>(true))
+            anim.applyRootMotion = false;
+        foreach (var smr in inst.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            smr.updateWhenOffscreen = true;
+
+        inst.transform.SetParent(slotObj.transform, false);
+        inst.transform.localPosition = Vector3.zero;
+        inst.transform.localRotation = Quaternion.identity;
+        inst.transform.localScale = Vector3.one;
+        Destroy(tempHolder);
+
+        _seatDynamicModels[slotIndex] = inst;
+        _seatVisualHeroIds[slotIndex] = heroId;
+        SnapSeatHeroFeetToGround(slotIndex);
+        _seatNeedsGroundSnap[slotIndex] = true;
+    }
+
+    void LateUpdate()
+    {
+        for (int i = 0; i < _seatNeedsGroundSnap.Length; i++)
+        {
+            if (!_seatNeedsGroundSnap[i]) continue;
+            _seatNeedsGroundSnap[i] = false;
+            SnapSeatHeroFeetToGround(i);
+        }
+    }
+
+    private float MeasureSeatGroundWorldY(GameObject slotObj)
+    {
+        Vector3 origin = slotObj.transform.position + Vector3.up * 3.0f;
+        RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 8.0f);
+        bool foundFloor = false;
+        float bestFloorY = float.NegativeInfinity;
+
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Transform hitTr = hits[i].transform;
+            if (hitTr == null) continue;
+            if (hitTr == slotObj.transform || hitTr.IsChildOf(slotObj.transform)) continue;
+            // เลือกพื้นผิวด้านบนสุดที่อยู่ต่ำกว่าหรือใกล้ระดับ Slot
+            if (hits[i].point.y <= slotObj.transform.position.y + 0.6f && hits[i].point.y > bestFloorY)
+            {
+                bestFloorY = hits[i].point.y;
+                foundFloor = true;
+            }
+        }
+        if (foundFloor) return bestFloorY;
+
+        // Fallback: วัดขอบล่างสุดของหุ่นต้นฉบับใน Slot
+        var origRenderers = slotObj.GetComponentsInChildren<Renderer>(false);
+        float minY = float.PositiveInfinity;
+        for (int i = 0; i < origRenderers.Length; i++)
+        {
+            if (origRenderers[i] != null && origRenderers[i].enabled)
+                minY = Mathf.Min(minY, origRenderers[i].bounds.min.y);
+        }
+        return float.IsInfinity(minY) ? slotObj.transform.position.y : minY;
+    }
+
+    private void SnapSeatHeroFeetToGround(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= _seatDynamicModels.Length) return;
+        GameObject inst = _seatDynamicModels[slotIndex];
+        if (inst == null || !_seatHasGroundY[slotIndex]) return;
+
+        foreach (var anim in inst.GetComponentsInChildren<Animator>(true))
+        {
+            if (anim != null && anim.isActiveAndEnabled)
+                anim.Update(0f);
+        }
+
+        // วัดขอบล่างสุดเฉพาะ SkinnedMeshRenderer (ตัวละคร+เท้า) เพื่อไม่ให้ปลายดาบใหญ่บนหลังดึงตัวละครลอย!
+        float minY = float.PositiveInfinity;
+        var skinned = inst.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+        for (int i = 0; i < skinned.Length; i++)
+        {
+            if (skinned[i] != null && skinned[i].enabled)
+                minY = Mathf.Min(minY, skinned[i].bounds.min.y);
+        }
+        if (float.IsInfinity(minY))
+        {
+            var allRends = inst.GetComponentsInChildren<Renderer>(false);
+            for (int i = 0; i < allRends.Length; i++)
+            {
+                if (allRends[i] != null && allRends[i].enabled)
+                    minY = Mathf.Min(minY, allRends[i].bounds.min.y);
+            }
+        }
+        if (float.IsInfinity(minY)) return;
+
+        float targetY = _seatGroundWorldY[slotIndex] + 0.01f;
+        float deltaY = targetY - minY;
+        if (Mathf.Abs(deltaY) > 0.002f && Mathf.Abs(deltaY) < 4.0f)
+            inst.transform.position += Vector3.up * deltaY;
+    }
+
+    private void OnClickOpenSettings()
+    {
+        PlayUiClick();
+        SetDrawerMode(0);
+        if (GUIControl.Instance != null)
+            GUIControl.Instance.OpenOptionsFromLobby();
+    }
+
+    private void SetDrawerMode(int mode)
+    {
+        _activeDrawerMode = (_activeDrawerMode == mode) ? 0 : mode;
+        if (_sideDrawerObj != null)
+            _sideDrawerObj.SetActive(_activeDrawerMode > 0);
+        if (_activeDrawerMode > 0)
+            RefreshDrawerContent();
+        UpdateRailSlotHighlights();
+    }
+
+    // ------------------------------------------------------------------ Live State Refresh
+
     void Refresh()
     {
+        // ป้องกันไม่ให้ Legacy Prefab UI เด้งกลับมาซ้อนทับเด็ดขาด
+        EnsureLegacyChildrenHidden();
+
         _sorted.Clear();
         for (int i = LobbyPlayer.All.Count - 1; i >= 0; i--)
         {
@@ -139,71 +691,291 @@ public class LobbyPanelUI : MonoBehaviour
         _sorted.Sort((a, b) => a.Object.InputAuthority.PlayerId.CompareTo(b.Object.InputAuthority.PlayerId));
 
         var net = LobbyNetwork.Instance;
+        bool localIsHost = net != null && net.IsFirstPlayer;
         int readyCount = 0;
 
-        for (int i = 0; i < cards.Length; i++)
+        for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
         {
-            var card = cards[i];
-            if (card == null) continue;
+            bool hasPlayer = i < _sorted.Count;
 
-            if (i < _sorted.Count)
+            if (hasPlayer)
             {
                 var p = _sorted[i];
                 if (p.IsReady) readyCount++;
                 bool isHost = net != null && net.MasterClient.IsRealPlayer && p.Object.InputAuthority == net.MasterClient;
-                card.ShowPlayer(GetAvatar(p.AvatarIndex), p.Nick.Value, p.IsReady, p == LobbyPlayer.Local, isHost);
+                bool isLocal = p == LobbyPlayer.Local;
+                Sprite av = GetAvatar(p.AvatarIndex);
+
+                SyncLobby3DHeroSlot(i, true, p.HeroCharacterId);
+                UpdateSeatCrest(i, true, av, p.Nick.Value, p.IsReady, isLocal, isHost, canKick: localIsHost && !isLocal);
             }
             else
             {
-                card.ShowBlank();
+                SyncLobby3DHeroSlot(i, false, -1);
+                UpdateSeatCrest(i, false, null, "", false, false, false, canKick: false);
             }
         }
 
         bool localReady = LobbyPlayer.Local != null && LobbyPlayer.Local.IsReady;
-        if (readyButtonLabel) readyButtonLabel.text = localReady ? "CANCEL READY" : "READY";
-        if (readyButton) readyButton.interactable = LobbyPlayer.Local != null;
-        if (editPlayerButton) editPlayerButton.interactable = GoogleAPI.instance != null;
+        _cachedLocalReady = localReady;
+
+        string readyLbl = localReady
+            ? GameLocalization.T("CANCEL READY", "ยกเลิกพร้อม")
+            : GameLocalization.T("READY", "พร้อม");
+
+        if (_newReadyBtn != null) _newReadyBtn.interactable = LobbyPlayer.Local != null;
+        if (_newReadyLabel != null)
+        {
+            _newReadyLabel.text = readyLbl;
+            _newReadyLabel.color = localReady ? new Color(0.86f, 1.00f, 0.88f, 1f) : IvoryText;
+        }
+        if (_newReadyImg != null)
+        {
+            _newReadyImg.color = localReady
+                ? new Color(0.74f, 1.10f, 0.82f, 1f)
+                : new Color(1.18f, 0.72f, 0.68f, 1f);
+        }
+
+        if (_newLeaveLabel != null)
+            _newLeaveLabel.text = GameLocalization.T("LEAVE  [ESC]", "ออกห้อง  [ESC]");
 
         UpdatePlayButton(_sorted.Count, readyCount);
 
-        if (statusText)
+        int total = _sorted.Count;
+        string statusLine;
+        if (_notice != null && Time.unscaledTime < _noticeUntil)
         {
-            int total = _sorted.Count;
-            if (_notice != null && Time.unscaledTime < _noticeUntil)
-            {
-                statusText.text = _notice;
-            }
+            statusLine = _notice;
+        }
+        else
+        {
+            _notice = null;
+            statusLine = total >= LobbyNetwork.MaxPlayers && readyCount == total
+                ? GameLocalization.T("All adventurers ready!", "นักผจญภัยทุกคนพร้อมแล้ว!")
+                : GameLocalization.Tf(
+                    "Party  {0}/{1}   •   Ready  {2}/{0}",
+                    "ปาร์ตี้  {0}/{1}   •   พร้อมแล้ว  {2}/{0}",
+                    total, LobbyNetwork.MaxPlayers, readyCount);
+        }
+
+        if (_newStatusText != null)
+            _newStatusText.text = statusLine;
+
+        if (_activeDrawerMode == 1)
+            RefreshDrawerContent();
+    }
+
+    private void EnsureLegacyChildrenHidden()
+    {
+        if (_hudOverlayRoot == null) return;
+        for (int i = 0; i < transform.childCount; i++)
+        {
+            GameObject childGo = transform.GetChild(i).gameObject;
+            if (childGo == _hudOverlayRoot) continue;
+            if (editPlayerPanel != null && childGo == editPlayerPanel.gameObject) continue;
+            if (childGo.activeSelf) childGo.SetActive(false);
+        }
+    }
+
+    private void UpdateSeatCrest(int idx, bool occupied, Sprite avatar, string nick, bool isReady, bool isLocal, bool isHost, bool canKick)
+    {
+        var sc = _seatCrests[idx];
+        if (sc.plaqueImg == null) return;
+
+        sc.filledGroup.SetActive(occupied);
+        sc.emptyGroup.SetActive(!occupied);
+
+        bool canClickOwnProfile = occupied && isLocal;
+        sc.plaqueImg.raycastTarget = canClickOwnProfile;
+        if (sc.seatButton != null)
+            sc.seatButton.interactable = canClickOwnProfile;
+        if (sc.kickButton != null)
+            sc.kickButton.gameObject.SetActive(occupied && canKick);
+
+        if (!occupied)
+        {
+            Sprite slotBr = GrimoireTheme.GetSlotBronzeSprite();
+            if (slotBr != null)
+                GrimoireTheme.ApplySliced(sc.plaqueImg, slotBr, new Color(0.60f, 0.54f, 0.46f, 0.74f));
             else
-            {
-                _notice = null;
-                statusText.text = total >= LobbyNetwork.MaxPlayers && readyCount == total
-                    ? "All players ready!"
-                    : $"Players {total}/{LobbyNetwork.MaxPlayers}   -   Ready {readyCount}/{total}";
-            }
+                sc.plaqueImg.color = new Color(0.08f, 0.07f, 0.06f, 0.68f);
+
+            sc.emptyText.text = GameLocalization.T("+   OPEN SEAT", "+   ที่นั่งว่าง");
+            return;
+        }
+
+        Sprite plaqueSp = GrimoireTheme.GetTooltipDarkSprite();
+        Color tint = isLocal
+            ? new Color(1.00f, 0.92f, 0.76f, 0.98f)
+            : new Color(0.86f, 0.80f, 0.72f, 0.96f);
+        if (plaqueSp != null)
+            GrimoireTheme.ApplySliced(sc.plaqueImg, plaqueSp, tint);
+        else
+            sc.plaqueImg.color = tint;
+
+        if (sc.avatarImg != null && avatar != null)
+            sc.avatarImg.sprite = avatar;
+
+        if (sc.hostCrownImg != null)
+            sc.hostCrownImg.gameObject.SetActive(isHost);
+
+        if (sc.nameText != null)
+        {
+            string display = string.IsNullOrWhiteSpace(nick) ? "Adventurer" : nick;
+            if (display.Length > 13) display = display.Substring(0, 12) + "…";
+            sc.nameText.text = isLocal ? $"{display} ★" : display;
+            sc.nameText.color = isLocal ? GoldBright : IvoryText;
+        }
+
+        if (sc.readyText != null)
+            sc.readyText.text = isReady
+                ? GameLocalization.T("READY", "พร้อมแล้ว")
+                : GameLocalization.T("NOT READY", "ยังไม่พร้อม");
+
+        if (sc.readyRibbonImg != null)
+        {
+            Sprite rib = isReady ? GrimoireTheme.GetRibbonGreenSprite() : GrimoireTheme.GetRibbonRedSprite();
+            if (rib != null)
+                GrimoireTheme.ApplySliced(sc.readyRibbonImg, rib, Color.white);
+            else
+                sc.readyRibbonImg.color = isReady ? new Color(0.14f, 0.48f, 0.28f, 0.95f) : new Color(0.54f, 0.14f, 0.16f, 0.92f);
         }
     }
 
     void UpdatePlayButton(int total, int readyCount)
     {
-        if (playButton == null) return;
-
         var net = LobbyNetwork.Instance;
         bool isFirstPlayer = net != null && net.IsFirstPlayer;
-
-        if (hidePlayForNonHost && playButton.gameObject.activeSelf != isFirstPlayer)
-            playButton.gameObject.SetActive(isFirstPlayer);
-
         bool enoughPlayers = total >= Mathf.Max(1, minPlayersToStart);
         bool allReady = !requireAllReady || (total > 0 && readyCount == total);
+        bool canPlay = isFirstPlayer && enoughPlayers && allReady;
+        _cachedCanStartPlay = canPlay;
 
-        playButton.interactable = isFirstPlayer && enoughPlayers && allReady;
+        string lbl = !isFirstPlayer ? GameLocalization.T("WAITING FOR HOST", "รอหัวหน้าห้อง")
+            : !enoughPlayers ? GameLocalization.T("WAITING FOR PLAYERS", "รอผู้เล่นเพิ่ม")
+            : !allReady ? GameLocalization.T("WAITING FOR READY", "รอทุกคนพร้อม")
+            : GameLocalization.T("PLAY", "เริ่มเกม");
 
-        if (playButtonLabel)
+        // อัปเดตเฉพาะปุ่มใหม่ _newPlayBtn (ห้ามเปิด playButton เดิมของ Prefab!)
+        if (_newPlayBtn != null)
         {
-            playButtonLabel.text = !isFirstPlayer ? "WAITING FOR HOST"
-                : !enoughPlayers ? "WAITING FOR PLAYERS"
-                : !allReady ? "WAITING FOR READY"
-                : "PLAY";
+            bool showBtn = !hidePlayForNonHost || isFirstPlayer;
+            if (_newPlayBtn.gameObject.activeSelf != showBtn)
+                _newPlayBtn.gameObject.SetActive(showBtn);
+            _newPlayBtn.interactable = canPlay;
+        }
+        if (_newPlayImg != null)
+        {
+            _newPlayImg.color = canPlay
+                ? new Color(1.16f, 1.02f, 0.74f, 1f)
+                : new Color(0.68f, 0.62f, 0.55f, 0.92f);
+        }
+        if (_newPlayLabel != null)
+        {
+            _newPlayLabel.text = lbl;
+            _newPlayLabel.color = canPlay ? GoldBright : MutedGold;
+        }
+    }
+
+    private void RefreshRailCaptions()
+    {
+        string[] labels =
+        {
+            GameLocalization.T("HERO", "ฮีโร่"),
+            GameLocalization.T("ROOM", "ห้อง"),
+            GameLocalization.T("KEYS", "ปุ่ม"),
+            GameLocalization.T("CONFIG", "ตั้งค่า")
+        };
+        for (int i = 0; i < _railCaptionTexts.Length; i++)
+        {
+            if (_railCaptionTexts[i] != null)
+                _railCaptionTexts[i].text = labels[i];
+        }
+    }
+
+    private void RefreshProfileWealthHeader()
+    {
+        var manifest = CharacterProfileManager.LoadOrCreateManifest();
+        int slot = manifest.lastSelectedSlot;
+        if (slot < 0 || slot >= CharacterProfileManager.MaxProfileSlots || !manifest.slots[slot].isCreated)
+        {
+            slot = 0;
+            for (int i = 0; i < CharacterProfileManager.MaxProfileSlots; i++)
+            {
+                if (manifest.slots[i].isCreated) { slot = i; break; }
+            }
+        }
+
+        var summary = CharacterProfileManager.GetSlotSummary(slot);
+        bool hasCreated = summary.IsCreated;
+        CharacterIdentityId heroId = hasCreated ? summary.CharacterId : CharacterIdentityId.Aurelia;
+        bool isElara = heroId == CharacterIdentityId.Elara;
+        var roster = CharacterRosterCatalog.Get(heroId);
+
+        if (_topGoldText != null)
+            _topGoldText.text = $"{summary.Gold:N0} G";
+        if (_topLevelText != null)
+            _topLevelText.text = $"Lv.{Mathf.Max(1, summary.Level)}";
+        if (_topHeroCrestIcon != null)
+            _topHeroCrestIcon.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_Staff" : "Icon_Battleaxe");
+        if (_topHeroNameText != null)
+        {
+            string heroLabel = hasCreated && !string.IsNullOrWhiteSpace(summary.ProfileName)
+                ? summary.ProfileName
+                : roster.DisplayName;
+            if (heroLabel.Length > 11) heroLabel = heroLabel.Substring(0, 10) + "…";
+            _topHeroNameText.text = heroLabel;
+        }
+    }
+
+    private void RefreshDrawerContent()
+    {
+        if (_sideDrawerTitle == null || _sideDrawerBody == null) return;
+
+        if (_activeDrawerMode == 1)
+        {
+            var net = LobbyNetwork.Instance;
+            string roomName = "Realm Lobby";
+            if (net != null && net.Runner != null && net.Runner.SessionInfo.IsValid)
+            {
+                if (net.Runner.SessionInfo.Properties != null &&
+                    net.Runner.SessionInfo.Properties.TryGetValue("roomName", out var prop) &&
+                    prop.IsString)
+                    roomName = (string)prop;
+                else
+                    roomName = net.Runner.SessionInfo.Name;
+            }
+            string hostName = (net != null && net.MasterClient.IsRealPlayer) ? NickOf(net.MasterClient) : "-";
+            int total = _sorted.Count;
+            int ready = 0;
+            for (int i = 0; i < _sorted.Count; i++) if (_sorted[i].IsReady) ready++;
+
+            _sideDrawerTitle.text = GameLocalization.T("REALM LOBBY INFO", "ข้อมูลห้องปาร์ตี้");
+            _sideDrawerBody.text = GameLocalization.Tf(
+                "Realm:  {0}\nHost:  {1}\nParty:  {2} / {3} Adventurers\nReady:  {4} / {2}\n\nTip: Click HERO on the left sidebar to choose your 3D profile or inspect hero skills before starting!",
+                "ชื่อห้อง:  {0}\nหัวหน้าห้อง:  {1}\nจำนวนผู้เล่น:  {2} / {3} คน\nพร้อมแล้ว:  {4} / {2} คน\n\nคำแนะนำ: กดปุ่ม 'ฮีโร่' แถบซ้ายเพื่อเลือกโปรไฟล์ 3D หรือเช็กสกิลตัวละครก่อนเริ่มเกมได้ทันที!",
+                roomName, hostName, total, LobbyNetwork.MaxPlayers, ready);
+        }
+        else if (_activeDrawerMode == 2)
+        {
+            _sideDrawerTitle.text = GameLocalization.T("QUICK CONTROLS", "ปุ่มควบคุมหลัก");
+            _sideDrawerBody.text = GameLocalization.T(
+                "[1]  Draw / Sheathe Weapon\n[LMB]  Attack / Arcane Bolt\n[Q] & [X]  Hero Skills\n[F]  Guard / Perfect Parry\n[Shift]  Sprint / Roll (2x puts out Burn!)\n[I / Tab]  Grimoire   •   [B]  Bestiary\n[M]  World Map   •   [H]  Full Guide",
+                "[1]  ชัก / เก็บอาวุธ\n[คลิกซ้าย]  โจมตี / ยิงลูกบอลเวท\n[Q] และ [X]  สกิลประจำตัวฮีโร่\n[F]  ตั้งการ์ด / ปัดป้องสมบูรณ์\n[Shift]  วิ่งเร็ว / กลิ้ง (กลิ้ง 2 ครั้งดับไฟไหม้!)\n[I / Tab]  สมุด Grimoire   •   [B]  สมุดบอส\n[M]  แผนที่โลก   •   [H]  คู่มือปุ่มทั้งหมด");
+        }
+    }
+
+    private void UpdateRailSlotHighlights()
+    {
+        Sprite slotGold = GrimoireTheme.GetSlotGoldSprite();
+        Sprite slotBronze = GrimoireTheme.GetSlotBronzeSprite();
+        for (int i = 0; i < _railSlotBgs.Length; i++)
+        {
+            if (_railSlotBgs[i] == null) continue;
+            bool active = (i == 1 && _activeDrawerMode == 1) || (i == 2 && _activeDrawerMode == 2);
+            Sprite sp = active ? slotGold : slotBronze;
+            if (sp != null)
+                GrimoireTheme.ApplySliced(_railSlotBgs[i], sp, active ? Color.white : new Color(0.86f, 0.80f, 0.72f, 0.96f));
         }
     }
 
@@ -227,5 +999,906 @@ public class LobbyPanelUI : MonoBehaviour
         if (avatarSprites != null && avatarSprites.Length >= LobbyNetwork.AvatarCount && avatarSprites[clamped] != null)
             return avatarSprites[clamped];
         return HudIcons.GetLobbyAvatarSprite(clamped);
+    }
+
+    // ------------------------------------------------------------------ Build Campfire Dark-Fantasy Grimoire HUD
+
+    private void BuildCampfireLobbyHud()
+    {
+        if (_hudOverlayRoot != null) return;
+
+        var rootRt = GetComponent<RectTransform>();
+        if (rootRt != null)
+        {
+            rootRt.anchorMin = Vector2.zero;
+            rootRt.anchorMax = Vector2.one;
+            rootRt.offsetMin = Vector2.zero;
+            rootRt.offsetMax = Vector2.zero;
+        }
+        var rootImg = GetComponent<Image>();
+        if (rootImg != null) rootImg.enabled = false;
+
+        BuildProceduralSprites();
+
+        var rootGo = new GameObject("CampfireGrimoireLobbyHUD", typeof(RectTransform));
+        rootGo.transform.SetParent(transform, false);
+        _hudOverlayRoot = rootGo;
+        Stretch((RectTransform)rootGo.transform, 0f);
+
+        EnsureLegacyChildrenHidden();
+
+        // 1. เงา Vignette รอบขอบจอทั้ง 4 ด้าน (กลางจอ 100% ใสเพื่อโชว์ตัวละคร 3D พร้อมเพิ่มมิติให้ฉากดูหรูขึ้นทันที!)
+        var vignette = MakeImage(rootGo.transform, "CinemaEdgeVignette", Color.white);
+        vignette.sprite = _edgeVignetteSprite;
+        vignette.raycastTarget = false;
+        Stretch(vignette.rectTransform, 0f);
+
+        // 2. แถบหัวข้อด้านบน & แถบฐานด้านล่างแบบสถาปัตยกรรม Dark-Fantasy (คุมระเบียบเส้นแนวทั้งหมดให้ตรงเป๊ะ!)
+        BuildArchitecturalHeaderAndFooterBars(rootGo.transform);
+
+        // 3. แถบไอคอนแนวตั้งฝั่งซ้าย (Grimoire Leather Sidebar + CompassRose + 4 ปุ่มพร้อมชื่อย่อ + WaxSeal)
+        BuildLeftIconRail(rootGo.transform);
+
+        // 4. แถบป้ายผู้เล่น 4 ที่นั่งด้านบน (จัดเรียงสมมาตร อ่านชัด ไม่มีป้ายทับกัน)
+        BuildTopPlayerCrests(rootGo.transform);
+
+        // 5. แถบทรัพย์สินและฮีโร่มุมขวาบน (เรียงแนวเดียวกับปุ่มสลับภาษา EN ⇄ ไทย เป๊ะ!)
+        BuildTopRightProfileRibbon(rootGo.transform);
+
+        // 6. แถบปุ่มล่างซ้าย (← LEAVE [ESC] + แถบสถานะปาร์ตี้)
+        BuildBottomLeftBar(rootGo.transform);
+
+        // 7. ปุ่มหลักล่างขวา (PLAY สำหรับ Host + READY เรืองแสงพร้อม Auto-Fit ฟอนต์!)
+        BuildBottomRightActionBar(rootGo.transform);
+
+        // 8. แชทห้อง Lobby (Co-op Party Chat) + ลิ้นชักข้อมูลย่อย + Rail Tooltip
+        BuildLobbyChatPanel(rootGo.transform);
+        BuildSideInfoDrawer(rootGo.transform);
+        BuildRailTooltip(rootGo.transform);
+
+        if (editPlayerPanel != null)
+            editPlayerPanel.transform.SetAsLastSibling();
+    }
+
+    private void BuildArchitecturalHeaderAndFooterBars(Transform parent)
+    {
+        // แถบ Header ด้านบน (สูง 94px, เข้มสโมคกี้บาง + เส้นทองล่างบาง)
+        var topBar = MakeImage(parent, "TopHeaderStrip", new Color(0.038f, 0.030f, 0.024f, 0.68f));
+        topBar.raycastTarget = false;
+        var trt = topBar.rectTransform;
+        trt.anchorMin = new Vector2(0f, 1f);
+        trt.anchorMax = new Vector2(1f, 1f);
+        trt.pivot = new Vector2(0.5f, 1f);
+        trt.sizeDelta = new Vector2(0f, 94f);
+
+        var topLine = MakeImage(trt, "TopGoldLine", new Color(0.84f, 0.70f, 0.42f, 0.34f));
+        topLine.raycastTarget = false;
+        var tlrt = topLine.rectTransform;
+        tlrt.anchorMin = new Vector2(0f, 0f);
+        tlrt.anchorMax = new Vector2(1f, 0f);
+        tlrt.pivot = new Vector2(0.5f, 0f);
+        tlrt.sizeDelta = new Vector2(0f, 1.5f);
+
+        // แถบ Footer ด้านล่าง (สูง 86px, เข้มสโมคกี้ + เส้นทองบนบาง)
+        var botBar = MakeImage(parent, "BottomFooterStrip", new Color(0.038f, 0.030f, 0.024f, 0.78f));
+        botBar.raycastTarget = false;
+        var brt = botBar.rectTransform;
+        brt.anchorMin = new Vector2(0f, 0f);
+        brt.anchorMax = new Vector2(1f, 0f);
+        brt.pivot = new Vector2(0.5f, 0f);
+        brt.sizeDelta = new Vector2(0f, 86f);
+
+        var botLine = MakeImage(brt, "BottomGoldLine", new Color(0.84f, 0.70f, 0.42f, 0.34f));
+        botLine.raycastTarget = false;
+        var blrt = botLine.rectTransform;
+        blrt.anchorMin = new Vector2(0f, 1f);
+        blrt.anchorMax = new Vector2(1f, 1f);
+        blrt.pivot = new Vector2(0.5f, 1f);
+        blrt.sizeDelta = new Vector2(0f, 1.5f);
+    }
+
+    private void BuildLeftIconRail(Transform parent)
+    {
+        var railGo = new GameObject("LeftGrimoireIconRail", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        railGo.transform.SetParent(parent, false);
+        var rrt = (RectTransform)railGo.transform;
+        rrt.anchorMin = new Vector2(0f, 0f);
+        rrt.anchorMax = new Vector2(0f, 1f);
+        rrt.pivot = new Vector2(0f, 0.5f);
+        rrt.anchoredPosition = Vector2.zero;
+        rrt.sizeDelta = new Vector2(96f, 0f);
+
+        var railBg = railGo.GetComponent<Image>();
+        railBg.color = new Color(0.048f, 0.038f, 0.030f, 0.86f);
+        railBg.raycastTarget = false;
+
+        Sprite leatherTile = GrimoireTheme.GetBgLeatherTileSprite();
+        if (leatherTile != null)
+        {
+            var grain = MakeImage(rrt, "RailLeatherGrain", new Color(0.56f, 0.45f, 0.34f, 0.26f));
+            grain.sprite = leatherTile;
+            grain.type = Image.Type.Tiled;
+            grain.raycastTarget = false;
+            Stretch(grain.rectTransform, 0f);
+        }
+
+        // เส้นทองบางขอบขวาของแถบซ้าย
+        var rightEdge = MakeImage(rrt, "RightGoldHairline", new Color(0.84f, 0.70f, 0.42f, 0.36f));
+        rightEdge.raycastTarget = false;
+        var ert = rightEdge.rectTransform;
+        ert.anchorMin = new Vector2(1f, 0f);
+        ert.anchorMax = new Vector2(1f, 1f);
+        ert.pivot = new Vector2(1f, 0.5f);
+        ert.sizeDelta = new Vector2(1.5f, 0f);
+
+        // ตราเข็มทิศ CompassRose ประดับหัวแถบซ้ายอย่างหรูหรา
+        Sprite compassSp = GrimoireTheme.GetCompassRoseSprite();
+        if (compassSp != null)
+        {
+            var comp = MakeImage(rrt, "RailTopCrest", new Color(0.95f, 0.82f, 0.52f, 0.58f));
+            comp.sprite = compassSp;
+            comp.preserveAspect = true;
+            comp.raycastTarget = false;
+            var crt = comp.rectTransform;
+            crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0.5f, 1f);
+            crt.anchoredPosition = new Vector2(0f, -18f);
+            crt.sizeDelta = new Vector2(56f, 56f);
+        }
+
+        // ตราครั่ง Grimoire_WaxSeal ประดับปลายล่างของแถบซ้ายให้สมดุลเต็มแถบ
+        Sprite sealSp = GrimoireTheme.GetWaxSealSprite();
+        if (sealSp != null)
+        {
+            var seal = MakeImage(rrt, "RailBottomSeal", new Color(0.92f, 0.86f, 0.78f, 0.72f));
+            seal.sprite = sealSp;
+            seal.preserveAspect = true;
+            seal.raycastTarget = false;
+            var srt = seal.rectTransform;
+            srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0.5f, 0f);
+            srt.anchoredPosition = new Vector2(0f, 20f);
+            srt.sizeDelta = new Vector2(46f, 46f);
+        }
+
+        Sprite slotBronze = GrimoireTheme.GetSlotBronzeSprite();
+        Sprite[] railIcons =
+        {
+            GrimoireTheme.GetRpgIcon("Icon_Battleaxe") != null ? GrimoireTheme.GetRpgIcon("Icon_Battleaxe") : GrimoireTheme.GetFilterWeapons(),
+            GrimoireTheme.GetRpgIcon("Icon_Crown") != null ? GrimoireTheme.GetRpgIcon("Icon_Crown") : GrimoireTheme.GetFilterAll(),
+            GrimoireTheme.GetRpgIcon("Icon_Scroll") != null ? GrimoireTheme.GetRpgIcon("Icon_Scroll") : GrimoireTheme.GetFilterScroll(),
+            GrimoireTheme.GetBtnGear()
+        };
+
+        UnityEngine.Events.UnityAction[] actions =
+        {
+            OnClickEditPlayer,
+            () => { PlayUiClick(); SetDrawerMode(1); },
+            () => { PlayUiClick(); SetDrawerMode(2); },
+            OnClickOpenSettings
+        };
+
+        // จัดเรียงปุ่ม 4 ช่องตรงกลางแนวตั้งอย่างสมดุล พร้อมป้ายคำย่ออ่านชัดเจนใต้ปุ่มทุกช่อง!
+        for (int i = 0; i < 4; i++)
+        {
+            int capturedIdx = i;
+            float y = -132f - i * 96f;
+
+            var btnGo = new GameObject($"RailSlot_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            btnGo.transform.SetParent(rrt, false);
+            var brt = (RectTransform)btnGo.transform;
+            brt.anchorMin = brt.anchorMax = brt.pivot = new Vector2(0.5f, 1f);
+            brt.anchoredPosition = new Vector2(0f, y);
+            brt.sizeDelta = new Vector2(60f, 60f);
+
+            var bgImg = btnGo.GetComponent<Image>();
+            if (slotBronze != null) GrimoireTheme.ApplySliced(bgImg, slotBronze, new Color(0.88f, 0.82f, 0.74f, 0.96f));
+            else bgImg.color = new Color(0.10f, 0.08f, 0.06f, 0.92f);
+            _railSlotBgs[i] = bgImg;
+
+            var btn = btnGo.GetComponent<Button>();
+            btn.targetGraphic = bgImg;
+            btn.onClick.AddListener(actions[i]);
+
+            var icImg = MakeImage(brt, "Icon", Color.white);
+            icImg.sprite = railIcons[i];
+            icImg.preserveAspect = true;
+            icImg.raycastTarget = false;
+            Stretch(icImg.rectTransform, 11f);
+
+            if (i == 0)
+            {
+                Sprite starSp = GrimoireTheme.GetIconLevelStar();
+                if (starSp != null)
+                {
+                    var pip = MakeImage(brt, "HeroStarPip", GoldBright);
+                    pip.sprite = starSp;
+                    pip.preserveAspect = true;
+                    pip.raycastTarget = false;
+                    var prt = pip.rectTransform;
+                    prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(1f, 1f);
+                    prt.anchoredPosition = new Vector2(5f, 5f);
+                    prt.sizeDelta = new Vector2(20f, 20f);
+                }
+            }
+
+            // ป้ายคำย่อใต้แต่ละปุ่ม (HERO / ROOM / KEYS / CONFIG)
+            var capTxt = MakeText(rrt, $"RailCap_{i}", "", 11, FontStyle.Bold, TextAnchor.MiddleCenter, MutedGold);
+            var crt = capTxt.rectTransform;
+            crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0.5f, 1f);
+            crt.anchoredPosition = new Vector2(0f, y - 64f);
+            crt.sizeDelta = new Vector2(88f, 18f);
+            UITheme.AddOutline(capTxt.gameObject);
+            _railCaptionTexts[i] = capTxt;
+
+            var trigger = btnGo.AddComponent<EventTrigger>();
+            var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+            RectTransform capturedRt = brt;
+            enter.callback.AddListener(_ => ShowRailTooltip(capturedIdx, capturedRt));
+            trigger.triggers.Add(enter);
+            var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+            exit.callback.AddListener(_ => HideRailTooltip());
+            trigger.triggers.Add(exit);
+        }
+    }
+
+    private void BuildTopPlayerCrests(Transform parent)
+    {
+        // วาง 4 ป้ายผู้เล่นเรียงเป็นระเบียบจากซ้ายไปขวาหลัง Left Rail (x = 114 .. 1136) เว้นระยะปลอดภัยก่อน Top-Right Wealth Bar
+        var strip = new GameObject("TopPlayerCrestStrip", typeof(RectTransform));
+        strip.transform.SetParent(parent, false);
+        var srt = (RectTransform)strip.transform;
+        srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0f, 1f);
+        srt.anchoredPosition = new Vector2(114f, -15f);
+        srt.sizeDelta = new Vector2(1012f, 64f);
+
+        Sprite plaqueSp = GrimoireTheme.GetTooltipDarkSprite();
+        Sprite avatarRingSp = GrimoireTheme.GetAvatarRingSprite();
+        Sprite crownSp = GrimoireTheme.GetRpgIcon("Icon_Crown");
+
+        const float cardW = 242f;
+        const float cardH = 64f;
+        const float gap = 14f;
+
+        for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
+        {
+            int capturedSeat = i;
+            var cardImg = MakeImage(srt, $"SeatCrest_{i}", new Color(0.86f, 0.80f, 0.72f, 0.96f));
+            if (plaqueSp != null) GrimoireTheme.ApplySliced(cardImg, plaqueSp, new Color(0.86f, 0.80f, 0.72f, 0.96f));
+            cardImg.raycastTarget = false;
+            var seatBtn = cardImg.gameObject.AddComponent<Button>();
+            seatBtn.targetGraphic = cardImg;
+            seatBtn.transition = Selectable.Transition.ColorTint;
+            var seatColors = seatBtn.colors;
+            seatColors.normalColor = Color.white;
+            seatColors.highlightedColor = new Color(1.08f, 1.03f, 0.92f, 1f);
+            seatColors.pressedColor = new Color(0.92f, 0.84f, 0.68f, 1f);
+            seatColors.disabledColor = Color.white;
+            seatBtn.colors = seatColors;
+            seatBtn.interactable = false;
+            seatBtn.onClick.AddListener(OnClickEditAccountProfile);
+            var crt = cardImg.rectTransform;
+            crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0f, 1f);
+            crt.anchoredPosition = new Vector2(i * (cardW + gap), 0f);
+            crt.sizeDelta = new Vector2(cardW, cardH);
+            UITheme.AddShadow(cardImg.gameObject, 3f);
+
+            // --- Filled Group ---
+            var filled = new GameObject("FilledGroup", typeof(RectTransform));
+            filled.transform.SetParent(crt, false);
+            Stretch((RectTransform)filled.transform, 0f);
+
+            // Avatar วงกลม + Grimoire_AvatarRing ด้านซ้าย
+            var avHolder = new GameObject("AvatarMedallion", typeof(RectTransform));
+            avHolder.transform.SetParent(filled.transform, false);
+            var avhRt = (RectTransform)avHolder.transform;
+            avhRt.anchorMin = avhRt.anchorMax = avhRt.pivot = new Vector2(0f, 0.5f);
+            avhRt.anchoredPosition = new Vector2(9f, 0f);
+            avhRt.sizeDelta = new Vector2(48f, 56f);
+
+            var maskGo = new GameObject("Mask", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Mask));
+            maskGo.transform.SetParent(avhRt, false);
+            var mImg = maskGo.GetComponent<Image>();
+            mImg.sprite = _circleMaskSprite;
+            mImg.color = new Color(0.08f, 0.068f, 0.056f, 1f);
+            mImg.raycastTarget = false;
+            maskGo.GetComponent<Mask>().showMaskGraphic = true;
+            var mRt = (RectTransform)maskGo.transform;
+            mRt.anchorMin = mRt.anchorMax = mRt.pivot = new Vector2(0.5f, 0.5f);
+            mRt.anchoredPosition = new Vector2(0f, 6.2f);
+            mRt.sizeDelta = new Vector2(36f, 36f);
+
+            var avImg = MakeImage(mRt, "Avatar", Color.white);
+            avImg.preserveAspect = false;
+            avImg.raycastTarget = false;
+            Stretch(avImg.rectTransform, 0f);
+
+            if (avatarRingSp != null)
+            {
+                var ring = MakeImage(avhRt, "Ring", Color.white);
+                ring.sprite = avatarRingSp;
+                ring.preserveAspect = true;
+                ring.raycastTarget = false;
+                Stretch(ring.rectTransform, 0f);
+            }
+
+            // ชื่อผู้เล่น (14pt คมชัด) + มงกุฎ Host
+            var nameTxt = MakeText(filled.transform, "Name", "Player", 14, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryText);
+            nameTxt.resizeTextForBestFit = true;
+            nameTxt.resizeTextMinSize = 11;
+            nameTxt.resizeTextMaxSize = 14;
+            PlaceTopLeft(nameTxt.rectTransform, 64f, 7f, 146f, 22f);
+            UITheme.AddOutline(nameTxt.gameObject);
+
+            var crownImg = MakeImage(filled.transform, "HostCrown", GoldBright);
+            crownImg.sprite = crownSp != null ? crownSp : GrimoireTheme.GetIconLevelStar();
+            crownImg.preserveAspect = true;
+            crownImg.raycastTarget = false;
+            PlaceTopLeft(crownImg.rectTransform, 212f, 8f, 20f, 20f);
+            crownImg.gameObject.SetActive(false);
+
+            // ปุ่มเชิญออกจากห้อง (×) สำหรับ Host เท่านั้น (ไม่แสดงบนการ์ดตัวเอง)
+            var kickGo = new GameObject("KickBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            kickGo.transform.SetParent(filled.transform, false);
+            PlaceTopLeft((RectTransform)kickGo.transform, 212f, 6f, 22f, 22f);
+            var kickImg = kickGo.GetComponent<Image>();
+            kickImg.color = new Color(0.58f, 0.14f, 0.14f, 0.92f);
+            var kickBtn = kickGo.GetComponent<Button>();
+            kickBtn.targetGraphic = kickImg;
+            kickBtn.onClick.AddListener(() => OnClickKickSeat(capturedSeat));
+            var kickLbl = MakeText(kickGo.transform, "X", "×", 15, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+            Stretch(kickLbl.rectTransform, 0f);
+            kickGo.SetActive(false);
+
+            // ริบบิ้น READY / NOT READY (สูง 24px อ่านชัดเต็มตา!)
+            var ribImg = MakeImage(filled.transform, "ReadyRibbon", new Color(0.54f, 0.14f, 0.16f, 0.94f));
+            ribImg.raycastTarget = false;
+            PlaceTopLeft(ribImg.rectTransform, 64f, 33f, 164f, 24f);
+
+            var ribTxt = MakeText(ribImg.transform, "ReadyTxt", "NOT READY", 11, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+            Stretch(ribTxt.rectTransform, 2f);
+            UITheme.AddOutline(ribTxt.gameObject);
+
+            // --- Empty Group ---
+            var empty = new GameObject("EmptyGroup", typeof(RectTransform));
+            empty.transform.SetParent(crt, false);
+            Stretch((RectTransform)empty.transform, 0f);
+
+            var emptyTxt = MakeText(empty.transform, "EmptyTxt", "+   OPEN SEAT", 13, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.80f, 0.74f, 0.62f, 0.80f));
+            Stretch(emptyTxt.rectTransform, 6f);
+            UITheme.AddOutline(emptyTxt.gameObject);
+
+            _seatCrests[i] = new SeatCrestUI
+            {
+                plaqueImg = cardImg,
+                seatButton = seatBtn,
+                kickButton = kickBtn,
+                filledGroup = filled,
+                avatarImg = avImg,
+                hostCrownImg = crownImg,
+                nameText = nameTxt,
+                readyRibbonImg = ribImg,
+                readyText = ribTxt,
+                emptyGroup = empty,
+                emptyText = emptyTxt
+            };
+        }
+    }
+
+    private void BuildTopRightProfileRibbon(Transform parent)
+    {
+        // แถบทรัพย์สิน + เลเวล + ฮีโร่ปัจจุบัน มุมขวาบน (เรียงแนวเดียวกับปุ่ม EN ⇄ ไทย ที่ x = -24, y = -20, h = 44 เป๊ะ!)
+        var barGo = new GameObject("TopRightProfileRibbon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        barGo.transform.SetParent(parent, false);
+        var brt = (RectTransform)barGo.transform;
+        brt.anchorMin = brt.anchorMax = brt.pivot = new Vector2(1f, 1f);
+        brt.anchoredPosition = new Vector2(-196f, -20f);
+        brt.sizeDelta = new Vector2(368f, 44f);
+
+        var bg = barGo.GetComponent<Image>();
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (plaque != null) GrimoireTheme.ApplySliced(bg, plaque, new Color(0.88f, 0.82f, 0.74f, 0.96f));
+        else bg.color = new Color(0.06f, 0.05f, 0.04f, 0.92f);
+
+        var btn = barGo.GetComponent<Button>();
+        btn.targetGraphic = bg;
+        btn.onClick.AddListener(OnClickEditPlayer);
+
+        // 1) Gold
+        var coinImg = MakeImage(brt, "GoldIcon", Color.white);
+        coinImg.sprite = GrimoireTheme.GetIconCoinGold();
+        coinImg.preserveAspect = true;
+        coinImg.raycastTarget = false;
+        PlaceTopLeft(coinImg.rectTransform, 16f, 11f, 22f, 22f);
+
+        _topGoldText = MakeText(brt, "GoldTxt", "0 G", 14, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright);
+        PlaceTopLeft(_topGoldText.rectTransform, 42f, 9f, 92f, 26f);
+        UITheme.AddOutline(_topGoldText.gameObject);
+
+        PlaceTinyVerticalDivider(brt, 138f);
+
+        // 2) Level
+        var starImg = MakeImage(brt, "LvlStar", Color.white);
+        starImg.sprite = GrimoireTheme.GetIconLevelStar();
+        starImg.preserveAspect = true;
+        starImg.raycastTarget = false;
+        PlaceTopLeft(starImg.rectTransform, 148f, 12f, 20f, 20f);
+
+        _topLevelText = MakeText(brt, "LvlTxt", "Lv.1", 14, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryText);
+        PlaceTopLeft(_topLevelText.rectTransform, 172f, 9f, 54f, 26f);
+        UITheme.AddOutline(_topLevelText.gameObject);
+
+        PlaceTinyVerticalDivider(brt, 230f);
+
+        // 3) Active Hero
+        _topHeroCrestIcon = MakeImage(brt, "HeroCrest", Color.white);
+        _topHeroCrestIcon.preserveAspect = true;
+        _topHeroCrestIcon.raycastTarget = false;
+        PlaceTopLeft(_topHeroCrestIcon.rectTransform, 240f, 10f, 24f, 24f);
+
+        _topHeroNameText = MakeText(brt, "HeroName", "Aurelia", 14, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright);
+        _topHeroNameText.resizeTextForBestFit = true;
+        _topHeroNameText.resizeTextMinSize = 11;
+        _topHeroNameText.resizeTextMaxSize = 14;
+        PlaceTopLeft(_topHeroNameText.rectTransform, 268f, 9f, 88f, 26f);
+        UITheme.AddOutline(_topHeroNameText.gameObject);
+    }
+
+    private static void PlaceTinyVerticalDivider(RectTransform parent, float x)
+    {
+        var sep = MakeImage(parent, "Sep", new Color(0.84f, 0.70f, 0.42f, 0.30f));
+        sep.raycastTarget = false;
+        PlaceTopLeft(sep.rectTransform, x, 10f, 1.5f, 24f);
+    }
+
+    private void BuildBottomLeftBar(Transform parent)
+    {
+        // ปุ่ม ← LEAVE [ESC] (190x48 จัดกลางแนวตั้งใน Footer Bar 86px!)
+        var leaveGo = new GameObject("CampfireLeaveBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        leaveGo.transform.SetParent(parent, false);
+        var lrt = (RectTransform)leaveGo.transform;
+        lrt.anchorMin = lrt.anchorMax = lrt.pivot = new Vector2(0f, 0f);
+        lrt.anchoredPosition = new Vector2(114f, 19f);
+        lrt.sizeDelta = new Vector2(190f, 48f);
+
+        var lImg = leaveGo.GetComponent<Image>();
+        _newLeaveBtn = leaveGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(_newLeaveBtn, lImg);
+        _newLeaveBtn.onClick.AddListener(OnClickLeave);
+
+        Sprite arrowSp = GrimoireTheme.GetArrowLeft();
+        if (arrowSp != null)
+        {
+            var arrow = MakeImage(lrt, "ArrowLeft", GoldBright);
+            arrow.sprite = arrowSp;
+            arrow.preserveAspect = true;
+            arrow.raycastTarget = false;
+            var art = arrow.rectTransform;
+            art.anchorMin = art.anchorMax = art.pivot = new Vector2(0f, 0.5f);
+            art.anchoredPosition = new Vector2(14f, 0f);
+            art.sizeDelta = new Vector2(20f, 20f);
+        }
+
+        _newLeaveLabel = MakeText(lrt, "LeaveLbl", "LEAVE  [ESC]", 14, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+        _newLeaveLabel.resizeTextForBestFit = true;
+        _newLeaveLabel.resizeTextMinSize = 11;
+        _newLeaveLabel.resizeTextMaxSize = 14;
+        _newLeaveLabel.rectTransform.anchorMin = Vector2.zero;
+        _newLeaveLabel.rectTransform.anchorMax = Vector2.one;
+        _newLeaveLabel.rectTransform.offsetMin = new Vector2(36f, 4f);
+        _newLeaveLabel.rectTransform.offsetMax = new Vector2(-12f, -4f);
+        UITheme.AddOutline(_newLeaveLabel.gameObject);
+
+        // แถบสถานะปาร์ตี้ในกรอบ TooltipDark กะทัดรัด (320x44 จัดกึ่งกลางแนวตั้งข้างปุ่ม Leave)
+        var statPill = MakeImage(parent, "StatusPill", new Color(0.84f, 0.78f, 0.70f, 0.90f));
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (plaque != null) GrimoireTheme.ApplySliced(statPill, plaque, new Color(0.84f, 0.78f, 0.70f, 0.90f));
+        statPill.raycastTarget = false;
+        var sprt = statPill.rectTransform;
+        sprt.anchorMin = sprt.anchorMax = sprt.pivot = new Vector2(0f, 0f);
+        sprt.anchoredPosition = new Vector2(318f, 21f);
+        sprt.sizeDelta = new Vector2(340f, 44f);
+
+        _newStatusText = MakeText(sprt, "CampfireStatusTxt", "", 15, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        _newStatusText.resizeTextForBestFit = true;
+        _newStatusText.resizeTextMinSize = 12;
+        _newStatusText.resizeTextMaxSize = 15;
+        Stretch(_newStatusText.rectTransform, 12f);
+        UITheme.AddOutline(_newStatusText.gameObject);
+
+        // ปุ่มคัดลอกชื่อห้องสำหรับส่งชวนเพื่อน (วางข้างป้ายสถานะปาร์ตี้)
+        var copyGo = new GameObject("CopyRoomBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        copyGo.transform.SetParent(parent, false);
+        var cprt = (RectTransform)copyGo.transform;
+        cprt.anchorMin = cprt.anchorMax = cprt.pivot = new Vector2(0f, 0f);
+        cprt.anchoredPosition = new Vector2(672f, 21f);
+        cprt.sizeDelta = new Vector2(154f, 44f);
+        var copyImg = copyGo.GetComponent<Image>();
+        _copyRoomBtn = copyGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(_copyRoomBtn, copyImg);
+        _copyRoomBtn.onClick.AddListener(OnClickCopyRoomName);
+
+        _copyRoomLabel = MakeText(cprt, "CopyLbl", "COPY ROOM", 12, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        _copyRoomLabel.resizeTextForBestFit = true;
+        _copyRoomLabel.resizeTextMinSize = 10;
+        _copyRoomLabel.resizeTextMaxSize = 12;
+        Stretch(_copyRoomLabel.rectTransform, 8f);
+        UITheme.AddOutline(_copyRoomLabel.gameObject);
+    }
+
+    private void BuildLobbyChatPanel(Transform parent)
+    {
+        var chatGo = new GameObject("LobbyPartyChatPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
+        chatGo.transform.SetParent(parent, false);
+        _lobbyChatGroup = chatGo.GetComponent<CanvasGroup>();
+        _lobbyChatGroup.alpha = 0.86f;
+
+        var crt = (RectTransform)chatGo.transform;
+        crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0f, 0f);
+        crt.anchoredPosition = new Vector2(114f, 132f);
+        crt.sizeDelta = new Vector2(368f, 186f);
+
+        var bg = chatGo.GetComponent<Image>();
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (plaque != null) GrimoireTheme.ApplySliced(bg, plaque, new Color(0.84f, 0.78f, 0.70f, 0.90f));
+        else bg.color = new Color(0.055f, 0.045f, 0.038f, 0.86f);
+        UITheme.AddShadow(chatGo, 3f);
+
+        _lobbyChatFeedText = MakeText(crt, "ChatFeed", "", 12, FontStyle.Normal, TextAnchor.LowerLeft, IvoryText);
+        _lobbyChatFeedText.supportRichText = true;
+        _lobbyChatFeedText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _lobbyChatFeedText.verticalOverflow = VerticalWrapMode.Truncate;
+        _lobbyChatFeedText.lineSpacing = 1.15f;
+        var frt = _lobbyChatFeedText.rectTransform;
+        frt.anchorMin = Vector2.zero;
+        frt.anchorMax = Vector2.one;
+        frt.offsetMin = new Vector2(14f, 46f);
+        frt.offsetMax = new Vector2(-14f, -12f);
+        UITheme.AddOutline(_lobbyChatFeedText.gameObject);
+
+        // ช่องพิมพ์แชท + ปุ่ม SEND ด้านล่างของกล่องแชท
+        var inGo = new GameObject("ChatInput", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(InputField));
+        inGo.transform.SetParent(crt, false);
+        var irt = (RectTransform)inGo.transform;
+        irt.anchorMin = new Vector2(0f, 0f);
+        irt.anchorMax = new Vector2(1f, 0f);
+        irt.pivot = new Vector2(0.5f, 0f);
+        irt.offsetMin = new Vector2(12f, 10f);
+        irt.offsetMax = new Vector2(-78f, 40f);
+
+        var inBg = inGo.GetComponent<Image>();
+        Sprite slotBr = GrimoireTheme.GetSlotBronzeSprite();
+        if (slotBr != null) GrimoireTheme.ApplySliced(inBg, slotBr, new Color(0.82f, 0.76f, 0.68f, 0.96f));
+        else inBg.color = new Color(0.04f, 0.032f, 0.026f, 0.94f);
+
+        _lobbyChatPlaceholder = MakeText(inGo.transform, "Placeholder", "Press [Enter] to chat...", 12, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.68f, 0.62f, 0.52f, 0.76f));
+        _lobbyChatPlaceholder.rectTransform.anchorMin = Vector2.zero;
+        _lobbyChatPlaceholder.rectTransform.anchorMax = Vector2.one;
+        _lobbyChatPlaceholder.rectTransform.offsetMin = new Vector2(10f, 2f);
+        _lobbyChatPlaceholder.rectTransform.offsetMax = new Vector2(-8f, -2f);
+
+        var inTxt = MakeText(inGo.transform, "Text", "", 13, FontStyle.Normal, TextAnchor.MiddleLeft, IvoryText);
+        inTxt.supportRichText = false;
+        inTxt.rectTransform.anchorMin = Vector2.zero;
+        inTxt.rectTransform.anchorMax = Vector2.one;
+        inTxt.rectTransform.offsetMin = new Vector2(10f, 2f);
+        inTxt.rectTransform.offsetMax = new Vector2(-8f, -2f);
+
+        _lobbyChatInput = inGo.GetComponent<InputField>();
+        _lobbyChatInput.textComponent = inTxt;
+        _lobbyChatInput.placeholder = _lobbyChatPlaceholder;
+        _lobbyChatInput.characterLimit = 120;
+
+        var sendGo = new GameObject("SendBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        sendGo.transform.SetParent(crt, false);
+        var srt = (RectTransform)sendGo.transform;
+        srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(1f, 0f);
+        srt.anchoredPosition = new Vector2(-12f, 10f);
+        srt.sizeDelta = new Vector2(60f, 30f);
+        var sendBtn = sendGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(sendBtn, sendGo.GetComponent<Image>());
+        sendBtn.onClick.AddListener(OnClickSendLobbyChat);
+
+        _lobbyChatSendLabel = MakeText(srt, "SendLbl", "SEND", 11, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        Stretch(_lobbyChatSendLabel.rectTransform, 2f);
+        UITheme.AddOutline(_lobbyChatSendLabel.gameObject);
+
+        RefreshLobbyChatLabels();
+    }
+
+    private void BuildBottomRightActionBar(Transform parent)
+    {
+        // 1. ปุ่ม PLAY สำหรับ Host (258x54 ข้างซ้ายปุ่ม READY พร้อม BestFit ฟอนต์ไม่ล้นขอบ!)
+        _playGlowImg = MakeImage(parent, "PlayAuraGlow", new Color(1f, 0.85f, 0.36f, 0f));
+        _playGlowImg.sprite = _radialGlowSprite;
+        _playGlowImg.raycastTarget = false;
+        var pgrt = _playGlowImg.rectTransform;
+        pgrt.anchorMin = pgrt.anchorMax = pgrt.pivot = new Vector2(1f, 0f);
+        pgrt.anchoredPosition = new Vector2(-280f, 2f);
+        pgrt.sizeDelta = new Vector2(292f, 84f);
+
+        var playGo = new GameObject("CampfirePlayBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        playGo.transform.SetParent(parent, false);
+        var prt = (RectTransform)playGo.transform;
+        prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(1f, 0f);
+        prt.anchoredPosition = new Vector2(-296f, 16f);
+        prt.sizeDelta = new Vector2(258f, 54f);
+        _newPlayImg = playGo.GetComponent<Image>();
+        _newPlayBtn = playGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(_newPlayBtn, _newPlayImg);
+        _newPlayBtn.onClick.AddListener(OnClickPlay);
+        UITheme.AddShadow(playGo, 4f);
+
+        _newPlayLabel = MakeText(prt, "PlayLbl", "PLAY", 17, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        _newPlayLabel.resizeTextForBestFit = true;
+        _newPlayLabel.resizeTextMinSize = 13;
+        _newPlayLabel.resizeTextMaxSize = 18;
+        Stretch(_newPlayLabel.rectTransform, 14f);
+        UITheme.AddOutline(_newPlayLabel.gameObject);
+
+        // 2. ปุ่ม READY มุมขวาล่าง (252x54 เรืองแสงสีแดงเพลิง / เขียวมรกต พร้อม BestFit ฟอนต์คมกริบ!)
+        _readyGlowImg = MakeImage(parent, "ReadyEmberGlow", new Color(0.92f, 0.18f, 0.15f, 0.44f));
+        _readyGlowImg.sprite = _radialGlowSprite;
+        _readyGlowImg.raycastTarget = false;
+        var rgrt = _readyGlowImg.rectTransform;
+        rgrt.anchorMin = rgrt.anchorMax = rgrt.pivot = new Vector2(1f, 0f);
+        rgrt.anchoredPosition = new Vector2(-10f, 2f);
+        rgrt.sizeDelta = new Vector2(292f, 86f);
+
+        var readyGo = new GameObject("CampfireReadyBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        readyGo.transform.SetParent(parent, false);
+        var rrt = (RectTransform)readyGo.transform;
+        rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(1f, 0f);
+        rrt.anchoredPosition = new Vector2(-24f, 16f);
+        rrt.sizeDelta = new Vector2(252f, 54f);
+        _newReadyImg = readyGo.GetComponent<Image>();
+        _newReadyBtn = readyGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(_newReadyBtn, _newReadyImg);
+        _newReadyBtn.onClick.AddListener(OnClickReady);
+        UITheme.AddShadow(readyGo, 4f);
+
+        _newReadyLabel = MakeText(rrt, "ReadyLbl", "READY", 19, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+        _newReadyLabel.resizeTextForBestFit = true;
+        _newReadyLabel.resizeTextMinSize = 14;
+        _newReadyLabel.resizeTextMaxSize = 19;
+        Stretch(_newReadyLabel.rectTransform, 14f);
+        UITheme.AddOutline(_newReadyLabel.gameObject);
+    }
+
+    private void BuildSideInfoDrawer(Transform parent)
+    {
+        var drawerGo = new GameObject("LobbySideInfoDrawer", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        drawerGo.transform.SetParent(parent, false);
+        var drt = (RectTransform)drawerGo.transform;
+        drt.anchorMin = drt.anchorMax = drt.pivot = new Vector2(0f, 1f);
+        drt.anchoredPosition = new Vector2(112f, -124f);
+        drt.sizeDelta = new Vector2(380f, 260f);
+
+        var img = drawerGo.GetComponent<Image>();
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (plaque != null) GrimoireTheme.ApplySliced(img, plaque, new Color(0.88f, 0.82f, 0.74f, 0.96f));
+        else img.color = new Color(0.06f, 0.05f, 0.04f, 0.94f);
+        UITheme.AddShadow(drawerGo, 5f);
+
+        _sideDrawerTitle = MakeText(drt, "Title", "", 16, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright);
+        PlaceTopLeft(_sideDrawerTitle.rectTransform, 22f, 16f, 300f, 28f);
+        UITheme.AddOutline(_sideDrawerTitle.gameObject);
+
+        var closeGo = new GameObject("CloseBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        closeGo.transform.SetParent(drt, false);
+        var crt = (RectTransform)closeGo.transform;
+        crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(1f, 1f);
+        crt.anchoredPosition = new Vector2(-14f, -14f);
+        crt.sizeDelta = new Vector2(26f, 26f);
+        GrimoireTheme.ApplyCloseIconButton(closeGo.GetComponent<Button>(), closeGo.GetComponent<Image>());
+        closeGo.GetComponent<Button>().onClick.AddListener(() => { PlayUiClick(); SetDrawerMode(0); });
+
+        Sprite divSp = GrimoireTheme.GetDividerGoldSprite();
+        if (divSp != null)
+        {
+            var div = MakeImage(drt, "Divider", new Color(0.95f, 0.84f, 0.56f, 0.76f));
+            div.sprite = divSp;
+            div.preserveAspect = true;
+            div.raycastTarget = false;
+            var dvrt = div.rectTransform;
+            dvrt.anchorMin = dvrt.anchorMax = dvrt.pivot = new Vector2(0.5f, 1f);
+            dvrt.anchoredPosition = new Vector2(0f, -46f);
+            dvrt.sizeDelta = new Vector2(300f, 20f);
+        }
+
+        _sideDrawerBody = MakeText(drt, "Body", "", 14, FontStyle.Normal, TextAnchor.UpperLeft, IvoryText);
+        _sideDrawerBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _sideDrawerBody.lineSpacing = 1.25f;
+        PlaceTopLeft(_sideDrawerBody.rectTransform, 22f, 70f, 336f, 174f);
+
+        _sideDrawerObj = drawerGo;
+        drawerGo.SetActive(false);
+    }
+
+    private void BuildRailTooltip(Transform parent)
+    {
+        var tipGo = new GameObject("RailHoverTooltip", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        tipGo.transform.SetParent(parent, false);
+        var img = tipGo.GetComponent<Image>();
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (plaque != null) GrimoireTheme.ApplySliced(img, plaque, new Color(0.92f, 0.86f, 0.78f, 0.96f));
+        else img.color = new Color(0.06f, 0.05f, 0.04f, 0.95f);
+        img.raycastTarget = false;
+
+        _railTooltipObj = tipGo;
+        _railTooltipRect = (RectTransform)tipGo.transform;
+        _railTooltipRect.anchorMin = _railTooltipRect.anchorMax = new Vector2(0f, 0.5f);
+        _railTooltipRect.pivot = new Vector2(0f, 0.5f);
+        _railTooltipRect.sizeDelta = new Vector2(236f, 40f);
+
+        _railTooltipText = MakeText(_railTooltipRect, "TipTxt", "", 13, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        Stretch(_railTooltipText.rectTransform, 8f);
+
+        tipGo.SetActive(false);
+    }
+
+    private void ShowRailTooltip(int idx, RectTransform slotRt)
+    {
+        if (_railTooltipObj == null || _railTooltipText == null) return;
+        _railTooltipText.text = idx switch
+        {
+            0 => GameLocalization.T("Edit Hero & 3D Profile", "เลือกฮีโร่และโปรไฟล์ 3D"),
+            1 => GameLocalization.T("Realm & Party Info", "ข้อมูลห้องและปาร์ตี้"),
+            2 => GameLocalization.T("Quick Controls Guide", "คู่มือปุ่มควบคุมด่วน"),
+            _ => GameLocalization.T("Game Settings", "ตั้งค่าเกม")
+        };
+        if (slotRt != null)
+            _railTooltipRect.position = slotRt.TransformPoint(new Vector3(46f, 0f, 0f));
+        _railTooltipObj.SetActive(true);
+    }
+
+    private void HideRailTooltip()
+    {
+        if (_railTooltipObj != null && _railTooltipObj.activeSelf)
+            _railTooltipObj.SetActive(false);
+    }
+
+    // ------------------------------------------------------------------ Procedural Sprites & UI Helpers
+
+    private void BuildProceduralSprites()
+    {
+        _edgeVignetteSprite = CreateEdgeVignetteSprite();
+        _radialGlowSprite = CreateRadialGlowSprite();
+        _circleMaskSprite = CreateCircleMaskSprite();
+    }
+
+    /// <summary>เงา Vignette อุ่นรอบขอบจอทั้ง 4 ด้าน (กลางจอใส 100%) ช่วยให้ฉาก 3D และ UI ดูหรูมีมิติขึ้นทันที</summary>
+    private Sprite CreateEdgeVignetteSprite()
+    {
+        const int w = 256;
+        const int h = 144;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var px = new Color[w * h];
+        for (int y = 0; y < h; y++)
+        {
+            float ny = (y / (float)(h - 1) - 0.5f) * 2f;
+            for (int x = 0; x < w; x++)
+            {
+                float nx = (x / (float)(w - 1) - 0.5f) * 2f;
+                float r = Mathf.Sqrt(nx * nx * 0.72f + ny * ny * 0.95f);
+                float a = Mathf.Clamp01((r - 0.62f) / 0.65f);
+                a = a * a * 0.62f;
+                px[y * w + x] = new Color(0.045f, 0.035f, 0.025f, a);
+            }
+        }
+        tex.SetPixels(px);
+        tex.Apply();
+        var sp = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f));
+        _genTextures.Add(tex);
+        _genSprites.Add(sp);
+        return sp;
+    }
+
+    private Sprite CreateRadialGlowSprite()
+    {
+        const int sz = 128;
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var px = new Color[sz * sz];
+        float half = (sz - 1) * 0.5f;
+        for (int y = 0; y < sz; y++)
+        {
+            float ny = (y - half) / half;
+            for (int x = 0; x < sz; x++)
+            {
+                float nx = (x - half) / half;
+                float r = Mathf.Sqrt(nx * nx + ny * ny);
+                float a = Mathf.Pow(Mathf.Clamp01(1f - r), 2.0f);
+                px[y * sz + x] = new Color(1f, 1f, 1f, a);
+            }
+        }
+        tex.SetPixels(px);
+        tex.Apply();
+        var sp = Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f));
+        _genTextures.Add(tex);
+        _genSprites.Add(sp);
+        return sp;
+    }
+
+    private Sprite CreateCircleMaskSprite()
+    {
+        const int sz = 96;
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var px = new Color[sz * sz];
+        float half = (sz - 1) * 0.5f;
+        for (int y = 0; y < sz; y++)
+        {
+            float ny = (y - half) / half;
+            for (int x = 0; x < sz; x++)
+            {
+                float nx = (x - half) / half;
+                float r = Mathf.Sqrt(nx * nx + ny * ny);
+                float a = Mathf.Clamp01((1f - r) / 0.04f);
+                px[y * sz + x] = new Color(1f, 1f, 1f, a);
+            }
+        }
+        tex.SetPixels(px);
+        tex.Apply();
+        var sp = Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f));
+        _genTextures.Add(tex);
+        _genSprites.Add(sp);
+        return sp;
+    }
+
+    private static void PlayUiClick()
+    {
+        if (GUIControl.Instance != null)
+            GUIControl.Instance.PlayButtonClickSound();
+        else
+            GameAudioManager.Play(GameSfxCue.UiClick);
+    }
+
+    private static Image MakeImage(Transform parent, string name, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        img.color = color;
+        return img;
+    }
+
+    private Text MakeText(Transform parent, string name, string content, int size, FontStyle style, TextAnchor align, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        go.transform.SetParent(parent, false);
+        var txt = go.GetComponent<Text>();
+        txt.font = _font != null ? _font : UITheme.GetFont();
+        txt.text = content;
+        txt.fontSize = size;
+        txt.fontStyle = style;
+        txt.alignment = align;
+        txt.color = color;
+        txt.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(txt);
+        return txt;
+    }
+
+    private static void Stretch(RectTransform rt, float pad)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(pad, pad);
+        rt.offsetMax = new Vector2(-pad, -pad);
+    }
+
+    private static void PlaceTopLeft(RectTransform rt, float x, float y, float w, float h)
+    {
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+        rt.anchoredPosition = new Vector2(x, -y);
+        rt.sizeDelta = new Vector2(w, h);
     }
 }

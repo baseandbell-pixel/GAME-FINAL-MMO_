@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
@@ -73,11 +74,12 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
             _usingPrefabReferences = true;
             BindButtonListeners();
             _modalRoot.SetActive(false);
-            if (_fpsPill != null) _fpsPill.SetActive(MultiplayerPerformanceManager.ShowFpsCounter);
+            if (_fpsPill != null) _fpsPill.SetActive(IsInGameplayScene() && MultiplayerPerformanceManager.ShowFpsCounter);
         }
         else
         {
             BuildUi();
+            if (_fpsPill != null) _fpsPill.SetActive(IsInGameplayScene() && MultiplayerPerformanceManager.ShowFpsCounter);
         }
         ApplyGrimoireTheme();
         RefreshSelectionVisuals();
@@ -174,8 +176,30 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
+    private static bool IsInGameplayScene()
+    {
+        if (GUIControl.Instance != null && GUIControl.Instance.isActiveAndEnabled)
+            return false;
+
+        string sceneName = SceneManager.GetActiveScene().name;
+        if (string.IsNullOrEmpty(sceneName))
+            return false;
+
+        return !sceneName.StartsWith("Lobby", System.StringComparison.OrdinalIgnoreCase);
+    }
+
     private void Update()
     {
+        bool inGameplay = IsInGameplayScene();
+
+        if (!inGameplay)
+        {
+            if (IsOpen) SetOpen(false);
+            if (_fpsPill != null && _fpsPill.activeSelf)
+                _fpsPill.SetActive(false);
+            return;
+        }
+
         var kb = Keyboard.current;
         if (kb != null)
         {

@@ -67,6 +67,7 @@ public static class CharacterProfileManager
     public static long ActiveProfileCreatedUtcTicks { get; private set; }
     public static bool HasSelectedProfileForSession { get; private set; }
     public static bool IsLockedInWorld { get; private set; }
+    public static int PendingLobbyProfileSlot { get; private set; } = -1;
 
     public static event Action<int, CharacterIdentityId> ProfileConfirmedForSession;
 
@@ -80,8 +81,16 @@ public static class CharacterProfileManager
         ActiveProfileCreatedUtcTicks = 0L;
         HasSelectedProfileForSession = false;
         IsLockedInWorld = false;
+        PendingLobbyProfileSlot = -1;
         ProfileConfirmedForSession = null;
         _sceneHooked = false;
+    }
+
+    /// <summary>บันทึกช่องโปรไฟล์ที่ผู้เล่นเลือกไว้จากหน้า Lobby เพื่อใช้เข้าเกมทันทีเมื่อกด PLAY</summary>
+    public static void SetPendingLobbyProfileSlot(int slotIndex)
+    {
+        EnsureSceneHook();
+        PendingLobbyProfileSlot = Mathf.Clamp(slotIndex, 0, MaxProfileSlots - 1);
     }
 
     private static void EnsureSceneHook()
@@ -97,6 +106,20 @@ public static class CharacterProfileManager
         {
             // เมื่อโหลดฉากใหม่ (เช่น กลับ Lobby หรือเข้าฉากเกมใหม่) ให้ปลดล็อกเพื่อให้เลือก Profile ใหม่ก่อนเกิดได้
             ResetSessionSelection();
+
+            bool isLobby = !string.IsNullOrEmpty(scene.name) &&
+                           scene.name.StartsWith("Lobby", StringComparison.OrdinalIgnoreCase);
+
+            if (isLobby)
+            {
+                PendingLobbyProfileSlot = -1;
+            }
+            else if (PendingLobbyProfileSlot >= 0)
+            {
+                int slotToUse = PendingLobbyProfileSlot;
+                PendingLobbyProfileSlot = -1;
+                TryConfirmProfileForSession(slotToUse, out _);
+            }
         }
     }
 

@@ -27,6 +27,8 @@ public static class UISortOrder
     public const int Toast = 95;
     public const int PerformanceSettings = 120;
     public const int GmModal = 130;
+    public const int ConfirmModal = 140;
+    public const int LoadingScreen = 200;
 }
 
 /// <summary>
@@ -83,6 +85,8 @@ public static class UITheme
     private static Sprite _dividerSprite;
     private static Sprite _headerGradientSprite;
     private static Font _uiFont;
+    private static readonly List<CanvasScaler> _hudScalers = new List<CanvasScaler>();
+    private static bool _hudScaleHooked;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -93,6 +97,8 @@ public static class UITheme
         _dividerSprite = null;
         _headerGradientSprite = null;
         _uiFont = null;
+        _hudScalers.Clear();
+        _hudScaleHooked = false;
     }
 
     /// <summary>
@@ -148,13 +154,54 @@ public static class UITheme
         var scaler = canvasGo.GetComponent<CanvasScaler>();
         if (scaler == null) scaler = canvasGo.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = ReferenceResolution;
         scaler.matchWidthOrHeight = 0.5f;
+
+        if (sortingOrder < UISortOrder.InventoryModal)
+        {
+            GameUserSettings.EnsureLoaded();
+            scaler.referenceResolution = ReferenceResolution / Mathf.Clamp(GameUserSettings.HudScale, GameUserSettings.MinHudScale, GameUserSettings.MaxHudScale);
+            RegisterHudScaler(scaler);
+        }
+        else
+        {
+            scaler.referenceResolution = ReferenceResolution;
+        }
 
         if (addRaycaster && canvasGo.GetComponent<GraphicRaycaster>() == null)
             canvasGo.AddComponent<GraphicRaycaster>();
 
         return canvas;
+    }
+
+    private static void RegisterHudScaler(CanvasScaler scaler)
+    {
+        if (scaler == null) return;
+        if (!_hudScaleHooked)
+        {
+            _hudScaleHooked = true;
+            GameUserSettings.SettingsChanged += RefreshRegisteredHudScalers;
+        }
+        for (int i = _hudScalers.Count - 1; i >= 0; i--)
+        {
+            if (_hudScalers[i] == null) _hudScalers.RemoveAt(i);
+            else if (_hudScalers[i] == scaler) return;
+        }
+        _hudScalers.Add(scaler);
+    }
+
+    private static void RefreshRegisteredHudScalers()
+    {
+        float scale = Mathf.Clamp(GameUserSettings.HudScale, GameUserSettings.MinHudScale, GameUserSettings.MaxHudScale);
+        Vector2 targetRes = ReferenceResolution / scale;
+        for (int i = _hudScalers.Count - 1; i >= 0; i--)
+        {
+            if (_hudScalers[i] == null)
+            {
+                _hudScalers.RemoveAt(i);
+                continue;
+            }
+            _hudScalers[i].referenceResolution = targetRes;
+        }
     }
 
     /// <summary>

@@ -540,7 +540,8 @@ public class BossStatusEffectController : MonoBehaviour
         agrt.sizeDelta = new Vector2(360f, 40f);
         var agBg = agGo.GetComponent<Image>();
         agBg.raycastTarget = false;
-        Sprite ribbonRed = GrimoireTheme.GetRibbonRedSprite() ?? GrimoireTheme.GetBannerRedSprite();
+        Sprite ribbonRed = GrimoireTheme.GetRibbonRedSprite();
+        if (ribbonRed == null) ribbonRed = GrimoireTheme.GetBannerRedSprite();
         if (ribbonRed != null)
             GrimoireTheme.ApplySliced(agBg, ribbonRed, Color.white);
         else if (plaque != null)
@@ -556,7 +557,9 @@ public class BossStatusEffectController : MonoBehaviour
         crestRt.anchoredPosition = new Vector2(24f, 0f);
         crestRt.sizeDelta = new Vector2(24f, 24f);
         var crestImg = crestGo.GetComponent<Image>();
-        crestImg.sprite = GrimoireTheme.GetPinBoss() ?? GrimoireTheme.GetRpgIcon("Icon_Battleaxe");
+        Sprite bossCrestSp = GrimoireTheme.GetPinBoss();
+        if (bossCrestSp == null) bossCrestSp = GrimoireTheme.GetRpgIcon("Icon_Battleaxe");
+        crestImg.sprite = bossCrestSp;
         crestImg.preserveAspect = true;
         crestImg.raycastTarget = false;
 

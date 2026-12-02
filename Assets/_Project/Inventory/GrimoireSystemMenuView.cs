@@ -773,14 +773,33 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
 
         MakeWoodButton(leaveCard.transform, "ReturnLobbyBtn", "Save & Return\nto Lobby", 14f, 36f, 214f, 50f, () =>
         {
-            _onCloseGrimoire?.Invoke();
-            GameStabilityManager.EnsureExists().SaveAndReturnToLobby();
+            GrimoireConfirmModalUI.Show(
+                GameLocalization.T("RETURN TO LOBBY?", "กลับหน้าล็อบบี้หรือไม่?"),
+                GameLocalization.T(
+                    "Your character progress, items, and quests will be saved before returning to the Lobby.",
+                    "ระบบจะบันทึกตัวละคร ไอเทม และเควสต์ให้เรียบร้อยก่อนกลับหน้าล็อบบี้"),
+                GameLocalization.T("Save & Return", "บันทึกและกลับล็อบบี้"),
+                GameLocalization.T("Cancel", "ยกเลิก"),
+                () =>
+                {
+                    _onCloseGrimoire?.Invoke();
+                    GameStabilityManager.EnsureExists().SaveAndReturnToLobby();
+                },
+                isDanger: true);
         }, out _returnLobbyBtnText);
         _returnLobbyBtnText.fontSize = 12;
 
         MakeWoodButton(leaveCard.transform, "QuitGameBtn", "Save & Quit\nGame", 240f, 36f, 214f, 50f, () =>
         {
-            GameStabilityManager.EnsureExists().SaveAndQuitGame();
+            GrimoireConfirmModalUI.Show(
+                GameLocalization.T("QUIT GAME?", "ออกจากเกมหรือไม่?"),
+                GameLocalization.T(
+                    "Save your hero progress and close the game?",
+                    "ต้องการบันทึกความคืบหน้าและปิดเกมหรือไม่?"),
+                GameLocalization.T("Save & Quit", "บันทึกและออกเกม"),
+                GameLocalization.T("Cancel", "ยกเลิก"),
+                () => GameStabilityManager.EnsureExists().SaveAndQuitGame(),
+                isDanger: true);
         }, out _quitGameBtnText);
         _quitGameBtnText.fontSize = 12;
         _quitGameBtnText.color = new Color(1.00f, 0.72f, 0.66f, 1f);
@@ -814,12 +833,12 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         if (_keysHeaderText != null) _keysHeaderText.text = GameLocalization.T("QUICK KEYBINDS", "ปุ่มลัดสำคัญ");
         if (_keysLeftText != null)
             _keysLeftText.text = GameLocalization.T(
-                "[I / Tab]  Bag   •   [M]  World Map\n[J]  Guide   •   [P]  Party   •   [Enter]  Chat",
-                "[I / Tab]  กระเป๋า   •   [M]  แผนที่โลก\n[J]  คู่มือ   •   [P]  ปาร์ตี้   •   [Enter]  แชท");
+                "[I / Tab]  Bag   •   [M]  World Map\n[B]  Bestiary   •   [P]  Party   •   [V]  PvP",
+                "[I / Tab]  กระเป๋า   •   [M]  แผนที่โลก\n[B]  สมุดบอส   •   [P]  ปาร์ตี้   •   [V]  PvP");
         if (_keysRightText != null)
             _keysRightText.text = GameLocalization.T(
-                "[1]  Sword   •   [2–7]  Hotbar\n[E / G]  Loot / NPC   •   [T]  Quick Ping",
-                "[1]  ดาบใหญ่   •   [2–7]  ช่องลัด\n[E / G]  เก็บ / คุย   •   [T]  ส่งสัญญาณ");
+                "[1]  Weapon   •   [2–7]  Hotbar   •   [Enter]  Chat\n[E / G]  Loot / NPC   •   [T]  Quick Ping",
+                "[1]  อาวุธ   •   [2–7]  ช่องลัด   •   [Enter]  แชท\n[E / G]  เก็บ / คุย   •   [T]  ส่งสัญญาณ");
         if (_controlsBtnAudioText != null)
             _controlsBtnAudioText.text = GameLocalization.T("View Full Controls Guide  [H]", "เปิดคู่มือปุ่มควบคุมทั้งหมด  [H]");
 

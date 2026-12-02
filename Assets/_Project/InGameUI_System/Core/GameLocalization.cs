@@ -27,14 +27,121 @@ public static class GameLocalization
     private static bool _loaded;
     private static TMP_FontAsset _thaiTmpFont;
     private static bool _thaiTmpTried;
+    private static readonly System.Collections.Generic.HashSet<TMP_FontAsset> _touchedParentFonts =
+        new System.Collections.Generic.HashSet<TMP_FontAsset>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatic()
     {
+        CleanupRuntimeFallbacks();
         _loaded = false;
         LanguageChanged = null;
         _thaiTmpFont = null;
         _thaiTmpTried = false;
+        _touchedParentFonts.Clear();
+    }
+
+#if UNITY_EDITOR
+    [UnityEditor.InitializeOnLoadMethod]
+    private static void RegisterEditorPlayModeCleanup()
+    {
+        UnityEditor.EditorApplication.playModeStateChanged -= OnEditorPlayModeStateChanged;
+        UnityEditor.EditorApplication.playModeStateChanged += OnEditorPlayModeStateChanged;
+    }
+
+    private static void OnEditorPlayModeStateChanged(UnityEditor.PlayModeStateChange state)
+    {
+        if (state == UnityEditor.PlayModeStateChange.ExitingPlayMode ||
+            state == UnityEditor.PlayModeStateChange.EnteredEditMode)
+        {
+            CleanupRuntimeFallbacks();
+            _thaiTmpFont = null;
+            _thaiTmpTried = false;
+            _touchedParentFonts.Clear();
+        }
+    }
+#endif
+
+    private static void CleanupRuntimeFallbacks()
+    {
+        try
+        {
+            if (TMP_Settings.fallbackFontAssets != null)
+                SanitizeFallbackList(TMP_Settings.fallbackFontAssets, removeRuntimeOnes: true);
+        }
+        catch { }
+
+        foreach (var parent in _touchedParentFonts)
+        {
+            if (parent == null) continue;
+            try
+            {
+                if (parent.fallbackFontAssetTable != null)
+                    SanitizeFallbackList(parent.fallbackFontAssetTable, removeRuntimeOnes: true);
+            }
+            catch { }
+        }
+    }
+
+    private static bool IsFontAssetHealthy(TMP_FontAsset fa)
+    {
+        if (fa == null) return false;
+        try
+        {
+            if (fa.material == null) return false;
+            var textures = fa.atlasTextures;
+            if (textures == null || textures.Length == 0 || textures[0] == null) return false;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsRuntimeThaiFont(TMP_FontAsset fa)
+    {
+        if (fa == null) return false;
+        try
+        {
+            string n = fa.name;
+            return !string.IsNullOrEmpty(n) && n.StartsWith("RuntimeThai", StringComparison.Ordinal);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static void SanitizeFallbackList(System.Collections.Generic.List<TMP_FontAsset> list, bool removeRuntimeOnes)
+    {
+        if (list == null) return;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            var f = list[i];
+            if (f == null || !IsFontAssetHealthy(f) || (removeRuntimeOnes && IsRuntimeThaiFont(f)))
+                list.RemoveAt(i);
+        }
+    }
+
+    private static void MarkFontAssetDontSave(TMP_FontAsset fa)
+    {
+        if (fa == null) return;
+        fa.hideFlags = HideFlags.DontSave;
+        if (fa.material != null) fa.material.hideFlags = HideFlags.DontSave;
+        try
+        {
+            var textures = fa.atlasTextures;
+            if (textures != null)
+            {
+                for (int i = 0; i < textures.Length; i++)
+                {
+                    if (textures[i] != null)
+                        textures[i].hideFlags = HideFlags.DontSave;
+                }
+            }
+        }
+        catch { }
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -123,39 +230,61 @@ public static class GameLocalization
     public static void EnsureTmpThaiSupport(TMP_Text tmp)
     {
         if (tmp == null) return;
-        TMP_FontAsset thaiFallback = GetOrCreateThaiTmpFallback();
-        if (thaiFallback == null) return;
-
-        if (tmp.font == null)
+        try
         {
-            tmp.font = thaiFallback;
-            tmp.SetAllDirty();
-            return;
-        }
+            TMP_FontAsset thaiFallback = GetOrCreateThaiTmpFallback();
+            if (!IsFontAssetHealthy(thaiFallback)) return;
 
-        if (tmp.font == thaiFallback) return;
-
-        var list = tmp.font.fallbackFontAssetTable;
-        if (list == null)
-        {
-            tmp.font.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset> { thaiFallback };
-            tmp.SetAllDirty();
-        }
-        else
-        {
-            list.RemoveAll(f => f == null);
-            if (!list.Contains(thaiFallback))
+            if (tmp.font == null || !IsFontAssetHealthy(tmp.font))
             {
-                list.Add(thaiFallback);
+                tmp.font = thaiFallback;
+                tmp.SetAllDirty();
+                return;
+            }
+
+            if (tmp.font == thaiFallback) return;
+
+            var list = tmp.font.fallbackFontAssetTable;
+            if (list == null)
+            {
+                tmp.font.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset> { thaiFallback };
+                _touchedParentFonts.Add(tmp.font);
                 tmp.SetAllDirty();
             }
+            else
+            {
+                SanitizeFallbackList(list, removeRuntimeOnes: false);
+                if (!list.Contains(thaiFallback))
+                {
+                    list.Add(thaiFallback);
+                    _touchedParentFonts.Add(tmp.font);
+                    tmp.SetAllDirty();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[GameLocalization] EnsureTmpThaiSupport skipped safely: " + ex.Message);
         }
     }
 
     private static TMP_FontAsset GetOrCreateThaiTmpFallback()
     {
+        if (_thaiTmpFont != null && !IsFontAssetHealthy(_thaiTmpFont))
+        {
+            _thaiTmpFont = null;
+            _thaiTmpTried = false;
+        }
         if (_thaiTmpTried) return _thaiTmpFont;
         _thaiTmpTried = true;
+
+        // กวาดล้าง RuntimeThai* ตัวเก่าที่ atlas ถูกทำลายไปแล้วออกจาก TMP_Settings ก่อนเสมอ
+        try
+        {
+            if (TMP_Settings.fallbackFontAssets != null)
+                SanitizeFallbackList(TMP_Settings.fallbackFontAssets, removeRuntimeOnes: true);
+        }
+        catch { }
 
         // 1. ลองสร้าง DynamicOS TMP_FontAsset จากชื่อตระกูลฟอนต์ภาษาไทยของระบบปฏิบัติการโดยตรง (Unity 6)
         string[] preferredFamilies =
@@ -229,10 +358,11 @@ public static class GameLocalization
             {
                 fa.isMultiAtlasTexturesEnabled = true;
                 if (fa.HasCharacter('ก', searchFallbacks: false, tryAddCharacter: true)
-                    && fa.HasCharacter('เ', searchFallbacks: false, tryAddCharacter: true))
+                    && fa.HasCharacter('เ', searchFallbacks: false, tryAddCharacter: true)
+                    && IsFontAssetHealthy(fa))
                 {
                     fa.name = "RuntimeThaiOS_" + familyName;
-                    fa.hideFlags = HideFlags.DontSave;
+                    MarkFontAssetDontSave(fa);
                     result = fa;
                     return true;
                 }
@@ -255,10 +385,11 @@ public static class GameLocalization
             {
                 fa.isMultiAtlasTexturesEnabled = true;
                 if (fa.HasCharacter('ก', searchFallbacks: false, tryAddCharacter: true)
-                    && fa.HasCharacter('เ', searchFallbacks: false, tryAddCharacter: true))
+                    && fa.HasCharacter('เ', searchFallbacks: false, tryAddCharacter: true)
+                    && IsFontAssetHealthy(fa))
                 {
                     fa.name = "RuntimeThaiFile_" + Path.GetFileNameWithoutExtension(fontFilePath);
-                    fa.hideFlags = HideFlags.DontSave;
+                    MarkFontAssetDontSave(fa);
                     result = fa;
                     return true;
                 }
@@ -273,12 +404,12 @@ public static class GameLocalization
 
     private static void RegisterGlobalTmpFallback(TMP_FontAsset fa)
     {
-        if (fa == null) return;
+        if (!IsFontAssetHealthy(fa)) return;
         try
         {
             if (TMP_Settings.fallbackFontAssets != null)
             {
-                TMP_Settings.fallbackFontAssets.RemoveAll(f => f == null);
+                SanitizeFallbackList(TMP_Settings.fallbackFontAssets, removeRuntimeOnes: false);
                 if (!TMP_Settings.fallbackFontAssets.Contains(fa))
                     TMP_Settings.fallbackFontAssets.Add(fa);
             }

@@ -1164,7 +1164,8 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     private float _safeZoneHpRegenCarry;
 
     public bool IsLocallyControlled =>
-        Object.HasInputAuthority || (Runner != null && Runner.GameMode == GameMode.Shared && Object.HasStateAuthority);
+        Object != null && Object.IsValid &&
+        (Object.HasInputAuthority || (Runner != null && Runner.GameMode == GameMode.Shared && Object.HasStateAuthority));
 
     public override void FixedUpdateNetwork()
     {

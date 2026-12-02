@@ -1,12 +1,13 @@
 using System;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 public class PasswordPopupUI : MonoBehaviour
 {
     [Header("Root")]
-    [Tooltip("��� Panel �ͧ Popup ��� (�������ҧ����� �к����� GameObject ����ͧ)")]
+    [Tooltip("ตัว Panel ของ Popup นี้ (ปล่อยว่างไว้ได้ ระบบจะใช้ GameObject นี้เอง)")]
     public GameObject panelRoot;
 
     [Header("UI Elements")]
@@ -18,17 +19,42 @@ public class PasswordPopupUI : MonoBehaviour
 
     string _expectedPassword;
     Action _onPasswordVerified;
+    bool _themeApplied;
 
     void Awake()
     {
         if (panelRoot == null) panelRoot = gameObject;
+        ApplyDarkFantasyStyle();
         panelRoot.SetActive(false);
+    }
+
+    void ApplyDarkFantasyStyle()
+    {
+        if (_themeApplied || panelRoot == null) return;
+        _themeApplied = true;
+
+        LobbyGrimoireStyler.StyleModalCard(panelRoot, addTopDivider: true);
+        LobbyGrimoireStyler.StyleTmpInput(passwordInput);
+        LobbyGrimoireStyler.StyleWoodButton(confirmButton, LobbyGrimoireStyler.GoldBright);
+        LobbyGrimoireStyler.StyleWoodButton(cancelButton, LobbyGrimoireStyler.IvoryText);
+
+        if (titleText != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(titleText);
+            titleText.color = LobbyGrimoireStyler.GoldBright;
+        }
+        if (errorText != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(errorText);
+            errorText.color = new Color(1f, 0.45f, 0.36f, 1f);
+        }
     }
 
     void OnEnable()
     {
         if (confirmButton) confirmButton.onClick.AddListener(OnClickConfirm);
         if (cancelButton) cancelButton.onClick.AddListener(Close);
+        RefreshButtonLabels();
     }
 
     void OnDisable()
@@ -37,13 +63,50 @@ public class PasswordPopupUI : MonoBehaviour
         if (cancelButton) cancelButton.onClick.RemoveListener(Close);
     }
 
-    /// <summary>�Դ˹�ҵ�ҧ��͡���ʼ�ҹ����Ѻ��ͧ Private</summary>
+    void Update()
+    {
+        if (panelRoot == null || !panelRoot.activeSelf) return;
+        var kb = Keyboard.current;
+        if (kb != null && kb.escapeKey.wasPressedThisFrame)
+            Close();
+    }
+
+    void RefreshButtonLabels()
+    {
+        if (confirmButton != null)
+        {
+            var lbl = confirmButton.GetComponentInChildren<TMP_Text>(true);
+            if (lbl != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(lbl);
+                lbl.text = GameLocalization.T("CONFIRM", "ยืนยัน");
+            }
+        }
+        if (cancelButton != null)
+        {
+            var lbl = cancelButton.GetComponentInChildren<TMP_Text>(true);
+            if (lbl != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(lbl);
+                lbl.text = GameLocalization.T("CANCEL", "ยกเลิก");
+            }
+        }
+    }
+
+    /// <summary>เปิดหน้าต่างกรอกรหัสผ่านสำหรับห้อง Private</summary>
     public void Open(string roomDisplayName, string expectedPassword, Action onPasswordVerified)
     {
+        ApplyDarkFantasyStyle();
+        RefreshButtonLabels();
+
         _expectedPassword = expectedPassword ?? "";
         _onPasswordVerified = onPasswordVerified;
 
-        if (titleText) titleText.text = $"Enter Password: {roomDisplayName}";
+        if (titleText)
+        {
+            GameLocalization.EnsureTmpThaiSupport(titleText);
+            titleText.text = GameLocalization.Tf("Enter Password: {0}", "ใส่รหัสผ่านห้อง: {0}", roomDisplayName);
+        }
         if (passwordInput)
         {
             passwordInput.text = "";
@@ -66,13 +129,13 @@ public class PasswordPopupUI : MonoBehaviour
 
         if (string.IsNullOrEmpty(typed))
         {
-            if (errorText) errorText.text = "Please enter password.";
+            if (errorText) errorText.text = GameLocalization.T("Please enter password.", "กรุณากรอกรหัสผ่าน");
             return;
         }
 
         if (typed != _expectedPassword)
         {
-            if (errorText) errorText.text = "Incorrect password!";
+            if (errorText) errorText.text = GameLocalization.T("Incorrect password!", "รหัสผ่านไม่ถูกต้อง!");
             if (passwordInput)
             {
                 passwordInput.text = "";
@@ -81,7 +144,6 @@ public class PasswordPopupUI : MonoBehaviour
             return;
         }
 
-        // ���ʼ�ҹ�١��ͧ -> �Դ Popup ������� Join ��ͧ
         var callback = _onPasswordVerified;
         Close();
         callback?.Invoke();

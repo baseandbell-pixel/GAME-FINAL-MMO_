@@ -17,12 +17,17 @@ public static class GameUserSettings
     private const string PrefDisplayMode = "GameOpt_DisplayMode";
     private const string PrefDamageNumbers = "GameOpt_ShowDamageNumbers";
     private const string PrefLowHpVignette = "GameOpt_ShowLowHpVignette";
-    private const string PrefControlsHint = "GameOpt_ShowControlsHintV2";
+    private const string PrefControlsHint = "GameOpt_ShowControlsHintV3";
     private const string PrefDirectionalMarkers = "GameOpt_ShowDirectionalMarkers";
     private const string PrefWorldLootLabels = "GameOpt_ShowWorldLootLabels";
+    private const string PrefHudScale = "GameOpt_HudScale";
+    private const string PrefShowNetworkPing = "GameOpt_ShowNetworkPing";
+    private const string PrefTutorialCompleted = "GameTut_CompletedV1";
 
     public const float DefaultMouseSensitivity = 0.11f;
     public const float DefaultCameraFov = 60f;
+    public const float MinHudScale = 0.80f;
+    public const float MaxHudScale = 1.20f;
 
     public static float MouseSensitivityMultiplier { get; private set; } = 1.0f;
     public static bool InvertCameraY { get; private set; }
@@ -36,8 +41,12 @@ public static class GameUserSettings
     public static bool ShowControlsHint { get; private set; } = false;
     public static bool ShowDirectionalMarkers { get; private set; } = true;
     public static bool ShowWorldLootLabels { get; private set; } = true;
+    public static float HudScale { get; private set; } = 1.0f;
+    public static bool ShowNetworkPing { get; private set; } = true;
+    public static bool OnboardingTutorialCompleted { get; private set; }
 
     public static event Action SettingsChanged;
+    public static event Action OnboardingResetRequested;
 
     private static bool _loaded;
 
@@ -46,6 +55,7 @@ public static class GameUserSettings
     {
         _loaded = false;
         SettingsChanged = null;
+        OnboardingResetRequested = null;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -80,6 +90,9 @@ public static class GameUserSettings
         ShowControlsHint = PlayerPrefs.GetInt(PrefControlsHint, 0) == 1;
         ShowDirectionalMarkers = PlayerPrefs.GetInt(PrefDirectionalMarkers, 1) == 1;
         ShowWorldLootLabels = PlayerPrefs.GetInt(PrefWorldLootLabels, 1) == 1;
+        HudScale = Mathf.Clamp(PlayerPrefs.GetFloat(PrefHudScale, 1.0f), MinHudScale, MaxHudScale);
+        ShowNetworkPing = PlayerPrefs.GetInt(PrefShowNetworkPing, 1) == 1;
+        OnboardingTutorialCompleted = PlayerPrefs.GetInt(PrefTutorialCompleted, 0) == 1;
 
         // บังคับใช้ค่า VSync และ DisplayMode ที่บันทึกไว้ทันทีตอนเริ่มเกม
         QualitySettings.vSyncCount = VSyncEnabled ? 1 : 0;
@@ -218,6 +231,43 @@ public static class GameUserSettings
         SettingsChanged?.Invoke();
     }
 
+    public static void SetHudScale(float scale)
+    {
+        EnsureLoaded();
+        HudScale = Mathf.Clamp(Mathf.Round(scale * 20f) / 20f, MinHudScale, MaxHudScale);
+        PlayerPrefs.SetFloat(PrefHudScale, HudScale);
+        PlayerPrefs.Save();
+        SettingsChanged?.Invoke();
+    }
+
+    public static void SetShowNetworkPing(bool show)
+    {
+        EnsureLoaded();
+        ShowNetworkPing = show;
+        PlayerPrefs.SetInt(PrefShowNetworkPing, show ? 1 : 0);
+        PlayerPrefs.Save();
+        SettingsChanged?.Invoke();
+    }
+
+    public static void MarkOnboardingTutorialCompleted(bool completed = true)
+    {
+        EnsureLoaded();
+        OnboardingTutorialCompleted = completed;
+        PlayerPrefs.SetInt(PrefTutorialCompleted, completed ? 1 : 0);
+        PlayerPrefs.Save();
+        SettingsChanged?.Invoke();
+    }
+
+    public static void ResetOnboardingTutorial()
+    {
+        EnsureLoaded();
+        OnboardingTutorialCompleted = false;
+        PlayerPrefs.SetInt(PrefTutorialCompleted, 0);
+        PlayerPrefs.Save();
+        OnboardingResetRequested?.Invoke();
+        SettingsChanged?.Invoke();
+    }
+
     public static void ResetCameraAndGameplayDefaults()
     {
         EnsureLoaded();
@@ -228,9 +278,11 @@ public static class GameUserSettings
         HoldRightMouseToLook = false;
         ShowDamageNumbers = true;
         ShowLowHpVignette = true;
-        ShowControlsHint = true;
+        ShowControlsHint = false;
         ShowDirectionalMarkers = true;
         ShowWorldLootLabels = true;
+        HudScale = 1.0f;
+        ShowNetworkPing = true;
 
         PlayerPrefs.SetFloat(PrefMouseSens, MouseSensitivityMultiplier);
         PlayerPrefs.SetInt(PrefInvertY, 0);
@@ -239,9 +291,11 @@ public static class GameUserSettings
         PlayerPrefs.SetInt(PrefHoldRmbLook, 0);
         PlayerPrefs.SetInt(PrefDamageNumbers, 1);
         PlayerPrefs.SetInt(PrefLowHpVignette, 1);
-        PlayerPrefs.SetInt(PrefControlsHint, 1);
+        PlayerPrefs.SetInt(PrefControlsHint, 0);
         PlayerPrefs.SetInt(PrefDirectionalMarkers, 1);
         PlayerPrefs.SetInt(PrefWorldLootLabels, 1);
+        PlayerPrefs.SetFloat(PrefHudScale, HudScale);
+        PlayerPrefs.SetInt(PrefShowNetworkPing, 1);
         PlayerPrefs.Save();
 
         ApplyToActiveCamera();

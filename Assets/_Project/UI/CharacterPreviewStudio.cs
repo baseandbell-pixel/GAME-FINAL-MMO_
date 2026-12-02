@@ -79,7 +79,8 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         var pedRend = pedestal.GetComponent<Renderer>();
         if (pedRend != null)
         {
-            Shader s = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Shader s = Shader.Find("Universal Render Pipeline/Lit");
+            if (s == null) s = Shader.Find("Standard");
             _pedestalMat = new Material(s);
             if (_pedestalMat.HasProperty("_BaseColor")) _pedestalMat.SetColor("_BaseColor", new Color(0.14f, 0.11f, 0.08f, 1f));
             if (_pedestalMat.HasProperty("_Smoothness")) _pedestalMat.SetFloat("_Smoothness", 0.35f);
@@ -95,34 +96,34 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         anchorGo.transform.localPosition = Vector3.zero;
         _modelAnchor = anchorGo.transform;
 
-        // ไฟสตูดิโอ 3 ดวงสไตล์ Cinematic Dark Fantasy (Warm Golden Key + Soft Bronze Fill + Hero Rim)
+        // ไฟสตูดิโอ 3 ดวงสไตล์ Cinematic Dark Fantasy (Warm Sculpted Key + Cool Shadow Fill + Strong Gold Rim)
         var keyGo = new GameObject("PreviewKeyLight");
         keyGo.transform.SetParent(_studioRoot.transform, false);
-        keyGo.transform.localPosition = new Vector3(1.6f, 2.6f, 2.4f);
+        keyGo.transform.localPosition = new Vector3(2.0f, 2.9f, 2.0f);
         _keyLight = keyGo.AddComponent<Light>();
         _keyLight.type = LightType.Point;
-        _keyLight.color = new Color(1.00f, 0.91f, 0.76f, 1f);
-        _keyLight.intensity = 11.5f;
+        _keyLight.color = new Color(1.00f, 0.86f, 0.66f, 1f);
+        _keyLight.intensity = 8.4f;
         _keyLight.range = 10f;
         _keyLight.shadows = LightShadows.None;
 
         var fillGo = new GameObject("PreviewFillLight");
         fillGo.transform.SetParent(_studioRoot.transform, false);
-        fillGo.transform.localPosition = new Vector3(-1.5f, 1.4f, 2.0f);
+        fillGo.transform.localPosition = new Vector3(-1.8f, 1.3f, 1.9f);
         _fillLight = fillGo.AddComponent<Light>();
         _fillLight.type = LightType.Point;
-        _fillLight.color = new Color(0.86f, 0.72f, 0.54f, 1f);
-        _fillLight.intensity = 4.2f;
+        _fillLight.color = new Color(0.64f, 0.68f, 0.84f, 1f);
+        _fillLight.intensity = 2.4f;
         _fillLight.range = 10f;
         _fillLight.shadows = LightShadows.None;
 
         var rimGo = new GameObject("PreviewRimLight");
         rimGo.transform.SetParent(_studioRoot.transform, false);
-        rimGo.transform.localPosition = new Vector3(-1.8f, 2.2f, -2.0f);
+        rimGo.transform.localPosition = new Vector3(-1.7f, 2.4f, -2.1f);
         _rimLight = rimGo.AddComponent<Light>();
         _rimLight.type = LightType.Point;
-        _rimLight.color = new Color(1.00f, 0.76f, 0.42f, 1f);
-        _rimLight.intensity = 8.5f;
+        _rimLight.color = new Color(1.00f, 0.72f, 0.34f, 1f);
+        _rimLight.intensity = 11.5f;
         _rimLight.range = 10f;
         _rimLight.shadows = LightShadows.None;
 

@@ -91,7 +91,11 @@ public class PvpSystemHud : MonoBehaviour
         GameLocalization.EnsureThaiVerticalSafe(_toggleLabel);
         UITheme.AddOutline(txtGo);
 
-        btnGo.GetComponent<Button>().onClick.AddListener(() => PlayerCombat.Local?.RequestTogglePvpFlag());
+        btnGo.GetComponent<Button>().onClick.AddListener(() =>
+        {
+            if (PlayerCombat.Local != null)
+                PlayerCombat.Local.RequestTogglePvpFlag();
+        });
         btnGo.SetActive(false);
         _toggleBtnRoot = btnGo;
     }
@@ -105,7 +109,7 @@ public class PvpSystemHud : MonoBehaviour
         if (!inWorld) return;
 
         var kb = Keyboard.current;
-        if (kb != null && kb.pKey.wasPressedThisFrame && !GameplayInput.IsBlocked)
+        if (kb != null && kb.vKey.wasPressedThisFrame && !GameplayInput.IsBlocked)
         {
             local.RequestTogglePvpFlag();
         }
@@ -117,7 +121,8 @@ public class PvpSystemHud : MonoBehaviour
         {
             if (pvpOn)
             {
-                Sprite redRib = GrimoireTheme.GetRibbonRedSprite() ?? GrimoireTheme.GetWoodPlaqueSprite();
+                Sprite redRib = GrimoireTheme.GetRibbonRedSprite();
+                if (redRib == null) redRib = GrimoireTheme.GetWoodPlaqueSprite();
                 if (redRib != null && _toggleBg.sprite != redRib)
                     GrimoireTheme.ApplySliced(_toggleBg, redRib, Color.white);
                 float pulse = 0.88f + Mathf.Sin(Time.unscaledTime * 5.5f) * 0.12f;
@@ -140,18 +145,18 @@ public class PvpSystemHud : MonoBehaviour
         {
             if (pvpOn && cdRemain > 0.1f)
             {
-                _toggleLabel.text = GameLocalization.Tf("[P] PvP OFF ({0}s)", "[P] ปิด PvP ({0}วิ)", Mathf.CeilToInt(cdRemain));
+                _toggleLabel.text = GameLocalization.Tf("[V] PvP OFF ({0}s)", "[V] ปิด PvP ({0}วิ)", Mathf.CeilToInt(cdRemain));
                 _toggleLabel.color = GrimoireTheme.BrassGoldBright;
             }
             else if (pvpOn)
             {
                 string kTag = local.PvpKills > 0 ? $" ({local.PvpKills}K)" : "";
-                _toggleLabel.text = GameLocalization.T("[P] PvP: ON", "[P] PvP: เปิด") + kTag;
+                _toggleLabel.text = GameLocalization.T("[V] PvP: ON", "[V] PvP: เปิด") + kTag;
                 _toggleLabel.color = GrimoireTheme.BrassGoldBright;
             }
             else
             {
-                _toggleLabel.text = GameLocalization.T("[P] PvP: OFF", "[P] PvP: ปิด");
+                _toggleLabel.text = GameLocalization.T("[V] PvP: OFF", "[V] PvP: ปิด");
                 _toggleLabel.color = new Color(0.75f, 0.96f, 0.82f, 1f);
             }
         }
@@ -226,7 +231,8 @@ public class PvpSystemHud : MonoBehaviour
         brt.anchorMin = Vector2.zero; brt.anchorMax = Vector2.one;
         brt.offsetMin = Vector2.zero; brt.offsetMax = Vector2.zero;
         var bg = bgGo.GetComponent<Image>();
-        Sprite rib = GrimoireTheme.GetRibbonRedSprite() ?? GrimoireTheme.GetBannerRedSprite();
+        Sprite rib = GrimoireTheme.GetRibbonRedSprite();
+        if (rib == null) rib = GrimoireTheme.GetBannerRedSprite();
         if (rib != null) GrimoireTheme.ApplySliced(bg, rib, Color.white);
         else UITheme.ApplySlicedStyle(bg, new Color(0.72f, 0.12f, 0.12f, 0.92f));
 

@@ -12,13 +12,13 @@ public class CreateRoomPanelUI : MonoBehaviour
     public TMP_InputField roomNameInput;
 
     [Header("Private Room Settings")]
-    [Tooltip("Toggle ����Ѻ���͡��Ҩе������ͧ Private �������")]
+    [Tooltip("Toggle สำหรับเลือกว่าจะตั้งเป็นห้อง Private หรือไม่")]
     public Toggle privateToggle;
-    [Tooltip("��ͧ��͡���ʼ�ҹ (���ʴ�/�Դ�����������͵�� Private)")]
+    [Tooltip("ช่องกรอกรหัสผ่าน (จะแสดง/เปิดให้พิมพ์เมื่อติ๊ก Private)")]
     public TMP_InputField passwordInput;
-    [Tooltip("��ͤ�������͹ �� �óա����ҧ��ͧ Private �����������ʼ�ҹ (Optional)")]
+    [Tooltip("ข้อความแจ้งเตือน เช่น กรณีกดสร้างห้อง Private แต่ลืมใส่รหัสผ่าน (Optional)")]
     public TMP_Text warningText;
-    [Tooltip("˹�ҵ�ҧ Popup ����Ѻ�������蹤���蹡�͡���ʼ�ҹ�͹�� Join")]
+    [Tooltip("หน้าต่าง Popup สำหรับให้ผู้เล่นคนอื่นกรอกรหัสผ่านตอนกด Join")]
     public PasswordPopupUI passwordPopup;
 
     [Header("Room List")]
@@ -36,21 +36,33 @@ public class CreateRoomPanelUI : MonoBehaviour
     readonly Dictionary<string, SessionInfo> _sessionLookup = new Dictionary<string, SessionInfo>();
     bool _isRequesting;
 
+    // แถบค้นหา + ปุ่มรีเฟรช + Empty State บนหน้ากระดาษฝั่งซ้ายของสมุดเปิด
+    private GameObject _leftBrowserChromeRoot;
+    private InputField _searchInput;
+    private Text _searchPlaceholder;
+    private Text _refreshBtnLabel;
+    private GameObject _parchmentEmptyState;
+    private Text _parchmentEmptyTitle;
+    private Text _parchmentEmptySub;
+    private string _searchQuery = string.Empty;
+    private IReadOnlyList<SessionInfo> _lastSessions;
+
     GUIControl Gui => guiControl != null ? guiControl : GUIControl.Instance;
 
     void Awake()
     {
         if (passwordPopup == null)
-            passwordPopup = FindObjectOfType<PasswordPopupUI>(true);
+            passwordPopup = FindAnyObjectByType<PasswordPopupUI>(FindObjectsInactive.Include);
     }
 
     void OnEnable()
     {
+        EnsureLeftBrowserChrome();
         if (createRoomButton) createRoomButton.onClick.AddListener(OnClickCreateRoom);
         if (backButton) backButton.onClick.AddListener(OnClickBack);
         if (privateToggle) privateToggle.onValueChanged.AddListener(OnPrivateToggleChanged);
+        GameLocalization.LanguageChanged += OnLanguageChanged;
 
-        // ����ʶҹе͹�Դ˹�� CreateRoom
         if (warningText) warningText.text = "";
         OnPrivateToggleChanged(privateToggle != null && privateToggle.isOn);
 
@@ -64,6 +76,7 @@ public class CreateRoomPanelUI : MonoBehaviour
             RefreshRoomList(null);
         }
 
+        RefreshLocalizedTexts();
         SetInteractable(true);
     }
 
@@ -72,12 +85,243 @@ public class CreateRoomPanelUI : MonoBehaviour
         if (createRoomButton) createRoomButton.onClick.RemoveListener(OnClickCreateRoom);
         if (backButton) backButton.onClick.RemoveListener(OnClickBack);
         if (privateToggle) privateToggle.onValueChanged.RemoveListener(OnPrivateToggleChanged);
+        GameLocalization.LanguageChanged -= OnLanguageChanged;
 
         if (LobbyNetwork.Instance != null)
             LobbyNetwork.Instance.OnSessionListChanged -= RefreshRoomList;
     }
 
-    /// <summary>�Դ/�Դ ��ͧ��͡���ʼ�ҹ���ʶҹТͧ Toggle Private</summary>
+    void OnLanguageChanged()
+    {
+        RefreshLocalizedTexts();
+        RefreshRoomList(_lastSessions);
+    }
+
+    void RefreshLocalizedTexts()
+    {
+        if (createRoomButton != null)
+        {
+            var lbl = createRoomButton.GetComponentInChildren<TMP_Text>(true);
+            if (lbl != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(lbl);
+                lbl.text = GameLocalization.T("CREATE ROOM", "สร้างห้อง");
+            }
+        }
+        if (backButton != null)
+        {
+            var lbl = backButton.GetComponentInChildren<TMP_Text>(true);
+            if (lbl != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(lbl);
+                lbl.text = GameLocalization.T("BACK", "ย้อนกลับ");
+            }
+        }
+        if (emptyListPlaceholder != null)
+        {
+            var lbl = emptyListPlaceholder.GetComponentInChildren<TMP_Text>(true);
+            if (lbl != null)
+            {
+                GameLocalization.EnsureTmpThaiSupport(lbl);
+                lbl.text = GameLocalization.T("No active rooms found. Create one to start!", "ยังไม่มีห้องที่เปิดอยู่ กดสร้างห้องใหม่ได้เลย!");
+            }
+        }
+        if (_searchPlaceholder != null)
+            _searchPlaceholder.text = GameLocalization.T("Search open realms...", "ค้นหาชื่อห้องที่เปิดอยู่...");
+        if (_refreshBtnLabel != null)
+            _refreshBtnLabel.text = GameLocalization.T("REFRESH", "รีเฟรช");
+        RefreshEmptyStateText();
+    }
+
+    private void RefreshEmptyStateText()
+    {
+        if (_parchmentEmptyTitle == null || _parchmentEmptySub == null) return;
+        bool hasQuery = !string.IsNullOrWhiteSpace(_searchQuery);
+        if (hasQuery)
+        {
+            _parchmentEmptyTitle.text = GameLocalization.T("NO MATCHING REALMS", "ไม่พบห้องที่ค้นหา");
+            _parchmentEmptySub.text = GameLocalization.T(
+                "Try a different realm name or clear the search box above.",
+                "ลองเปลี่ยนคำค้นหา หรือล้างข้อความในช่องค้นหาด้านบน");
+        }
+        else
+        {
+            _parchmentEmptyTitle.text = GameLocalization.T("NO OPEN REALMS YET", "ยังไม่มีห้องที่เปิดอยู่");
+            _parchmentEmptySub.text = GameLocalization.T(
+                "Forge a new party realm on the right page,\nor click Refresh to check for friends' rooms.",
+                "สามารถตั้งชื่อและสร้างห้องปาร์ตี้ใหม่ได้ที่หน้าขวา\nหรือกดปุ่มรีเฟรชเพื่อตรวจสอบห้องของเพื่อน");
+        }
+    }
+
+    /// <summary>สร้างแถบค้นหา ปุ่มรีเฟรช และป้าย Empty State สไตล์หมึกน้ำตาลเข้มบนหน้ากระดาษฝั่งซ้ายของสมุดเปิด</summary>
+    private void EnsureLeftBrowserChrome()
+    {
+        if (_leftBrowserChromeRoot != null) return;
+
+        Font font = UITheme.GetFont();
+        Color inkDark = new Color(0.16f, 0.10f, 0.06f, 1f);
+        Color inkCrimson = new Color(0.46f, 0.10f, 0.08f, 1f);
+        Color inkMuted = new Color(0.36f, 0.26f, 0.17f, 0.90f);
+
+        var rootGo = new GameObject("GrimoireRoomBrowserChrome", typeof(RectTransform));
+        rootGo.transform.SetParent(transform, false);
+        _leftBrowserChromeRoot = rootGo;
+        var rrt = (RectTransform)rootGo.transform;
+        rrt.anchorMin = new Vector2(0.08f, 0.10f);
+        rrt.anchorMax = new Vector2(0.47f, 0.88f);
+        rrt.offsetMin = Vector2.zero;
+        rrt.offsetMax = Vector2.zero;
+
+        // แถบค้นหา + ปุ่ม Refresh ด้านบนหน้าซ้าย
+        var searchGo = new GameObject("RealmSearchInput", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(InputField));
+        searchGo.transform.SetParent(rrt, false);
+        var srt = (RectTransform)searchGo.transform;
+        srt.anchorMin = new Vector2(0f, 1f);
+        srt.anchorMax = new Vector2(1f, 1f);
+        srt.pivot = new Vector2(0f, 1f);
+        srt.offsetMin = new Vector2(12f, -44f);
+        srt.offsetMax = new Vector2(-124f, -4f);
+
+        var sBg = searchGo.GetComponent<Image>();
+        Sprite insetSp = GrimoireTheme.GetParchmentInsetSprite();
+        if (insetSp != null) GrimoireTheme.ApplySliced(sBg, insetSp, new Color(0.92f, 0.85f, 0.72f, 0.95f));
+        else sBg.color = new Color(0.86f, 0.78f, 0.64f, 0.85f);
+
+        var phGo = new GameObject("Placeholder", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        phGo.transform.SetParent(srt, false);
+        _searchPlaceholder = phGo.GetComponent<Text>();
+        _searchPlaceholder.font = font;
+        _searchPlaceholder.fontSize = 14;
+        _searchPlaceholder.fontStyle = FontStyle.Italic;
+        _searchPlaceholder.alignment = TextAnchor.MiddleLeft;
+        _searchPlaceholder.color = inkMuted;
+        _searchPlaceholder.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_searchPlaceholder);
+        var phRt = _searchPlaceholder.rectTransform;
+        phRt.anchorMin = Vector2.zero; phRt.anchorMax = Vector2.one;
+        phRt.offsetMin = new Vector2(14f, 4f); phRt.offsetMax = new Vector2(-10f, -4f);
+
+        var txGo = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        txGo.transform.SetParent(srt, false);
+        var inTxt = txGo.GetComponent<Text>();
+        inTxt.font = font;
+        inTxt.fontSize = 15;
+        inTxt.fontStyle = FontStyle.Bold;
+        inTxt.alignment = TextAnchor.MiddleLeft;
+        inTxt.color = inkDark;
+        inTxt.supportRichText = false;
+        GameLocalization.EnsureThaiVerticalSafe(inTxt);
+        var txRt = inTxt.rectTransform;
+        txRt.anchorMin = Vector2.zero; txRt.anchorMax = Vector2.one;
+        txRt.offsetMin = new Vector2(14f, 4f); txRt.offsetMax = new Vector2(-10f, -4f);
+
+        _searchInput = searchGo.GetComponent<InputField>();
+        _searchInput.textComponent = inTxt;
+        _searchInput.placeholder = _searchPlaceholder;
+        _searchInput.characterLimit = 28;
+        _searchInput.onValueChanged.AddListener(q =>
+        {
+            _searchQuery = q != null ? q.Trim() : string.Empty;
+            RefreshRoomList(_lastSessions);
+        });
+
+        var refGo = new GameObject("RefreshRoomsBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        refGo.transform.SetParent(rrt, false);
+        var rbt = (RectTransform)refGo.transform;
+        rbt.anchorMin = new Vector2(1f, 1f);
+        rbt.anchorMax = new Vector2(1f, 1f);
+        rbt.pivot = new Vector2(1f, 1f);
+        rbt.anchoredPosition = new Vector2(-12f, -4f);
+        rbt.sizeDelta = new Vector2(104f, 40f);
+        var refBtn = refGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(refBtn, refGo.GetComponent<Image>());
+        refBtn.onClick.AddListener(OnClickRefreshRooms);
+
+        var refLblGo = new GameObject("Lbl", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        refLblGo.transform.SetParent(rbt, false);
+        _refreshBtnLabel = refLblGo.GetComponent<Text>();
+        _refreshBtnLabel.font = font;
+        _refreshBtnLabel.fontSize = 12;
+        _refreshBtnLabel.fontStyle = FontStyle.Bold;
+        _refreshBtnLabel.alignment = TextAnchor.MiddleCenter;
+        _refreshBtnLabel.color = new Color(0.98f, 0.85f, 0.46f, 1f);
+        _refreshBtnLabel.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_refreshBtnLabel);
+        UITheme.AddOutline(refLblGo);
+        var rlRt = _refreshBtnLabel.rectTransform;
+        rlRt.anchorMin = Vector2.zero; rlRt.anchorMax = Vector2.one;
+        rlRt.offsetMin = new Vector2(4f, 2f); rlRt.offsetMax = new Vector2(-4f, -2f);
+
+        // Empty State สวยๆ ตรงกลางหน้าซ้ายเมื่อยังไม่มีห้องเปิดอยู่
+        var emptyGo = new GameObject("ParchmentEmptyState", typeof(RectTransform));
+        emptyGo.transform.SetParent(rrt, false);
+        _parchmentEmptyState = emptyGo;
+        var ert = (RectTransform)emptyGo.transform;
+        ert.anchorMin = ert.anchorMax = ert.pivot = new Vector2(0.5f, 0.5f);
+        ert.anchoredPosition = new Vector2(0f, -12f);
+        ert.sizeDelta = new Vector2(480f, 220f);
+
+        Sprite compass = GrimoireTheme.GetCompassRoseSprite();
+        if (compass != null)
+        {
+            var iconGo = new GameObject("CompassEmblem", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            iconGo.transform.SetParent(ert, false);
+            var ic = iconGo.GetComponent<Image>();
+            ic.sprite = compass;
+            ic.preserveAspect = true;
+            ic.color = new Color(0.46f, 0.30f, 0.16f, 0.42f);
+            ic.raycastTarget = false;
+            var icRt = ic.rectTransform;
+            icRt.anchorMin = icRt.anchorMax = icRt.pivot = new Vector2(0.5f, 1f);
+            icRt.anchoredPosition = new Vector2(0f, -6f);
+            icRt.sizeDelta = new Vector2(78f, 78f);
+        }
+
+        var etGo = new GameObject("EmptyTitle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        etGo.transform.SetParent(ert, false);
+        _parchmentEmptyTitle = etGo.GetComponent<Text>();
+        _parchmentEmptyTitle.font = font;
+        _parchmentEmptyTitle.fontSize = 20;
+        _parchmentEmptyTitle.fontStyle = FontStyle.Bold;
+        _parchmentEmptyTitle.alignment = TextAnchor.MiddleCenter;
+        _parchmentEmptyTitle.color = inkCrimson;
+        _parchmentEmptyTitle.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_parchmentEmptyTitle);
+        var etRt = _parchmentEmptyTitle.rectTransform;
+        etRt.anchorMin = etRt.anchorMax = etRt.pivot = new Vector2(0.5f, 1f);
+        etRt.anchoredPosition = new Vector2(0f, -94f);
+        etRt.sizeDelta = new Vector2(460f, 34f);
+
+        var esGo = new GameObject("EmptySub", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        esGo.transform.SetParent(ert, false);
+        _parchmentEmptySub = esGo.GetComponent<Text>();
+        _parchmentEmptySub.font = font;
+        _parchmentEmptySub.fontSize = 14;
+        _parchmentEmptySub.fontStyle = FontStyle.Italic;
+        _parchmentEmptySub.alignment = TextAnchor.UpperCenter;
+        _parchmentEmptySub.color = inkMuted;
+        _parchmentEmptySub.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _parchmentEmptySub.lineSpacing = 1.25f;
+        _parchmentEmptySub.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_parchmentEmptySub);
+        var esRt = _parchmentEmptySub.rectTransform;
+        esRt.anchorMin = esRt.anchorMax = esRt.pivot = new Vector2(0.5f, 1f);
+        esRt.anchoredPosition = new Vector2(0f, -134f);
+        esRt.sizeDelta = new Vector2(440f, 76f);
+    }
+
+    private async void OnClickRefreshRooms()
+    {
+        if (_isRequesting) return;
+        GameAudioManager.Play(GameSfxCue.UiClick);
+        var net = LobbyNetwork.Instance;
+        if (net == null) return;
+        if (net.CurrentState == LobbyNetwork.State.Idle || net.CurrentState == LobbyNetwork.State.Failed)
+            await net.ConnectToPhotonAsync();
+        RefreshRoomList(net.CachedSessions);
+    }
+
+    /// <summary>เปิด/ปิด ช่องกรอกรหัสผ่านตามสถานะของ Toggle Private</summary>
     void OnPrivateToggleChanged(bool isPrivate)
     {
         if (warningText) warningText.text = "";
@@ -91,15 +335,27 @@ public class CreateRoomPanelUI : MonoBehaviour
 
     public async void OnClickCreateRoom()
     {
-        if (_isRequesting || LobbyNetwork.Instance == null) return;
+        if (_isRequesting) return;
+
+        var net = LobbyNetwork.Instance != null ? LobbyNetwork.Instance : FindAnyObjectByType<LobbyNetwork>();
+        if (net == null)
+        {
+            Debug.LogError("[CreateRoomPanelUI] LobbyNetwork not found in scene — cannot create room.");
+            return;
+        }
 
         bool isPrivate = privateToggle != null && privateToggle.isOn;
         string password = passwordInput != null ? passwordInput.text.Trim() : "";
 
-        // �ѧ�Ѻ��������ʼ�ҹ�ҡ���͡ Private
         if (isPrivate && string.IsNullOrEmpty(password))
         {
-            if (warningText) warningText.text = "Please enter a password for private room.";
+            if (warningText)
+            {
+                GameLocalization.EnsureTmpThaiSupport(warningText);
+                warningText.text = GameLocalization.T(
+                    "Please enter a password for private room.",
+                    "กรุณากรอกรหัสผ่านสำหรับห้องส่วนตัว");
+            }
             if (passwordInput) passwordInput.ActivateInputField();
             return;
         }
@@ -108,11 +364,16 @@ public class CreateRoomPanelUI : MonoBehaviour
 
         _isRequesting = true;
         SetInteractable(false);
+        GrimoireLoadingScreenUI.Show(
+            GameLocalization.T("FORGING PARTY REALM", "กำลังสร้างห้องปาร์ตี้"),
+            GameLocalization.T("Connecting to Photon Fusion server...", "กำลังเชื่อมต่อเซิร์ฟเวอร์ Photon Fusion..."),
+            autoHideOnSceneLoad: false, maxTimeoutSec: 12f);
 
         string customName = roomNameInput ? roomNameInput.text : null;
-        bool ok = await LobbyNetwork.Instance.CreateRoomAsync(customName, isPrivate, password);
+        bool ok = await net.CreateRoomAsync(customName, isPrivate, password);
 
         _isRequesting = false;
+        GrimoireLoadingScreenUI.Hide(0.20f);
         if (!ok)
         {
             SetInteractable(true);
@@ -126,7 +387,6 @@ public class CreateRoomPanelUI : MonoBehaviour
     {
         if (_isRequesting || LobbyNetwork.Instance == null) return;
 
-        // �������ͧ��衴 Join ����ͧ Private �������
         if (_sessionLookup.TryGetValue(sessionName, out var session))
         {
             bool isPrivate = GetIsPrivate(session);
@@ -145,13 +405,12 @@ public class CreateRoomPanelUI : MonoBehaviour
                 }
                 else
                 {
-                    Debug.LogError("[CreateRoomPanelUI] ��ͧ����� Private ���ѧ��������ҧ PasswordPopupUI � Scene!");
+                    Debug.LogError("[CreateRoomPanelUI] ห้องนี้เป็น Private แต่ยังไม่ได้สร้าง PasswordPopupUI ใน Scene!");
                     return;
                 }
             }
         }
 
-        // �������ͧ Public �����ҷѹ��
         _ = ExecuteJoinRoomAsync(sessionName);
     }
 
@@ -161,10 +420,15 @@ public class CreateRoomPanelUI : MonoBehaviour
 
         _isRequesting = true;
         SetInteractable(false);
+        GrimoireLoadingScreenUI.Show(
+            GameLocalization.T("JOINING PARTY REALM", "กำลังเข้าร่วมห้องปาร์ตี้"),
+            GameLocalization.T("Synchronizing party roster...", "กำลังเชื่อมต่อข้อมูลห้องและสมาชิกปาร์ตี้..."),
+            autoHideOnSceneLoad: false, maxTimeoutSec: 12f);
 
         bool ok = await LobbyNetwork.Instance.JoinRoomAsync(sessionName);
 
         _isRequesting = false;
+        GrimoireLoadingScreenUI.Hide(0.20f);
         if (!ok)
         {
             SetInteractable(true);
@@ -182,6 +446,7 @@ public class CreateRoomPanelUI : MonoBehaviour
 
     void RefreshRoomList(IReadOnlyList<SessionInfo> sessions)
     {
+        _lastSessions = sessions;
         foreach (var item in _spawnedItems)
         {
             if (item != null) Destroy(item.gameObject);
@@ -190,6 +455,8 @@ public class CreateRoomPanelUI : MonoBehaviour
         _sessionLookup.Clear();
 
         int activeRoomCount = 0;
+        string filter = _searchQuery;
+        bool hasFilter = !string.IsNullOrWhiteSpace(filter);
 
         if (sessions != null && roomListContainer != null && roomItemPrefab != null)
         {
@@ -197,9 +464,15 @@ public class CreateRoomPanelUI : MonoBehaviour
             {
                 if (!session.IsValid || !session.IsVisible) continue;
 
-                _sessionLookup[session.Name] = session;
-
                 string displayName = GetDisplayName(session);
+                if (hasFilter &&
+                    displayName.IndexOf(filter, System.StringComparison.OrdinalIgnoreCase) < 0 &&
+                    session.Name.IndexOf(filter, System.StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+
+                _sessionLookup[session.Name] = session;
                 bool isPrivate = GetIsPrivate(session);
 
                 var row = Instantiate(roomItemPrefab, roomListContainer);
@@ -218,7 +491,12 @@ public class CreateRoomPanelUI : MonoBehaviour
         }
 
         bool hasRooms = activeRoomCount > 0;
-        if (emptyListPlaceholder) emptyListPlaceholder.SetActive(!hasRooms);
+        if (emptyListPlaceholder) emptyListPlaceholder.SetActive(false);
+        if (_parchmentEmptyState != null)
+        {
+            _parchmentEmptyState.SetActive(!hasRooms);
+            if (!hasRooms) RefreshEmptyStateText();
+        }
 
         if (blankSlotRows != null)
         {
@@ -270,5 +548,6 @@ public class CreateRoomPanelUI : MonoBehaviour
         if (roomNameInput) roomNameInput.interactable = value;
         if (privateToggle) privateToggle.interactable = value;
         if (passwordInput) passwordInput.interactable = value;
+        if (_searchInput) _searchInput.interactable = value;
     }
 }

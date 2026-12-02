@@ -273,16 +273,17 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
             if (damageShare01 > 0.001f)
             {
                 int pct = Mathf.Clamp(Mathf.RoundToInt(damageShare01 * 100f), 1, 100);
+                string rank = pct >= 45 ? "S" : (pct >= 25 ? "A" : "B");
                 _fanfareSubText.text = damageDealt > 0
-                    ? GameLocalization.Tf("{0} Slain!  •  Your Damage: {1:N0} ({2}%)  •  Chest Spawned", "พิชิต {0} แล้ว!  •  ดาเมจของคุณ: {1:N0} ({2}%)  •  หีบรางวัลปรากฏ", cleanName, damageDealt, pct)
-                    : GameLocalization.Tf("{0} Slain!  •  Your Contribution: {1}%  •  Boss Chest Spawned", "พิชิต {0} แล้ว!  •  ส่วนร่วมของคุณ: {1}%  •  หีบรางวัลปรากฏ", cleanName, pct);
+                    ? GameLocalization.Tf("{0} Slain!  •  Rank {3}  •  Damage: {1:N0} ({2}%)  •  Loot Boss Chest [E]", "พิชิต {0} แล้ว!  •  แรงก์ {3}  •  ดาเมจ: {1:N0} ({2}%)  •  เปิดหีบรางวัล [E]", cleanName, damageDealt, pct, rank)
+                    : GameLocalization.Tf("{0} Slain!  •  Rank {2}  •  Contribution: {1}%  •  Loot Boss Chest [E]", "พิชิต {0} แล้ว!  •  แรงก์ {2}  •  ส่วนร่วม: {1}%  •  เปิดหีบรางวัล [E]", cleanName, pct, rank);
             }
             else
             {
-                _fanfareSubText.text = GameLocalization.Tf("{0} has fallen!  •  Boss Reward Chest Spawned", "พิชิต {0} สำเร็จ!  •  หีบรางวัลบอสปรากฏแล้ว", cleanName);
+                _fanfareSubText.text = GameLocalization.Tf("{0} has fallen!  •  Approach Boss Chest & Press [E] to Claim Loot", "พิชิต {0} สำเร็จ!  •  เดินไปที่หีบรางวัลแล้วกด [E] เพื่อรับของ", cleanName);
             }
         }
-        TriggerFanfare(4.5f);
+        TriggerFanfare(5.0f);
     }
 
     /// <summary>

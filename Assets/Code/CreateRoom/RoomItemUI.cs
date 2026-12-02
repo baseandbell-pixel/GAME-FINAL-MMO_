@@ -11,14 +11,48 @@ public class RoomItemUI : MonoBehaviour
     public TMP_Text joinButtonLabel;
 
     [Header("Private Room Indicator (Optional)")]
-    [Tooltip("‰Õ§Õπ·¡Ë°ÿ≠·®À√◊ÕªÈ“¬ Private (∂È“‰¡Ë‰¥È„ Ë √–∫∫®–‡µ‘¡§”«Ë“ [Private] ∑È“¬™◊ËÕÀÈÕß„ÀÈ·∑π)")]
+    [Tooltip("‡πÑ‡∏≠‡∏Ñ‡∏≠‡∏ô‡πÅ‡∏°‡πà‡∏Å‡∏∏‡∏ç‡πÅ‡∏à‡∏´‡∏£‡∏∑‡∏≠‡∏õ‡πâ‡∏≤‡∏¢ Private (‡∏ñ‡πâ‡∏≤‡πÑ‡∏°‡πà‡πÑ‡∏î‡πâ‡πÉ‡∏™‡πà ‡∏£‡∏∞‡∏ö‡∏ö‡∏à‡∏∞‡πÄ‡∏ï‡∏¥‡∏°‡∏Ñ‡∏≥‡∏ß‡πà‡∏≤ [Private] ‡∏ó‡πâ‡∏≤‡∏¢‡∏ä‡∏∑‡πà‡∏≠‡∏´‡πâ‡∏≠‡∏á‡πÉ‡∏´‡πâ‡πÅ‡∏ó‡∏ô)")]
     public GameObject lockIcon;
 
     string _sessionName;
     Action<string> _onJoinClicked;
+    bool _themeApplied;
+
+    void ApplyDarkFantasyStyle()
+    {
+        if (_themeApplied) return;
+        _themeApplied = true;
+
+        var bg = GetComponent<Image>();
+        Sprite slotBr = GrimoireTheme.GetSlotBronzeSprite();
+        if (bg != null && slotBr != null)
+            GrimoireTheme.ApplySliced(bg, slotBr, new Color(0.84f, 0.78f, 0.70f, 0.94f));
+
+        if (roomNameText != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(roomNameText);
+            roomNameText.color = LobbyGrimoireStyler.IvoryText;
+        }
+        if (playerCountText != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(playerCountText);
+            playerCountText.color = LobbyGrimoireStyler.GoldBright;
+        }
+        if (joinButton != null)
+        {
+            LobbyGrimoireStyler.StyleWoodButton(joinButton, LobbyGrimoireStyler.GoldBright);
+        }
+        if (joinButtonLabel != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(joinButtonLabel);
+            joinButtonLabel.color = LobbyGrimoireStyler.GoldBright;
+        }
+    }
 
     public void Setup(string sessionName, string displayRoomName, int playerCount, int maxPlayers, bool isOpen, bool isPrivate, Action<string> onJoinClicked)
     {
+        ApplyDarkFantasyStyle();
+
         _sessionName = sessionName;
         _onJoinClicked = onJoinClicked;
 
@@ -30,9 +64,9 @@ public class RoomItemUI : MonoBehaviour
 
         if (roomNameText)
         {
-            // ∂È“‰¡Ë‰¥È≈“°‰Õ§Õπ·¡Ë°ÿ≠·®¡“„ Ë „ÀÈ· ¥ß§”«Ë“ [Private] µËÕ∑È“¬™◊ËÕÀÈÕß·∑π
+            string privBadge = GameLocalization.T("[Private]", "[‡∏™‡πà‡∏ß‡∏ô‡∏ï‡∏±‡∏ß]");
             roomNameText.text = (isPrivate && lockIcon == null)
-                ? $"{displayRoomName}  <color=#FFD166>[Private]</color>"
+                ? $"{displayRoomName}  <color=#F8D975>{privBadge}</color>"
                 : displayRoomName;
         }
 
@@ -48,11 +82,11 @@ public class RoomItemUI : MonoBehaviour
         if (joinButtonLabel)
         {
             if (canJoin)
-                joinButtonLabel.text = "JOIN";
+                joinButtonLabel.text = GameLocalization.T("JOIN", "‡πÄ‡∏Ç‡πâ‡∏≤‡∏£‡πà‡∏ß‡∏°");
             else if (isFull)
-                joinButtonLabel.text = "FULL";
+                joinButtonLabel.text = GameLocalization.T("FULL", "‡πÄ‡∏ï‡πá‡∏°");
             else
-                joinButtonLabel.text = "CLOSED";
+                joinButtonLabel.text = GameLocalization.T("CLOSED", "‡∏õ‡∏¥‡∏î");
         }
     }
 }

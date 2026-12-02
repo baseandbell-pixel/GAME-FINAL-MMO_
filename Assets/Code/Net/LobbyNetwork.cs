@@ -41,7 +41,10 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     {
         if (Instance != null && Instance != this)
         {
-            Destroy(gameObject);
+            if (GetComponent<GoogleAPI>() != null)
+                Destroy(this);
+            else
+                Destroy(gameObject);
             return;
         }
         Instance = this;
@@ -147,6 +150,41 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         }
 
         SetState(State.ConnectedToPhoton, "Connected to Lobby.");
+        return true;
+    }
+
+    public async Task<bool> QuickJoinAsync()
+    {
+        if (_isLeaving) return false;
+
+        if (CurrentState == State.Idle || CurrentState == State.Failed || Runner == null)
+        {
+            if (!await ConnectToPhotonAsync()) return false;
+        }
+        if (CurrentState == State.Joining || CurrentState == State.InLobby) return false;
+
+        SetState(State.Joining, "Looking for a room...");
+
+        var result = await Runner.StartGame(new StartGameArgs
+        {
+            GameMode = GameMode.Shared,
+            SessionName = null,
+            PlayerCount = MaxPlayers,
+            MatchmakingMode = Photon.Realtime.MatchmakingMode.FillRoom,
+            EnableClientSessionCreation = true,
+            SceneManager = Runner.GetComponent<INetworkSceneManager>() ?? Runner.gameObject.AddComponent<NetworkSceneManagerDefault>(),
+            ObjectProvider = Runner.GetComponent<INetworkObjectProvider>() ?? Runner.gameObject.AddComponent<NetworkObjectProviderDefault>(),
+        });
+
+        if (!result.Ok)
+        {
+            await DestroyRunnerSafelyAsync(Runner);
+            SetState(State.Failed, $"Quick Join failed: {result.ShutdownReason}");
+            return false;
+        }
+
+        SpawnLocalPlayer();
+        SetState(State.InLobby, $"Joined room {Runner.SessionInfo.Name}");
         return true;
     }
 
@@ -257,13 +295,19 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         }
 
         string targetScene = gameSceneName.Trim();
-        if (targetScene.Equals("Dev_Kulphat", StringComparison.OrdinalIgnoreCase))
+        if (targetScene.Equals("Dev_Kulphat", StringComparison.OrdinalIgnoreCase) ||
+            targetScene.Equals("TestScene", StringComparison.OrdinalIgnoreCase) ||
+            targetScene.Equals("Map1", StringComparison.OrdinalIgnoreCase))
         {
             targetScene = "Dev_Kulpat";
         }
 
         if (Runner != null && Runner.SessionInfo.IsValid)
             Runner.SessionInfo.IsOpen = false;
+
+        GrimoireLoadingScreenUI.Show(
+            GameLocalization.T("ENTERING THE REALM", "กำลังเข้าสู่โลกแห่งการผจญภัย"),
+            GameLocalization.T("Summoning party & loading world...", "กำลังอัญเชิญปาร์ตี้และโหลดแผนที่..."));
 
         SetState(State.Starting, "Loading the map...");
         Runner.LoadScene(targetScene, LoadSceneMode.Single);
@@ -343,7 +387,10 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         _isLeaving = true;
         try
         {
-            PlayerSaveManager.Instance?.SaveNow("ReturnToLobby");
+            GrimoireLoadingScreenUI.Show(
+                GameLocalization.T("RETURNING TO LOBBY", "กำลังกลับสู่หน้าล็อบบี้"),
+                GameLocalization.T("Saving character progress...", "กำลังบันทึกความคืบหน้าตัวละคร..."));
+            if (PlayerSaveManager.Instance != null) PlayerSaveManager.Instance.SaveNow("ReturnToLobby");
             await DestroyRunnerSafelyAsync(Runner);
             ResetLocalLobbyCache();
             SetState(State.Idle, "Returning to Lobby...");
@@ -368,15 +415,16 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         if (_isLeaving) return;
         if (Runner != null && Runner != runner) return;
 
+        GrimoireLoadingScreenUI.Hide(0f);
         bool wasInGameplay = CurrentState == State.InGame || IsInGameplayScene();
         _ = HandleExternalShutdownAsync(runner, shutdownReason, wasInGameplay);
     }
 
     async Task HandleExternalShutdownAsync(NetworkRunner runner, ShutdownReason shutdownReason, bool wasInGameplay)
     {
-        if (wasInGameplay)
+        if (wasInGameplay && PlayerSaveManager.Instance != null)
         {
-            PlayerSaveManager.Instance?.SaveNow("NetworkShutdown");
+            PlayerSaveManager.Instance.SaveNow("NetworkShutdown");
         }
         await DestroyRunnerSafelyAsync(runner);
         ResetLocalLobbyCache();
@@ -393,16 +441,18 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
 
     public void OnDisconnectedFromServer(NetworkRunner runner, NetDisconnectReason reason)
     {
+        GrimoireLoadingScreenUI.Hide(0f);
         SetState(State.Failed, $"Disconnected: {reason}");
         if (!_isLeaving && (CurrentState == State.InGame || IsInGameplayScene()))
         {
-            PlayerSaveManager.Instance?.SaveNow("DisconnectedFromServer");
+            if (PlayerSaveManager.Instance != null) PlayerSaveManager.Instance.SaveNow("DisconnectedFromServer");
             UnexpectedGameDisconnect?.Invoke($"Lost connection to server ({reason}).");
         }
     }
 
     public void OnConnectFailed(NetworkRunner runner, NetAddress remoteAddress, NetConnectFailedReason reason)
     {
+        GrimoireLoadingScreenUI.Hide(0f);
         SetState(State.Failed, $"Connect failed: {reason}");
     }
 
@@ -422,8 +472,17 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public void OnSceneLoadDone(NetworkRunner runner)
     {
         if (CurrentState == State.Starting) SetState(State.InGame, "In game.");
+        GrimoireLoadingScreenUI.Hide(0.45f);
     }
-    public void OnSceneLoadStart(NetworkRunner runner) { }
+    public void OnSceneLoadStart(NetworkRunner runner)
+    {
+        if (!GrimoireLoadingScreenUI.IsVisible)
+        {
+            GrimoireLoadingScreenUI.Show(
+                GameLocalization.T("ENTERING THE REALM", "กำลังเข้าสู่โลกแห่งการผจญภัย"),
+                GameLocalization.T("Synchronizing with host & loading map...", "กำลังเชื่อมต่อกับหัวหน้าห้องและโหลดแผนที่..."));
+        }
+    }
     public void OnObjectExitAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player) { }
     public void OnObjectEnterAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player) { }
     public void OnReliableDataReceived(NetworkRunner runner, PlayerRef player, ReliableKey key, ReadOnlySpan<byte> data) { }

@@ -38,9 +38,12 @@ public sealed class ControlsGuideUI : MonoBehaviour
     }
 
     private Button _cornerCloseBtn;
+    private Text _cornerKeyHintBadge;
     private GameObject _collapsedHelpPill;
     private CanvasGroup _collapsedHelpGroup;
     private Text _collapsedHelpText;
+    private Button _modalToggleCornerBtn;
+    private Text _modalToggleCornerLabel;
 
     private void ApplyGrimoireTheme()
     {
@@ -62,12 +65,27 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 rootRt.anchorMin = rootRt.anchorMax = new Vector2(1f, 0f);
                 rootRt.pivot = new Vector2(1f, 0f);
                 rootRt.anchoredPosition = new Vector2(-22f, 268f);
-                rootRt.sizeDelta = new Vector2(496f, 88f);
+                rootRt.sizeDelta = new Vector2(512f, 88f);
             }
 
-            // เพิ่มปุ่มกากบาท [x] มุมขวาบนของป้าย เพื่อให้ผู้เล่นกดปิดซ่อนป้ายนี้ได้ทันทีไม่รกตา!
+            // เพิ่มป้ายคีย์ลัด [F1] + ปุ่มกากบาท [x] มุมขวาบนของป้าย (กด [F1] เปิด/ปิดได้ทันทีไม่ต้องใช้เมาส์!)
             if (_cornerCloseBtn == null)
             {
+                var keyTagGo = new GameObject("ToggleF1Tag", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+                keyTagGo.transform.SetParent(cornerHintRoot.transform, false);
+                var krt = (RectTransform)keyTagGo.transform;
+                krt.anchorMin = krt.anchorMax = krt.pivot = new Vector2(1f, 1f);
+                krt.anchoredPosition = new Vector2(-34f, -8f);
+                krt.sizeDelta = new Vector2(72f, 20f);
+                _cornerKeyHintBadge = keyTagGo.GetComponent<Text>();
+                _cornerKeyHintBadge.font = UITheme.GetFont();
+                _cornerKeyHintBadge.fontSize = 10;
+                _cornerKeyHintBadge.fontStyle = FontStyle.Bold;
+                _cornerKeyHintBadge.alignment = TextAnchor.MiddleRight;
+                _cornerKeyHintBadge.color = new Color(0.98f, 0.85f, 0.46f, 0.85f);
+                _cornerKeyHintBadge.raycastTarget = false;
+                GameLocalization.EnsureThaiVerticalSafe(_cornerKeyHintBadge);
+
                 var closeGo = new GameObject("DismissHintBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
                 closeGo.transform.SetParent(cornerHintRoot.transform, false);
                 var crt = (RectTransform)closeGo.transform;
@@ -86,7 +104,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 _cornerCloseBtn = cBtn;
             }
 
-            // สร้างปุ่มจิ๋ว [H] ปุ่มลัด ข้างซ้ายคลัสเตอร์สกิล (ค่าเริ่มต้นพับเก็บกะทัดรัด ไม่บังคลัสเตอร์สกิลมุมขวาล่าง)
+            // สร้างปุ่มจิ๋ว [F1] ปุ่มลัด ข้างซ้ายคลัสเตอร์สกิล (ค่าเริ่มต้นพับเก็บกะทัดรัด ไม่บังจอ)
             if (_collapsedHelpPill == null && cornerHintRoot.transform.parent != null)
             {
                 var pillGo = new GameObject("CollapsedHelpPill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
@@ -94,7 +112,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 var prt = (RectTransform)pillGo.transform;
                 prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(1f, 0f);
                 prt.anchoredPosition = new Vector2(-276f, 22f);
-                prt.sizeDelta = new Vector2(112f, 28f);
+                prt.sizeDelta = new Vector2(120f, 28f);
 
                 var pImg = pillGo.GetComponent<Image>();
                 var pBtn = pillGo.GetComponent<Button>();
@@ -121,7 +139,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
 
                 pillGo.SetActive(false);
                 _collapsedHelpGroup = pillGo.AddComponent<CanvasGroup>();
-                _collapsedHelpGroup.alpha = 0.62f;
+                _collapsedHelpGroup.alpha = 0.48f;
                 _collapsedHelpPill = pillGo;
             }
         }
@@ -133,7 +151,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
             trt.offsetMin = new Vector2(16f, 10f);
-            trt.offsetMax = new Vector2(-36f, -10f); // เว้นมุมขวาให้ปุ่ม [x] 22px
+            trt.offsetMax = new Vector2(-36f, -10f);
             cornerHintText.alignment = TextAlignmentOptions.MidlineLeft;
             cornerHintText.fontSize = 11.5f;
             cornerHintText.lineSpacing = 6f;
@@ -146,18 +164,21 @@ public sealed class ControlsGuideUI : MonoBehaviour
             if (modalImg != null && leather != null)
                 GrimoireTheme.ApplySliced(modalImg, leather, Color.white);
 
-            var headerBar = fullGuideModalRoot.transform.Find("HeaderBar")?.GetComponent<Image>();
+            Transform headerTr = fullGuideModalRoot.transform.Find("HeaderBar");
+            Image headerBar = headerTr != null ? headerTr.GetComponent<Image>() : null;
             if (headerBar != null)
                 headerBar.color = new Color(0.16f, 0.11f, 0.07f, 0.95f);
 
-            var titleTmp = fullGuideModalRoot.transform.Find("HeaderBar/TitleText")?.GetComponent<TMP_Text>();
+            Transform titleTr = fullGuideModalRoot.transform.Find("HeaderBar/TitleText");
+            TMP_Text titleTmp = titleTr != null ? titleTr.GetComponent<TMP_Text>() : null;
             if (titleTmp != null)
             {
                 GameLocalization.EnsureTmpThaiSupport(titleTmp);
                 titleTmp.color = GrimoireTheme.BrassGoldBright;
             }
 
-            var bodyTmp = fullGuideModalRoot.transform.Find("BodyText")?.GetComponent<TMP_Text>();
+            Transform bodyTr = fullGuideModalRoot.transform.Find("BodyText");
+            TMP_Text bodyTmp = bodyTr != null ? bodyTr.GetComponent<TMP_Text>() : null;
             if (bodyTmp != null)
             {
                 GameLocalization.EnsureTmpThaiSupport(bodyTmp);
@@ -166,6 +187,40 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 bodyTmp.enableAutoSizing = true;
                 bodyTmp.fontSizeMin = 11f;
                 bodyTmp.fontSizeMax = Mathf.Max(14f, bodyTmp.fontSize);
+            }
+
+            // เพิ่มปุ่มเปิด/ปิดแถบคำใบ้มุมจอ [F1] ในหน้าต่างคู่มือ [H] (กดด้วยเมาส์ได้สะดวกเพราะเคอร์เซอร์ปลดล็อกอยู่!)
+            if (_modalToggleCornerBtn == null)
+            {
+                var togGo = new GameObject("ToggleCornerHintBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+                togGo.transform.SetParent(fullGuideModalRoot.transform, false);
+                var trt = (RectTransform)togGo.transform;
+                trt.anchorMin = trt.anchorMax = trt.pivot = new Vector2(0f, 0f);
+                trt.anchoredPosition = new Vector2(24f, 18f);
+                trt.sizeDelta = new Vector2(248f, 38f);
+                _modalToggleCornerBtn = togGo.GetComponent<Button>();
+                GrimoireTheme.ApplySpriteSwapWoodButton(_modalToggleCornerBtn, togGo.GetComponent<Image>());
+                _modalToggleCornerBtn.onClick.AddListener(() =>
+                {
+                    GameAudioManager.Play(GameSfxCue.UiClick);
+                    GameUserSettings.SetShowControlsHint(!GameUserSettings.ShowControlsHint);
+                    RefreshFullGuideLocalizedText();
+                });
+
+                var lblGo = new GameObject("Lbl", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+                lblGo.transform.SetParent(trt, false);
+                var lrt = (RectTransform)lblGo.transform;
+                lrt.anchorMin = Vector2.zero; lrt.anchorMax = Vector2.one;
+                lrt.offsetMin = new Vector2(8f, 2f); lrt.offsetMax = new Vector2(-8f, -2f);
+                _modalToggleCornerLabel = lblGo.GetComponent<Text>();
+                _modalToggleCornerLabel.font = UITheme.GetFont();
+                _modalToggleCornerLabel.fontSize = 12;
+                _modalToggleCornerLabel.fontStyle = FontStyle.Bold;
+                _modalToggleCornerLabel.alignment = TextAnchor.MiddleCenter;
+                _modalToggleCornerLabel.color = GrimoireTheme.BrassGoldBright;
+                _modalToggleCornerLabel.raycastTarget = false;
+                GameLocalization.EnsureThaiVerticalSafe(_modalToggleCornerLabel);
+                UITheme.AddOutline(lblGo);
             }
         }
 
@@ -205,11 +260,13 @@ public sealed class ControlsGuideUI : MonoBehaviour
     private void RefreshFullGuideLocalizedText()
     {
         if (fullGuideModalRoot == null) return;
-        var titleTmp = fullGuideModalRoot.transform.Find("HeaderBar/TitleText")?.GetComponent<TMP_Text>();
+        Transform titleTr = fullGuideModalRoot.transform.Find("HeaderBar/TitleText");
+        TMP_Text titleTmp = titleTr != null ? titleTr.GetComponent<TMP_Text>() : null;
         if (titleTmp != null)
             titleTmp.text = GameLocalization.T("ADVENTURER'S CONTROLS GUIDE  [H]", "คู่มือการควบคุมนักผจญภัย  [H]");
 
-        var bodyTmp = fullGuideModalRoot.transform.Find("BodyText")?.GetComponent<TMP_Text>();
+        Transform bodyTr = fullGuideModalRoot.transform.Find("BodyText");
+        TMP_Text bodyTmp = bodyTr != null ? bodyTr.GetComponent<TMP_Text>() : null;
         if (bodyTmp != null)
         {
             bodyTmp.text = GameLocalization.T(
@@ -223,8 +280,8 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 "  •  <b>[2–7]</b> Hotbar Quick-Slots (Potions, Purify Elixir — Hover Tooltip, Right-Click Clear)\n\n" +
                 "<color=#F5D06B><b>GRIMOIRE, BESTIARY & CO-OP</b></color>\n" +
                 "  •  <b>[I / Tab]</b> Grimoire (Bag, Quests, Guide, Map, Settings)    •    <b>[M]</b> World Map\n" +
-                "  •  <b>[B]</b> Monster & Boss Bestiary Codex    •    <b>[P]</b> Party Roster & Ready Check\n" +
-                "  •  <b>[Enter]</b> Co-op Chat    •    <b>[T]</b> Quick Ping    •    <b>[F8]</b> Graphics    •    <b>[Esc]</b> Menu",
+                "  •  <b>[B]</b> Bestiary Codex    •    <b>[P]</b> Party Roster    •    <b>[V]</b> Toggle PvP Flag\n" +
+                "  •  <b>[Enter]</b> Chat    •    <b>[T]</b> Quick Ping    •    <b>[F1]</b> Toggle Corner Hints    •    <b>[Esc]</b> Menu",
 
                 "<color=#F5D06B><b>การต่อสู้และสกิลฮีโร่ (AURELIA / ELARA)</b></color>\n" +
                 "  •  <b>[1]</b> ชัก / เก็บอาวุธ    •    <b>[คลิกซ้าย / R]</b> ฟันคอมโบ / ยิงลูกบอลเวท\n" +
@@ -236,10 +293,20 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 "  •  <b>[2–7]</b> ช่องลัดไอเทม (ยาฮีล, ยาล้างคำสาป — ชี้ดูข้อมูล, คลิกขวาล้างช่อง)\n\n" +
                 "<color=#F5D06B><b>คัมภีร์ สารานุกรมบอส และปาร์ตี้</b></color>\n" +
                 "  •  <b>[I / Tab]</b> สมุด Grimoire (กระเป๋า, ภารกิจ, คู่มือ, แผนที่, ตั้งค่า)    •    <b>[M]</b> แผนที่โลก\n" +
-                "  •  <b>[B]</b> สารานุกรมมอนสเตอร์ & บอสโลก    •    <b>[P]</b> ปาร์ตี้และเช็คความพร้อม\n" +
-                "  •  <b>[Enter]</b> แชทในห้อง    •    <b>[T]</b> ส่งสัญญาณด่วน    •    <b>[F8]</b> กราฟิก    •    <b>[Esc]</b> เมนูตั้งค่า"
+                "  •  <b>[B]</b> สารานุกรมบอส    •    <b>[P]</b> ปาร์ตี้    •    <b>[V]</b> เปิด/ปิดโหมด PvP\n" +
+                "  •  <b>[Enter]</b> แชท    •    <b>[T]</b> ส่งสัญญาณ    •    <b>[F1]</b> ซ่อน/แสดงป้ายปุ่มมุมจอ    •    <b>[Esc]</b> เมนู"
             );
         }
+
+        if (_modalToggleCornerLabel != null)
+        {
+            _modalToggleCornerLabel.text = GameUserSettings.ShowControlsHint
+                ? GameLocalization.T("Corner Hints [F1]: ON", "ป้ายปุ่มลัดมุมจอ [F1]: เปิด")
+                : GameLocalization.T("Corner Hints [F1]: OFF", "ป้ายปุ่มลัดมุมจอ [F1]: ปิด");
+        }
+
+        if (_cornerKeyHintBadge != null)
+            _cornerKeyHintBadge.text = GameLocalization.T("[F1] Hide", "[F1] ซ่อน");
 
         if (closeButton != null)
         {
@@ -267,7 +334,14 @@ public sealed class ControlsGuideUI : MonoBehaviour
         var kb = Keyboard.current;
         if (kb != null)
         {
-            if (kb[toggleKey].wasPressedThisFrame)
+            // กด [F1] เปิด/ปิดป้ายคำใบ้มุมขวาล่างได้ทันทีตลอดเวลา (ไม่ต้องปลดล็อกเมาส์!)
+            if (kb.f1Key.wasPressedThisFrame && !IsModalOpen && !GameplayInput.IsBlocked && !localDead)
+            {
+                GameAudioManager.Play(GameSfxCue.UiClick);
+                GameUserSettings.SetShowControlsHint(!GameUserSettings.ShowControlsHint);
+                RefreshFullGuideLocalizedText();
+            }
+            else if (kb[toggleKey].wasPressedThisFrame)
             {
                 if (IsModalOpen)
                     SetModalOpen(false);
@@ -281,7 +355,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
             }
         }
 
-        // อัปเดตป้ายมุมจอแบบเรียลไทม์: พับเก็บอัตโนมัติขณะสู้เวิลด์บอส (หรือเมื่อกด [x]) และซ่อนเมื่อเปิด Modal
+        // อัปเดตป้ายมุมจอแบบเรียลไทม์: ค่าเริ่มต้นซ่อนเป็นปุ่มจิ๋ว [F1] กด [F1] เปิด/ปิดได้ทันที และซ่อนอัตโนมัติขณะสู้บอส
         if (cornerHintRoot != null && cornerHintText != null)
         {
             GameUserSettings.EnsureLoaded();
@@ -297,12 +371,12 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 _collapsedHelpPill.SetActive(showCollapsed);
             if (showCollapsed && _collapsedHelpGroup != null)
             {
-                float wantAlpha = inBossFight ? 0.24f : 0.62f;
+                float wantAlpha = inBossFight ? 0.20f : 0.48f;
                 _collapsedHelpGroup.alpha = Mathf.MoveTowards(_collapsedHelpGroup.alpha, wantAlpha, Time.unscaledDeltaTime * 5f);
             }
             if (showCollapsed && _collapsedHelpText != null)
             {
-                string wantPill = GameLocalization.T("[H] Keys ▲", "[H] ปุ่มลัด ▲");
+                string wantPill = GameLocalization.T("[F1] Keys ▲", "[F1] ปุ่มลัด ▲");
                 if (!string.Equals(_collapsedHelpText.text, wantPill, System.StringComparison.Ordinal))
                     _collapsedHelpText.text = wantPill;
             }

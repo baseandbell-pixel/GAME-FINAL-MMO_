@@ -162,8 +162,8 @@ public sealed class GameSystemMenuUI : MonoBehaviour
             _graphicsBtn.onClick.RemoveAllListeners();
             _graphicsBtn.onClick.AddListener(() =>
             {
-                SetMenuOpen(false);
-                PerformanceSettingsUI.Instance?.SetOpen(true);
+                SetMenuOpen(false, silent: true);
+                LobbyOptionsPanelUI.OpenFullScreenInGame();
             });
         }
         if (_unstuckBtn != null)
@@ -193,14 +193,36 @@ public sealed class GameSystemMenuUI : MonoBehaviour
             _returnLobbyBtn.onClick.RemoveAllListeners();
             _returnLobbyBtn.onClick.AddListener(() =>
             {
-                SetMenuOpen(false, silent: true);
-                GameStabilityManager.EnsureExists().SaveAndReturnToLobby();
+                GrimoireConfirmModalUI.Show(
+                    GameLocalization.T("RETURN TO LOBBY?", "กลับหน้าล็อบบี้หรือไม่?"),
+                    GameLocalization.T(
+                        "Your hero progress will be saved automatically before leaving this realm.",
+                        "ความคืบหน้าตัวละครจะถูกบันทึกอัตโนมัติก่อนออกจากโลกนี้"),
+                    GameLocalization.T("Save & Leave", "บันทึกและออก"),
+                    GameLocalization.T("Stay", "อยู่ต่อ"),
+                    () =>
+                    {
+                        SetMenuOpen(false, silent: true);
+                        GameStabilityManager.EnsureExists().SaveAndReturnToLobby();
+                    },
+                    isDanger: true);
             });
         }
         if (_quitBtn != null)
         {
             _quitBtn.onClick.RemoveAllListeners();
-            _quitBtn.onClick.AddListener(() => GameStabilityManager.EnsureExists().SaveAndQuitGame());
+            _quitBtn.onClick.AddListener(() =>
+            {
+                GrimoireConfirmModalUI.Show(
+                    GameLocalization.T("QUIT GAME?", "ออกจากเกมหรือไม่?"),
+                    GameLocalization.T(
+                        "Your progress will be saved before closing the game.",
+                        "ระบบจะบันทึกข้อมูลให้เรียบร้อยก่อนปิดเกม"),
+                    GameLocalization.T("Save & Quit", "บันทึกและปิดเกม"),
+                    GameLocalization.T("Cancel", "ยกเลิก"),
+                    () => GameStabilityManager.EnsureExists().SaveAndQuitGame(),
+                    isDanger: true);
+            });
         }
         if (_disconnectReturnBtn != null)
         {
@@ -568,8 +590,8 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         _graphicsBtn = MakeButton(inner.transform, "GraphicsBtn", "Graphics & FPS Settings  [F8]", 20f, y, contentW, 42f,
             new Color(0.16f, 0.20f, 0.30f), () =>
             {
-                SetMenuOpen(false);
-                PerformanceSettingsUI.Instance?.SetOpen(true);
+                SetMenuOpen(false, silent: true);
+                LobbyOptionsPanelUI.OpenFullScreenInGame();
             });
         y += 54f;
 

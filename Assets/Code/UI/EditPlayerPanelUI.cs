@@ -36,11 +36,37 @@ public class EditPlayerPanelUI : MonoBehaviour
 
     int _avatarIndex;
     bool _saving;
+    bool _themeApplied;
 
     void Awake()
     {
         if (panelRoot == null) panelRoot = gameObject;
+        ApplyDarkFantasyStyle();
         panelRoot.SetActive(false);
+    }
+
+    void ApplyDarkFantasyStyle()
+    {
+        if (_themeApplied || panelRoot == null) return;
+        _themeApplied = true;
+
+        LobbyGrimoireStyler.StyleModalCard(panelRoot, addTopDivider: true);
+        LobbyGrimoireStyler.StyleTmpInput(nameInput);
+        LobbyGrimoireStyler.StyleWoodButton(okButton, LobbyGrimoireStyler.GoldBright);
+        LobbyGrimoireStyler.StyleWoodButton(cancelButton, LobbyGrimoireStyler.IvoryText);
+        LobbyGrimoireStyler.StyleWoodButton(prevButton, LobbyGrimoireStyler.GoldBright);
+        LobbyGrimoireStyler.StyleWoodButton(nextButton, LobbyGrimoireStyler.GoldBright);
+
+        if (heroLabel != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(heroLabel);
+            heroLabel.color = LobbyGrimoireStyler.GoldBright;
+        }
+        if (statusText != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(statusText);
+            statusText.color = LobbyGrimoireStyler.MutedGoldText;
+        }
     }
 
     void OnEnable()
