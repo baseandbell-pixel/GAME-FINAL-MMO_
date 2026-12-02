@@ -15,3 +15,7 @@ Logs/
 *.suo
 *.user
 *.userprefs
+
+# Nested repo & custom local build folders
+GAME-FINAL-MMO_/
+BuildGay/
