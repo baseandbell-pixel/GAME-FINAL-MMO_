@@ -552,6 +552,15 @@ public class PlayerCombat : NetworkBehaviour
             weaponHitVfx.enableTriggerDetection = false;
             weaponHitVfx.showDebugHUD = false;
         }
+
+        var fireballVfx = GetComponent<MMOMageFireballVFX>();
+        if (fireballVfx == null)
+        {
+            fireballVfx = gameObject.AddComponent<MMOMageFireballVFX>();
+            fireballVfx.enableTestHotkey = true;
+            fireballVfx.testCastKey = KeyCode.R;
+            fireballVfx.showDebugHUD = false;
+        }
     }
 
     public override void Despawned(NetworkRunner runner, bool hasState)
