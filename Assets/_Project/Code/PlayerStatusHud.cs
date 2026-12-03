@@ -1008,6 +1008,11 @@ public class PlayerStatusHud : MonoBehaviour
             else if (!_combat.IsWeaponDrawn) noticeState = 5;
             else noticeState = 6;
 
+            int keyStamp = ((int)GameUserSettings.GetKey(GameKeyAction.DrawWeapon) << 8)
+                | (int)GameUserSettings.GetKey(GameKeyAction.GuardParry);
+            if (noticeState == 3 || noticeState == 5 || noticeState == 6)
+                arg2 = keyStamp;
+
             if (noticeState != _lastNoticeState || arg1 != _lastNoticeArg1 || arg2 != _lastNoticeArg2 || _lastLanguage != GameLocalization.Current)
             {
                 _lastLanguage = GameLocalization.Current;
@@ -1015,6 +1020,8 @@ public class PlayerStatusHud : MonoBehaviour
                 _lastNoticeState = noticeState;
                 _lastNoticeArg1 = arg1;
                 _lastNoticeArg2 = arg2;
+                string kDraw = GameUserSettings.GetKeyLabel(GameKeyAction.DrawWeapon);
+                string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
                 switch (noticeState)
                 {
                     case 0:
@@ -1030,7 +1037,7 @@ public class PlayerStatusHud : MonoBehaviour
                         _pointsNoticeText.color = new Color(0.32f, 0.96f, 0.68f, 1f);
                         break;
                     case 3:
-                        _pointsNoticeText.text = GameLocalization.T("GUARD ACTIVE [F] (75% Damage Reduction / Parry)", "กำลังตั้งการ์ด [F] (ลดดาเมจ 75% / ปัดป้อง)");
+                        _pointsNoticeText.text = GameLocalization.Tf("GUARD ACTIVE [{0}] (75% Damage Reduction / Parry)", "กำลังตั้งการ์ด [{0}] (ลดดาเมจ 75% / ปัดป้อง)", kGuard);
                         _pointsNoticeText.color = new Color(0.32f, 0.88f, 1f, 1f);
                         break;
                     case 4:
@@ -1038,11 +1045,11 @@ public class PlayerStatusHud : MonoBehaviour
                         _pointsNoticeText.color = new Color(0.35f, 0.95f, 0.72f, 1f);
                         break;
                     case 5:
-                        _pointsNoticeText.text = GameLocalization.T("Explore • [Space] Jump | [1] Draw Sword | [M] Map", "สำรวจ • [Space] กระโดด | [1] ชักดาบ | [M] แผนที่");
+                        _pointsNoticeText.text = GameLocalization.Tf("Explore • [Space] Jump | [{0}] Draw Weapon | [M] Map", "สำรวจ • [Space] กระโดด | [{0}] ชักอาวุธ | [M] แผนที่", kDraw);
                         _pointsNoticeText.color = new Color(0.62f, 0.88f, 1f, 0.98f);
                         break;
                     default:
-                        _pointsNoticeText.text = GameLocalization.T("[Space] Jump | [F] Block | [MMB] Lock | [1] Sheathe", "[Space] กระโดด | [F] ป้องกัน | [คลิกกลาง] ล็อกเป้า | [1] เก็บดาบ");
+                        _pointsNoticeText.text = GameLocalization.Tf("[Space] Jump | [{0}] Guard | [MMB] Lock | [{1}] Sheathe", "[Space] กระโดด | [{0}] ป้องกัน | [คลิกกลาง] ล็อกเป้า | [{1}] เก็บอาวุธ", kGuard, kDraw);
                         _pointsNoticeText.color = new Color(0.76f, 0.80f, 0.88f, 0.95f);
                         break;
                 }

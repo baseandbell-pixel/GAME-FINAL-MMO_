@@ -89,6 +89,7 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
     {
         RefreshLanguageToggle();
         RefreshLocalizedStaticButtons();
+        RefreshMainMenuProfilePill();
     }
 
     // ------------------------------------------------------------------ 1. Login & Register
@@ -132,6 +133,308 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
         }
 
         BuildOutOfGameVersionBadge(_gui.loginBG != null ? _gui.loginBG.transform : _gui.transform);
+        BuildForgotPasswordLink();
+        BuildRegisterConfirmPasswordField();
+        AttachPasswordRevealButton(_gui.loginPassInput);
+        AttachPasswordRevealButton(_gui.regPassInput);
+        AttachPasswordRevealButton(_gui.regConfirmPassInput);
+        BuildMainMenuProfilePill();
+    }
+
+    private GameObject _menuProfilePillRoot;
+    private Image _menuProfileAvatar;
+    private Text _menuProfileNameText;
+    private Text _menuProfileSubText;
+    private Text _menuSignOutBtnText;
+    private Text _forgotPassBtnText;
+    private Text _regConfirmLblText;
+
+    private void BuildForgotPasswordLink()
+    {
+        if (_gui == null || _gui.signInWindow == null) return;
+        if (_gui.signInWindow.transform.Find("Btn_ForgotPassword") != null) return;
+
+        var go = new GameObject("Btn_ForgotPassword", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        go.transform.SetParent(_gui.signInWindow.transform, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(88f, -14f);
+        rt.sizeDelta = new Vector2(174f, 26f);
+
+        var bg = go.GetComponent<Image>();
+        bg.color = new Color(0f, 0f, 0f, 0.004f);
+        var btn = go.GetComponent<Button>();
+        btn.targetGraphic = bg;
+        btn.onClick.AddListener(() =>
+        {
+            if (_gui != null)
+            {
+                _gui.PlayButtonClickSound();
+                _gui.OnClickForgotPassword();
+            }
+        });
+
+        var lblGo = new GameObject("Lbl", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        lblGo.transform.SetParent(rt, false);
+        _forgotPassBtnText = lblGo.GetComponent<Text>();
+        _forgotPassBtnText.font = UITheme.GetFont();
+        _forgotPassBtnText.fontSize = 12;
+        _forgotPassBtnText.fontStyle = FontStyle.Italic;
+        _forgotPassBtnText.alignment = TextAnchor.MiddleRight;
+        _forgotPassBtnText.color = GoldBright;
+        _forgotPassBtnText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_forgotPassBtnText);
+        UITheme.AddOutline(lblGo);
+        Stretch(_forgotPassBtnText.rectTransform, 2f);
+        RefreshForgotPassLabel();
+    }
+
+    private void RefreshForgotPassLabel()
+    {
+        if (_forgotPassBtnText != null)
+            _forgotPassBtnText.text = GameLocalization.T("Forgot Password?", "ลืมรหัสผ่าน?");
+        if (_regConfirmLblText != null)
+            _regConfirmLblText.text = GameLocalization.T("Confirm", "ยืนยันรหัส");
+    }
+
+    private void BuildRegisterConfirmPasswordField()
+    {
+        if (_gui == null || _gui.registerWindow == null || _gui.regPassInput == null) return;
+        if (_gui.regConfirmPassInput != null) return;
+
+        Transform regParent = _gui.regPassInput.transform.parent;
+        var cloneGo = Instantiate(_gui.regPassInput.gameObject, regParent);
+        cloneGo.name = "Input_RegConfirmPass";
+
+        // ลบปุ่ม Reveal เดิมถ้าติดมากับการโคลน
+        Transform oldRev = cloneGo.transform.Find("PasswordRevealBtn");
+        if (oldRev != null) Destroy(oldRev.gameObject);
+
+        var passRt = _gui.regPassInput.GetComponent<RectTransform>();
+        var cloneRt = cloneGo.GetComponent<RectTransform>();
+        if (passRt != null && cloneRt != null)
+        {
+            cloneRt.anchorMin = passRt.anchorMin;
+            cloneRt.anchorMax = passRt.anchorMax;
+            cloneRt.pivot = passRt.pivot;
+            cloneRt.sizeDelta = new Vector2(passRt.sizeDelta.x, Mathf.Min(passRt.sizeDelta.y, 46f));
+            cloneRt.anchoredPosition = new Vector2(passRt.anchoredPosition.x, passRt.anchoredPosition.y - 62f);
+        }
+
+        var confirmInput = cloneGo.GetComponent<TMP_InputField>();
+        if (confirmInput != null)
+        {
+            confirmInput.text = "";
+            confirmInput.contentType = TMP_InputField.ContentType.Password;
+            confirmInput.characterValidation = TMP_InputField.CharacterValidation.None;
+            confirmInput.lineType = TMP_InputField.LineType.SingleLine;
+            confirmInput.customCaretColor = true;
+            confirmInput.caretColor = GoldBright;
+            confirmInput.onSubmit.RemoveAllListeners();
+            confirmInput.onSubmit.AddListener(_ => { if (_gui != null) _gui.OnClickRegisterOK(); });
+            if (confirmInput.placeholder is TMP_Text ph)
+            {
+                GameLocalization.EnsureTmpThaiSupport(ph);
+                ph.text = GameLocalization.T("Confirm password...", "ยืนยันรหัสผ่านอีกครั้ง...");
+            }
+            StyleTmpInput(confirmInput);
+            _gui.regConfirmPassInput = confirmInput;
+        }
+
+        // ป้ายชื่อ Confirm ฝั่งซ้ายให้แนวตรงกับ Email / Password
+        var lblGo = new GameObject("ConfirmPassLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        lblGo.transform.SetParent(regParent, false);
+        var lrt = (RectTransform)lblGo.transform;
+        lrt.anchorMin = lrt.anchorMax = lrt.pivot = new Vector2(0.5f, 0.5f);
+        float lblY = passRt != null ? (passRt.anchoredPosition.y - 62f) : -112f;
+        lrt.anchoredPosition = new Vector2(-141f, lblY);
+        lrt.sizeDelta = new Vector2(146f, 42f);
+        _regConfirmLblText = lblGo.GetComponent<Text>();
+        _regConfirmLblText.font = UITheme.GetFont();
+        _regConfirmLblText.fontSize = 18;
+        _regConfirmLblText.fontStyle = FontStyle.Bold;
+        _regConfirmLblText.alignment = TextAnchor.MiddleCenter;
+        _regConfirmLblText.color = IvoryText;
+        _regConfirmLblText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_regConfirmLblText);
+        UITheme.AddOutline(lblGo);
+
+        // เลื่อนปุ่ม Register OK / Cancel ลงเล็กน้อยเพื่อเว้นระยะหายใจไม่ทับช่อง Confirm Password
+        NudgeButtonY(_gui.registerOkButton, -32f);
+        NudgeButtonY(_gui.registerCancelButton, -32f);
+        RefreshForgotPassLabel();
+    }
+
+    private static void NudgeButtonY(Button btn, float deltaY)
+    {
+        if (btn == null) return;
+        var rt = btn.GetComponent<RectTransform>();
+        if (rt != null)
+            rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, rt.anchoredPosition.y + deltaY);
+    }
+
+    private void AttachPasswordRevealButton(TMP_InputField passInput)
+    {
+        if (passInput == null) return;
+        if (passInput.transform.Find("PasswordRevealBtn") != null) return;
+
+        var btnGo = new GameObject("PasswordRevealBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        btnGo.transform.SetParent(passInput.transform, false);
+        var rt = (RectTransform)btnGo.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1f, 0.5f);
+        rt.anchoredPosition = new Vector2(-8f, 0f);
+        rt.sizeDelta = new Vector2(58f, 28f);
+
+        if (passInput.textViewport != null)
+        {
+            Vector2 om = passInput.textViewport.offsetMax;
+            if (om.x > -70f) passInput.textViewport.offsetMax = new Vector2(-72f, om.y);
+        }
+
+        var bg = btnGo.GetComponent<Image>();
+        bg.color = new Color(0.16f, 0.12f, 0.09f, 0.88f);
+        var btn = btnGo.GetComponent<Button>();
+        btn.targetGraphic = bg;
+
+        var lblGo = new GameObject("Lbl", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        lblGo.transform.SetParent(rt, false);
+        var lbl = lblGo.GetComponent<Text>();
+        lbl.font = UITheme.GetFont();
+        lbl.fontSize = 10;
+        lbl.fontStyle = FontStyle.Bold;
+        lbl.alignment = TextAnchor.MiddleCenter;
+        lbl.color = GoldBright;
+        lbl.text = "SHOW";
+        lbl.raycastTarget = false;
+        Stretch(lbl.rectTransform, 2f);
+
+        bool revealed = false;
+        btn.onClick.AddListener(() =>
+        {
+            revealed = !revealed;
+            passInput.contentType = revealed
+                ? TMP_InputField.ContentType.Standard
+                : TMP_InputField.ContentType.Password;
+            passInput.ForceLabelUpdate();
+            lbl.text = revealed
+                ? GameLocalization.T("HIDE", "ซ่อน")
+                : GameLocalization.T("SHOW", "ดู");
+            if (GUIControl.Instance != null) GUIControl.Instance.PlayButtonClickSound();
+        });
+    }
+
+    private void BuildMainMenuProfilePill()
+    {
+        if (_gui == null || _gui.menuPanel == null) return;
+        if (_gui.menuPanel.transform.Find("MainMenuProfilePill") != null) return;
+
+        var pillGo = new GameObject("MainMenuProfilePill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        pillGo.transform.SetParent(_gui.menuPanel.transform, false);
+        _menuProfilePillRoot = pillGo;
+
+        var rt = (RectTransform)pillGo.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+        rt.anchoredPosition = new Vector2(24f, -20f);
+        rt.sizeDelta = new Vector2(340f, 54f);
+
+        var bg = pillGo.GetComponent<Image>();
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (plaque != null) GrimoireTheme.ApplySliced(bg, plaque, new Color(0.90f, 0.84f, 0.76f, 0.94f));
+        else bg.color = new Color(0.06f, 0.05f, 0.042f, 0.90f);
+        bg.raycastTarget = false;
+        UITheme.AddShadow(pillGo, 3f);
+
+        var avGo = new GameObject("Avatar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        avGo.transform.SetParent(rt, false);
+        var avRt = (RectTransform)avGo.transform;
+        avRt.anchorMin = avRt.anchorMax = avRt.pivot = new Vector2(0f, 0.5f);
+        avRt.anchoredPosition = new Vector2(10f, 0f);
+        avRt.sizeDelta = new Vector2(36f, 36f);
+        _menuProfileAvatar = avGo.GetComponent<Image>();
+        _menuProfileAvatar.preserveAspect = true;
+        _menuProfileAvatar.raycastTarget = false;
+
+        var nameGo = new GameObject("ProfileName", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        nameGo.transform.SetParent(rt, false);
+        var nrt = (RectTransform)nameGo.transform;
+        nrt.anchorMin = nrt.anchorMax = nrt.pivot = new Vector2(0f, 1f);
+        nrt.anchoredPosition = new Vector2(56f, -7f);
+        nrt.sizeDelta = new Vector2(184f, 22f);
+        _menuProfileNameText = nameGo.GetComponent<Text>();
+        _menuProfileNameText.font = UITheme.GetFont();
+        _menuProfileNameText.fontSize = 14;
+        _menuProfileNameText.fontStyle = FontStyle.Bold;
+        _menuProfileNameText.alignment = TextAnchor.MiddleLeft;
+        _menuProfileNameText.color = GoldBright;
+        _menuProfileNameText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_menuProfileNameText);
+        UITheme.AddOutline(nameGo);
+
+        var subGo = new GameObject("ProfileSub", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        subGo.transform.SetParent(rt, false);
+        var srt = (RectTransform)subGo.transform;
+        srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0f, 1f);
+        srt.anchoredPosition = new Vector2(56f, -29f);
+        srt.sizeDelta = new Vector2(184f, 18f);
+        _menuProfileSubText = subGo.GetComponent<Text>();
+        _menuProfileSubText.font = UITheme.GetFont();
+        _menuProfileSubText.fontSize = 11;
+        _menuProfileSubText.fontStyle = FontStyle.Normal;
+        _menuProfileSubText.alignment = TextAnchor.MiddleLeft;
+        _menuProfileSubText.color = new Color(0.55f, 0.92f, 0.68f, 0.92f);
+        _menuProfileSubText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_menuProfileSubText);
+
+        // ปุ่ม Sign Out / สลับบัญชี มุมขวาของป้ายโปรไฟล์ (D1)
+        var outGo = new GameObject("BtnSignOut", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        outGo.transform.SetParent(rt, false);
+        var ort = (RectTransform)outGo.transform;
+        ort.anchorMin = ort.anchorMax = ort.pivot = new Vector2(1f, 0.5f);
+        ort.anchoredPosition = new Vector2(-10f, 0f);
+        ort.sizeDelta = new Vector2(82f, 32f);
+        var outBtn = outGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(outBtn, outGo.GetComponent<Image>());
+        outBtn.onClick.AddListener(() =>
+        {
+            if (_gui != null)
+            {
+                _gui.PlayButtonClickSound();
+                _gui.OnClickSignOut();
+            }
+        });
+
+        var outLblGo = new GameObject("Lbl", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        outLblGo.transform.SetParent(ort, false);
+        _menuSignOutBtnText = outLblGo.GetComponent<Text>();
+        _menuSignOutBtnText.font = UITheme.GetFont();
+        _menuSignOutBtnText.fontSize = 11;
+        _menuSignOutBtnText.fontStyle = FontStyle.Bold;
+        _menuSignOutBtnText.alignment = TextAnchor.MiddleCenter;
+        _menuSignOutBtnText.color = IvoryText;
+        _menuSignOutBtnText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_menuSignOutBtnText);
+        UITheme.AddOutline(outLblGo);
+        Stretch(_menuSignOutBtnText.rectTransform, 2f);
+
+        RefreshMainMenuProfilePill();
+    }
+
+    public void RefreshMainMenuProfilePill()
+    {
+        RefreshForgotPassLabel();
+        if (_menuProfilePillRoot == null) return;
+        var api = GoogleAPI.instance;
+        string displayName = api != null && !string.IsNullOrWhiteSpace(api.username) ? api.username : "Adventurer";
+        int avIdx = api != null ? Mathf.Clamp(api.avatarId, 0, LobbyNetwork.AvatarCount - 1) : 0;
+
+        if (_menuProfileAvatar != null)
+            _menuProfileAvatar.sprite = HudIcons.GetLobbyAvatarSprite(avIdx);
+        if (_menuProfileNameText != null)
+            _menuProfileNameText.text = displayName;
+        if (_menuProfileSubText != null)
+            _menuProfileSubText.text = GameLocalization.T("● Signed In  •  Ready", "● เข้าสู่ระบบแล้ว  •  พร้อมเล่น");
+        if (_menuSignOutBtnText != null)
+            _menuSignOutBtnText.text = GameLocalization.T("SIGN OUT", "สลับบัญชี");
     }
 
     private void BuildOutOfGameVersionBadge(Transform parent)
@@ -564,6 +867,7 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
             if (tmps[i].GetComponentInParent<TMP_InputField>(true) != null) continue;
             GameLocalization.EnsureTmpThaiSupport(tmps[i]);
             tmps[i].color = labelColor;
+            tmps[i].raycastTarget = false;
         }
 
         var legs = btn.GetComponentsInChildren<Text>(true);
@@ -572,6 +876,7 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
             if (legs[i] == null) continue;
             if (legs[i].GetComponentInParent<InputField>(true) != null) continue;
             legs[i].color = labelColor;
+            legs[i].raycastTarget = false;
             GameLocalization.EnsureThaiVerticalSafe(legs[i]);
         }
     }

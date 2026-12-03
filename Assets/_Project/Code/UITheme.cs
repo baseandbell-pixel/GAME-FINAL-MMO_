@@ -173,9 +173,13 @@ public static class UITheme
         return canvas;
     }
 
-    private static void RegisterHudScaler(CanvasScaler scaler)
+    public static void RegisterHudScaler(CanvasScaler scaler)
     {
         if (scaler == null) return;
+        GameUserSettings.EnsureLoaded();
+        float scale = Mathf.Clamp(GameUserSettings.HudScale, GameUserSettings.MinHudScale, GameUserSettings.MaxHudScale);
+        scaler.referenceResolution = ReferenceResolution / scale;
+
         if (!_hudScaleHooked)
         {
             _hudScaleHooked = true;

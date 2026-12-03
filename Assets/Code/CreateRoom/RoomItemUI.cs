@@ -65,9 +65,14 @@ public class RoomItemUI : MonoBehaviour
         if (roomNameText)
         {
             string privBadge = GameLocalization.T("[Private]", "[ส่วนตัว]");
-            roomNameText.text = (isPrivate && lockIcon == null)
-                ? $"{displayRoomName}  <color=#F8D975>{privBadge}</color>"
-                : displayRoomName;
+            string statusBadge = canJoin
+                ? GameLocalization.T("<color=#5CE68A>[WAITING]</color>", "<color=#5CE68A>[เปิดรับ]</color>")
+                : (isFull
+                    ? GameLocalization.T("<color=#FF7868>[FULL]</color>", "<color=#FF7868>[เต็ม]</color>")
+                    : GameLocalization.T("<color=#F0A848>[IN GAME]</color>", "<color=#F0A848>[กำลังเล่น]</color>"));
+
+            string privPart = (isPrivate && lockIcon == null) ? $" <color=#F8D975>{privBadge}</color>" : "";
+            roomNameText.text = $"{displayRoomName}{privPart}  {statusBadge}";
         }
 
         if (playerCountText) playerCountText.text = $"{playerCount}/{effectiveMax}";
@@ -86,7 +91,7 @@ public class RoomItemUI : MonoBehaviour
             else if (isFull)
                 joinButtonLabel.text = GameLocalization.T("FULL", "เต็ม");
             else
-                joinButtonLabel.text = GameLocalization.T("CLOSED", "ปิด");
+                joinButtonLabel.text = GameLocalization.T("IN GAME", "กำลังเล่น");
         }
     }
 }

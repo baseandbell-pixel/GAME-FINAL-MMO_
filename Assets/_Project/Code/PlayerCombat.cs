@@ -1526,8 +1526,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     {
         if (!Application.isFocused || GameplayInput.IsBlocked || IsAnyTextFieldFocused()) return false;
 
-        var kb = Keyboard.current;
-        return kb != null && kb.fKey.isPressed;
+        return GameUserSettings.IsPressed(GameKeyAction.GuardParry);
     }
 
     /// <summary>
@@ -1542,7 +1541,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     }
 
     /// <summary>
-    /// ตรวจจับปุ่มเลข [1] สำหรับสลับชักดาบ / เก็บดาบ (บล็อกอัตโนมัติเมื่อเปิดหน้าต่าง UI หรือกำลังพิมพ์ข้อความ)
+    /// ตรวจจับปุ่มสลับชักดาบ / เก็บดาบ (ค่าเริ่มต้น [1] — ปรับปุ่มได้ใน Settings → Keybinds)
     /// </summary>
     private static bool PollWeaponTogglePressed()
     {
@@ -1550,18 +1549,18 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen) return false;
         if (MapManager.Instance != null && MapManager.Instance.IsWorldMapOpen) return false;
 
+        if (GameUserSettings.WasPressedThisFrame(GameKeyAction.DrawWeapon)) return true;
         var kb = Keyboard.current;
-        return kb != null && (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame);
+        return kb != null && GameUserSettings.GetKey(GameKeyAction.DrawWeapon) == Key.Digit1 && kb.numpad1Key.wasPressedThisFrame;
     }
 
     /// <summary>
-    /// ตรวจจับจังหวะกดปุ่มบล็อก [F] ครั้งแรกในเฟรมนี้ (ตัด Alt ออกทั้งหมด) เพื่อแจ้งเตือนให้ชักดาบหากยังเก็บดาบอยู่
+    /// ตรวจจับจังหวะกดปุ่มบล็อกครั้งแรกในเฟรมนี้ (ค่าเริ่มต้น [F] — ปรับปุ่มได้ใน Settings → Keybinds)
     /// </summary>
     private static bool PollBlockJustPressed()
     {
         if (!Application.isFocused || GameplayInput.IsBlocked || IsAnyTextFieldFocused()) return false;
-        var kb = Keyboard.current;
-        return kb != null && kb.fKey.wasPressedThisFrame;
+        return GameUserSettings.WasPressedThisFrame(GameKeyAction.GuardParry);
     }
 
     /// <summary>

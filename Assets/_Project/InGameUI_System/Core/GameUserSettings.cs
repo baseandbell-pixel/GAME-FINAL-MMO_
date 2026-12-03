@@ -1,13 +1,39 @@
 using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
+
+public enum GameKeyAction
+{
+    DrawWeapon = 0,
+    Skill1 = 1,
+    Skill2 = 2,
+    GuardParry = 3,
+    PartyMenu = 4,
+    PvpToggle = 5,
+    QuickPing = 6,
+    CornerHints = 7
+}
 
 /// <summary>
-/// ตัวจัดการการตั้งค่าผู้เล่นเพิ่มเติม (Camera, Display Mode, VSync, Combat HUD)
+/// ตัวจัดการการตั้งค่าผู้เล่นเพิ่มเติม (Camera, Display Mode, VSync, Combat HUD, Keybinds)
 /// บันทึกลง PlayerPrefs อัตโนมัติและซิงก์สดเข้าสู่ PlayerFollowCamera, MultiplayerPerformanceManager,
 /// FloatingDamagePopup และ PlayerStatusHud ทันทีที่ปรับค่าในสมุด Grimoire
 /// </summary>
 public static class GameUserSettings
 {
+    private const int KeyActionCount = 8;
+    private static readonly Key[] DefaultKeys =
+    {
+        Key.Digit1, // DrawWeapon
+        Key.Q,      // Skill1
+        Key.X,      // Skill2
+        Key.F,      // GuardParry
+        Key.P,      // PartyMenu
+        Key.V,      // PvpToggle
+        Key.T,      // QuickPing
+        Key.F1      // CornerHints
+    };
+    private static readonly Key[] CurrentKeys = new Key[KeyActionCount];
     private const string PrefMouseSens = "GameOpt_MouseSensMult";
     private const string PrefInvertY = "GameOpt_InvertY";
     private const string PrefCameraFov = "GameOpt_CameraFov";
@@ -22,6 +48,7 @@ public static class GameUserSettings
     private const string PrefWorldLootLabels = "GameOpt_ShowWorldLootLabels";
     private const string PrefHudScale = "GameOpt_HudScale";
     private const string PrefShowNetworkPing = "GameOpt_ShowNetworkPing";
+    private const string PrefShowQuestTracker = "GameOpt_ShowQuestTracker";
     private const string PrefTutorialCompleted = "GameTut_CompletedV1";
 
     public const float DefaultMouseSensitivity = 0.11f;
@@ -43,6 +70,7 @@ public static class GameUserSettings
     public static bool ShowWorldLootLabels { get; private set; } = true;
     public static float HudScale { get; private set; } = 1.0f;
     public static bool ShowNetworkPing { get; private set; } = true;
+    public static bool ShowQuestTracker { get; private set; } = true;
     public static bool OnboardingTutorialCompleted { get; private set; }
 
     public static event Action SettingsChanged;
@@ -92,7 +120,10 @@ public static class GameUserSettings
         ShowWorldLootLabels = PlayerPrefs.GetInt(PrefWorldLootLabels, 1) == 1;
         HudScale = Mathf.Clamp(PlayerPrefs.GetFloat(PrefHudScale, 1.0f), MinHudScale, MaxHudScale);
         ShowNetworkPing = PlayerPrefs.GetInt(PrefShowNetworkPing, 1) == 1;
+        ShowQuestTracker = PlayerPrefs.GetInt(PrefShowQuestTracker, 1) == 1;
         OnboardingTutorialCompleted = PlayerPrefs.GetInt(PrefTutorialCompleted, 0) == 1;
+
+        LoadKeybindsFromPrefs();
 
         // บังคับใช้ค่า VSync และ DisplayMode ที่บันทึกไว้ทันทีตอนเริ่มเกม
         QualitySettings.vSyncCount = VSyncEnabled ? 1 : 0;
@@ -249,6 +280,15 @@ public static class GameUserSettings
         SettingsChanged?.Invoke();
     }
 
+    public static void SetShowQuestTracker(bool show)
+    {
+        EnsureLoaded();
+        ShowQuestTracker = show;
+        PlayerPrefs.SetInt(PrefShowQuestTracker, show ? 1 : 0);
+        PlayerPrefs.Save();
+        SettingsChanged?.Invoke();
+    }
+
     public static void MarkOnboardingTutorialCompleted(bool completed = true)
     {
         EnsureLoaded();
@@ -283,6 +323,7 @@ public static class GameUserSettings
         ShowWorldLootLabels = true;
         HudScale = 1.0f;
         ShowNetworkPing = true;
+        ShowQuestTracker = true;
 
         PlayerPrefs.SetFloat(PrefMouseSens, MouseSensitivityMultiplier);
         PlayerPrefs.SetInt(PrefInvertY, 0);
@@ -296,10 +337,138 @@ public static class GameUserSettings
         PlayerPrefs.SetInt(PrefWorldLootLabels, 1);
         PlayerPrefs.SetFloat(PrefHudScale, HudScale);
         PlayerPrefs.SetInt(PrefShowNetworkPing, 1);
+        PlayerPrefs.SetInt(PrefShowQuestTracker, 1);
         PlayerPrefs.Save();
 
         ApplyToActiveCamera();
         SettingsChanged?.Invoke();
+    }
+
+    // ------------------------------------------------------------------ Configurable Keybinds (B6)
+
+    private static void LoadKeybindsFromPrefs()
+    {
+        for (int i = 0; i < KeyActionCount; i++)
+        {
+            Key def = DefaultKeys[i];
+            int saved = PlayerPrefs.GetInt("GameKey_" + ((GameKeyAction)i), (int)def);
+            Key parsed = (Key)saved;
+            CurrentKeys[i] = IsAllowedRebindKey(parsed) ? parsed : def;
+        }
+    }
+
+    public static Key GetDefaultKey(GameKeyAction action)
+    {
+        int idx = (int)action;
+        if (idx < 0 || idx >= KeyActionCount) return Key.None;
+        return DefaultKeys[idx];
+    }
+
+    public static Key GetKey(GameKeyAction action)
+    {
+        EnsureLoaded();
+        int idx = (int)action;
+        if (idx < 0 || idx >= KeyActionCount) return Key.None;
+        return CurrentKeys[idx] != Key.None ? CurrentKeys[idx] : DefaultKeys[idx];
+    }
+
+    public static bool IsPressed(GameKeyAction action)
+    {
+        var kb = Keyboard.current;
+        if (kb == null) return false;
+        Key key = GetKey(action);
+        return key != Key.None && kb[key].isPressed;
+    }
+
+    public static bool WasPressedThisFrame(GameKeyAction action)
+    {
+        var kb = Keyboard.current;
+        if (kb == null) return false;
+        Key key = GetKey(action);
+        return key != Key.None && kb[key].wasPressedThisFrame;
+    }
+
+    public static bool IsAllowedRebindKey(Key key)
+    {
+        if (key == Key.None) return false;
+        switch (key)
+        {
+            case Key.Escape:
+            case Key.Enter:
+            case Key.NumpadEnter:
+            case Key.Tab:
+            case Key.Backquote:
+            case Key.W:
+            case Key.A:
+            case Key.S:
+            case Key.D:
+            case Key.Space:
+            case Key.LeftShift:
+            case Key.RightShift:
+            case Key.F8:
+            case Key.LeftWindows:
+            case Key.RightWindows:
+            case Key.PrintScreen:
+                return false;
+            default:
+                return key >= Key.Space && key <= Key.F12;
+        }
+    }
+
+    public static bool SetKey(GameKeyAction action, Key newKey, out GameKeyAction swappedWith)
+    {
+        EnsureLoaded();
+        swappedWith = action;
+        int idx = (int)action;
+        if (idx < 0 || idx >= KeyActionCount || !IsAllowedRebindKey(newKey))
+            return false;
+
+        Key oldKey = CurrentKeys[idx];
+        if (oldKey == newKey) return true;
+
+        // ป้องกันปุ่มซ้ำกันโดยสลับปุ่มให้อัตโนมัติ (Collision-Free Swap)
+        for (int i = 0; i < KeyActionCount; i++)
+        {
+            if (i != idx && CurrentKeys[i] == newKey)
+            {
+                CurrentKeys[i] = oldKey;
+                PlayerPrefs.SetInt("GameKey_" + ((GameKeyAction)i), (int)oldKey);
+                swappedWith = (GameKeyAction)i;
+                break;
+            }
+        }
+
+        CurrentKeys[idx] = newKey;
+        PlayerPrefs.SetInt("GameKey_" + action, (int)newKey);
+        PlayerPrefs.Save();
+        SettingsChanged?.Invoke();
+        return true;
+    }
+
+    public static void ResetKeybindsToDefaults()
+    {
+        EnsureLoaded();
+        for (int i = 0; i < KeyActionCount; i++)
+        {
+            CurrentKeys[i] = DefaultKeys[i];
+            PlayerPrefs.SetInt("GameKey_" + ((GameKeyAction)i), (int)DefaultKeys[i]);
+        }
+        PlayerPrefs.Save();
+        SettingsChanged?.Invoke();
+    }
+
+    public static string GetKeyLabel(GameKeyAction action)
+    {
+        return FormatKeyName(GetKey(action));
+    }
+
+    public static string FormatKeyName(Key key)
+    {
+        if (key >= Key.Digit0 && key <= Key.Digit9)
+            return ((int)(key - Key.Digit0)).ToString();
+        if (key >= Key.Numpad0 && key <= Key.Numpad9)
+            return "Num" + ((int)(key - Key.Numpad0));
+        return key.ToString().ToUpperInvariant();
     }
 
     public static void ApplyToActiveCamera()

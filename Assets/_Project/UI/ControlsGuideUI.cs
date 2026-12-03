@@ -265,48 +265,57 @@ public sealed class ControlsGuideUI : MonoBehaviour
         if (titleTmp != null)
             titleTmp.text = GameLocalization.T("ADVENTURER'S CONTROLS GUIDE  [H]", "คู่มือการควบคุมนักผจญภัย  [H]");
 
+        string kDraw = GameUserSettings.GetKeyLabel(GameKeyAction.DrawWeapon);
+        string kS1 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);
+        string kS2 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill2);
+        string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
+        string kParty = GameUserSettings.GetKeyLabel(GameKeyAction.PartyMenu);
+        string kPvp = GameUserSettings.GetKeyLabel(GameKeyAction.PvpToggle);
+        string kPing = GameUserSettings.GetKeyLabel(GameKeyAction.QuickPing);
+        string kHint = GameUserSettings.GetKeyLabel(GameKeyAction.CornerHints);
+
         Transform bodyTr = fullGuideModalRoot.transform.Find("BodyText");
         TMP_Text bodyTmp = bodyTr != null ? bodyTr.GetComponent<TMP_Text>() : null;
         if (bodyTmp != null)
         {
             bodyTmp.text = GameLocalization.T(
                 "<color=#F5D06B><b>COMBAT & HERO SKILLS (AURELIA / ELARA)</b></color>\n" +
-                "  •  <b>[1]</b> Draw / Sheathe Weapon    •    <b>[LMB / R]</b> Light & Combo / Arcane Bolt\n" +
-                "  •  <b>[Q]</b> Cyclone (Aurelia) / Astral Nova (Elara)    •    <b>[X]</b> Breaker / Arcane Comet\n" +
-                "  •  <b>[F]</b> Guard / Perfect Parry    •    <b>[Shift]</b> Sprint / Roll (2x Roll Extinguishes Burn!)\n" +
+                $"  •  <b>[{kDraw}]</b> Draw / Sheathe Weapon    •    <b>[LMB / R]</b> Light & Combo / Arcane Bolt\n" +
+                $"  •  <b>[{kS1}]</b> Cyclone (Aurelia) / Astral Nova (Elara)    •    <b>[{kS2}]</b> Breaker / Arcane Comet\n" +
+                $"  •  <b>[{kGuard}]</b> Guard / Perfect Parry    •    <b>[Shift / Ctrl]</b> Sprint / Roll (2x Roll Extinguishes Burn!)\n" +
                 "  •  <b>[Space]</b> Jump (Avoids Ground Waves)    •    <b>[Middle Click]</b> Target Lock-On\n\n" +
                 "<color=#F5D06B><b>WORLD, BOSSES & INTERACTION</b></color>\n" +
                 "  •  <b>[E]</b> Loot / Chest / Waystone / Boss Summon Pedestal    •    <b>[G]</b> Talk NPC / Hold Revive\n" +
                 "  •  <b>[2–7]</b> Hotbar Quick-Slots (Potions, Purify Elixir — Hover Tooltip, Right-Click Clear)\n\n" +
                 "<color=#F5D06B><b>GRIMOIRE, BESTIARY & CO-OP</b></color>\n" +
                 "  •  <b>[I / Tab]</b> Grimoire (Bag, Quests, Guide, Map, Settings)    •    <b>[M]</b> World Map\n" +
-                "  •  <b>[B]</b> Bestiary Codex    •    <b>[P]</b> Party Roster    •    <b>[V]</b> Toggle PvP Flag\n" +
-                "  •  <b>[Enter]</b> Chat    •    <b>[T]</b> Quick Ping    •    <b>[F1]</b> Toggle Corner Hints    •    <b>[Esc]</b> Menu",
+                $"  •  <b>[B]</b> Bestiary Codex    •    <b>[{kParty}]</b> Party Roster    •    <b>[{kPvp}]</b> Toggle PvP Flag\n" +
+                $"  •  <b>[Enter]</b> Chat    •    <b>[{kPing}]</b> Quick Ping    •    <b>[{kHint}]</b> Toggle Corner Hints    •    <b>[Esc]</b> Menu",
 
                 "<color=#F5D06B><b>การต่อสู้และสกิลฮีโร่ (AURELIA / ELARA)</b></color>\n" +
-                "  •  <b>[1]</b> ชัก / เก็บอาวุธ    •    <b>[คลิกซ้าย / R]</b> ฟันคอมโบ / ยิงลูกบอลเวท\n" +
-                "  •  <b>[Q]</b> พายุเพลิง (Aurelia) / แอสทรัลโนวา (Elara)    •    <b>[X]</b> ทลายเกราะ / ดาวตกอาร์เคน\n" +
-                "  •  <b>[F]</b> ตั้งการ์ด / ปัดป้องสมบูรณ์    •    <b>[Shift]</b> วิ่งเร็ว / กลิ้ง (กลิ้ง 2 ครั้งดับไฟไหม้ได้!)\n" +
+                $"  •  <b>[{kDraw}]</b> ชัก / เก็บอาวุธ    •    <b>[คลิกซ้าย / R]</b> ฟันคอมโบ / ยิงลูกบอลเวท\n" +
+                $"  •  <b>[{kS1}]</b> พายุเพลิง (Aurelia) / แอสทรัลโนวา (Elara)    •    <b>[{kS2}]</b> ทลายเกราะ / ดาวตกอาร์เคน\n" +
+                $"  •  <b>[{kGuard}]</b> ตั้งการ์ด / ปัดป้องสมบูรณ์    •    <b>[Shift / Ctrl]</b> วิ่งเร็ว / กลิ้ง (กลิ้ง 2 ครั้งดับไฟไหม้ได้!)\n" +
                 "  •  <b>[Space]</b> กระโดด (หลบคลื่นพื้นบอสได้)    •    <b>[คลิกกลาง]</b> ล็อกเป้าหมาย\n\n" +
                 "<color=#F5D06B><b>การสำรวจ บอสโลก และการโต้ตอบ</b></color>\n" +
                 "  •  <b>[E]</b> เก็บของ / หีบ / แท่นวาร์ป / แท่นอัญเชิญบอส    •    <b>[G]</b> คุย NPC / กดค้างชุบชีวิตเพื่อน\n" +
                 "  •  <b>[2–7]</b> ช่องลัดไอเทม (ยาฮีล, ยาล้างคำสาป — ชี้ดูข้อมูล, คลิกขวาล้างช่อง)\n\n" +
                 "<color=#F5D06B><b>คัมภีร์ สารานุกรมบอส และปาร์ตี้</b></color>\n" +
                 "  •  <b>[I / Tab]</b> สมุด Grimoire (กระเป๋า, ภารกิจ, คู่มือ, แผนที่, ตั้งค่า)    •    <b>[M]</b> แผนที่โลก\n" +
-                "  •  <b>[B]</b> สารานุกรมบอส    •    <b>[P]</b> ปาร์ตี้    •    <b>[V]</b> เปิด/ปิดโหมด PvP\n" +
-                "  •  <b>[Enter]</b> แชท    •    <b>[T]</b> ส่งสัญญาณ    •    <b>[F1]</b> ซ่อน/แสดงป้ายปุ่มมุมจอ    •    <b>[Esc]</b> เมนู"
+                $"  •  <b>[B]</b> สารานุกรมบอส    •    <b>[{kParty}]</b> ปาร์ตี้    •    <b>[{kPvp}]</b> เปิด/ปิดโหมด PvP\n" +
+                $"  •  <b>[Enter]</b> แชท    •    <b>[{kPing}]</b> ส่งสัญญาณ    •    <b>[{kHint}]</b> ซ่อน/แสดงป้ายปุ่มมุมจอ    •    <b>[Esc]</b> เมนู"
             );
         }
 
         if (_modalToggleCornerLabel != null)
         {
             _modalToggleCornerLabel.text = GameUserSettings.ShowControlsHint
-                ? GameLocalization.T("Corner Hints [F1]: ON", "ป้ายปุ่มลัดมุมจอ [F1]: เปิด")
-                : GameLocalization.T("Corner Hints [F1]: OFF", "ป้ายปุ่มลัดมุมจอ [F1]: ปิด");
+                ? GameLocalization.Tf("Corner Hints [{0}]: ON", "ป้ายปุ่มลัดมุมจอ [{0}]: เปิด", kHint)
+                : GameLocalization.Tf("Corner Hints [{0}]: OFF", "ป้ายปุ่มลัดมุมจอ [{0}]: ปิด", kHint);
         }
 
         if (_cornerKeyHintBadge != null)
-            _cornerKeyHintBadge.text = GameLocalization.T("[F1] Hide", "[F1] ซ่อน");
+            _cornerKeyHintBadge.text = GameLocalization.Tf("[{0}] Hide", "[{0}] ซ่อน", kHint);
 
         if (closeButton != null)
         {
@@ -314,6 +323,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
             if (closeLbl != null)
                 closeLbl.text = GameLocalization.T("Close  [H / Esc]", "ปิดหน้าต่าง  [H / Esc]");
         }
+        _lastCornerHintState = -1;
     }
 
     private void OnDestroy()
@@ -334,8 +344,8 @@ public sealed class ControlsGuideUI : MonoBehaviour
         var kb = Keyboard.current;
         if (kb != null)
         {
-            // กด [F1] เปิด/ปิดป้ายคำใบ้มุมขวาล่างได้ทันทีตลอดเวลา (ไม่ต้องปลดล็อกเมาส์!)
-            if (kb.f1Key.wasPressedThisFrame && !IsModalOpen && !GameplayInput.IsBlocked && !localDead)
+            // กดเปิด/ปิดป้ายคำใบ้มุมขวาล่างได้ทันทีตลอดเวลา (ค่าเริ่มต้น [F1] — ปรับปุ่มได้ใน Settings → Keybinds)
+            if (GameUserSettings.WasPressedThisFrame(GameKeyAction.CornerHints) && !IsModalOpen && !GameplayInput.IsBlocked && !localDead)
             {
                 GameAudioManager.Play(GameSfxCue.UiClick);
                 GameUserSettings.SetShowControlsHint(!GameUserSettings.ShowControlsHint);
@@ -355,7 +365,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
             }
         }
 
-        // อัปเดตป้ายมุมจอแบบเรียลไทม์: ค่าเริ่มต้นซ่อนเป็นปุ่มจิ๋ว [F1] กด [F1] เปิด/ปิดได้ทันที และซ่อนอัตโนมัติขณะสู้บอส
+        // อัปเดตป้ายมุมจอแบบเรียลไทม์: ซิงก์ปุ่มที่ผู้เล่นปรับเองจาก GameUserSettings อัตโนมัติ และซ่อนขณะสู้บอส
         if (cornerHintRoot != null && cornerHintText != null)
         {
             GameUserSettings.EnsureLoaded();
@@ -376,7 +386,8 @@ public sealed class ControlsGuideUI : MonoBehaviour
             }
             if (showCollapsed && _collapsedHelpText != null)
             {
-                string wantPill = GameLocalization.T("[F1] Keys ▲", "[F1] ปุ่มลัด ▲");
+                string kHint = GameUserSettings.GetKeyLabel(GameKeyAction.CornerHints);
+                string wantPill = GameLocalization.Tf("[{0}] Keys ▲", "[{0}] ปุ่มลัด ▲", kHint);
                 if (!string.Equals(_collapsedHelpText.text, wantPill, System.StringComparison.Ordinal))
                     _collapsedHelpText.text = wantPill;
             }
@@ -386,12 +397,31 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 bool inSafe = player.IsInSafeZone || SafeZone.IsPointInAnySafeZone(player.transform.position);
                 var skills = PlayerSkillController.Local;
                 bool isElara = skills != null && skills.CharacterIdentity == CharacterIdentityId.Elara;
+                int keyHash = ((int)GameUserSettings.GetKey(GameKeyAction.DrawWeapon) * 3)
+                    ^ ((int)GameUserSettings.GetKey(GameKeyAction.Skill1) * 7)
+                    ^ ((int)GameUserSettings.GetKey(GameKeyAction.Skill2) * 13)
+                    ^ ((int)GameUserSettings.GetKey(GameKeyAction.GuardParry) * 17)
+                    ^ ((int)GameUserSettings.GetKey(GameKeyAction.PartyMenu) * 23)
+                    ^ ((int)GameUserSettings.GetKey(GameKeyAction.QuickPing) * 29)
+                    ^ ((int)GameUserSettings.GetKey(GameKeyAction.CornerHints) * 31);
                 int hintState = (inSafe ? 2 : (player.IsWeaponDrawn ? 1 : 0))
                     + (GameLocalization.IsThai ? 10 : 0)
-                    + (isElara ? 100 : 0);
+                    + (isElara ? 100 : 0)
+                    + (keyHash << 8);
                 if (hintState != _lastCornerHintState)
                 {
                     _lastCornerHintState = hintState;
+                    string kDraw = GameUserSettings.GetKeyLabel(GameKeyAction.DrawWeapon);
+                    string kS1 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);
+                    string kS2 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill2);
+                    string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
+                    string kParty = GameUserSettings.GetKeyLabel(GameKeyAction.PartyMenu);
+                    string kPing = GameUserSettings.GetKeyLabel(GameKeyAction.QuickPing);
+                    string kHint = GameUserSettings.GetKeyLabel(GameKeyAction.CornerHints);
+
+                    if (_cornerKeyHintBadge != null)
+                        _cornerKeyHintBadge.text = GameLocalization.Tf("[{0}] Hide", "[{0}] ซ่อน", kHint);
+
                     GameLocalization.EnsureTmpThaiSupport(cornerHintText);
                     if (GameLocalization.IsThai)
                     {
@@ -399,15 +429,15 @@ public sealed class ControlsGuideUI : MonoBehaviour
                             ? "<color=#42F5C8>[เขตปลอดภัย]</color> วิ่งฟรี  |  <color=#FFD166>[G]</color> ร้านค้า/ตีบวก"
                             : (player.IsWeaponDrawn
                                 ? (isElara
-                                    ? "<color=#FFD166>[1]</color> เก็บคทา  <color=#8AEBFF>[LMB]</color> ยิงเวท  <color=#D6A8FF>[Q/X]</color> สกิล  <color=#FFD166>[F]</color> การ์ด"
-                                    : "<color=#FFD166>[1]</color> เก็บดาบ  <color=#FFD166>[LMB/R]</color> ฟัน  <color=#FF6B6B>[Q/X]</color> สกิล  <color=#FFD166>[F]</color> การ์ด")
+                                    ? $"<color=#FFD166>[{kDraw}]</color> เก็บคทา  <color=#8AEBFF>[LMB]</color> ยิงเวท  <color=#D6A8FF>[{kS1}/{kS2}]</color> สกิล  <color=#FFD166>[{kGuard}]</color> การ์ด"
+                                    : $"<color=#FFD166>[{kDraw}]</color> เก็บดาบ  <color=#FFD166>[LMB/R]</color> ฟัน  <color=#FF6B6B>[{kS1}/{kS2}]</color> สกิล  <color=#FFD166>[{kGuard}]</color> การ์ด")
                                 : (isElara
-                                    ? "<color=#8AEBFF>[1] ชักคทาเวทเพื่อเข้าสู่การต่อสู้!</color>"
-                                    : "<color=#FF9F43>[1] ชักดาบใหญ่เพื่อเข้าสู่การต่อสู้!</color>"));
+                                    ? $"<color=#8AEBFF>[{kDraw}] ชักคทาเวทเพื่อเข้าสู่การต่อสู้!</color>"
+                                    : $"<color=#FF9F43>[{kDraw}] ชักดาบใหญ่เพื่อเข้าสู่การต่อสู้!</color>"));
                         cornerHintText.text =
                             $"{weaponHint}\n" +
-                            "<color=#D0DCE8>[E]</color> เก็บ/วาร์ป/บอส  <color=#D0DCE8>[G]</color> NPC/ชุบ  <color=#D0DCE8>[Enter]</color> แชท  <color=#D0DCE8>[T]</color> เรียก\n" +
-                            "<color=#D0DCE8>[I]</color> สมุด  <color=#FFD166>[B]</color> สมุดบอส  <color=#D0DCE8>[M]</color> แผนที่  <color=#D0DCE8>[P]</color> ตี้  <color=#FFD166>[H]</color> คู่มือ";
+                            $"<color=#D0DCE8>[E]</color> เก็บ/วาร์ป/บอส  <color=#D0DCE8>[G]</color> NPC/ชุบ  <color=#D0DCE8>[Enter]</color> แชท  <color=#D0DCE8>[{kPing}]</color> เรียก\n" +
+                            $"<color=#D0DCE8>[I]</color> สมุด  <color=#FFD166>[B]</color> สมุดบอส  <color=#D0DCE8>[M]</color> แผนที่  <color=#D0DCE8>[{kParty}]</color> ตี้  <color=#FFD166>[H]</color> คู่มือ";
                     }
                     else
                     {
@@ -415,15 +445,15 @@ public sealed class ControlsGuideUI : MonoBehaviour
                             ? "<color=#42F5C8>[Safe Zone]</color> Free Sprint  |  <color=#FFD166>[G]</color> Shop & Forge"
                             : (player.IsWeaponDrawn
                                 ? (isElara
-                                    ? "<color=#FFD166>[1]</color> Sheathe  <color=#8AEBFF>[LMB]</color> Bolt  <color=#D6A8FF>[Q/X]</color> Spells  <color=#FFD166>[F]</color> Guard"
-                                    : "<color=#FFD166>[1]</color> Sheathe  <color=#FFD166>[LMB/R]</color> Hit  <color=#FF6B6B>[Q/X]</color> Skills  <color=#FFD166>[F]</color> Guard")
+                                    ? $"<color=#FFD166>[{kDraw}]</color> Sheathe  <color=#8AEBFF>[LMB]</color> Bolt  <color=#D6A8FF>[{kS1}/{kS2}]</color> Spells  <color=#FFD166>[{kGuard}]</color> Guard"
+                                    : $"<color=#FFD166>[{kDraw}]</color> Sheathe  <color=#FFD166>[LMB/R]</color> Hit  <color=#FF6B6B>[{kS1}/{kS2}]</color> Skills  <color=#FFD166>[{kGuard}]</color> Guard")
                                 : (isElara
-                                    ? "<color=#8AEBFF>[1] Draw Arcane Staff to Fight!</color>"
-                                    : "<color=#FF9F43>[1] Draw GreatSword to Fight!</color>"));
+                                    ? $"<color=#8AEBFF>[{kDraw}] Draw Arcane Staff to Fight!</color>"
+                                    : $"<color=#FF9F43>[{kDraw}] Draw GreatSword to Fight!</color>"));
                         cornerHintText.text =
                             $"{weaponHint}\n" +
-                            "<color=#D0DCE8>[E]</color> Loot/Warp/Boss  <color=#D0DCE8>[G]</color> NPC/Revive  <color=#D0DCE8>[Enter]</color> Chat  <color=#D0DCE8>[T]</color> Ping\n" +
-                            "<color=#D0DCE8>[I]</color> Grimoire  <color=#FFD166>[B]</color> Bestiary  <color=#D0DCE8>[M]</color> Map  <color=#D0DCE8>[P]</color> Party  <color=#FFD166>[H]</color> Help";
+                            $"<color=#D0DCE8>[E]</color> Loot/Warp/Boss  <color=#D0DCE8>[G]</color> NPC/Revive  <color=#D0DCE8>[Enter]</color> Chat  <color=#D0DCE8>[{kPing}]</color> Ping\n" +
+                            $"<color=#D0DCE8>[I]</color> Grimoire  <color=#FFD166>[B]</color> Bestiary  <color=#D0DCE8>[M]</color> Map  <color=#D0DCE8>[{kParty}]</color> Party  <color=#FFD166>[H]</color> Help";
                     }
                 }
             }

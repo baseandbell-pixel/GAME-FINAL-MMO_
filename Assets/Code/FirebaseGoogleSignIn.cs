@@ -7,14 +7,31 @@ using UnityEngine;
 public static class FirebaseGoogleSignIn
 {
     private static bool _initialized;
+    private static Task _initTask;
 
-    public static async Task InitializeIfNeeded()
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
     {
-        if (_initialized) return;
+        _initialized = false;
+        _initTask = null;
+    }
 
+    public static Task InitializeIfNeeded()
+    {
+        if (_initialized) return Task.CompletedTask;
+        if (_initTask != null && !_initTask.IsFaulted && !_initTask.IsCanceled)
+            return _initTask;
+
+        _initTask = InitializeCoreAsync();
+        return _initTask;
+    }
+
+    private static async Task InitializeCoreAsync()
+    {
         var status = await FirebaseApp.CheckAndFixDependenciesAsync();
         if (status != DependencyStatus.Available)
         {
+            _initTask = null;
             throw new Exception("Firebase dependencies are not resolved: " + status);
         }
 

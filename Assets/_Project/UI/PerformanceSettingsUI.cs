@@ -205,15 +205,15 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         {
             if (kb.f8Key.wasPressedThisFrame)
             {
-                // ในฉากเกมเพลย์: เปิดสมุด Grimoire ตรงไปยังหน้าย่อย Graphics ในแท็บ Settings ทันที
-                if (InventoryUI.Instance != null)
+                // รวม [F8] ให้เปิด/ปิดหน้าตั้งค่า Astrolabe แท็บ Graphics เดียวกันทั้งในเกมและนอกเกม
+                if (IsOpen) SetOpen(false);
+                if (LobbyOptionsPanelUI.IsInGameOverlayOpen)
                 {
-                    if (IsOpen) SetOpen(false);
-                    InventoryUI.Instance.ToggleGraphicsSettingsTab();
+                    LobbyOptionsPanelUI.CloseFullScreenInGameIfOpen();
                 }
                 else
                 {
-                    SetOpen(!IsOpen);
+                    LobbyOptionsPanelUI.OpenFullScreenInGame(null, LobbyOptionsPanelUI.SettingsTab.Graphics);
                 }
             }
             else if (IsOpen && kb.escapeKey.wasPressedThisFrame)
@@ -245,12 +245,14 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
 
     public void SetOpen(bool open)
     {
-        if (open && InventoryUI.Instance != null)
+        if (open)
         {
             if (IsOpen) SetOpen(false);
-            InventoryUI.Instance.OpenToGraphicsSettingsTab();
+            LobbyOptionsPanelUI.OpenFullScreenInGame(null, LobbyOptionsPanelUI.SettingsTab.Graphics);
             return;
         }
+        if (LobbyOptionsPanelUI.IsInGameOverlayOpen)
+            LobbyOptionsPanelUI.CloseFullScreenInGameIfOpen();
         if (open == IsOpen) return;
         if (open && GameplayInput.IsBlocked) return;
 

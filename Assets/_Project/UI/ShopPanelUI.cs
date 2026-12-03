@@ -595,7 +595,7 @@ public class ShopPanelUI : MonoBehaviour
             RebuildBuybackRows();
     }
 
-    private string BuildShopCompareSummary(ItemData candidate)
+    private string BuildShopCompareSummary(ItemData candidate, int candEnh = 0)
     {
         if (candidate == null || !candidate.IsEquippable || _inv == null) return string.Empty;
         EquipmentSlotType eqSlot = candidate.GetEquipmentSlot();
@@ -605,14 +605,22 @@ public class ShopPanelUI : MonoBehaviour
             return GameLocalization.T("  |  <color=#167C4D>▲ Empty Slot</color>", "  |  <color=#167C4D>▲ ช่องว่าง ใส่ได้เลย</color>");
 
         int eqEnh = eqRef.enhancementLevel;
-        var diffs = new List<string>(4);
-        AppendShopDelta(diffs, GameLocalization.T("ATK", "โจมตี"), candidate.GetEnhancedDamage(0) - equipped.GetEnhancedDamage(eqEnh));
-        AppendShopDelta(diffs, GameLocalization.T("HP", "เลือด"), candidate.GetEnhancedMaxHealth(0) - equipped.GetEnhancedMaxHealth(eqEnh));
-        AppendShopDelta(diffs, GameLocalization.T("STA", "สตามิน่า"), candidate.GetEnhancedMaxStamina(0) - equipped.GetEnhancedMaxStamina(eqEnh));
-        AppendShopDelta(diffs, GameLocalization.T("DEF", "ป้องกัน"), candidate.GetEnhancedDefense(0) - equipped.GetEnhancedDefense(eqEnh));
+        var diffs = new List<string>(6);
+        AppendShopDelta(diffs, GameLocalization.T("ATK", "โจมตี"), candidate.GetEnhancedDamage(candEnh) - equipped.GetEnhancedDamage(eqEnh));
+        AppendShopDelta(diffs, GameLocalization.T("HP", "เลือด"), candidate.GetEnhancedMaxHealth(candEnh) - equipped.GetEnhancedMaxHealth(eqEnh));
+        AppendShopDelta(diffs, GameLocalization.T("STA", "สตามิน่า"), candidate.GetEnhancedMaxStamina(candEnh) - equipped.GetEnhancedMaxStamina(eqEnh));
+        AppendShopDelta(diffs, GameLocalization.T("DEF", "ป้องกัน"), candidate.GetEnhancedDefense(candEnh) - equipped.GetEnhancedDefense(eqEnh));
+        int critDelta = Mathf.RoundToInt((candidate.critChanceBonus - equipped.critChanceBonus) * 100f);
+        if (critDelta != 0)
+        {
+            string col = critDelta > 0 ? "#167C4D" : "#A62828";
+            string sign = critDelta > 0 ? "+" : "";
+            string arrow = critDelta > 0 ? "▲" : "▼";
+            diffs.Add($"<color={col}>{sign}{critDelta}% {GameLocalization.T("CRIT", "คริ")} {arrow}</color>");
+        }
 
         string prefix = GameLocalization.T("vs Equipped: ", "เทียบที่ใส่: ");
-        string body = diffs.Count > 0 ? string.Join(" ", diffs) : GameLocalization.T("Same", "เท่าเดิม");
+        string body = diffs.Count > 0 ? string.Join(" ", diffs) : GameLocalization.T("= Same", "= เท่าเดิม");
         return $"  |  {prefix}{body}";
     }
 
@@ -621,7 +629,8 @@ public class ShopPanelUI : MonoBehaviour
         if (delta == 0) return;
         string col = delta > 0 ? "#167C4D" : "#A62828";
         string sign = delta > 0 ? "+" : "";
-        list.Add($"<color={col}>{sign}{delta} {stat}</color>");
+        string arrow = delta > 0 ? "▲" : "▼";
+        list.Add($"<color={col}>{sign}{delta} {stat} {arrow}</color>");
     }
 
     private void RebuildBuyRows()
@@ -736,8 +745,10 @@ public class ShopPanelUI : MonoBehaviour
                 14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 8f, 560f, 24f);
 
             string enhBonusNote = enhLvl > 0 ? GameLocalization.Tf("  (+{0}% enhance value)", "  (มูลค่าตีบวก +{0}%)", enhLvl * 20) : "";
-            MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(enhLvl)}{enhBonusNote}",
-                12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 600f, 28f);
+            string sellCompare = BuildShopCompareSummary(item, enhLvl);
+            var sellStatLbl = MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(enhLvl)}{enhBonusNote}{sellCompare}",
+                12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 604f, 32f);
+            sellStatLbl.supportRichText = true;
 
             MakeLabel(row.transform, "Value", GameLocalization.Tf("+{0:N0} G each", "+{0:N0} G / ชิ้น", unitSell), 14, FontStyle.Bold,
                 TextAnchor.MiddleRight, GrimoireTheme.InkEmerald, 690f, 18f, 198f, 38f);
@@ -807,8 +818,10 @@ public class ShopPanelUI : MonoBehaviour
                 14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 8f, 560f, 24f);
 
             string pityNote = entry.enhanceFailStacks > 0 ? GameLocalization.Tf("  •  Saved Pity: +{0}%", "  •  แต้มสะสมตีบวก: +{0}%", entry.enhanceFailStacks) : "";
-            MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(entry.enhancementLevel)}{pityNote}",
-                12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 600f, 28f);
+            string bbCompare = BuildShopCompareSummary(item, entry.enhancementLevel);
+            var bbStatLbl = MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(entry.enhancementLevel)}{pityNote}{bbCompare}",
+                12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 604f, 32f);
+            bbStatLbl.supportRichText = true;
 
             bool canAfford = playerGold >= entry.buybackPrice;
             bool canAdd = _inv.CanAdd(item, entry.quantity);

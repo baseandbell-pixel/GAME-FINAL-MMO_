@@ -36,11 +36,22 @@ public class CreateRoomPanelUI : MonoBehaviour
     readonly Dictionary<string, SessionInfo> _sessionLookup = new Dictionary<string, SessionInfo>();
     bool _isRequesting;
 
-    // แถบค้นหา + ปุ่มรีเฟรช + Empty State บนหน้ากระดาษฝั่งซ้ายของสมุดเปิด
+    // แถบค้นหา + ตัวกรองด่วน (Hide Full / Public Only) + ปุ่มรีเฟรช + Empty State บนหน้ากระดาษฝั่งซ้ายของสมุดเปิด
     private GameObject _leftBrowserChromeRoot;
     private InputField _searchInput;
     private Text _searchPlaceholder;
     private Text _refreshBtnLabel;
+    private Button _filterHideFullBtn;
+    private Image _filterHideFullBg;
+    private Text _filterHideFullLabel;
+    private Button _filterPublicOnlyBtn;
+    private Image _filterPublicOnlyBg;
+    private Text _filterPublicOnlyLabel;
+    private Text _roomCountBadgeText;
+    private int _lastShownRoomCount;
+    private int _lastTotalRoomCount;
+    private bool _filterHideFull;
+    private bool _filterPublicOnly;
     private GameObject _parchmentEmptyState;
     private Text _parchmentEmptyTitle;
     private Text _parchmentEmptySub;
@@ -130,19 +141,60 @@ public class CreateRoomPanelUI : MonoBehaviour
             _searchPlaceholder.text = GameLocalization.T("Search open realms...", "ค้นหาชื่อห้องที่เปิดอยู่...");
         if (_refreshBtnLabel != null)
             _refreshBtnLabel.text = GameLocalization.T("REFRESH", "รีเฟรช");
+        RefreshFilterPillsVisual();
         RefreshEmptyStateText();
+    }
+
+    private void RefreshFilterPillsVisual()
+    {
+        Color activeBg = new Color(0.28f, 0.20f, 0.10f, 0.94f);
+        Color idleBg = new Color(0.76f, 0.67f, 0.52f, 0.62f);
+        Color activeTxt = new Color(0.98f, 0.85f, 0.46f, 1f);
+        Color idleTxt = new Color(0.20f, 0.14f, 0.08f, 0.92f);
+
+        if (_filterHideFullBg != null) _filterHideFullBg.color = _filterHideFull ? activeBg : idleBg;
+        if (_filterHideFullLabel != null)
+        {
+            _filterHideFullLabel.color = _filterHideFull ? activeTxt : idleTxt;
+            _filterHideFullLabel.text = (_filterHideFull ? "✓ " : "○ ") + GameLocalization.T("Hide Full", "ซ่อนห้องเต็ม");
+        }
+
+        if (_filterPublicOnlyBg != null) _filterPublicOnlyBg.color = _filterPublicOnly ? activeBg : idleBg;
+        if (_filterPublicOnlyLabel != null)
+        {
+            _filterPublicOnlyLabel.color = _filterPublicOnly ? activeTxt : idleTxt;
+            _filterPublicOnlyLabel.text = (_filterPublicOnly ? "✓ " : "○ ") + GameLocalization.T("Public Only", "เฉพาะสาธารณะ");
+        }
+        RefreshRoomCountBadge();
+    }
+
+    private void RefreshRoomCountBadge()
+    {
+        if (_roomCountBadgeText == null) return;
+        if (_lastTotalRoomCount <= 0)
+        {
+            _roomCountBadgeText.text = GameLocalization.T("0 Realms", "0 ห้อง");
+        }
+        else if (_lastShownRoomCount == _lastTotalRoomCount)
+        {
+            _roomCountBadgeText.text = GameLocalization.Tf("{0} Realms", "{0} ห้อง", _lastTotalRoomCount);
+        }
+        else
+        {
+            _roomCountBadgeText.text = GameLocalization.Tf("Showing {0}/{1}", "แสดง {0}/{1}", _lastShownRoomCount, _lastTotalRoomCount);
+        }
     }
 
     private void RefreshEmptyStateText()
     {
         if (_parchmentEmptyTitle == null || _parchmentEmptySub == null) return;
-        bool hasQuery = !string.IsNullOrWhiteSpace(_searchQuery);
+        bool hasQuery = !string.IsNullOrWhiteSpace(_searchQuery) || _filterHideFull || _filterPublicOnly;
         if (hasQuery)
         {
-            _parchmentEmptyTitle.text = GameLocalization.T("NO MATCHING REALMS", "ไม่พบห้องที่ค้นหา");
+            _parchmentEmptyTitle.text = GameLocalization.T("NO MATCHING REALMS", "ไม่พบห้องที่ตรงเงื่อนไข");
             _parchmentEmptySub.text = GameLocalization.T(
-                "Try a different realm name or clear the search box above.",
-                "ลองเปลี่ยนคำค้นหา หรือล้างข้อความในช่องค้นหาด้านบน");
+                "Try clearing the search box or disabling filters above.",
+                "ลองล้างคำค้นหา หรือปิดตัวกรองห้องด้านบน");
         }
         else
         {
@@ -252,6 +304,42 @@ public class CreateRoomPanelUI : MonoBehaviour
         rlRt.anchorMin = Vector2.zero; rlRt.anchorMax = Vector2.one;
         rlRt.offsetMin = new Vector2(4f, 2f); rlRt.offsetMax = new Vector2(-4f, -2f);
 
+        // ตัวกรองด่วน (Hide Full / Public Only) ใต้ช่องค้นหาฝั่งซ้าย
+        CreateFilterPill(rrt, "FilterHideFullBtn", 12f, -50f, 150f, font,
+            out _filterHideFullBtn, out _filterHideFullBg, out _filterHideFullLabel, () =>
+            {
+                GameAudioManager.Play(GameSfxCue.UiClick);
+                _filterHideFull = !_filterHideFull;
+                RefreshFilterPillsVisual();
+                RefreshRoomList(_lastSessions);
+            });
+        CreateFilterPill(rrt, "FilterPublicOnlyBtn", 170f, -50f, 168f, font,
+            out _filterPublicOnlyBtn, out _filterPublicOnlyBg, out _filterPublicOnlyLabel, () =>
+            {
+                GameAudioManager.Play(GameSfxCue.UiClick);
+                _filterPublicOnly = !_filterPublicOnly;
+                RefreshFilterPillsVisual();
+                RefreshRoomList(_lastSessions);
+            });
+
+        // ป้ายนับจำนวนห้องที่แสดง / ทั้งหมด (D3)
+        var cntGo = new GameObject("RoomCountBadge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        cntGo.transform.SetParent(rrt, false);
+        var crt = (RectTransform)cntGo.transform;
+        crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(1f, 1f);
+        crt.anchoredPosition = new Vector2(-14f, -50f);
+        crt.sizeDelta = new Vector2(150f, 28f);
+        _roomCountBadgeText = cntGo.GetComponent<Text>();
+        _roomCountBadgeText.font = font;
+        _roomCountBadgeText.fontSize = 12;
+        _roomCountBadgeText.fontStyle = FontStyle.Bold;
+        _roomCountBadgeText.alignment = TextAnchor.MiddleRight;
+        _roomCountBadgeText.color = inkCrimson;
+        _roomCountBadgeText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_roomCountBadgeText);
+
+        RefreshFilterPillsVisual();
+
         // Empty State สวยๆ ตรงกลางหน้าซ้ายเมื่อยังไม่มีห้องเปิดอยู่
         var emptyGo = new GameObject("ParchmentEmptyState", typeof(RectTransform));
         emptyGo.transform.SetParent(rrt, false);
@@ -308,6 +396,39 @@ public class CreateRoomPanelUI : MonoBehaviour
         esRt.anchorMin = esRt.anchorMax = esRt.pivot = new Vector2(0.5f, 1f);
         esRt.anchoredPosition = new Vector2(0f, -134f);
         esRt.sizeDelta = new Vector2(440f, 76f);
+    }
+
+    private static void CreateFilterPill(
+        Transform parent, string name, float x, float y, float w, Font font,
+        out Button btn, out Image bg, out Text label, System.Action onClick)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+        rt.anchoredPosition = new Vector2(x, y);
+        rt.sizeDelta = new Vector2(w, 28f);
+
+        bg = go.GetComponent<Image>();
+        bg.color = new Color(0.76f, 0.67f, 0.52f, 0.62f);
+        btn = go.GetComponent<Button>();
+        btn.targetGraphic = bg;
+        if (onClick != null) btn.onClick.AddListener(() => onClick());
+
+        var lblGo = new GameObject("Lbl", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        lblGo.transform.SetParent(rt, false);
+        label = lblGo.GetComponent<Text>();
+        label.font = font;
+        label.fontSize = 12;
+        label.fontStyle = FontStyle.Bold;
+        label.alignment = TextAnchor.MiddleCenter;
+        label.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(label);
+        var lrt = label.rectTransform;
+        lrt.anchorMin = Vector2.zero;
+        lrt.anchorMax = Vector2.one;
+        lrt.offsetMin = new Vector2(6f, 2f);
+        lrt.offsetMax = new Vector2(-6f, -2f);
     }
 
     private async void OnClickRefreshRooms()
@@ -454,6 +575,7 @@ public class CreateRoomPanelUI : MonoBehaviour
         _spawnedItems.Clear();
         _sessionLookup.Clear();
 
+        int totalValidRooms = 0;
         int activeRoomCount = 0;
         string filter = _searchQuery;
         bool hasFilter = !string.IsNullOrWhiteSpace(filter);
@@ -463,6 +585,7 @@ public class CreateRoomPanelUI : MonoBehaviour
             foreach (var session in sessions)
             {
                 if (!session.IsValid || !session.IsVisible) continue;
+                totalValidRooms++;
 
                 string displayName = GetDisplayName(session);
                 if (hasFilter &&
@@ -474,6 +597,11 @@ public class CreateRoomPanelUI : MonoBehaviour
 
                 _sessionLookup[session.Name] = session;
                 bool isPrivate = GetIsPrivate(session);
+                int effectiveMax = session.MaxPlayers > 0 ? session.MaxPlayers : LobbyNetwork.MaxPlayers;
+                bool isFullOrClosed = session.PlayerCount >= effectiveMax || !session.IsOpen;
+
+                if (_filterHideFull && isFullOrClosed) continue;
+                if (_filterPublicOnly && isPrivate) continue;
 
                 var row = Instantiate(roomItemPrefab, roomListContainer);
                 row.Setup(
@@ -489,6 +617,10 @@ public class CreateRoomPanelUI : MonoBehaviour
                 activeRoomCount++;
             }
         }
+
+        _lastTotalRoomCount = totalValidRooms;
+        _lastShownRoomCount = activeRoomCount;
+        RefreshRoomCountBadge();
 
         bool hasRooms = activeRoomCount > 0;
         if (emptyListPlaceholder) emptyListPlaceholder.SetActive(false);

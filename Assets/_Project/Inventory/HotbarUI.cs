@@ -95,6 +95,7 @@ public class HotbarUI : MonoBehaviour
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         scaler.matchWidthOrHeight = 0.5f;
+        UITheme.RegisterHudScaler(scaler);
         canvasGo.AddComponent<GraphicRaycaster>();
 
         float totalW = BarPadding * 2f + TotalDisplaySlots * SlotSize + (TotalDisplaySlots - 1) * SlotGap + WeaponDividerGap;
@@ -411,6 +412,13 @@ public class HotbarUI : MonoBehaviour
         ItemData equippedSword = _inv != null ? _inv.GetEquippedItem(EquipmentSlotType.Sword) : null;
         Sprite swordSprite = equippedSword != null ? HudIcons.GetForItem(equippedSword) : HudIcons.GetSprite("sword");
         if (_weaponSlotIcon.sprite != swordSprite) _weaponSlotIcon.sprite = swordSprite;
+
+        if (_weaponSlotKeyLabel != null)
+        {
+            string wantKey = GameUserSettings.GetKeyLabel(GameKeyAction.DrawWeapon);
+            if (!string.Equals(_weaponSlotKeyLabel.text, wantKey, System.StringComparison.Ordinal))
+                _weaponSlotKeyLabel.text = wantKey;
+        }
 
         if (drawn)
         {

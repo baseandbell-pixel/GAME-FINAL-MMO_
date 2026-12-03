@@ -35,6 +35,7 @@ public class GUIControl : MonoBehaviour
     public TMP_InputField regAccountInput;
     public TMP_InputField regEmailInput;
     public TMP_InputField regPassInput;
+    [HideInInspector] public TMP_InputField regConfirmPassInput;
     public Button registerOkButton;
     public Button registerCancelButton;
 
@@ -71,6 +72,9 @@ public class GUIControl : MonoBehaviour
     private bool _returnToLobbyAfterOptions;
     private bool _busy;
     private bool _pass;
+    private bool _userInitiatedSignIn;
+
+    private const string PrefLastLoginEmail = "Auth_LastLoginEmail";
 
     /// <summary>
     /// Lightweight hover SFX hook that only implements IPointerEnterHandler so it never blocks ScrollRect scrolling.
@@ -100,6 +104,8 @@ public class GUIControl : MonoBehaviour
 
         if (lobbyNetwork == null || !lobbyNetwork.gameObject.activeInHierarchy || !lobbyNetwork.enabled)
             lobbyNetwork = LobbyNetwork.Instance != null ? LobbyNetwork.Instance : FindAnyObjectByType<LobbyNetwork>();
+
+        EnsureLoginBindings();
 
         if (startGameButton != null)
         {
@@ -163,7 +169,11 @@ public class GUIControl : MonoBehaviour
                 bgRt.anchoredPosition = Vector2.zero;
                 bgRt.sizeDelta = Vector2.zero;
             }
+            var bgImg = loginBG.GetComponent<Image>();
+            if (bgImg != null) bgImg.raycastTarget = false;
         }
+
+        ConfigureLoginInputFields();
 
         // เธญเธฑเธเน€เธเธฃเธ”เธซเธเนเธฒ Settings เนเธซเนเนเธเนเธเธฒเธเนเธ”เนเน€เธซเธกเธทเธญเธเธฃเธฐเธเธเธ•เธฑเนเธเธเนเธฒเนเธเน€เธเธก (เธ เธฒเธฉเธฒ / เน€เธชเธตเธขเธ 4 เนเธเธเน€เธเธฅ / เธเธฃเธฒเธเธดเธ / เธเธฅเนเธญเธ & HUD)
         if (optionsPanel != null)
@@ -187,6 +197,148 @@ public class GUIControl : MonoBehaviour
         OptimizeLobby3DStages();
         SetupAudioAndButtonSounds();
         SyncLobbyAudioFromSettings();
+    }
+
+    private void EnsureLoginBindings()
+    {
+        Transform searchRoot = loginPanel != null ? loginPanel.transform : transform;
+        if (signInWindow == null)
+        {
+            Transform t = FindChildByName(searchRoot, "SignInWindow");
+            if (t != null) signInWindow = t.gameObject;
+        }
+        if (registerWindow == null)
+        {
+            Transform t = FindChildByName(searchRoot, "RegisterWindow");
+            if (t != null) registerWindow = t.gameObject;
+        }
+        if (loginEmailInput == null)
+            loginEmailInput = FindComponentByName<TMP_InputField>(searchRoot, "Input_LoginEmail");
+        if (loginPassInput == null)
+            loginPassInput = FindComponentByName<TMP_InputField>(searchRoot, "Input_LoginPass");
+        if (emailLoginButton == null)
+            emailLoginButton = FindComponentByName<Button>(searchRoot, "Btn_Login");
+        if (regAccountInput == null)
+            regAccountInput = FindComponentByName<TMP_InputField>(searchRoot, "Input_RegAccount");
+        if (regEmailInput == null)
+            regEmailInput = FindComponentByName<TMP_InputField>(searchRoot, "Input_RegEmail");
+        if (regPassInput == null)
+            regPassInput = FindComponentByName<TMP_InputField>(searchRoot, "Input_RegPass");
+        if (debug == null)
+            debug = FindComponentByName<TMP_Text>(searchRoot, "StatusText");
+    }
+
+    private static Transform FindChildByName(Transform root, string targetName)
+    {
+        if (root == null) return null;
+        var all = root.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] != null && string.Equals(all[i].name, targetName, StringComparison.OrdinalIgnoreCase))
+                return all[i];
+        }
+        return null;
+    }
+
+    private static T FindComponentByName<T>(Transform root, string targetName) where T : Component
+    {
+        Transform t = FindChildByName(root, targetName);
+        return t != null ? t.GetComponent<T>() : null;
+    }
+
+    private void ConfigureLoginInputFields()
+    {
+        PrepareEmailInput(loginEmailInput);
+        PrepareEmailInput(regEmailInput);
+        PreparePasswordInput(loginPassInput, OnClickEmailLogin);
+        PreparePasswordInput(regPassInput, OnClickRegisterOK);
+
+        if (regAccountInput != null)
+        {
+            regAccountInput.customCaretColor = true;
+            regAccountInput.caretColor = LobbyGrimoireStyler.GoldBright;
+        }
+
+        if (loginEmailInput != null && string.IsNullOrEmpty(loginEmailInput.text))
+        {
+            string savedEmail = PlayerPrefs.GetString(PrefLastLoginEmail, "");
+            if (!string.IsNullOrEmpty(savedEmail))
+                loginEmailInput.text = savedEmail;
+        }
+
+        if (debug != null)
+        {
+            var drt = debug.rectTransform;
+            if (drt != null && drt.sizeDelta.x < 520f)
+                drt.sizeDelta = new Vector2(560f, Mathf.Max(drt.sizeDelta.y, 68f));
+            debug.textWrappingMode = TextWrappingModes.Normal;
+            debug.enableAutoSizing = true;
+            debug.fontSizeMin = 12f;
+            debug.fontSizeMax = 20f;
+            debug.alignment = TextAlignmentOptions.Center;
+            debug.raycastTarget = false;
+        }
+    }
+
+    private static void PrepareEmailInput(TMP_InputField input)
+    {
+        if (input == null) return;
+        input.contentType = TMP_InputField.ContentType.Standard;
+        input.characterValidation = TMP_InputField.CharacterValidation.None;
+        input.lineType = TMP_InputField.LineType.SingleLine;
+        input.customCaretColor = true;
+        input.caretColor = LobbyGrimoireStyler.GoldBright;
+        input.ForceLabelUpdate();
+    }
+
+    private static void PreparePasswordInput(TMP_InputField input, Action onSubmit)
+    {
+        if (input == null) return;
+        input.contentType = TMP_InputField.ContentType.Password;
+        input.characterValidation = TMP_InputField.CharacterValidation.None;
+        input.lineType = TMP_InputField.LineType.SingleLine;
+        input.customCaretColor = true;
+        input.caretColor = LobbyGrimoireStyler.GoldBright;
+        if (onSubmit != null)
+        {
+            input.onSubmit.RemoveAllListeners();
+            input.onSubmit.AddListener(_ => onSubmit());
+        }
+        input.ForceLabelUpdate();
+    }
+
+    private static string SanitizeEmail(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return string.Empty;
+        return raw.Replace("\u200B", "").Replace("\uFEFF", "").Replace("\r", "").Replace("\n", "").Trim();
+    }
+
+    private static string SanitizePassword(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return string.Empty;
+        return raw.Replace("\u200B", "").Replace("\uFEFF", "").Replace("\r", "").Replace("\n", "");
+    }
+
+    private static string FormatAuthError(Exception ex)
+    {
+        if (ex == null) return GameLocalization.T("Unknown error", "เกิดข้อผิดพลาดไม่ทราบสาเหตุ");
+        Exception root = ex.GetBaseException() ?? ex;
+        string msg = root.Message ?? ex.Message ?? "Auth error";
+        string lower = msg.ToLowerInvariant();
+        if (lower.Contains("invalid_login_credentials") || lower.Contains("invalid-credential") ||
+            lower.Contains("wrong-password") || lower.Contains("password is invalid"))
+            return GameLocalization.T("Invalid email or password.", "อีเมลหรือรหัสผ่านไม่ถูกต้อง");
+        if (lower.Contains("user-not-found") || lower.Contains("no user record"))
+            return GameLocalization.T("Account not found. Please register first.", "ไม่พบบัญชีนี้ กรุณาสมัครสมาชิกก่อน");
+        if (lower.Contains("invalid-email") || lower.Contains("badly formatted"))
+            return GameLocalization.T("Email format is invalid.", "รูปแบบอีเมลไม่ถูกต้อง");
+        if (lower.Contains("email-already-in-use"))
+            return GameLocalization.T("This email is already registered.", "อีเมลนี้ถูกใช้งานแล้ว");
+        if (lower.Contains("weak-password") || lower.Contains("6 characters"))
+            return GameLocalization.T("Password must be at least 6 characters.", "รหัสผ่านต้องยาวอย่างน้อย 6 ตัวอักษร");
+        if (lower.Contains("network") || lower.Contains("timeout"))
+            return GameLocalization.T("Network error. Check internet connection.", "เชื่อมต่อไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต");
+        return msg;
     }
 
     /// <summary>
@@ -340,22 +492,24 @@ public class GUIControl : MonoBehaviour
 
         ShowLoginScreen();
 
-        SetStatus("Initializing Firebase...");
+        SetStatus(GameLocalization.T("Initializing Firebase...", "กำลังเชื่อมต่อระบบบัญชี..."));
         try
         {
             await FirebaseGoogleSignIn.InitializeIfNeeded();
             if (this == null) return;
             _auth = FirebaseAuth.DefaultInstance;
-            if (_auth != null && _auth.CurrentUser != null)
+            if (!_userInitiatedSignIn && _auth != null && _auth.CurrentUser != null)
             {
                 _auth.SignOut();
             }
-            SetStatus("Ready to sign in.");
+            if (!_userInitiatedSignIn && !_busy)
+                SetStatus(GameLocalization.T("Ready to sign in.", "พร้อมเข้าสู่ระบบ"));
         }
         catch (Exception e)
         {
             if (this == null) return;
-            SetStatus("Firebase Error: " + e.Message);
+            Debug.LogError("[GUIControl] Firebase init error: " + e);
+            SetStatus("Firebase Error: " + FormatAuthError(e));
         }
     }
 
@@ -467,7 +621,11 @@ public class GUIControl : MonoBehaviour
     public void ShowLoginScreen()
     {
         if (loginBG) loginBG.SetActive(true);
-        if (loginPanel) loginPanel.SetActive(true);
+        if (loginPanel)
+        {
+            loginPanel.SetActive(true);
+            loginPanel.transform.SetAsLastSibling();
+        }
         if (signInWindow) signInWindow.SetActive(true);
         if (registerWindow) registerWindow.SetActive(false);
         if (menuPanel) menuPanel.SetActive(false);
@@ -506,6 +664,7 @@ public class GUIControl : MonoBehaviour
 
         if (menuPanel) menuPanel.SetActive(true);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
+        if (_grimoireStyler != null) _grimoireStyler.RefreshMainMenuProfilePill();
 
         if (startGameButton) startGameButton.interactable = false;
         if (quickJoinButton) quickJoinButton.interactable = false;
@@ -597,6 +756,7 @@ public class GUIControl : MonoBehaviour
         if (lobbyStage3D) lobbyStage3D.SetActive(false);
         if (menuPanel) menuPanel.SetActive(true);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
+        if (_grimoireStyler != null) _grimoireStyler.RefreshMainMenuProfilePill();
     }
 
     // --- เธฃเธฐเธเธ Sign-In เธ—เธธเธเธฃเธนเธเนเธเธ (เธเธนเธเน€เธเนเธฒ GoogleAPI เธเธฃเธ) ---
@@ -611,11 +771,16 @@ public class GUIControl : MonoBehaviour
             return;
         }
 
+        _userInitiatedSignIn = true;
         _busy = true;
         _pass = false;
         if (api != null) api.stage = 0;
         if (signInbutton != null) signInbutton.interactable = false;
-        SetStatus("Opening browser for Google Sign-In...");
+        SetStatus(GameLocalization.T("Opening browser for Google Sign-In...", "กำลังเปิดเบราว์เซอร์เพื่อเข้าสู่ระบบ Google..."));
+        GrimoireLoadingScreenUI.Show(
+            GameLocalization.T("GOOGLE SIGN-IN", "เข้าสู่ระบบด้วย GOOGLE"),
+            GameLocalization.T("Complete sign-in in your browser...", "กรุณายืนยันตัวตนในหน้าต่างเบราว์เซอร์..."),
+            autoHideOnSceneLoad: false, maxTimeoutSec: 90f);
 
         try
         {
@@ -630,7 +795,7 @@ public class GUIControl : MonoBehaviour
             );
             GoogleTokenResponse tokens = await oauth.SignInAsync(_oauthCts.Token);
 
-            SetStatus("Exchanging token with Firebase...");
+            SetStatus(GameLocalization.T("Exchanging token with Firebase...", "กำลังยืนยันตัวตนกับเซิร์ฟเวอร์..."));
             FirebaseUser user = await FirebaseGoogleSignIn.SignInWithIdTokenAsync(tokens.id_token);
 
             Debug.Log($"Firebase UID: {user.UserId}");
@@ -641,12 +806,13 @@ public class GUIControl : MonoBehaviour
         catch (Exception ex)
         {
             Debug.LogError("Google sign-in failed: " + ex);
-            SetStatus("Sign-in failed: " + ex.Message);
+            SetStatus(GameLocalization.T("Sign-in failed: ", "เข้าสู่ระบบไม่สำเร็จ: ") + FormatAuthError(ex));
             if (api != null) api.stage = 1;
             _pass = false;
         }
         finally
         {
+            GrimoireLoadingScreenUI.Hide(0.15f);
             if (signInbutton != null)
             {
                 if (_pass && loginPanel == null) signInbutton.gameObject.SetActive(false);
@@ -659,34 +825,55 @@ public class GUIControl : MonoBehaviour
     public async void OnClickEmailLogin()
     {
         if (_busy) return;
-        string email = loginEmailInput ? loginEmailInput.text.Trim() : "";
-        string password = loginPassInput ? loginPassInput.text : "";
+        string email = loginEmailInput != null ? SanitizeEmail(loginEmailInput.text) : "";
+        string password = loginPassInput != null ? SanitizePassword(loginPassInput.text) : "";
 
         if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
         {
-            SetStatus("Please enter email and password.");
+            SetStatus(GameLocalization.T("Please enter email and password.", "กรุณากรอกอีเมลและรหัสผ่านให้ครบ"));
             return;
         }
 
+        if (!email.Contains("@") || !email.Contains("."))
+        {
+            SetStatus(GameLocalization.T("Please enter a valid email address.", "กรุณากรอกรูปแบบอีเมลให้ถูกต้อง"));
+            return;
+        }
+
+        _userInitiatedSignIn = true;
         _busy = true;
         if (emailLoginButton != null) emailLoginButton.interactable = false;
-        SetStatus("Signing in...");
+        SetStatus(GameLocalization.T("Signing in...", "กำลังเข้าสู่ระบบ..."));
+        GrimoireLoadingScreenUI.Show(
+            GameLocalization.T("SIGNING IN", "กำลังเข้าสู่ระบบ"),
+            email,
+            autoHideOnSceneLoad: false, maxTimeoutSec: 25f);
 
         try
         {
             await FirebaseGoogleSignIn.InitializeIfNeeded();
+            if (this == null) return;
             _auth = FirebaseAuth.DefaultInstance;
 
             var result = await _auth.SignInWithEmailAndPasswordAsync(email, password);
+            if (this == null) return;
+            if (result == null || result.User == null)
+                throw new Exception("Firebase returned empty user session.");
+
+            PlayerPrefs.SetString(PrefLastLoginEmail, email);
+            PlayerPrefs.Save();
+
             string fallbackName = string.IsNullOrEmpty(result.User.DisplayName) ? email.Split('@')[0] : result.User.DisplayName;
             await FinalizeProfileAndEnterMenu(result.User.UserId, fallbackName);
         }
         catch (Exception e)
         {
-            SetStatus("Sign in failed: " + e.Message);
+            Debug.LogError("[GUIControl] Email sign-in failed: " + e);
+            SetStatus(GameLocalization.T("Sign in failed: ", "เข้าสู่ระบบไม่สำเร็จ: ") + FormatAuthError(e));
         }
         finally
         {
+            GrimoireLoadingScreenUI.Hide(0.15f);
             if (emailLoginButton != null) emailLoginButton.interactable = true;
             _busy = false;
         }
@@ -695,37 +882,69 @@ public class GUIControl : MonoBehaviour
     public async void OnClickRegisterOK()
     {
         if (_busy) return;
-        string username = regAccountInput ? regAccountInput.text.Trim() : "";
-        string email = regEmailInput ? regEmailInput.text.Trim() : "";
-        string password = regPassInput ? regPassInput.text : "";
+        string username = regAccountInput != null ? SanitizeEmail(regAccountInput.text) : "";
+        string email = regEmailInput != null ? SanitizeEmail(regEmailInput.text) : "";
+        string password = regPassInput != null ? SanitizePassword(regPassInput.text) : "";
 
         if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
         {
-            SetStatus("Please fill in all fields.");
+            SetStatus(GameLocalization.T("Please fill in all fields.", "กรุณากรอกข้อมูลให้ครบทุกช่อง"));
             return;
         }
 
+        if (password.Length < 6)
+        {
+            SetStatus(GameLocalization.T("Password must be at least 6 characters.", "รหัสผ่านต้องยาวอย่างน้อย 6 ตัวอักษร"));
+            return;
+        }
+
+        if (regConfirmPassInput != null)
+        {
+            string confirmPassword = SanitizePassword(regConfirmPassInput.text);
+            if (!string.Equals(password, confirmPassword, StringComparison.Ordinal))
+            {
+                SetStatus(GameLocalization.T("Passwords do not match. Please re-enter.", "รหัสผ่านทั้งสองช่องไม่ตรงกัน กรุณากรอกใหม่"));
+                regConfirmPassInput.ActivateInputField();
+                return;
+            }
+        }
+
+        _userInitiatedSignIn = true;
         _busy = true;
         if (registerOkButton != null) registerOkButton.interactable = false;
-        SetStatus("Registering...");
+        SetStatus(GameLocalization.T("Registering...", "กำลังสมัครสมาชิก..."));
+        GrimoireLoadingScreenUI.Show(
+            GameLocalization.T("CREATING ACCOUNT", "กำลังสร้างบัญชีผู้ใช้"),
+            email,
+            autoHideOnSceneLoad: false, maxTimeoutSec: 25f);
 
         try
         {
             await FirebaseGoogleSignIn.InitializeIfNeeded();
+            if (this == null) return;
             _auth = FirebaseAuth.DefaultInstance;
 
             var result = await _auth.CreateUserWithEmailAndPasswordAsync(email, password);
+            if (this == null) return;
+            if (result == null || result.User == null)
+                throw new Exception("Firebase returned empty user session.");
+
             UserProfile profile = new UserProfile { DisplayName = username };
             await result.User.UpdateUserProfileAsync(profile);
+
+            PlayerPrefs.SetString(PrefLastLoginEmail, email);
+            PlayerPrefs.Save();
 
             await FinalizeProfileAndEnterMenu(result.User.UserId, username);
         }
         catch (Exception e)
         {
-            SetStatus("Registration failed: " + e.Message);
+            Debug.LogError("[GUIControl] Register failed: " + e);
+            SetStatus(GameLocalization.T("Registration failed: ", "สมัครสมาชิกไม่สำเร็จ: ") + FormatAuthError(e));
         }
         finally
         {
+            GrimoireLoadingScreenUI.Hide(0.15f);
             if (registerOkButton != null) registerOkButton.interactable = true;
             _busy = false;
         }
@@ -734,13 +953,19 @@ public class GUIControl : MonoBehaviour
     public async void OnClickGuestLogin()
     {
         if (_busy) return;
+        _userInitiatedSignIn = true;
         _busy = true;
         if (guestLoginButton != null) guestLoginButton.interactable = false;
-        SetStatus("Signing in as Guest...");
+        SetStatus(GameLocalization.T("Signing in as Guest...", "กำลังเข้าสู่ระบบแบบผู้เยี่ยมชม..."));
+        GrimoireLoadingScreenUI.Show(
+            GameLocalization.T("GUEST ACCESS", "เข้าสู่ระบบผู้เยี่ยมชม"),
+            GameLocalization.T("Preparing adventurer profile...", "กำลังเตรียมข้อมูลนักผจญภัย..."),
+            autoHideOnSceneLoad: false, maxTimeoutSec: 25f);
 
         try
         {
             await FirebaseGoogleSignIn.InitializeIfNeeded();
+            if (this == null) return;
             _auth = FirebaseAuth.DefaultInstance;
 
             if (_auth.CurrentUser != null)
@@ -749,16 +974,19 @@ public class GUIControl : MonoBehaviour
             }
 
             var result = await _auth.SignInAnonymouslyAsync();
+            if (this == null) return;
             string uid = result.User.UserId ?? "0000";
             string guestName = "Guest_" + uid.Substring(0, Math.Min(4, uid.Length));
             await FinalizeProfileAndEnterMenu(uid, guestName);
         }
         catch (Exception e)
         {
-            SetStatus("Guest sign in failed: " + e.Message);
+            Debug.LogError("[GUIControl] Guest sign-in failed: " + e);
+            SetStatus(GameLocalization.T("Guest sign in failed: ", "เข้าสู่ระบบผู้เยี่ยมชมไม่สำเร็จ: ") + FormatAuthError(e));
         }
         finally
         {
+            GrimoireLoadingScreenUI.Hide(0.15f);
             if (guestLoginButton != null) guestLoginButton.interactable = true;
             _busy = false;
         }
@@ -909,10 +1137,152 @@ public class GUIControl : MonoBehaviour
 
     public void QuitApplicatio()
     {
+        GrimoireConfirmModalUI.Show(
+            GameLocalization.T("QUIT GAME", "ออกจากเกม"),
+            GameLocalization.T(
+                "Are you sure you want to leave the realm and close the game?",
+                "คุณแน่ใจหรือไม่ว่าต้องการออกจากเกม?"),
+            GameLocalization.T("QUIT", "ออกเกม"),
+            GameLocalization.T("CANCEL", "ยกเลิก"),
+            ExecuteQuitGame,
+            isDanger: true);
+    }
+
+    private void ExecuteQuitGame()
+    {
         Application.Quit();
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;
 #endif
+    }
+
+    // ------------------------------------------------------------------ D1 & D2: Tab Cycling, Forgot Password, Sign Out
+
+    private void Update()
+    {
+        if (loginPanel == null || !loginPanel.activeInHierarchy) return;
+        if (GrimoireConfirmModalUI.IsAnyOpen || GrimoireLoadingScreenUI.IsVisible) return;
+
+        var kb = Keyboard.current;
+        if (kb != null && kb.tabKey.wasPressedThisFrame)
+        {
+            bool reverse = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
+            CycleLoginTabFocus(reverse);
+        }
+    }
+
+    private void CycleLoginTabFocus(bool reverse)
+    {
+        TMP_InputField[] order = (registerWindow != null && registerWindow.activeInHierarchy)
+            ? new[] { regAccountInput, regEmailInput, regPassInput, regConfirmPassInput }
+            : new[] { loginEmailInput, loginPassInput };
+
+        int activeIdx = -1;
+        for (int i = 0; i < order.Length; i++)
+        {
+            if (order[i] != null && order[i].isFocused)
+            {
+                activeIdx = i;
+                break;
+            }
+        }
+
+        int step = reverse ? -1 : 1;
+        int start = activeIdx < 0 ? (reverse ? order.Length - 1 : 0) : activeIdx + step;
+        for (int tries = 0; tries < order.Length; tries++)
+        {
+            int idx = ((start + tries * step) % order.Length + order.Length) % order.Length;
+            if (order[idx] != null && order[idx].gameObject.activeInHierarchy && order[idx].interactable)
+            {
+                order[idx].Select();
+                order[idx].ActivateInputField();
+                return;
+            }
+        }
+    }
+
+    public async void OnClickForgotPassword()
+    {
+        if (_busy) return;
+        string email = loginEmailInput != null ? SanitizeEmail(loginEmailInput.text) : "";
+        if (string.IsNullOrEmpty(email) || !email.Contains("@") || !email.Contains("."))
+        {
+            SetStatus(GameLocalization.T(
+                "Enter your email above first, then click Forgot Password.",
+                "กรุณากรอกอีเมลในช่องด้านบนก่อน แล้วค่อยกด ลืมรหัสผ่าน"));
+            if (loginEmailInput != null) loginEmailInput.ActivateInputField();
+            return;
+        }
+
+        _busy = true;
+        SetStatus(GameLocalization.T("Sending password reset email...", "กำลังส่งอีเมลรีเซ็ตรหัสผ่าน..."));
+        try
+        {
+            await FirebaseGoogleSignIn.InitializeIfNeeded();
+            if (this == null) return;
+            _auth = FirebaseAuth.DefaultInstance;
+            await _auth.SendPasswordResetEmailAsync(email);
+            if (this == null) return;
+            SetStatus(GameLocalization.Tf(
+                "Password reset link sent to {0}. Check your inbox!",
+                "ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่ {0} แล้ว กรุณาตรวจสอบกล่องจดหมาย",
+                email));
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError("[GUIControl] Password reset failed: " + ex);
+            SetStatus(GameLocalization.T("Reset failed: ", "ส่งอีเมลรีเซ็ตไม่สำเร็จ: ") + FormatAuthError(ex));
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void OnClickSignOut()
+    {
+        if (_busy) return;
+        GrimoireConfirmModalUI.Show(
+            GameLocalization.T("SIGN OUT / SWITCH ACCOUNT", "ออกจากระบบ / สลับบัญชี"),
+            GameLocalization.T(
+                "Return to the Sign-In screen to switch accounts?",
+                "ต้องการออกจากบัญชีปัจจุบันเพื่อกลับไปหน้าล็อกอินหรือไม่?"),
+            GameLocalization.T("SIGN OUT", "ออกจากระบบ"),
+            GameLocalization.T("CANCEL", "ยกเลิก"),
+            ExecuteSignOut,
+            isDanger: false);
+    }
+
+    private void ExecuteSignOut()
+    {
+        try
+        {
+            if (_auth == null) _auth = FirebaseAuth.DefaultInstance;
+            if (_auth != null && _auth.CurrentUser != null)
+                _auth.SignOut();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[GUIControl] Firebase SignOut warning: " + ex.Message);
+        }
+
+        if (lobbyNetwork != null)
+            lobbyNetwork.LeaveLobby();
+
+        if (api == null) api = GoogleAPI.instance;
+        if (api != null)
+        {
+            api.uuid = "";
+            api.username = "";
+            api.stage = 0;
+            api.profileLoaded = false;
+        }
+
+        _userInitiatedSignIn = false;
+        if (loginPassInput != null) loginPassInput.text = "";
+        if (regConfirmPassInput != null) regConfirmPassInput.text = "";
+        ShowLoginScreen();
+        SetStatus(GameLocalization.T("Signed out. Ready to sign in.", "ออกจากระบบแล้ว พร้อมเข้าสู่ระบบใหม่"));
     }
 }
 

@@ -89,14 +89,7 @@ public class MinimapUI : MonoBehaviour
 
         var canvasGo = new GameObject("MapCanvas");
         canvasGo.transform.SetParent(transform, false);
-        var canvas = canvasGo.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = UISortOrder.Minimap;
-        var scaler = canvasGo.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
-        canvasGo.AddComponent<GraphicRaycaster>();
+        UITheme.ConfigureCanvas(canvasGo, UISortOrder.Minimap, addRaycaster: true);
 
         // กรอบหลักสี Brushed Gold + เงา (ซ่อนเป็นใสอัตโนมัติในโหมดมินิแมปวงกลมเมื่อมี MinimapBezel ทองเหลือง)
         var frame = NewImage(canvasGo.transform, "MapFrame", UITheme.BrushedGold);

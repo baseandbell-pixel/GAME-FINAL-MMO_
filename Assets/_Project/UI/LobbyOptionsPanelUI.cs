@@ -28,7 +28,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         GraphicsQuality = 2,
         DisplayOverlay = 3,
         CameraControls = 4,
-        CombatHud = 5
+        CombatHud = 5,
+        Keybinds = 6
     }
 
     private static readonly Color IvoryBright = new Color(0.96f, 0.94f, 0.89f, 1f);
@@ -66,17 +67,17 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     private Text _topFpsBadge;
     private Text _topLangPillLabel;
 
-    // Left Category Rail (6 brush-stroke rows)
+    // Left Category Rail (7 brush-stroke rows)
     private Text _railCaptionText;
-    private readonly RailCategoryUI[] _railRows = new RailCategoryUI[6];
+    private readonly RailCategoryUI[] _railRows = new RailCategoryUI[7];
 
     // Right Stage Header (Heraldic Crest + Big Title + Subtitle)
     private Image _stageCrestIcon;
     private Text _stageTitleText;
     private Text _stageSubtitleText;
 
-    // 6 Sub-Category Content Containers
-    private readonly GameObject[] _catPages = new GameObject[6];
+    // 7 Sub-Category Content Containers
+    private readonly GameObject[] _catPages = new GameObject[7];
 
     // Footer
     private Text _feedbackText;
@@ -166,11 +167,21 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     private Text _btnLootLabelsLabel;
     private Button _btnNetworkPing;
     private Text _btnNetworkPingLabel;
+    private Button _btnQuestTracker;
+    private Text _btnQuestTrackerLabel;
     private Text _hudScaleTitle;
     private Slider _hudScaleSlider;
     private Text _hudScaleValueLabel;
     private Text _replayTutBtnText;
     private Text _hudTipText;
+
+    // Category 6: Keybinds (B6)
+    private readonly Button[] _keybindBtns = new Button[8];
+    private readonly Text[] _keybindKeyLabels = new Text[8];
+    private readonly Text[] _keybindActionLabels = new Text[8];
+    private Text _resetKeybindsBtnText;
+    private Text _keybindsTipText;
+    private int _rebindingActionIndex = -1;
 
     // โหมดเปิดใช้งานเต็มจอจากภายในเกม (Unified Settings ทั้งในเกมและนอกเกม!)
     private static LobbyOptionsPanelUI _inGameOverlayInstance;
@@ -187,7 +198,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     }
 
     /// <summary>เปิดหน้าตั้งค่า Astrolabe เต็มจอชุดเดียวกับหน้า Lobby จากภายในเกม</summary>
-    public static LobbyOptionsPanelUI OpenFullScreenInGame(Action onClosed = null)
+    public static LobbyOptionsPanelUI OpenFullScreenInGame(Action onClosed = null, SettingsTab initialTab = SettingsTab.General)
     {
         if (_inGameOverlayInstance == null)
         {
@@ -222,8 +233,18 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         inst.transform.parent.gameObject.SetActive(true);
         inst.gameObject.SetActive(true);
         inst.RefreshOnOpen();
+        inst.SelectTab(initialTab, silent: true);
         GameAudioManager.Play(GameSfxCue.UiOpen);
         return inst;
+    }
+
+    public static void CloseFullScreenInGameIfOpen()
+    {
+        if (_inGameOverlayInstance != null && _inGameOverlayInstance.gameObject.activeSelf)
+        {
+            _inGameOverlayInstance.CloseInGameModal();
+            GameAudioManager.Play(GameSfxCue.UiClose);
+        }
     }
 
     private void CloseInGameModal()
@@ -348,6 +369,59 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         }
 
         var kb = Keyboard.current;
+        if (kb != null && _rebindingActionIndex >= 0)
+        {
+            if (kb.escapeKey.wasPressedThisFrame)
+            {
+                if (_isInGameModal) GameplayInput.MarkEscapeConsumed();
+                _rebindingActionIndex = -1;
+                RefreshKeybindVisuals();
+                SetFeedback(GameLocalization.T("Keybind change cancelled.", "ยกเลิกการเปลี่ยนปุ่มแล้ว"), MutedIvory);
+                return;
+            }
+
+            var allKeys = kb.allKeys;
+            for (int i = 0; i < allKeys.Count; i++)
+            {
+                var kCtrl = allKeys[i];
+                if (kCtrl == null || !kCtrl.wasPressedThisFrame) continue;
+
+                Key pressed = kCtrl.keyCode;
+                GameKeyAction targetAction = (GameKeyAction)_rebindingActionIndex;
+                if (!GameUserSettings.IsAllowedRebindKey(pressed))
+                {
+                    SetFeedback(GameLocalization.T(
+                        "That key is reserved for core movement/menus. Choose another key.",
+                        "ปุ่มนี้สงวนไว้สำหรับระบบหลัก กรุณาเลือกปุ่มอื่น"), GoldBright);
+                    return;
+                }
+
+                if (GameUserSettings.SetKey(targetAction, pressed, out GameKeyAction swappedWith))
+                {
+                    PlayUiClick();
+                    _rebindingActionIndex = -1;
+                    RefreshKeybindVisuals();
+                    string keyName = GameUserSettings.FormatKeyName(pressed);
+                    if (swappedWith != targetAction)
+                    {
+                        SetFeedback(GameLocalization.Tf(
+                            "Bound [{0}] (swapped with {1}).",
+                            "ตั้งปุ่ม [{0}] แล้ว (สลับกับ {1} อัตโนมัติ)",
+                            keyName, GetKeyActionName(swappedWith)), EmeraldGlow);
+                    }
+                    else
+                    {
+                        SetFeedback(GameLocalization.Tf(
+                            "Bound {0} to [{1}].",
+                            "ตั้งปุ่ม {0} เป็น [{1}] เรียบร้อย",
+                            GetKeyActionName(targetAction), keyName), EmeraldGlow);
+                    }
+                }
+                return;
+            }
+            return;
+        }
+
         if (kb != null && kb.escapeKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen)
         {
             if (_isInGameModal) GameplayInput.MarkEscapeConsumed();
@@ -359,6 +433,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     public void RefreshOnOpen()
     {
         if (!_built) return;
+        _rebindingActionIndex = -1;
         GameLocalization.EnsureLoaded();
         GameUserSettings.EnsureLoaded();
         ApplyLocalizedLabels();
@@ -385,12 +460,13 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     private void SelectCategory(SettingsCategory cat, bool silent = false)
     {
         if (!silent) PlayUiClick();
+        _rebindingActionIndex = -1;
         _activeCategory = cat;
 
         SettingsTab activeTab = cat switch
         {
             SettingsCategory.GraphicsQuality or SettingsCategory.DisplayOverlay => SettingsTab.Graphics,
-            SettingsCategory.CameraControls or SettingsCategory.CombatHud => SettingsTab.Gameplay,
+            SettingsCategory.CameraControls or SettingsCategory.CombatHud or SettingsCategory.Keybinds => SettingsTab.Gameplay,
             _ => SettingsTab.General
         };
 
@@ -707,8 +783,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
 
         _railCaptionText = MakeLabel(rrt, "RailCaption", "▸  SETTINGS", 12, FontStyle.Bold, TextAnchor.MiddleLeft, SoftSubtle, 12f, 0f, 280f, 24f);
 
-        string[] iconNames = { "Icon_Scroll", "Icon_Lantern", "Icon_Crystal", "Icon_TreasureMap", "Icon_Quiver", "Icon_RoyalShield" };
-        for (int i = 0; i < 6; i++)
+        string[] iconNames = { "Icon_Scroll", "Icon_Lantern", "Icon_Crystal", "Icon_TreasureMap", "Icon_Quiver", "Icon_RoyalShield", "Icon_Battleaxe" };
+        for (int i = 0; i < 7; i++)
         {
             int capturedCat = i;
             float y = 36f + i * 54f;
@@ -822,6 +898,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         BuildCategoryDisplay(contentHost.transform);
         BuildCategoryCamera(contentHost.transform);
         BuildCategoryCombatHud(contentHost.transform);
+        BuildCategoryKeybinds(contentHost.transform);
     }
 
     // ------------------------------------------------------------------ 6 Category Pages
@@ -1122,14 +1199,106 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             v => { if (!_suppressSliderEvents) { GameUserSettings.SetHudScale(v); UpdateGameplayLabels(); } },
             out _hudScaleTitle, out _hudScaleSlider, out _hudScaleValueLabel);
 
-        MakeDarkActionButton(page.transform, "BtnReplayTutorial", "Replay Onboarding Guide", 0f, 256f, 290f, 42f, () =>
+        MakeDarkActionButton(page.transform, "BtnReplayTutorial", "Replay Onboarding Guide", 0f, 256f, 344f, 46f, () =>
         {
             PlayUiClick();
             GameUserSettings.ResetOnboardingTutorial();
             SetFeedback(GameLocalization.T("Beginner onboarding checklist will show again in-game.", "รีเซ็ตคู่มือแนะนำผู้เล่นใหม่แล้ว (จะแสดงอีกครั้งเมื่อเข้าเกม)"), EmeraldGlow);
         }, out _replayTutBtnText);
 
+        _btnQuestTracker = MakeDarkOptionButton(page.transform, "BtnQuestTracker", "Quest Tracker: ON", 364f, 256f, 344f, 46f, () =>
+        {
+            PlayUiClick();
+            bool next = !GameUserSettings.ShowQuestTracker;
+            GameUserSettings.SetShowQuestTracker(next);
+            SetFeedback(next
+                ? GameLocalization.T("On-screen Mini Quest Tracker enabled.", "เปิดแผงติดตามภารกิจบนหน้าจอแล้ว")
+                : GameLocalization.T("On-screen Mini Quest Tracker hidden.", "ซ่อนแผงติดตามภารกิจบนหน้าจอแล้ว"), MutedIvory);
+        }, out _btnQuestTrackerLabel);
+
         _hudTipText = MakeLabel(page.transform, "HudTip", "", 12, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 2f, 316f, 706f, 44f);
+    }
+
+    private void BuildCategoryKeybinds(Transform parent)
+    {
+        var page = CreatePageRoot(parent, "Cat_Keybinds", 6);
+
+        for (int i = 0; i < 8; i++)
+        {
+            int capturedIdx = i;
+            int col = i % 2;
+            int row = i / 2;
+            float x = col == 0 ? 0f : 364f;
+            float y = 8f + row * 56f;
+
+            var rowBg = MakeImage(page.transform, $"KeyRow_{i}", new Color(0.08f, 0.068f, 0.056f, 0.78f));
+            rowBg.raycastTarget = false;
+            Place(rowBg.rectTransform, x, y, 344f, 46f);
+            var rowOut = rowBg.gameObject.AddComponent<Outline>();
+            rowOut.effectColor = new Color(0.78f, 0.64f, 0.36f, 0.24f);
+            rowOut.effectDistance = new Vector2(1f, -1f);
+
+            _keybindActionLabels[i] = MakeLabel(rowBg.transform, "ActionLbl", "", 13, FontStyle.Bold,
+                TextAnchor.MiddleLeft, IvoryBright, 14f, 4f, 206f, 38f);
+
+            _keybindBtns[i] = MakeDarkOptionButton(rowBg.transform, $"KeyCapBtn_{i}", "", 224f, 6f, 110f, 34f, () =>
+            {
+                PlayUiClick();
+                _rebindingActionIndex = capturedIdx;
+                RefreshKeybindVisuals();
+                SetFeedback(GameLocalization.Tf(
+                    "Press any key for {0}... ([Esc] to cancel)",
+                    "กดปุ่มที่ต้องการสำหรับ {0}... (กด [Esc] เพื่อยกเลิก)",
+                    GetKeyActionName((GameKeyAction)capturedIdx)), GoldBright);
+            }, out _keybindKeyLabels[i]);
+            _keybindKeyLabels[i].fontSize = 12;
+        }
+
+        MakeDarkActionButton(page.transform, "BtnResetKeybinds", "Reset Default Keybinds", 0f, 248f, 260f, 42f, () =>
+        {
+            PlayUiClick();
+            _rebindingActionIndex = -1;
+            GameUserSettings.ResetKeybindsToDefaults();
+            RefreshKeybindVisuals();
+            SetFeedback(GameLocalization.T("All keybinds restored to default.", "คืนค่าปุ่มควบคุมทั้งหมดเป็นค่าเริ่มต้นแล้ว"), EmeraldGlow);
+        }, out _resetKeybindsBtnText);
+
+        _keybindsTipText = MakeLabel(page.transform, "KeybindsTip", "", 12, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 2f, 304f, 706f, 48f);
+    }
+
+    private void RefreshKeybindVisuals()
+    {
+        for (int i = 0; i < _keybindBtns.Length; i++)
+        {
+            bool listening = _rebindingActionIndex == i;
+            if (_keybindActionLabels[i] != null)
+                _keybindActionLabels[i].text = GetKeyActionName((GameKeyAction)i);
+
+            if (_keybindKeyLabels[i] != null)
+            {
+                _keybindKeyLabels[i].text = listening
+                    ? GameLocalization.T("PRESS KEY...", "กดปุ่ม...")
+                    : $"[ {GameUserSettings.GetKeyLabel((GameKeyAction)i)} ]";
+                _keybindKeyLabels[i].color = listening ? GoldBright : IvoryBright;
+            }
+            SetDarkOptionHighlight(_keybindBtns[i], listening);
+        }
+    }
+
+    private static string GetKeyActionName(GameKeyAction action)
+    {
+        return action switch
+        {
+            GameKeyAction.DrawWeapon => GameLocalization.T("Draw / Sheath Weapon", "ชัก / เก็บอาวุธ"),
+            GameKeyAction.Skill1 => GameLocalization.T("Hero Skill 1", "สกิลฮีโร่ 1"),
+            GameKeyAction.Skill2 => GameLocalization.T("Hero Skill 2", "สกิลฮีโร่ 2"),
+            GameKeyAction.GuardParry => GameLocalization.T("Guard / Parry", "ตั้งการ์ด / ปัดป้อง"),
+            GameKeyAction.PartyMenu => GameLocalization.T("Party Window", "หน้าต่างปาร์ตี้"),
+            GameKeyAction.PvpToggle => GameLocalization.T("Toggle PvP Flag", "สลับโหมด PvP"),
+            GameKeyAction.QuickPing => GameLocalization.T("Co-op Quick Ping", "ส่งสัญญาณปิงด่วน"),
+            GameKeyAction.CornerHints => GameLocalization.T("Toggle Corner Hints", "เปิด/ปิดคำใบ้มุมจอ"),
+            _ => action.ToString()
+        };
     }
 
     private void BuildBottomFooterBar(Transform parent)
@@ -1230,6 +1399,13 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                     "Tune mouse look sensitivity, field of view, impact camera shake, and free-look camera behavior.",
                     "ปรับความไวเมาส์ มุมมองกล้อง แรงสั่นเมื่อฟาดฟัน และรูปแบบการหมุนกล้องตามสไตล์ที่คุณถนัด");
                 break;
+            case SettingsCategory.Keybinds:
+                iconName = "Icon_Battleaxe";
+                title = GameLocalization.T("KEYBIND REMAPPING", "ตั้งค่าปุ่มควบคุม");
+                sub = GameLocalization.T(
+                    "Click any keycap to rebind combat skills and HUD shortcuts. Collisions auto-swap safely.",
+                    "คลิกที่ช่องปุ่มเพื่อเปลี่ยนปุ่มสกิลและทางลัด HUD หากซ้ำกับปุ่มอื่นระบบจะสลับให้อัตโนมัติ");
+                break;
             default:
                 iconName = "Icon_RoyalShield";
                 title = GameLocalization.T("COMBAT & HUD OVERLAYS", "การแสดงผลต่อสู้และ HUD");
@@ -1264,7 +1440,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             GameLocalization.T("GRAPHICS QUALITY", "คุณภาพกราฟิก"),
             GameLocalization.T("DISPLAY & FPS", "หน้าจอและเฟรมเรต"),
             GameLocalization.T("CAMERA & CONTROLS", "กล้องและการควบคุม"),
-            GameLocalization.T("COMBAT & HUD", "การแสดงผลต่อสู้")
+            GameLocalization.T("COMBAT & HUD", "การแสดงผลต่อสู้"),
+            GameLocalization.T("KEYBINDS", "ตั้งค่าปุ่มควบคุม")
         };
         for (int i = 0; i < _railRows.Length; i++)
         {
@@ -1272,6 +1449,13 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         }
 
         RefreshStageHeader();
+
+        if (_resetKeybindsBtnText != null)
+            _resetKeybindsBtnText.text = GameLocalization.T("Reset Default Keybinds", "คืนค่าปุ่มเริ่มต้นทั้งหมด");
+        if (_keybindsTipText != null)
+            _keybindsTipText.text = GameLocalization.T(
+                "Core movement (WASD / Space / Shift) and system keys (Esc / Enter / F8) remain reserved for reliability.",
+                "ปุ่มเดินหลัก (WASD / Space / Shift) และปุ่มระบบ (Esc / Enter / F8) ถูกสงวนไว้เพื่อความเสถียรของเกม");
 
         if (_backPromptText != null) _backPromptText.text = GameLocalization.T("[Esc]  BACK", "[Esc]  ย้อนกลับ");
         if (_autoSavedText != null) _autoSavedText.text = GameLocalization.T("SAVED AUTOMATICALLY", "บันทึกอัตโนมัติ");
@@ -1327,6 +1511,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         SyncAudioSliders();
         RefreshGraphicsVisuals();
         RefreshGameplayVisuals();
+        RefreshKeybindVisuals();
     }
 
     private void OnToggleMuteAll()
@@ -1446,6 +1631,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             "Loot Labels: ON", "Loot Labels: OFF", "ป้ายชื่อของตก: เปิด", "ป้ายชื่อของตก: ปิด");
         SetToggleButton(_btnNetworkPing, _btnNetworkPingLabel, GameUserSettings.ShowNetworkPing,
             "Network Ping: ON", "Network Ping: OFF", "แสดงค่า Ping: เปิด", "แสดงค่า Ping: ปิด");
+        SetToggleButton(_btnQuestTracker, _btnQuestTrackerLabel, GameUserSettings.ShowQuestTracker,
+            "Quest Tracker: ON", "Quest Tracker: OFF", "แผงติดตามเควส: เปิด", "แผงติดตามเควส: ปิด");
     }
 
     private void UpdateGameplayLabels()

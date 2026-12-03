@@ -314,7 +314,7 @@ public class InventoryUI : MonoBehaviour
         BuildLeftBookmarkRibbon(bookRt, "TabWorldMap", GameLocalization.T("World Map", "แผนที่โลก"), 296f, false,
             () => SetActiveTab(HubTab.WorldMap), out _tabMapRect, out _tabMapBg, out _tabMapText);
         BuildLeftBookmarkRibbon(bookRt, "TabSystemMenu", GameLocalization.T("Settings", "ตั้งค่า"), 366f, false,
-            () => SetActiveTab(HubTab.SystemMenu), out _tabSysRect, out _tabSysBg, out _tabSysText);
+            OpenUnifiedAstrolabeSettingsFromBook, out _tabSysRect, out _tabSysBg, out _tabSysText);
 
         // ฐานสมุดเปิดหน้าคู่แบบวาดมือจริง (OpenBookBase จากชุดที่ 5: ปกหนัง+สันเย็บ+กรอบลายทองในชิ้นเดียว)
         Sprite openBookSp = GrimoireTheme.GetOpenBookBaseSprite();
@@ -1456,6 +1456,21 @@ public class InventoryUI : MonoBehaviour
         }
     }
 
+    private void OpenUnifiedAstrolabeSettingsFromBook()
+    {
+        if (!_open) return;
+        GameAudioManager.Play(GameSfxCue.UiClick);
+        if (_panel != null) _panel.SetActive(false);
+        LobbyOptionsPanelUI.OpenFullScreenInGame(() =>
+        {
+            if (this != null && _open && _panel != null)
+            {
+                _panel.SetActive(true);
+                Refresh();
+            }
+        }, LobbyOptionsPanelUI.SettingsTab.General);
+    }
+
     private void OnDropClicked()
     {
         if (_inv == null || _selected < 0) return;
@@ -1464,7 +1479,9 @@ public class InventoryUI : MonoBehaviour
 
         if (_inv.IsSlotLocked(_selected))
         {
-            PlayerStatusHud.Instance?.ShowToast("Unlock this item first before dropping.", new Color(1f, 0.72f, 0.28f));
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.T("Unlock this item first before dropping.", "กรุณาปลดล็อกไอเทมนี้ก่อนทิ้ง"),
+                new Color(1f, 0.72f, 0.28f));
             return;
         }
 
@@ -1481,20 +1498,26 @@ public class InventoryUI : MonoBehaviour
 
     private void ShowDropConfirm(int slotIndex, InventorySlot slot)
     {
-        if (_dropConfirmOverlay == null)
-            BuildDropConfirmOverlay();
-
-        _pendingDropSlotIndex = slotIndex;
+        if (slot == null || slot.item == null) return;
         string enhTag = slot.enhancementLevel > 0 ? $" +{slot.enhancementLevel}" : string.Empty;
-        string tierName = ItemData.GetTierDisplayName(slot.item.tier);
-        if (_dropConfirmBodyText != null)
-        {
-            _dropConfirmBodyText.text =
-                $"Drop  {slot.item.displayName}{enhTag}  [{tierName}] ?\n\n" +
-                "This valuable item will be dropped onto the ground.\nYou can Lock valuable gear to prevent accidental drops.";
-        }
-        _dropConfirmOverlay.SetActive(true);
+        string tierName = GameLocalization.TierName(slot.item.tier);
+        int capturedIdx = slotIndex;
+
         GameAudioManager.Play(GameSfxCue.Warning);
+        GrimoireConfirmModalUI.Show(
+            GameLocalization.T("DROP VALUABLE ITEM?", "ยืนยันการทิ้งไอเทมมีค่า?"),
+            GameLocalization.Tf(
+                "Drop {0}{1} [{2}] onto the ground?\n\nTip: Use Lock to protect rare or enhanced gear.",
+                "ต้องการทิ้ง {0}{1} [{2}] ลงพื้นหรือไม่?\n\nเคล็ดลับ: กดปุ่ม 'ล็อก' เพื่อป้องกันการเผลอทิ้งหรือขายอุปกรณ์มีค่า",
+                slot.item.displayName, enhTag, tierName),
+            GameLocalization.T("DROP ITEM", "ทิ้งไอเทม"),
+            GameLocalization.T("CANCEL", "ยกเลิก"),
+            () =>
+            {
+                if (_inv != null && capturedIdx >= 0)
+                    _inv.DropItem(capturedIdx);
+            },
+            isDanger: true);
     }
 
     private void HideDropConfirm()
@@ -1653,58 +1676,81 @@ public class InventoryUI : MonoBehaviour
         _tooltipTitle.text = $"{item.displayName}{enhSuffix}\n[{GameLocalization.TierName(item.tier)} {FormatItemCategory(item)}]";
 
         string body = BuildItemStatSummary(item, enh, includeDesc: true);
-        string compare = BuildEquippedCompareText(item, enh);
+        bool isEquippedSlot = _inv.IsSlotEquipped(realIndex);
+        string compare = BuildEquippedCompareText(item, enh, isEquippedSlot, darkBackground: true);
         bool hasCompare = !string.IsNullOrEmpty(compare);
         _tooltipBody.text = hasCompare ? $"{body}\n\n{compare}" : body;
-        _tooltipRect.sizeDelta = new Vector2(346f, hasCompare ? 232f : 164f);
+        _tooltipRect.sizeDelta = new Vector2(356f, hasCompare ? 238f : 164f);
 
         _tooltipRect.gameObject.SetActive(true);
         UpdateHoverTooltipPosition();
     }
 
-    private string BuildEquippedCompareText(ItemData candidate, int candEnh)
+    private string BuildEquippedCompareText(ItemData candidate, int candEnh, bool isAlreadyEquipped = false, bool darkBackground = true)
     {
         if (candidate == null || !candidate.IsEquippable || _inv == null) return string.Empty;
+
+        string colUp = darkBackground ? "#4CF59A" : "#147A4B";
+        string colDown = darkBackground ? "#FF6B6B" : "#A62828";
+        string colGold = darkBackground ? "#F0CC70" : "#8A5E14";
+        string colSame = darkBackground ? "#C8C0B0" : "#5B4A38";
+
+        if (isAlreadyEquipped)
+            return GameLocalization.T(
+                $"<color={colGold}>★ Currently Equipped</color>",
+                $"<color={colGold}>★ กำลังสวมใส่อยู่</color>");
+
         EquipmentSlotType eqSlot = candidate.GetEquipmentSlot();
         var eqRef = _inv.GetEquippedRef(eqSlot);
         ItemData equipped = eqRef != null && !eqRef.IsEmpty ? eqRef.ResolveItem() : null;
         if (equipped == null)
             return GameLocalization.T(
-                "<color=#4CF59A>▲ Equipped Slot Empty — Direct Upgrade!</color>",
-                "<color=#4CF59A>▲ ช่องสวมใส่ว่าง — สวมใส่อัปเกรดได้ทันที!</color>");
+                $"<color={colUp}>▲ Equipped Slot Empty — Direct Upgrade!</color>",
+                $"<color={colUp}>▲ ช่องสวมใส่ว่าง — สวมใส่อัปเกรดได้ทันที!</color>");
 
         int eqEnh = eqRef.enhancementLevel;
-        var diffs = new List<string>(5);
-        AppendStatDelta(diffs, GameLocalization.T("ATK", "โจมตี"), candidate.GetEnhancedDamage(candEnh) - equipped.GetEnhancedDamage(eqEnh));
-        AppendStatDelta(diffs, GameLocalization.T("HP", "เลือด"), candidate.GetEnhancedMaxHealth(candEnh) - equipped.GetEnhancedMaxHealth(eqEnh));
-        AppendStatDelta(diffs, GameLocalization.T("STA", "สตามิน่า"), candidate.GetEnhancedMaxStamina(candEnh) - equipped.GetEnhancedMaxStamina(eqEnh));
-        AppendStatDelta(diffs, GameLocalization.T("DEF", "ป้องกัน"), candidate.GetEnhancedDefense(candEnh) - equipped.GetEnhancedDefense(eqEnh));
+        var diffs = new List<string>(6);
+        AppendStatDelta(diffs, GameLocalization.T("ATK", "โจมตี"), candidate.GetEnhancedDamage(candEnh) - equipped.GetEnhancedDamage(eqEnh), colUp, colDown);
+        AppendStatDelta(diffs, GameLocalization.T("HP", "เลือด"), candidate.GetEnhancedMaxHealth(candEnh) - equipped.GetEnhancedMaxHealth(eqEnh), colUp, colDown);
+        AppendStatDelta(diffs, GameLocalization.T("STA", "สตามิน่า"), candidate.GetEnhancedMaxStamina(candEnh) - equipped.GetEnhancedMaxStamina(eqEnh), colUp, colDown);
+        AppendStatDelta(diffs, GameLocalization.T("DEF", "ป้องกัน"), candidate.GetEnhancedDefense(candEnh) - equipped.GetEnhancedDefense(eqEnh), colUp, colDown);
         float spdDelta = candidate.GetEnhancedMoveSpeed(candEnh) - equipped.GetEnhancedMoveSpeed(eqEnh);
         if (Mathf.Abs(spdDelta) >= 0.005f)
         {
-            string col = spdDelta > 0f ? "#4CF59A" : "#FF6B6B";
+            string col = spdDelta > 0f ? colUp : colDown;
             string sign = spdDelta > 0f ? "+" : "";
+            string arrow = spdDelta > 0f ? "▲" : "▼";
             string spdLbl = GameLocalization.T("SPD", "ความเร็ว");
-            diffs.Add($"<color={col}>{sign}{spdDelta:0.00} {spdLbl}</color>");
+            diffs.Add($"<color={col}>{sign}{spdDelta:0.00} {spdLbl} {arrow}</color>");
+        }
+        int critDeltaPct = Mathf.RoundToInt((candidate.critChanceBonus - equipped.critChanceBonus) * 100f);
+        if (critDeltaPct != 0)
+        {
+            string col = critDeltaPct > 0 ? colUp : colDown;
+            string sign = critDeltaPct > 0 ? "+" : "";
+            string arrow = critDeltaPct > 0 ? "▲" : "▼";
+            string critLbl = GameLocalization.T("CRIT", "คริ");
+            diffs.Add($"<color={col}>{sign}{critDeltaPct}% {critLbl} {arrow}</color>");
         }
 
         string eqEnhTag = eqEnh > 0 ? $" +{eqEnh}" : "";
         string deltaLine = diffs.Count > 0
             ? string.Join("   ", diffs)
-            : GameLocalization.T("<color=#C8C0B0>= Identical Stats</color>", "<color=#C8C0B0>= ค่าสถานะเท่ากัน</color>");
+            : GameLocalization.T($"<color={colSame}>= Identical Stats</color>", $"<color={colSame}>= ค่าสถานะเท่ากัน</color>");
         string header = GameLocalization.Tf(
-            "<color=#F0CC70>vs Equipped ({0}{1}):</color>",
-            "<color=#F0CC70>เทียบกับที่สวมใส่ ({0}{1}):</color>",
+            $"<color={colGold}>vs Equipped ({{0}}{{1}}):</color>",
+            $"<color={colGold}>เทียบกับที่สวมใส่ ({{0}}{{1}}):</color>",
             equipped.displayName, eqEnhTag);
         return $"{header}\n{deltaLine}";
     }
 
-    private static void AppendStatDelta(List<string> list, string name, int delta)
+    private static void AppendStatDelta(List<string> list, string name, int delta, string colUp, string colDown)
     {
         if (delta == 0) return;
-        string col = delta > 0 ? "#4CF59A" : "#FF6B6B";
+        string col = delta > 0 ? colUp : colDown;
         string sign = delta > 0 ? "+" : "";
-        list.Add($"<color={col}>{sign}{delta} {name}</color>");
+        string arrow = delta > 0 ? "▲" : "▼";
+        list.Add($"<color={col}>{sign}{delta} {name} {arrow}</color>");
     }
 
     private void OnCellHoverExit(int cellIndex)
@@ -2034,8 +2080,14 @@ public class InventoryUI : MonoBehaviour
         string enhSuffix = enh > 0 ? $" +{enh}" : "";
         string lockSuffix = sel.isLocked ? GameLocalization.T(" [LOCKED]", " [ล็อก]") : "";
         _detailTitleText.text = $"{item.displayName}{enhSuffix}{lockSuffix}   [{GameLocalization.TierName(item.tier)} {GameLocalization.ItemTypeName(item.type)}]";
-        _detailBodyText.text = GameLocalization.Tf("Bag Slot #{0}  •  Qty: {1}/{2}\n", "ช่องกระเป๋า #{0}  •  จำนวน: {1}/{2}\n", _selected + 1, sel.quantity, item.MaxStackSize) +
-                               BuildItemStatSummary(item, enh, includeDesc: true);
+        bool isEquippedSlot = _inv.IsSlotEquipped(_selected);
+        string compareLine = BuildEquippedCompareText(item, enh, isEquippedSlot, darkBackground: false);
+        string bodyText = GameLocalization.Tf("Bag Slot #{0}  •  Qty: {1}/{2}\n", "ช่องกระเป๋า #{0}  •  จำนวน: {1}/{2}\n", _selected + 1, sel.quantity, item.MaxStackSize) +
+                          BuildItemStatSummary(item, enh, includeDesc: true);
+        if (!string.IsNullOrEmpty(compareLine))
+            bodyText += "\n" + compareLine;
+        _detailBodyText.supportRichText = true;
+        _detailBodyText.text = bodyText;
 
         _useBtn.interactable = item.IsUsable;
         _equipBtn.interactable = item.IsEquippable;

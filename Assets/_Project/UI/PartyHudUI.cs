@@ -191,7 +191,9 @@ public sealed class PartyHudUI : MonoBehaviour
         var kb = Keyboard.current;
         if (kb != null)
         {
-            if (kb[togglePartyKey].wasPressedThisFrame)
+            bool pressedParty = GameUserSettings.WasPressedThisFrame(GameKeyAction.PartyMenu)
+                || (GameUserSettings.GetKey(GameKeyAction.PartyMenu) == Key.P && togglePartyKey != Key.P && kb[togglePartyKey].wasPressedThisFrame);
+            if (pressedParty)
             {
                 if (IsModalOpen)
                     SetModalOpen(false);
@@ -674,7 +676,8 @@ public sealed class PartyHudUI : MonoBehaviour
             if (titleTmp != null)
             {
                 GameLocalization.EnsureTmpThaiSupport(titleTmp);
-                titleTmp.text = GameLocalization.T("CO-OP PARTY & ROOM ROSTER  [P]", "ปาร์ตี้และผู้เล่นในห้อง  [P]");
+                string kParty = GameUserSettings.GetKeyLabel(GameKeyAction.PartyMenu);
+                titleTmp.text = GameLocalization.Tf("CO-OP PARTY & ROOM ROSTER  [{0}]", "ปาร์ตี้และผู้เล่นในห้อง  [{0}]", kParty);
             }
         }
 

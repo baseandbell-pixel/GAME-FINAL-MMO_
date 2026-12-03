@@ -1439,7 +1439,7 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
         // สกิลประจำตัว 3 ช่อง (PASSIVE / Q / X) — ป้ายคีย์อยู่บนสุดคมชัด ไม่มีขอบบังหรือพิกเซลเกิน!
         if (_skillsHeaderText != null)
-            _skillsHeaderText.text = GameLocalization.T("Hero Skills (3/3)", "สกิลประจำตัว (3/3)");
+            _skillsHeaderText.text = GameLocalization.T("Hero Skills (3/3) • Click to Preview", "สกิลประจำตัว (3/3) • คลิกดูพรีวิว");
 
         string[] iconNames = isElara
             ? new[] { "Icon_Crystal", "Icon_IceShard", "Icon_Lightning" }
@@ -1701,6 +1701,37 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
     {
         if (_skillTooltipObj != null && _skillTooltipObj.activeSelf)
             _skillTooltipObj.SetActive(false);
+    }
+
+    private void OnSkillTileClicked(int skillSlotIdx)
+    {
+        CharacterIdentityId heroId = ResolveSpotlightHero(out _, out _);
+        if (GUIControl.Instance != null) GUIControl.Instance.PlayButtonClickSound();
+        else GameAudioManager.Play(GameSfxCue.UiClick);
+        if (_previewStudio != null)
+            _previewStudio.TriggerSkillPreview(heroId, skillSlotIdx);
+
+        bool isElara = heroId == CharacterIdentityId.Elara;
+        string skillLabel;
+        if (isElara)
+        {
+            skillLabel = skillSlotIdx == 0
+                ? GameLocalization.T("Passive: Astral Resonance", "พาสซีฟ: เสียงสะท้อนดวงดาว")
+                : (skillSlotIdx == 1
+                    ? GameLocalization.T("[Q] Astral Nova", "[Q] แอสทรัลโนวา")
+                    : GameLocalization.T("[X] Arcane Comet", "[X] ดาวตกอาร์เคน"));
+        }
+        else
+        {
+            skillLabel = skillSlotIdx == 0
+                ? GameLocalization.T("Passive: Aegis Valor", "พาสซีฟ: เกจสุริยัน Aegis Valor")
+                : (skillSlotIdx == 1
+                    ? GameLocalization.T("[Q] Crimson Cyclone", "[Q] พายุคมดาบสีชาด")
+                    : GameLocalization.T("[X] Sovereign Breaker", "[X] ทัณฑ์ผ่าปฐพี"));
+        }
+
+        if (_bottomHintText != null)
+            _bottomHintText.text = GameLocalization.Tf("★ Previewing {0}", "★ กำลังพรีวิวสกิล: {0}", skillLabel);
     }
 
     private int FindFirstEmptyProfileSlot()
@@ -2499,6 +2530,9 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
             exit.callback.AddListener(_ => HideSkillTooltip());
             trigger.triggers.Add(exit);
+            var click = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
+            click.callback.AddListener(_ => OnSkillTileClicked(capturedIdx));
+            trigger.triggers.Add(click);
 
             _skillTiles[i] = new SkillTileUI
             {

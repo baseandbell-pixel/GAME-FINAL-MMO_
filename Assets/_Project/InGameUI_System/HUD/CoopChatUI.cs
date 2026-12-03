@@ -193,7 +193,7 @@ public sealed class CoopChatUI : MonoBehaviour
                     SetQuickPingOpen(false);
                     SetTyping(true);
                 }
-                else if (kb.tKey.wasPressedThisFrame)
+                else if (GameUserSettings.WasPressedThisFrame(GameKeyAction.QuickPing))
                 {
                     SetQuickPingOpen(!IsQuickPingOpen);
                 }

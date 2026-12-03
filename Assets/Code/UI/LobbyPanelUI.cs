@@ -137,6 +137,9 @@ public class LobbyPanelUI : MonoBehaviour
     private Text _newPlayLabel;
     private bool _cachedLocalReady;
     private bool _cachedCanStartPlay;
+    private bool _launchCountdownActive;
+    private float _launchCountdownRemain;
+    private int _lastCountdownSec = -1;
 
     // Procedural Sprites
     private readonly List<Texture2D> _genTextures = new List<Texture2D>();
@@ -144,6 +147,20 @@ public class LobbyPanelUI : MonoBehaviour
     private Sprite _edgeVignetteSprite;
     private Sprite _radialGlowSprite;
     private Sprite _circleMaskSprite;
+
+    // B5: Non-destructive Dark-Fantasy Dusk & Campfire 3D Stage Atmosphere (restored cleanly on disable)
+    private bool _atmosphereSaved;
+    private Color _savedAmbientLight;
+    private float _savedAmbientIntensity;
+    private bool _savedFog;
+    private Color _savedFogColor;
+    private float _savedFogDensity;
+    private FogMode _savedFogMode;
+    private Light _savedMainSun;
+    private float _savedSunIntensity;
+    private Color _savedSunColor;
+    private Light _campfireLight;
+    private GameObject _campfireLightGo;
 
     void Awake()
     {
@@ -153,6 +170,8 @@ public class LobbyPanelUI : MonoBehaviour
 
     void OnDestroy()
     {
+        RestoreLobbyAtmosphere();
+        if (_campfireLightGo != null) Destroy(_campfireLightGo);
         GameLocalization.LanguageChanged -= OnLanguageChanged;
         for (int i = 0; i < _genSprites.Count; i++)
             if (_genSprites[i] != null) Destroy(_genSprites[i]);
@@ -165,9 +184,12 @@ public class LobbyPanelUI : MonoBehaviour
     void OnEnable()
     {
         if (lobbyStage != null) lobbyStage.SetActive(true);
+        ApplyLobbyDuskAtmosphere();
         EnsureLegacyChildrenHidden();
 
         _activeDrawerMode = 0;
+        _launchCountdownActive = false;
+        _lastCountdownSec = -1;
         if (_sideDrawerObj != null) _sideDrawerObj.SetActive(false);
         HideRailTooltip();
 
@@ -193,11 +215,103 @@ public class LobbyPanelUI : MonoBehaviour
 
     void OnDisable()
     {
+        _launchCountdownActive = false;
+        _lastCountdownSec = -1;
+        RestoreLobbyAtmosphere();
         if (lobbyStage != null) lobbyStage.SetActive(false);
         if (LobbyNetwork.Instance != null) LobbyNetwork.Instance.OnMasterClientChanged -= OnMasterClientChanged;
         GameLocalization.LanguageChanged -= OnLanguageChanged;
         LobbyPlayer.OnLobbyChatReceived -= OnLobbyChatMessage;
         LobbyPlayer.OnLocalKicked -= OnLocalKickedByHost;
+    }
+
+    private void ApplyLobbyDuskAtmosphere()
+    {
+        if (lobbyStage == null) return;
+        if (!_atmosphereSaved)
+        {
+            _savedAmbientLight = RenderSettings.ambientLight;
+            _savedAmbientIntensity = RenderSettings.ambientIntensity;
+            _savedFog = RenderSettings.fog;
+            _savedFogColor = RenderSettings.fogColor;
+            _savedFogDensity = RenderSettings.fogDensity;
+            _savedFogMode = RenderSettings.fogMode;
+
+            // หา Directional Light หลักในฉาก Lobby เพื่อปรับลดความจ้าให้เป็นแสงพลบค่ำแบบ Dark Fantasy
+            _savedMainSun = RenderSettings.sun;
+            if (_savedMainSun == null)
+            {
+                var lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude);
+                for (int i = 0; i < lights.Length; i++)
+                {
+                    if (lights[i] != null && lights[i].type == LightType.Directional)
+                    {
+                        _savedMainSun = lights[i];
+                        break;
+                    }
+                }
+            }
+            if (_savedMainSun != null)
+            {
+                _savedSunIntensity = _savedMainSun.intensity;
+                _savedSunColor = _savedMainSun.color;
+            }
+            _atmosphereSaved = true;
+        }
+
+        RenderSettings.ambientLight = new Color(0.22f, 0.19f, 0.27f, 1f);
+        RenderSettings.ambientIntensity = 0.72f;
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.ExponentialSquared;
+        RenderSettings.fogColor = new Color(0.085f, 0.075f, 0.12f, 1f);
+        RenderSettings.fogDensity = 0.012f;
+
+        if (_savedMainSun != null)
+        {
+            _savedMainSun.intensity = Mathf.Min(_savedSunIntensity * 0.52f, 0.78f);
+            _savedMainSun.color = new Color(0.86f, 0.72f, 0.64f, 1f);
+        }
+
+        // สร้างแสงกองไฟอุ่นๆ ส่องกระทบฮีโร่ในฉาก 3D Lobby (กระพริบเบาๆ ใน Update)
+        if (_campfireLightGo == null)
+        {
+            _campfireLightGo = new GameObject("LobbyCampfireWarmLight");
+            _campfireLightGo.transform.SetParent(lobbyStage.transform, false);
+            _campfireLight = _campfireLightGo.AddComponent<Light>();
+            _campfireLight.type = LightType.Point;
+            _campfireLight.color = new Color(1.00f, 0.58f, 0.24f, 1f);
+            _campfireLight.intensity = 5.2f;
+            _campfireLight.range = 16f;
+            _campfireLight.shadows = LightShadows.None;
+        }
+
+        Vector3 firePos = lobbyStage.transform.position + new Vector3(-2.4f, 1.45f, 2.2f);
+        if (characterSlots != null && characterSlots.Length > 0 && characterSlots[0] != null)
+            firePos = characterSlots[0].transform.position + new Vector3(-1.8f, 1.35f, 1.6f);
+        _campfireLightGo.transform.position = firePos;
+        _campfireLightGo.SetActive(true);
+    }
+
+    private void RestoreLobbyAtmosphere()
+    {
+        if (_campfireLightGo != null)
+            _campfireLightGo.SetActive(false);
+
+        if (!_atmosphereSaved) return;
+        _atmosphereSaved = false;
+
+        RenderSettings.ambientLight = _savedAmbientLight;
+        RenderSettings.ambientIntensity = _savedAmbientIntensity;
+        RenderSettings.fog = _savedFog;
+        RenderSettings.fogColor = _savedFogColor;
+        RenderSettings.fogDensity = _savedFogDensity;
+        RenderSettings.fogMode = _savedFogMode;
+
+        if (_savedMainSun != null)
+        {
+            _savedMainSun.intensity = _savedSunIntensity;
+            _savedMainSun.color = _savedSunColor;
+        }
     }
 
     void OnLanguageChanged()
@@ -237,6 +351,46 @@ public class LobbyPanelUI : MonoBehaviour
 
     void Update()
     {
+        if (_campfireLight != null && _campfireLightGo != null && _campfireLightGo.activeInHierarchy)
+        {
+            float t = Time.unscaledTime;
+            float flicker = Mathf.Sin(t * 6.8f) * 0.42f + Mathf.Sin(t * 14.3f) * 0.22f;
+            _campfireLight.intensity = 5.2f + flicker;
+        }
+
+        // D4: นับถอยหลัง 3-2-1 ก่อนดึงเพื่อนร่วมทีมเข้าเกม (Host กดซ้ำเพื่อยกเลิกได้ หรือยกเลิกอัตโนมัติถ้ามีคนยกเลิกพร้อม)
+        if (_launchCountdownActive)
+        {
+            var net = LobbyNetwork.Instance;
+            if (net == null || !net.IsFirstPlayer || !_cachedCanStartPlay)
+            {
+                CancelLaunchCountdown(notify: true);
+            }
+            else
+            {
+                _launchCountdownRemain -= Time.unscaledDeltaTime;
+                int sec = Mathf.CeilToInt(_launchCountdownRemain);
+                if (sec > 0 && sec != _lastCountdownSec)
+                {
+                    _lastCountdownSec = sec;
+                    PlayUiClick();
+                    _notice = GameLocalization.Tf("Launching adventure in {0}...", "กำลังเริ่มการผจญภัยใน {0} วินาที...", sec);
+                    _noticeUntil = Time.unscaledTime + 1.5f;
+                    if (_newPlayLabel != null)
+                        _newPlayLabel.text = GameLocalization.Tf("CANCEL ({0}s)", "ยกเลิก ({0}วิ)", sec);
+                    if (_newStatusText != null)
+                        _newStatusText.text = _notice;
+                }
+                if (_launchCountdownRemain <= 0f)
+                {
+                    _launchCountdownActive = false;
+                    _lastCountdownSec = -1;
+                    if (_newPlayBtn != null) _newPlayBtn.interactable = false;
+                    net.StartGame();
+                }
+            }
+        }
+
         float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.2f);
         if (_readyGlowImg != null)
         {
@@ -356,8 +510,35 @@ public class LobbyPanelUI : MonoBehaviour
         var net = LobbyNetwork.Instance;
         if (net == null || !net.IsFirstPlayer) return;
         PlayUiClick();
-        if (_newPlayBtn != null) _newPlayBtn.interactable = false;
-        net.StartGame();
+
+        if (_launchCountdownActive)
+        {
+            CancelLaunchCountdown(notify: true);
+            return;
+        }
+
+        _launchCountdownActive = true;
+        _launchCountdownRemain = 3.0f;
+        _lastCountdownSec = -1;
+        AppendSystemChatLine(GameLocalization.T(
+            "Host started 3s launch countdown! Click CANCEL to abort.",
+            "หัวหน้าห้องเริ่มนับถอยหลัง 3 วินาทีก่อนเข้าเกม! (กดซ้ำเพื่อยกเลิกได้)"));
+        if (LobbyPlayer.Local != null)
+            LobbyPlayer.Local.SendLobbyChat(GameLocalization.T("★ Launching in 3... 2... 1...", "★ กำลังเริ่มเกมใน 3... 2... 1..."));
+    }
+
+    private void CancelLaunchCountdown(bool notify)
+    {
+        if (!_launchCountdownActive) return;
+        _launchCountdownActive = false;
+        _lastCountdownSec = -1;
+        if (notify)
+        {
+            _notice = GameLocalization.T("Launch countdown cancelled.", "ยกเลิกการนับถอยหลังเริ่มเกมแล้ว");
+            _noticeUntil = Time.unscaledTime + 3.0f;
+            AppendSystemChatLine(_notice);
+        }
+        Refresh();
     }
 
     public void OnClickLeave()
@@ -768,12 +949,12 @@ public class LobbyPanelUI : MonoBehaviour
                 Sprite av = GetAvatar(p.AvatarIndex);
 
                 SyncLobby3DHeroSlot(i, true, p.HeroCharacterId);
-                UpdateSeatCrest(i, true, av, p.Nick.Value, p.IsReady, isLocal, isHost, canKick: localIsHost && !isLocal);
+                UpdateSeatCrest(i, true, av, p.Nick.Value, p.IsReady, isLocal, isHost, canKick: localIsHost && !isLocal, heroCharacterId: p.HeroCharacterId);
             }
             else
             {
                 SyncLobby3DHeroSlot(i, false, -1);
-                UpdateSeatCrest(i, false, null, "", false, false, false, canKick: false);
+                UpdateSeatCrest(i, false, null, "", false, false, false, canKick: false, heroCharacterId: -1);
             }
         }
 
@@ -838,7 +1019,7 @@ public class LobbyPanelUI : MonoBehaviour
         }
     }
 
-    private void UpdateSeatCrest(int idx, bool occupied, Sprite avatar, string nick, bool isReady, bool isLocal, bool isHost, bool canKick)
+    private void UpdateSeatCrest(int idx, bool occupied, Sprite avatar, string nick, bool isReady, bool isLocal, bool isHost, bool canKick, int heroCharacterId = -1)
     {
         var sc = _seatCrests[idx];
         if (sc.plaqueImg == null) return;
@@ -889,9 +1070,13 @@ public class LobbyPanelUI : MonoBehaviour
         }
 
         if (sc.readyText != null)
-            sc.readyText.text = isReady
-                ? GameLocalization.T("READY", "พร้อมแล้ว")
-                : GameLocalization.T("NOT READY", "ยังไม่พร้อม");
+        {
+            string heroShort = heroCharacterId == (int)CharacterIdentityId.Elara ? "Elara" : "Aurelia";
+            string readyTag = isReady
+                ? GameLocalization.T("READY", "พร้อม")
+                : GameLocalization.T("WAITING", "รอพร้อม");
+            sc.readyText.text = $"{heroShort}  •  {readyTag}";
+        }
 
         if (sc.readyRibbonImg != null)
         {
@@ -912,10 +1097,19 @@ public class LobbyPanelUI : MonoBehaviour
         bool canPlay = isFirstPlayer && enoughPlayers && allReady;
         _cachedCanStartPlay = canPlay;
 
-        string lbl = !isFirstPlayer ? GameLocalization.T("WAITING FOR HOST", "รอหัวหน้าห้อง")
-            : !enoughPlayers ? GameLocalization.T("WAITING FOR PLAYERS", "รอผู้เล่นเพิ่ม")
-            : !allReady ? GameLocalization.T("WAITING FOR READY", "รอทุกคนพร้อม")
-            : GameLocalization.T("PLAY", "เริ่มเกม");
+        string lbl;
+        if (_launchCountdownActive && canPlay)
+        {
+            int sec = Mathf.Max(1, Mathf.CeilToInt(_launchCountdownRemain));
+            lbl = GameLocalization.Tf("CANCEL ({0}s)", "ยกเลิก ({0}วิ)", sec);
+        }
+        else
+        {
+            lbl = !isFirstPlayer ? GameLocalization.T("WAITING FOR HOST", "รอหัวหน้าห้อง")
+                : !enoughPlayers ? GameLocalization.T("WAITING FOR PLAYERS", "รอผู้เล่นเพิ่ม")
+                : !allReady ? GameLocalization.T("WAITING FOR READY", "รอทุกคนพร้อม")
+                : GameLocalization.T("PLAY", "เริ่มเกม");
+        }
 
         // อัปเดตเฉพาะปุ่มใหม่ _newPlayBtn (ห้ามเปิด playButton เดิมของ Prefab!)
         if (_newPlayBtn != null)

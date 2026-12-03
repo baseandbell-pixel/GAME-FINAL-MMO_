@@ -269,18 +269,15 @@ public sealed class PlayerSkillController : NetworkBehaviour
         _combat.HasSkillLightPoise = poiseActive;
         _combat.SkillBlockStaminaMultiplier = poiseActive ? AureliaSkillCatalog.ValorBlockStaminaMultiplier : 1f;
 
-        // 5. Poll Skill Inputs ([Q] = Skill 1, [X] = Skill 2)
+        // 5. Poll Skill Inputs (ค่าเริ่มต้น [Q] = Skill 1, [X] = Skill 2 — ปรับปุ่มได้ใน Settings → Keybinds)
         if (!Application.isFocused || GameplayInput.IsBlocked || IsAnyTextFieldFocused())
             return;
 
-        var kb = Keyboard.current;
-        if (kb == null) return;
-
-        if (kb[skill1Key].wasPressedThisFrame)
+        if (GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill1))
         {
             TryCastSkill(SkillSlotIndex.Skill1);
         }
-        else if (kb[skill2Key].wasPressedThisFrame)
+        else if (GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill2))
         {
             TryCastSkill(SkillSlotIndex.Skill2);
         }

@@ -42,17 +42,114 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
     private bool _isDragging;
     private bool _userHasDragged;
 
+    // B5: Live Skill Preview Flourish (rim/key burst + heroic spin + animator trigger)
+    private float _skillFxRemaining;
+    private float _skillFxDuration = 0.95f;
+    private float _skillFxSpinSpeed;
+    private Color _skillFxColor = new Color(1f, 0.72f, 0.34f, 1f);
+
     private void Update()
     {
         if (_studioRoot == null || !_studioRoot.activeSelf || _modelAnchor == null) return;
 
-        // แกว่งตัวโชว์ด้านหน้าเบาๆ (±16°) เพื่อให้เห็นใบหน้าและรายละเอียดตัวละครเสมอจนกว่าผู้เล่นจะลากหมุนเอง 360°
-        if (!_isDragging && !_userHasDragged)
+        float dt = Time.unscaledDeltaTime;
+        if (_skillFxRemaining > 0f)
         {
-            _idleTime += Time.unscaledDeltaTime;
+            _skillFxRemaining = Mathf.Max(0f, _skillFxRemaining - dt);
+            float norm = _skillFxDuration > 0.01f ? (_skillFxRemaining / _skillFxDuration) : 0f;
+            float env = Mathf.Sin(norm * Mathf.PI);
+
+            if (!_isDragging)
+                _currentYaw += _skillFxSpinSpeed * env * dt;
+
+            if (_rimLight != null)
+            {
+                _rimLight.color = Color.Lerp(GetHeroSignatureRimColor(_activeHero), _skillFxColor, env);
+                _rimLight.intensity = 11.5f + 16f * env;
+            }
+            if (_keyLight != null)
+                _keyLight.intensity = 8.4f + 4.8f * env;
+
+            if (_skillFxRemaining <= 0f)
+            {
+                UpdateRimColorForHero(_activeHero);
+                if (_keyLight != null) _keyLight.intensity = 8.4f;
+                if (_rimLight != null) _rimLight.intensity = 11.5f;
+            }
+        }
+        else if (!_isDragging && !_userHasDragged)
+        {
+            // แกว่งตัวโชว์ด้านหน้าเบาๆ (±16°) เพื่อให้เห็นใบหน้าและรายละเอียดตัวละครเสมอจนกว่าผู้เล่นจะลากหมุนเอง 360°
+            _idleTime += dt;
             _currentYaw = DefaultFrontYaw + Mathf.Sin(_idleTime * 0.72f) * 16f;
         }
         _modelAnchor.localRotation = Quaternion.Euler(0f, _currentYaw, 0f);
+    }
+
+    public void TriggerSkillPreview(CharacterIdentityId hero, int skillSlotIdx)
+    {
+        if (_studioRoot == null || !_studioRoot.activeSelf) return;
+        _activeHero = hero;
+        bool isElara = hero == CharacterIdentityId.Elara;
+
+        if (skillSlotIdx == 0)
+        {
+            _skillFxDuration = 0.85f;
+            _skillFxSpinSpeed = 95f;
+            _skillFxColor = isElara ? new Color(0.68f, 0.56f, 1.00f, 1f) : new Color(1.00f, 0.88f, 0.44f, 1f);
+        }
+        else if (skillSlotIdx == 1)
+        {
+            _skillFxDuration = 0.95f;
+            _skillFxSpinSpeed = 420f;
+            _skillFxColor = isElara ? new Color(0.32f, 0.88f, 1.00f, 1f) : new Color(1.00f, 0.34f, 0.18f, 1f);
+        }
+        else
+        {
+            _skillFxDuration = 1.05f;
+            _skillFxSpinSpeed = -260f;
+            _skillFxColor = isElara ? new Color(0.86f, 0.38f, 1.00f, 1f) : new Color(1.00f, 0.62f, 0.16f, 1f);
+        }
+        _skillFxRemaining = _skillFxDuration;
+
+        if (_previewModels.TryGetValue(hero, out GameObject model) && model != null)
+        {
+            var anim = model.GetComponentInChildren<Animator>(true);
+            if (anim != null && anim.runtimeAnimatorController != null)
+            {
+                string[] preferred = skillSlotIdx == 0
+                    ? new[] { "Block", "Draw", "Skill", "Attack", "Attack1" }
+                    : (skillSlotIdx == 1
+                        ? new[] { "Skill1", "Attack1", "Attack", "Spin", "Cast" }
+                        : new[] { "Skill2", "HeavyAttack", "Attack2", "Attack", "Cast" });
+                TryFireAnyAnimatorTrigger(anim, preferred);
+            }
+        }
+    }
+
+    private static Color GetHeroSignatureRimColor(CharacterIdentityId id)
+    {
+        return id == CharacterIdentityId.Elara
+            ? new Color(0.72f, 0.56f, 1.00f, 1f)
+            : new Color(1.00f, 0.72f, 0.34f, 1f);
+    }
+
+    private static void TryFireAnyAnimatorTrigger(Animator anim, string[] candidates)
+    {
+        if (anim == null || candidates == null) return;
+        var parms = anim.parameters;
+        for (int c = 0; c < candidates.Length; c++)
+        {
+            for (int p = 0; p < parms.Length; p++)
+            {
+                if (parms[p].type == AnimatorControllerParameterType.Trigger &&
+                    string.Equals(parms[p].name, candidates[c], System.StringComparison.OrdinalIgnoreCase))
+                {
+                    anim.SetTrigger(parms[p].name);
+                    return;
+                }
+            }
+        }
     }
 
     private void OnDestroy()

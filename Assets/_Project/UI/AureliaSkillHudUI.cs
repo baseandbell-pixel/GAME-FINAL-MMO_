@@ -80,9 +80,13 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
     private Text _topValText;
     private Text _topStateBadge;
 
-    // ◄ Left Node ([Q]) & ► Right Node ([X])
+    // ◄ Left Node ([Q]) & ► Right Node ([X]) & ▼ Bottom Guard/Parry Medallion ([F])
     private DiamondSkillNode _leftNode;
     private DiamondSkillNode _rightNode;
+    private Image _guardBackImg;
+    private Image _guardRingImg;
+    private Image _guardGlyphImg;
+    private Text _guardKeyText;
 
     // Hover Tooltip (ยึดมุมขวาล่างเหนือคลัสเตอร์ ไม่หลุดขอบจอ)
     private GameObject _tooltipObj;
@@ -394,34 +398,34 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
 
     private void BuildBottomUltimateSocket(RectTransform parent)
     {
-        var sockGo = new GameObject("BottomUltimateSocket", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        var sockGo = new GameObject("BottomGuardParrySocket", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         sockGo.transform.SetParent(parent, false);
         var srt = (RectTransform)sockGo.transform;
         PlaceCenter(srt, 0f, -68f, 58f, 58f);
 
-        var backImg = sockGo.GetComponent<Image>();
-        backImg.sprite = _circleFillSprite;
-        backImg.color = new Color(0.055f, 0.048f, 0.042f, 0.72f);
-        backImg.raycastTarget = true;
+        _guardBackImg = sockGo.GetComponent<Image>();
+        _guardBackImg.sprite = _circleFillSprite;
+        _guardBackImg.color = new Color(0.06f, 0.08f, 0.11f, 0.88f);
+        _guardBackImg.raycastTarget = true;
         AttachHoverRelay(sockGo, 3);
 
-        var ringImg = MakeImage(srt, "SocketRing", new Color(0.70f, 0.58f, 0.36f, 0.42f));
-        ringImg.sprite = _thinCircleRingSprite;
-        ringImg.raycastTarget = false;
-        PlaceCenter(ringImg.rectTransform, 0f, 0f, 58f, 58f);
+        _guardRingImg = MakeImage(srt, "SocketRing", GoldAntique);
+        _guardRingImg.sprite = _thinCircleRingSprite;
+        _guardRingImg.raycastTarget = false;
+        PlaceCenter(_guardRingImg.rectTransform, 0f, 0f, 58f, 58f);
 
-        Sprite starSp = GrimoireTheme.GetIconLevelStar();
-        if (starSp != null)
-        {
-            var glyph = MakeImage(srt, "DormantGlyph", new Color(0.76f, 0.64f, 0.42f, 0.26f));
-            glyph.sprite = starSp;
-            glyph.preserveAspect = true;
-            glyph.raycastTarget = false;
-            PlaceCenter(glyph.rectTransform, 0f, 3f, 22f, 22f);
-        }
+        Sprite shieldSp = GrimoireTheme.GetRpgIcon("Icon_RoyalShield");
+        if (shieldSp == null) shieldSp = GrimoireTheme.GetIconShield();
+        _guardGlyphImg = MakeImage(srt, "GuardGlyph", new Color(0.84f, 0.90f, 0.96f, 0.90f));
+        _guardGlyphImg.sprite = shieldSp;
+        _guardGlyphImg.preserveAspect = true;
+        _guardGlyphImg.raycastTarget = false;
+        PlaceCenter(_guardGlyphImg.rectTransform, 0f, 4f, 24f, 24f);
 
-        var ultTxt = MakeText(srt, "UltLbl", "ULT", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.72f, 0.64f, 0.50f, 0.48f));
-        PlaceCenter(ultTxt.rectTransform, 0f, -15f, 44f, 13f);
+        string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
+        _guardKeyText = MakeText(srt, "GuardKeyLbl", kGuard, 10, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        PlaceCenter(_guardKeyText.rectTransform, 0f, -15f, 44f, 14f);
+        UITheme.AddOutline(_guardKeyText.gameObject);
     }
 
     private void AttachHoverRelay(GameObject target, int skillIdx)
@@ -521,10 +525,11 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         }
         else if (skillIndex == 1)
         {
+            string kS1 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);
             if (isElara)
             {
                 var spec = ElaraSkillCatalog.AstralNova;
-                _tooltipTitle.text = GameLocalization.T("[Q] Astral Nova", "[Q] แอสทรัลโนวา");
+                _tooltipTitle.text = GameLocalization.Tf("[{0}] Astral Nova", "[{0}] แอสทรัลโนวา", kS1);
                 _tooltipBody.text = GameLocalization.Tf(
                     "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\n360° Frost-Arcane shockwave around Elara that staggers nearby foes.\n<color=#8AEBFF>★ Empowered (100 Resonance):</color> Wider blast + restores 6% Max HP!",
                     "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nระเบิดคลื่นเวทย์รอบตัว 360° ทำให้มอนสเตอร์ระยะใกล้ชะงัก\n<color=#8AEBFF>★ พลังเต็มพิกัด (100 Resonance):</color> วงกว้างขึ้นและฟื้นเลือด 6% Max HP!",
@@ -533,7 +538,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             else
             {
                 var spec = AureliaSkillCatalog.CrimsonCyclone;
-                _tooltipTitle.text = GameLocalization.T("[Q] Crimson Cyclone", "[Q] พายุเพลิงสีชาด");
+                _tooltipTitle.text = GameLocalization.Tf("[{0}] Crimson Cyclone", "[{0}] พายุเพลิงสีชาด", kS1);
                 _tooltipBody.text = GameLocalization.Tf(
                     "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nSpinning multi-hit GreatSword slash around Aurelia.\n<color=#FFD166>★ Empowered (100 Valor):</color> Massive AoE burst + 6% Max HP lifesteal!",
                     "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nหมุนดาบใหญ่ฟาดฟันรอบทิศทางต่อเนื่อง 2 จังหวะ\n<color=#FFD166>★ พลังเต็มพิกัด (100 Valor):</color> ระเบิดวงกว้างแรงขึ้นพร้อมดูดเลือด 6% Max HP!",
@@ -542,10 +547,11 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         }
         else if (skillIndex == 2)
         {
+            string kS2 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill2);
             if (isElara)
             {
                 var spec = ElaraSkillCatalog.ArcaneComet;
-                _tooltipTitle.text = GameLocalization.T("[X] Arcane Comet", "[X] ดาวตกอาร์เคน");
+                _tooltipTitle.text = GameLocalization.Tf("[{0}] Arcane Comet", "[{0}] ดาวตกอาร์เคน", kS2);
                 _tooltipBody.text = GameLocalization.Tf(
                     "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nAuto lock-on ranged starfall (12.5m) applying <b>Sundered (+15% DMG)</b>.\n<color=#D6A8FF>★ Empowered (100 Resonance):</color> Double starfall aftershock + boss stagger!",
                     "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nล็อคเป้าระยะไกล (12.5m) เรียกดาวตกเวทย์ติด <b>เกราะแตก (+15% DMG)</b>\n<color=#D6A8FF>★ พลังเต็มพิกัด (100 Resonance):</color> ระเบิดดาวตกซ้ำรอบสองและหยุดบอสได้!",
@@ -554,7 +560,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             else
             {
                 var spec = AureliaSkillCatalog.SovereignBreaker;
-                _tooltipTitle.text = GameLocalization.T("[X] Sovereign Breaker", "[X] ทัณฑ์ทลายเกราะ");
+                _tooltipTitle.text = GameLocalization.Tf("[{0}] Sovereign Breaker", "[{0}] ทัณฑ์ทลายเกราะ", kS2);
                 _tooltipBody.text = GameLocalization.Tf(
                     "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nAuto lock-on dash cleave applying <b>Sundered (+15% DMG)</b>.\n<color=#FFD166>★ Empowered (100 Valor):</color> Secondary shockwave + boss stagger!",
                     "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nพุ่งล็อกเป้าฟาดดาบหนักติด <b>เกราะแตก (+15% DMG)</b>\n<color=#FFD166>★ พลังเต็มพิกัด (100 Valor):</color> คลื่นกระแทกซ้ำและหยุดบอสได้!",
@@ -563,10 +569,11 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         }
         else
         {
-            _tooltipTitle.text = GameLocalization.T("Ultimate Slot  •  Coming Soon", "ช่องสกิลอัลติเมต  •  เร็วๆ นี้");
+            string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
+            _tooltipTitle.text = GameLocalization.Tf("[{0}] Guard & Perfect Parry", "[{0}] ตั้งการ์ด & ปัดป้องสมบูรณ์", kGuard);
             _tooltipBody.text = GameLocalization.T(
-                "Reserved dormant medallion for each hero's future Awakening / Ultimate ability.",
-                "ช่องสกิลสำรองสำหรับท่าไม้ตายปลุกพลังประจำตัวละครในอัปเดตถัดไป");
+                "Hold to Guard (-75% incoming damage). Tap right before impact to trigger a <color=#4CF59A>Perfect Parry</color>: 0 damage + guaranteed Critical Counter!",
+                "กดค้างเพื่อตั้งการ์ด (ลดดาเมจ 75%) กดจังหวะก่อนโดนตีเพื่อ <color=#4CF59A>ปัดป้องสมบูรณ์</color>: ไม่เสียเลือด + ฟันสวนติดคริ 100%!");
         }
     }
 
@@ -688,6 +695,44 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             pulse,
             ref _lastCd2Tenths,
             ref _lastCost2);
+
+        // 3. ซิงก์ป้ายปุ่มลัดสกิลและการ์ดสดตาม Keybind Remapping + อัปเดตแสงวงแหวน Guard/Parry ด้านล่าง
+        string kS1 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);
+        if (_leftNode.keyText != null && !string.Equals(_leftNode.keyText.text, kS1, System.StringComparison.Ordinal))
+            _leftNode.keyText.text = kS1;
+
+        string kS2 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill2);
+        if (_rightNode.keyText != null && !string.Equals(_rightNode.keyText.text, kS2, System.StringComparison.Ordinal))
+            _rightNode.keyText.text = kS2;
+
+        string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
+        if (_guardKeyText != null && !string.Equals(_guardKeyText.text, kGuard, System.StringComparison.Ordinal))
+            _guardKeyText.text = kGuard;
+
+        if (_guardRingImg != null && _guardBackImg != null && _guardGlyphImg != null)
+        {
+            bool blocking = player.IsBlocking && !dead && !inSafe;
+            bool parryReady = player.IsParryCounterReady && !dead && !inSafe;
+            if (parryReady)
+            {
+                _guardRingImg.color = Color.Lerp(GoldBright, new Color(0.45f, 1f, 0.78f, 1f), pulse);
+                _guardBackImg.color = new Color(0.18f, 0.24f, 0.14f, 0.94f);
+                _guardGlyphImg.color = GoldBright;
+            }
+            else if (blocking)
+            {
+                _guardRingImg.color = new Color(0.32f, 0.92f, 1f, 1f);
+                _guardBackImg.color = new Color(0.08f, 0.20f, 0.28f, 0.94f);
+                _guardGlyphImg.color = new Color(0.70f, 0.96f, 1f, 1f);
+            }
+            else
+            {
+                bool active = drawn && !inSafe && !dead;
+                _guardRingImg.color = active ? GoldAntique : BorderMuted;
+                _guardBackImg.color = active ? new Color(0.06f, 0.08f, 0.11f, 0.88f) : new Color(0.05f, 0.045f, 0.04f, 0.65f);
+                _guardGlyphImg.color = active ? new Color(0.84f, 0.90f, 0.96f, 0.90f) : new Color(0.55f, 0.52f, 0.48f, 0.48f);
+            }
+        }
     }
 
     private void ApplyHeroArtTheme(bool isElara, PlayerSkillController skills)
@@ -702,10 +747,13 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             _rightNode.iconImg.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_Lightning" : "Icon_Battleaxe");
 
         if (_leftNode.keyText != null)
-            _leftNode.keyText.text = skills.Skill1Key.ToString().ToUpperInvariant();
+            _leftNode.keyText.text = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);
 
         if (_rightNode.keyText != null)
-            _rightNode.keyText.text = skills.Skill2Key.ToString().ToUpperInvariant();
+            _rightNode.keyText.text = GameUserSettings.GetKeyLabel(GameKeyAction.Skill2);
+
+        if (_guardKeyText != null)
+            _guardKeyText.text = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
 
         // พื้นหลังโปร่งแสงสีประจำธาตุในช่องเพชรซ้าย-ขวา (โทน Teal-Cyan / Crimson-Amber / Astral Violet แบบเรฟ!)
         if (_leftNode.fillBg != null)

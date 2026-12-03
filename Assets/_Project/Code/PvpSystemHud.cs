@@ -108,8 +108,7 @@ public class PvpSystemHud : MonoBehaviour
             _toggleBtnRoot.SetActive(inWorld);
         if (!inWorld) return;
 
-        var kb = Keyboard.current;
-        if (kb != null && kb.vKey.wasPressedThisFrame && !GameplayInput.IsBlocked)
+        if (GameUserSettings.WasPressedThisFrame(GameKeyAction.PvpToggle) && !GameplayInput.IsBlocked)
         {
             local.RequestTogglePvpFlag();
         }
@@ -143,20 +142,21 @@ public class PvpSystemHud : MonoBehaviour
         }
         if (_toggleLabel != null)
         {
+            string kPvp = GameUserSettings.GetKeyLabel(GameKeyAction.PvpToggle);
             if (pvpOn && cdRemain > 0.1f)
             {
-                _toggleLabel.text = GameLocalization.Tf("[V] PvP OFF ({0}s)", "[V] ปิด PvP ({0}วิ)", Mathf.CeilToInt(cdRemain));
+                _toggleLabel.text = GameLocalization.Tf("[{0}] PvP OFF ({1}s)", "[{0}] ปิด PvP ({1}วิ)", kPvp, Mathf.CeilToInt(cdRemain));
                 _toggleLabel.color = GrimoireTheme.BrassGoldBright;
             }
             else if (pvpOn)
             {
                 string kTag = local.PvpKills > 0 ? $" ({local.PvpKills}K)" : "";
-                _toggleLabel.text = GameLocalization.T("[V] PvP: ON", "[V] PvP: เปิด") + kTag;
+                _toggleLabel.text = GameLocalization.Tf("[{0}] PvP: ON", "[{0}] PvP: เปิด", kPvp) + kTag;
                 _toggleLabel.color = GrimoireTheme.BrassGoldBright;
             }
             else
             {
-                _toggleLabel.text = GameLocalization.T("[V] PvP: OFF", "[V] PvP: ปิด");
+                _toggleLabel.text = GameLocalization.Tf("[{0}] PvP: OFF", "[{0}] PvP: ปิด", kPvp);
                 _toggleLabel.color = new Color(0.75f, 0.96f, 0.82f, 1f);
             }
         }

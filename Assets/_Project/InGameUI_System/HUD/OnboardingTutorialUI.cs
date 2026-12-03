@@ -23,6 +23,7 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
     private static readonly Color DoneGreen = new Color(0.45f, 0.94f, 0.58f, 1f);
 
     private GameObject _panelRoot;
+    private RectTransform _cardRect;
     private CanvasGroup _group;
     private Text _headerText;
     private Text _skipBtnText;
@@ -32,6 +33,7 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
     private bool _completedAll;
     private float _hideAfterAt = -1f;
     private Font _font;
+    private bool _lastInPartyOffset;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -67,6 +69,7 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
         BuildUi();
 
         GameLocalization.LanguageChanged += RefreshTexts;
+        GameUserSettings.SettingsChanged += RefreshTexts;
         GameUserSettings.OnboardingResetRequested += OnResetRequested;
         RefreshTexts();
     }
@@ -74,6 +77,7 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
     private void OnDestroy()
     {
         GameLocalization.LanguageChanged -= RefreshTexts;
+        GameUserSettings.SettingsChanged -= RefreshTexts;
         GameUserSettings.OnboardingResetRequested -= OnResetRequested;
         if (Instance == this) Instance = null;
     }
@@ -96,6 +100,16 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
             _panelRoot.SetActive(canShow);
         if (!canShow) return;
 
+        // ปรับตำแหน่งอัตโนมัติเมื่ออยู่ในปาร์ตี้ เพื่อไม่ให้ทับกับแถบ Party HUD ฝั่งซ้ายบนจอ 1366x768
+        bool inParty = PartyManager.Instance != null && PartyManager.Instance.IsInParty;
+        if (_cardRect != null && inParty != _lastInPartyOffset)
+        {
+            _lastInPartyOffset = inParty;
+            _cardRect.anchoredPosition = inParty
+                ? new Vector2(308f, -148f)
+                : new Vector2(18f, -296f);
+        }
+
         if (_completedAll)
         {
             if (_hideAfterAt > 0f && Time.unscaledTime >= _hideAfterAt && _group != null)
@@ -115,20 +129,22 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
         var kb = Keyboard.current;
         var mouse = Mouse.current;
 
-        if (!_stepDone[0] && ((combat != null && combat.IsWeaponDrawn) || (kb != null && kb.digit1Key.wasPressedThisFrame)))
+        if (!_stepDone[0] && ((combat != null && combat.IsWeaponDrawn) || GameUserSettings.WasPressedThisFrame(GameKeyAction.DrawWeapon)))
             CompleteStep(0);
 
         if (!_stepDone[1] && !GameplayInput.IsBlocked)
         {
             bool pressedAttack = (mouse != null && mouse.leftButton.wasPressedThisFrame)
-                || (kb != null && (kb.qKey.wasPressedThisFrame || kb.xKey.wasPressedThisFrame));
+                || GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill1)
+                || GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill2);
             if (pressedAttack) CompleteStep(1);
         }
 
         if (!_stepDone[2] && !GameplayInput.IsBlocked)
         {
             bool pressedDef = (combat != null && combat.IsBlocking)
-                || (kb != null && (kb.fKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame));
+                || GameUserSettings.WasPressedThisFrame(GameKeyAction.GuardParry)
+                || (kb != null && kb.leftShiftKey.wasPressedThisFrame);
             if (pressedDef) CompleteStep(2);
         }
 
@@ -153,8 +169,9 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
         var combat = PlayerCombat.Local;
         if (combat == null || !combat.IsSpawned) return false;
 
-        // ซ่อนชั่วคราวขณะเปิด Modal เต็มจอ (เช่น Grimoire / Shop / Settings)
+        // ซ่อนชั่วคราวขณะเปิด Modal เต็มจอ (เช่น Grimoire / Shop / Settings) หรือกำลังสู้บอส
         if (GameplayInput.IsBlocked) return false;
+        if (BossHudUI.Instance != null && BossHudUI.Instance.IsVisible) return false;
 
         return true;
     }
@@ -199,18 +216,23 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
         if (_skipBtnText != null)
             _skipBtnText.text = GameLocalization.T("Skip", "ข้าม");
 
+        string kDraw = GameUserSettings.GetKeyLabel(GameKeyAction.DrawWeapon);
+        string kS1 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);
+        string kS2 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill2);
+        string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
+
         string[] en =
         {
-            "Press [1] to draw your weapon",
-            "Attack [LMB] or cast skill [Q] / [X]",
-            "Guard [F] or Dodge Roll [Shift]",
+            $"Press [{kDraw}] to draw your weapon",
+            $"Attack [LMB] or cast skill [{kS1}] / [{kS2}]",
+            $"Guard [{kGuard}] or Dodge Roll [Ctrl]",
             "Open Grimoire [I] or interact [E / G]"
         };
         string[] th =
         {
-            "กด [1] เพื่อชักอาวุธประจำตัว",
-            "โจมตี [คลิกซ้าย] หรือใช้สกิล [Q] / [X]",
-            "ตั้งการ์ด [F] หรือกลิ้งหลบ [Shift]",
+            $"กด [{kDraw}] เพื่อชักอาวุธประจำตัว",
+            $"โจมตี [คลิกซ้าย] หรือใช้สกิล [{kS1}] / [{kS2}]",
+            $"ตั้งการ์ด [{kGuard}] หรือกลิ้งหลบ [Ctrl]",
             "เปิดสมุด [I] หรือคุยกับ NPC [E / G]"
         };
 
@@ -236,6 +258,7 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
 
         // วางฝั่งซ้ายใต้ปุ่ม PvP [V] (y = -296) ไม่ชน Minimap, Bestiary, Party หรือ Chat
         var rt = (RectTransform)cardGo.transform;
+        _cardRect = rt;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
         rt.anchoredPosition = new Vector2(18f, -296f);
         rt.sizeDelta = new Vector2(288f, 152f);
