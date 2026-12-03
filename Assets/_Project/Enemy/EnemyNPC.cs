@@ -1763,9 +1763,86 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
             return;
         }
 
-        _nextAttackTime = Time.time + AttackCooldown;
-        RPC_PlayAttackFx();
-        target.RPC_ReceiveNpcDamage(Object.Id, AttackDamage);
+        // มอนสเตอร์ปกติ: แสดงแสงวาบเตือน (Parry Flash Telegraph 0.36s) ก่อนฟาดจริง เพื่อให้ผู้เล่นจับจังหวะ [F] Perfect Parry ได้สนุกสไตล์ Where Winds Meet!
+        StartNormalMobTelegraphAttack(target);
+    }
+
+    private Coroutine _normalMobAttackRoutine;
+    private static Material s_parryGlintGoldMat;
+    private static Material s_parryGlintRedMat;
+
+    private void StartNormalMobTelegraphAttack(PlayerCombat target)
+    {
+        if (_normalMobAttackRoutine != null) StopCoroutine(_normalMobAttackRoutine);
+        _normalMobAttackRoutine = StartCoroutine(ExecuteNormalMobTelegraphRoutine(target));
+    }
+
+    private IEnumerator ExecuteNormalMobTelegraphRoutine(PlayerCombat target)
+    {
+        const float windup = 0.36f;
+        _isTelegraphing = true;
+        _nextAttackTime = Time.time + windup + AttackCooldown;
+        RPC_NormalMobParryTelegraph(windup);
+
+        yield return new WaitForSeconds(windup);
+
+        _isTelegraphing = false;
+        _normalMobAttackRoutine = null;
+
+        if (!IsAlive || !IsSpawned || !Object.HasStateAuthority || State == NpcState.Staggered) yield break;
+        if (target == null || !target.IsSpawned || target.IsDead || SafeZone.IsPlayerInAnySafeZone(target)) yield break;
+
+        float dist = PlanarDistance(transform.position, target.transform.position);
+        if (dist <= AttackRange + 1.25f)
+        {
+            target.RPC_ReceiveNpcDamage(Object.Id, AttackDamage);
+        }
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_NormalMobParryTelegraph(float windupSeconds)
+    {
+        if (!IsAlive || !gameObject.activeInHierarchy) return;
+        if (animator != null && _hasAttackParam) animator.SetTrigger(AttackTrigger);
+        Vector3 glintPos = transform.position + Vector3.up * Mathf.Clamp(BodyCollider != null ? BodyCollider.bounds.size.y * 0.72f : 1.35f, 0.9f, 2.8f) + transform.forward * 0.55f;
+        if (MultiplayerPerformanceManager.ShouldSpawnWorldVfx(glintPos, false, isBoss: IsBoss))
+            SpawnParryGlintBurst(glintPos, Mathf.Clamp(windupSeconds, 0.22f, 0.50f), isHeavy: false);
+    }
+
+    /// <summary>
+    /// สร้างแสงวาบประกายกากบาทสีทอง-แดง (Parry Glint Starburst) สไตล์ Where Winds Meet / Sekiro
+    /// ให้ผู้เล่นอ่านจังหวะการฟาดของมอนสเตอร์และกด [F] Perfect Parry ได้อย่างแม่นยำ (Zero Shader Strip on URP)
+    /// </summary>
+    public static void SpawnParryGlintBurst(Vector3 worldPos, float duration, bool isHeavy)
+    {
+        if (s_parryGlintGoldMat == null)
+            s_parryGlintGoldMat = BuildParryGlintMat(new Color(1.0f, 0.88f, 0.30f, 0.96f));
+        if (s_parryGlintRedMat == null)
+            s_parryGlintRedMat = BuildParryGlintMat(new Color(1.0f, 0.26f, 0.14f, 0.92f));
+
+        var root = new GameObject("VFX_ParryTelegraphGlint");
+        root.transform.position = worldPos;
+        var runner = root.AddComponent<ParryGlintStarburstRunner>();
+        runner.Init(duration, isHeavy, s_parryGlintGoldMat, s_parryGlintRedMat);
+    }
+
+    private static Material BuildParryGlintMat(Color col)
+    {
+        Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                    ?? Shader.Find("Universal Render Pipeline/Unlit")
+                    ?? Shader.Find("Sprites/Default");
+        var mat = new Material(sh);
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
+        if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
+        if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+        if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 2f);
+        if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+        if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.SetOverrideTag("RenderType", "Transparent");
+        mat.renderQueue = 3200;
+        return mat;
     }
 
     public void TriggerBossPatternForTest(BossAttackPattern pattern, PlayerCombat target)
@@ -2534,8 +2611,29 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
     }
 
     /// <summary>
+    /// คืนระยะสูงสุดที่ยอมรับดาเมจ/ดีบัฟฝั่ง Authority โดยรองรับระยะยิงไกลของจอมเวท Elara (Arcane Bolt / Arcane Comet)
+    /// แทนการใช้ระยะดาบ 6.5m ซึ่งเคยทำให้ Elara ยิงไกลเกิน 6.5–9m แล้วดาเมจหายเป็น 0!
+    /// </summary>
+    private float GetAuthoritativeHitDistanceLimit(PlayerCombat attacker, bool isSkill)
+    {
+        if (attacker != null && attacker.IsMageCaster)
+        {
+            float baseRange = isSkill
+                ? (ElaraSkillCatalog.Skill2AutoLockRange + ElaraSkillCatalog.ArcaneComet.EmpoweredRadius + 5.5f)
+                : (ElaraSkillCatalog.BasicBoltRange + 6.5f);
+            return IsBoss ? baseRange + 4.5f : baseRange;
+        }
+        if (isSkill)
+            return IsBoss ? maxHitDistance + 2.5f : maxHitDistance + 1.5f;
+        return IsBoss ? maxHitDistance + 1.5f : maxHitDistance;
+    }
+
+    /// <summary>Hook ให้ MonsterEnemyNPC แสดงคำเตือน "ENTER ARENA!" เมื่อผู้เล่นพยายามโจมตีบอสจากนอกกำแพงหมอก</summary>
+    protected virtual void OnBossOutsideArenaBlocked(PlayerCombat attacker) { }
+
+    /// <summary>
     /// รับดาเมจจากสกิลประจำตัวละคร (เช่น Aurelia Crimson Cyclone [Q] / Sovereign Breaker [X]) บนฝั่ง StateAuthority:
-    ///   - ตรวจ SafeZone, อาวุธที่ชักอยู่, ระยะ, และอัตราการส่งแพ็กเก็ตแยกจากตีปกติ
+    ///   - ตรวจ SafeZone, อาวุธที่ชักอยู่, กำแพงหมอกบอส (ก่อนหัก HP!), ระยะ, และอัตราการส่งแพ็กเก็ตแยกจากตีปกติ
     ///   - คุมเพดานตัวคูณสกิล (ปกติ ≤ 2.30x, Empowered ≤ 3.70x พร้อมคูลดาวน์ขั้นต่ำ 4.0 วิ/ผู้เล่น กันปลอม Empowered รัวๆ)
     ///   - ใช้โบนัส Sundered (+15% Refresh ไม่ Stack) ร่วมกับเพื่อนทั้งปาร์ตี้โดยอัตโนมัติ
     ///   - ผลักศัตรูถอยหลังแบบปลอดภัย (NavMesh + Obstacle Guard) และกระจายจุดสัมผัสจริงให้ทุกเครื่อง
@@ -2552,10 +2650,17 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         PlayerCombat attacker = FindPlayerBySource(sourceRef);
         if (attacker == null || attacker.IsDead) return;
         if (SafeZone.IsPlayerInAnySafeZone(attacker)) return;
-        if (!attacker.IsWeaponDrawn) return;
+        if (!attacker.IsWeaponDrawn && !attacker.IsMageCaster) return;
+
+        // Anti-Cheese Boss Arena Barrier: ตรวจก่อนหักเลือดและก่อนตาย โดยอ้างอิง attacker จริงจาก info.Source!
+        if (IsBoss && BossArenaBarrier.IsAttackerOutsideBossArena(this, attacker))
+        {
+            OnBossOutsideArenaBlocked(attacker);
+            return;
+        }
 
         float dist = PlanarDistance(transform.position, attacker.transform.position);
-        float limit = IsBoss ? maxHitDistance + 2.5f : maxHitDistance + 1.5f;
+        float limit = GetAuthoritativeHitDistanceLimit(attacker, isSkill: true);
         if (dist > limit) return;
 
         float now = Time.time;
@@ -2581,8 +2686,9 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         }
 
         int attackerCeilingAtk = attacker.TotalAttackDamage + (attacker.IsLocallyControlled ? 0 : 12);
-        float maxSkillMult = allowEmpoweredCeiling ? 3.75f : 2.35f;
-        int authoritativeMaxDamage = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(1, attackerCeilingAtk) * maxSkillMult) + 5, 1, maxDamagePerHit);
+        // รองรับ Combo Overcharge + Empowered [X] ของ Elara (สูงสุด ~4.8x) และ Sovereign Breaker ของ Aurelia (~3.7x)
+        float maxSkillMult = allowEmpoweredCeiling ? 4.90f : 3.15f;
+        int authoritativeMaxDamage = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(1, attackerCeilingAtk) * maxSkillMult) + 8, 1, maxDamagePerHit);
 
         int raw = Mathf.Clamp(damage, 1, authoritativeMaxDamage);
         int applied = Defense > 0 ? Mathf.Max(1, raw - Defense) : raw;
@@ -2645,10 +2751,11 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
             sourceRef = Runner.LocalPlayer;
 
         PlayerCombat attacker = FindPlayerBySource(sourceRef);
-        if (attacker == null || attacker.IsDead || !attacker.IsWeaponDrawn) return;
+        if (attacker == null || attacker.IsDead || (!attacker.IsWeaponDrawn && !attacker.IsMageCaster)) return;
         if (SafeZone.IsPlayerInAnySafeZone(attacker)) return;
+        if (IsBoss && BossArenaBarrier.IsAttackerOutsideBossArena(this, attacker)) return;
 
-        float limit = IsBoss ? maxHitDistance + 2.5f : maxHitDistance + 1.5f;
+        float limit = GetAuthoritativeHitDistanceLimit(attacker, isSkill: true);
         if (PlanarDistance(transform.position, attacker.transform.position) > limit) return;
 
         float dur = Mathf.Clamp(durationSeconds, 1.0f, 5.5f);
@@ -2681,10 +2788,11 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
             sourceRef = Runner.LocalPlayer;
 
         PlayerCombat attacker = FindPlayerBySource(sourceRef);
-        if (attacker == null || attacker.IsDead || !attacker.IsWeaponDrawn) return;
+        if (attacker == null || attacker.IsDead || (!attacker.IsWeaponDrawn && !attacker.IsMageCaster)) return;
         if (SafeZone.IsPlayerInAnySafeZone(attacker)) return;
+        if (IsBoss && BossArenaBarrier.IsAttackerOutsideBossArena(this, attacker)) return;
 
-        float limit = IsBoss ? maxHitDistance + 2.5f : maxHitDistance + 1.5f;
+        float limit = GetAuthoritativeHitDistanceLimit(attacker, isSkill: true);
         if (PlanarDistance(transform.position, attacker.transform.position) > limit) return;
 
         float maxDur = IsBoss ? 0.90f : 1.0f;
@@ -2716,11 +2824,18 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         PlayerCombat attacker = FindPlayerBySource(sourceRef);
         if (attacker == null || attacker.IsDead) return;
         if (SafeZone.IsPlayerInAnySafeZone(attacker)) return;
-        // ป้องกันการส่ง RPC โจมตีปลอมขณะเก็บอาวุธอยู่ (ต้องชักดาบอยู่ในโหมดต่อสู้จริงเท่านั้น)
-        if (!attacker.IsWeaponDrawn) return;
+        // ป้องกันการส่ง RPC โจมตีปลอมขณะเก็บอาวุธอยู่ (ต้องชักดาบอยู่ในโหมดต่อสู้จริง หรือเป็นจอมเวท Elara)
+        if (!attacker.IsWeaponDrawn && !attacker.IsMageCaster) return;
+
+        // Anti-Cheese Boss Arena Barrier: ปฏิเสธดาเมจจากนอกกำแพงหมอกทันทีก่อนหัก HP หรือเรียก Die()!
+        if (IsBoss && BossArenaBarrier.IsAttackerOutsideBossArena(this, attacker))
+        {
+            OnBossOutsideArenaBlocked(attacker);
+            return;
+        }
 
         float dist = PlanarDistance(transform.position, attacker.transform.position);
-        float limit = IsBoss ? maxHitDistance + 1.5f : maxHitDistance;
+        float limit = GetAuthoritativeHitDistanceLimit(attacker, isSkill: false);
         if (dist > limit) return;
 
         float now = Time.time;
@@ -2738,9 +2853,9 @@ public class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityChanged
         // คำนวณเพดานดาเมจสูงสุดที่เป็นไปได้จริงจากค่าพลังโจมตีของผู้เล่นฝั่ง Authority (ป้องกันการปลอมแปลงแพ็กเก็ตส่งดาเมจ 9999)
         // เผื่อค่า Blade Oil Buff (+12) สำหรับผู้เล่น Remote เนื่องจากบัฟน้ำมันดาบคำนวณบนเครื่องเจ้าของ
         int attackerCeilingAtk = attacker.TotalAttackDamage + (attacker.IsLocallyControlled ? 0 : 12);
-        // ตัวคูณสูงสุดที่เป็นไปได้จริง: บอสสูงสุด 1.85x (Parry Counter 1.75x / Finisher 1.45x + เผื่อ), มอนทั่วไปสูงสุด 2.60x (Stealth Backstab 2.5x + เผื่อ)
-        float maxLegitMultiplier = IsBoss ? 1.85f : 2.60f;
-        int authoritativeMaxDamage = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(1, attackerCeilingAtk) * maxLegitMultiplier) + 3, 1, maxDamagePerHit);
+        // รองรับดาเมจหนักหน่วงของดาบใหญ่ Aurelia (Finisher 1.95x / Heavy 2.15x / Stealth 2.5x) โดยไม่ตัดดาเมจทิ้งผิดพลาด
+        float maxLegitMultiplier = IsBoss ? 2.30f : 2.65f;
+        int authoritativeMaxDamage = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(1, attackerCeilingAtk) * maxLegitMultiplier) + 5, 1, maxDamagePerHit);
 
         int raw = Mathf.Clamp(damage, 1, authoritativeMaxDamage);
         int applied = Defense > 0 ? Mathf.Max(1, raw - Defense) : raw;
@@ -3600,5 +3715,84 @@ public sealed class BossDarkProjectile : MonoBehaviour
                 Destroy(gameObject);
             }
         }
+    }
+}
+
+/// <summary>
+/// ประกายดาว 4 แฉกสีทอง-แดง (Parry Glint Starburst) เตือนจังหวะก่อนมอนสเตอร์ฟาด 0.34–0.36 วินาที
+/// ช่วยให้ผู้เล่นฝึกและกดปัดป้อง [F] Perfect Parry ได้อย่างชัดเจนทั้งมอนปกติและมินิบอส
+/// </summary>
+public sealed class ParryGlintStarburstRunner : MonoBehaviour
+{
+    private float _duration;
+    private float _elapsed;
+    private float _maxScale;
+    private Transform _armH;
+    private Transform _armV;
+    private Transform _core;
+
+    public void Init(float duration, bool isHeavy, Material goldMat, Material redMat)
+    {
+        _duration = Mathf.Max(0.18f, duration);
+        _maxScale = isHeavy ? 1.45f : 1.10f;
+
+        _armH = CreateGlintBar("GlintH", new Vector3(1.45f, 0.11f, 0.11f), isHeavy ? redMat : goldMat);
+        _armV = CreateGlintBar("GlintV", new Vector3(0.11f, 1.45f, 0.11f), goldMat);
+        _core = CreateGlintOrb("GlintCore", 0.34f, isHeavy ? redMat : goldMat);
+        transform.localScale = Vector3.one * 0.15f;
+    }
+
+    private Transform CreateGlintBar(string n, Vector3 scale, Material mat)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = n;
+        var col = go.GetComponent<Collider>();
+        if (col != null) Destroy(col);
+        go.transform.SetParent(transform, false);
+        go.transform.localScale = scale;
+        var mr = go.GetComponent<MeshRenderer>();
+        if (mr != null)
+        {
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+        }
+        return go.transform;
+    }
+
+    private Transform CreateGlintOrb(string n, float scale, Material mat)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        go.name = n;
+        var col = go.GetComponent<Collider>();
+        if (col != null) Destroy(col);
+        go.transform.SetParent(transform, false);
+        go.transform.localScale = Vector3.one * scale;
+        var mr = go.GetComponent<MeshRenderer>();
+        if (mr != null)
+        {
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+        }
+        return go.transform;
+    }
+
+    private void Update()
+    {
+        _elapsed += Time.deltaTime;
+        float t = Mathf.Clamp01(_elapsed / _duration);
+
+        // หันดาวประกายเข้าหากล้องตลอดเวลา (Billboard) พร้อมขยายพีคช่วง 55% เพื่อสื่อจังหวะกด [F] เป๊ะๆ
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
+        if (cam != null)
+            transform.rotation = cam.transform.rotation * Quaternion.Euler(0f, 0f, t * 55f);
+
+        float pulse = Mathf.Sin(t * Mathf.PI);
+        float s = Mathf.Lerp(0.22f, _maxScale, pulse);
+        transform.localScale = Vector3.one * s;
+
+        if (_elapsed >= _duration)
+            Destroy(gameObject);
     }
 }

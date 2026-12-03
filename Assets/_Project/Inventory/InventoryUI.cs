@@ -314,7 +314,7 @@ public class InventoryUI : MonoBehaviour
         BuildLeftBookmarkRibbon(bookRt, "TabWorldMap", GameLocalization.T("World Map", "แผนที่โลก"), 296f, false,
             () => SetActiveTab(HubTab.WorldMap), out _tabMapRect, out _tabMapBg, out _tabMapText);
         BuildLeftBookmarkRibbon(bookRt, "TabSystemMenu", GameLocalization.T("Settings", "ตั้งค่า"), 366f, false,
-            OpenUnifiedAstrolabeSettingsFromBook, out _tabSysRect, out _tabSysBg, out _tabSysText);
+            () => SetActiveTab(HubTab.SystemMenu), out _tabSysRect, out _tabSysBg, out _tabSysText);
 
         // ฐานสมุดเปิดหน้าคู่แบบวาดมือจริง (OpenBookBase จากชุดที่ 5: ปกหนัง+สันเย็บ+กรอบลายทองในชิ้นเดียว)
         Sprite openBookSp = GrimoireTheme.GetOpenBookBaseSprite();
@@ -2246,14 +2246,15 @@ public class InventoryUI : MonoBehaviour
         return item.GetEquipmentSlot() switch
         {
             EquipmentSlotType.Sword => desc +
+                $"• Class Required: {(item.requiredClass == CombatClassType.Magic ? "Mage (Elara) ONLY" : "GreatSword (Aurelia) ONLY")}\n" +
                 "• Equip in the WEAPON slot (removed from bag grid while equipped).\n" +
-                "• Press [1] outside Safe Zone to Draw/Sheathe your GreatSword.\n" +
-                "• Controls: [LMB] 3-Hit Combo (Hit 3 Finisher = CRIT!), [R] Heavy Slash, [F] Block/Parry, [Middle Click] Lock, [Left Ctrl] Dodge.\n" +
+                "• Press [1] outside Safe Zone to Draw/Sheathe. [LMB] 3-Hit Combo, [R] Heavy Attack, [Q]/[X] Skills.\n" +
                 "• Enhances with flat ATK (+1 to +2 per level) up to +10 at the Town Blacksmith [G].",
             EquipmentSlotType.Shield => desc +
-                "• Equip in the SHIELD slot for flat Defense, Max HP, and Stamina.\n" +
-                "• Hold [F] to Block 75% damage; tap [F] right before impact for Perfect Parry -> Stagger & guaranteed Counter CRIT!\n" +
-                "• Enhance (+2 HP/lv, +1 DEF every 2 levels) up to +10 at the Town Blacksmith [G].",
+                $"• Where Winds Meet Guard System ([F] Block — ZERO Stamina Cost!):\n" +
+                $"• {FormatShieldGuardTierLine(item, 0)} (At +10: {GetShieldMaxGuard(item, 10):0} Guard)\n" +
+                "• Tap [F] right on enemy flash for Perfect Parry: 0 damage, 0 Guard loss, +25% Guard restored & Counter CRIT!\n" +
+                "• Enhance (+Guard Durability, +2 HP/lv, +1 DEF every 2 levels) up to +10 at the Town Blacksmith [G].",
             EquipmentSlotType.Armor => desc +
                 "• Equip in the ARMOR slot for flat Defense and Max HP survivability.\n" +
                 "• Enhance (+2 HP/lv, +1 DEF every 2 levels) at the Town Blacksmith [G] using any gear tier as Fodder.",
@@ -2264,9 +2265,67 @@ public class InventoryUI : MonoBehaviour
         };
     }
 
+    private static float GetShieldMaxGuard(ItemData item, int enhancementLevel)
+    {
+        if (item == null) return 80f;
+        int enh = Mathf.Clamp(enhancementLevel, 0, 10);
+        return item.tier switch
+        {
+            ItemTier.Normal => 100f + enh * 5f,
+            ItemTier.Rare => 145f + enh * 7f,
+            ItemTier.Epic => 200f + enh * 10f,
+            ItemTier.Legendary => 270f + enh * 14f,
+            _ => 100f + enh * 5f
+        };
+    }
+
+    private static int GetShieldBlockMitigationPercent(ItemData item)
+    {
+        if (item == null) return 65;
+        return item.tier switch
+        {
+            ItemTier.Normal => 72,
+            ItemTier.Rare => 78,
+            ItemTier.Epic => 84,
+            ItemTier.Legendary => 90,
+            _ => 72
+        };
+    }
+
+    private static int GetShieldGuardRegenRate(ItemData item)
+    {
+        if (item == null) return 14;
+        return item.tier switch
+        {
+            ItemTier.Normal => 18,
+            ItemTier.Rare => 22,
+            ItemTier.Epic => 27,
+            ItemTier.Legendary => 34,
+            _ => 18
+        };
+    }
+
+    private static string FormatShieldGuardTierLine(ItemData item, int enhancementLevel)
+    {
+        float guard = GetShieldMaxGuard(item, enhancementLevel);
+        int mit = GetShieldBlockMitigationPercent(item);
+        int regen = GetShieldGuardRegenRate(item);
+        return GameLocalization.Tf(
+            "Guard Durability: {0:0} | Block: -{1}% DMG | Regen: {2}/s (0 STA)",
+            "ความคงทนโล่: {0:0} | กันดาเมจ -{1}% | ฟื้น {2}/วิ (ไม่เสีย STA)",
+            guard, mit, regen);
+    }
+
     private static string BuildCompendiumFullStats(ItemData item)
     {
         var sb = new System.Text.StringBuilder();
+        if (item.GetEquipmentSlot() == EquipmentSlotType.Sword)
+        {
+            string cls = item.requiredClass == CombatClassType.Magic
+                ? GameLocalization.T("Mage (Elara) Only", "เฉพาะสายเวท (Elara)")
+                : GameLocalization.T("GreatSword (Aurelia) Only", "เฉพาะสายดาบใหญ่ (Aurelia)");
+            sb.AppendLine($"• Class: {cls}");
+        }
         int baseDmg = item.GetEnhancedDamage(0);
         int maxDmg = item.GetEnhancedDamage(10);
         if (baseDmg != 0)
@@ -2274,6 +2333,11 @@ public class InventoryUI : MonoBehaviour
             sb.AppendLine(maxDmg > baseDmg
                 ? $"• Attack Damage: +{baseDmg}  (At +10: +{maxDmg})"
                 : $"• Attack Damage: +{baseDmg}  (Role Cap: Fixed +{maxDmg})");
+        }
+        if (item.GetEquipmentSlot() == EquipmentSlotType.Shield)
+        {
+            sb.AppendLine($"• Guard Durability [F]: {GetShieldMaxGuard(item, 0):0}  (At +10: {GetShieldMaxGuard(item, 10):0})");
+            sb.AppendLine($"• Block Mitigation: -{GetShieldBlockMitigationPercent(item)}% DMG  |  Regen: {GetShieldGuardRegenRate(item)}/s (0 Stamina)");
         }
         if (item.defenseBonus != 0) sb.AppendLine($"• Defense: +{item.defenseBonus}  (At +10: +{item.GetEnhancedDefense(10)})");
         if (item.maxHealthBonus != 0) sb.AppendLine($"• Max Health: +{item.maxHealthBonus}  (At +10: +{item.GetEnhancedMaxHealth(10)})");
@@ -2290,8 +2354,8 @@ public class InventoryUI : MonoBehaviour
     {
         return item.GetEquipmentSlot() switch
         {
-            EquipmentSlotType.Sword => "Weapon",
-            EquipmentSlotType.Shield => "Shield",
+            EquipmentSlotType.Sword => item.requiredClass == CombatClassType.Magic ? "Mage Weapon" : "GreatSword",
+            EquipmentSlotType.Shield => $"Shield (T{(int)item.tier + 1})",
             EquipmentSlotType.Armor => "Armor",
             EquipmentSlotType.Pants => "Pants",
             _ => item.type.ToString()
@@ -2300,13 +2364,15 @@ public class InventoryUI : MonoBehaviour
 
     private static string BuildCompactEquipStatSummary(ItemData item, int enhancementLevel)
     {
-        var parts = new List<string>(4);
+        var parts = new List<string>(5);
         int dmg = item.GetEnhancedDamage(enhancementLevel);
         int hp = item.GetEnhancedMaxHealth(enhancementLevel);
         int sta = item.GetEnhancedMaxStamina(enhancementLevel);
         int def = item.GetEnhancedDefense(enhancementLevel);
         float spd = item.GetEnhancedMoveSpeed(enhancementLevel);
 
+        if (item.GetEquipmentSlot() == EquipmentSlotType.Shield)
+            parts.Add($"{GetShieldMaxGuard(item, enhancementLevel):0} GUARD (-{GetShieldBlockMitigationPercent(item)}%)");
         if (dmg != 0) parts.Add($"+{dmg} ATK");
         if (hp != 0) parts.Add($"+{hp} HP");
         if (sta != 0) parts.Add($"+{sta} STA");
@@ -2324,11 +2390,23 @@ public class InventoryUI : MonoBehaviour
         int def = item.GetEnhancedDefense(enhancementLevel);
         float spd = item.GetEnhancedMoveSpeed(enhancementLevel);
 
+        if (item.GetEquipmentSlot() == EquipmentSlotType.Sword)
+        {
+            string clsTag = item.requiredClass == CombatClassType.Magic
+                ? GameLocalization.T("[Mage Only] ", "[เฉพาะจอมเวท] ")
+                : GameLocalization.T("[GreatSword Only] ", "[เฉพาะนักดาบ] ");
+            sb.Append(clsTag);
+        }
         if (dmg != 0) sb.Append($"+{dmg} ATK  ");
         if (hp != 0) sb.Append($"+{hp} Max HP  ");
         if (sta != 0) sb.Append($"+{sta} Max STA  ");
         if (def != 0) sb.Append($"+{def} DEF  ");
         if (spd > 0f) sb.Append($"+{spd:0.00} SPD  ");
+        if (item.GetEquipmentSlot() == EquipmentSlotType.Shield)
+        {
+            if (sb.Length > 0) sb.Append("\n");
+            sb.Append(FormatShieldGuardTierLine(item, enhancementLevel));
+        }
         if (item.healAmount > 0) sb.Append($"Heals 28% Max HP (min +{item.healAmount} HP)  ");
         if (item.staminaRestoreAmount > 0) sb.Append($"+{item.staminaRestoreAmount} STA  ");
         if (item.attackBuffBonus > 0) sb.Append($"+{item.attackBuffBonus} ATK ({item.attackBuffDuration:0}s)  ");

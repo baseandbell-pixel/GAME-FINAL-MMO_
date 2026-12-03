@@ -361,7 +361,19 @@ public class LootChest : MonoBehaviour, IWorldInteractable
         var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null && _worldLabel != null)
         {
-            _worldLabel.transform.rotation = cam.transform.rotation;
+            float dist = Vector3.Distance(cam.transform.position, transform.position);
+            bool visible = !GameplayInput.IsBlocked && dist <= 65f;
+            if (_worldLabel.enabled != visible) _worldLabel.enabled = visible;
+            if (visible)
+            {
+                float s = dist <= 8f ? 0.85f : Mathf.Clamp(0.85f + (dist - 8f) * 0.028f, 0.85f, 2.35f);
+                float lift = dist <= 8f ? 0f : Mathf.Clamp((dist - 8f) * 0.018f, 0f, 1.15f);
+                _worldLabel.transform.localPosition = new Vector3(0f, 1.55f + lift, 0f);
+                _worldLabel.transform.localScale = Vector3.one * s;
+                _worldLabel.transform.rotation = cam.transform.rotation;
+                float alpha = dist > 48f ? Mathf.Clamp01(1f - (dist - 48f) / 17f) : 1f;
+                if (Mathf.Abs(_worldLabel.alpha - alpha) > 0.01f) _worldLabel.alpha = alpha;
+            }
         }
 
         if (Time.unscaledTime < _bannerUntil && !string.IsNullOrEmpty(_bannerText))

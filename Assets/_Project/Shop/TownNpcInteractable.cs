@@ -38,7 +38,7 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
     [SerializeField] private bool hideStationProps;
     [SerializeField] private bool showOverheadLabel = true;
     [SerializeField] private float overheadLabelHeight = 2.55f;
-    [SerializeField] private float overheadCullDistance = 24f;
+    [SerializeField] private float overheadCullDistance = 75f;
 
     public TownNpcRole Role => role;
     public GameObject CustomVisualRoot => customVisualRoot;
@@ -115,6 +115,8 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
 
     private void Start()
     {
+        // ยกระดับระยะมองเห็นป้าย Merchant/Blacksmith อย่างน้อย 75m (กันค่าที่ Serialize ไว้เดิม 24m ในฉาก)
+        if (overheadCullDistance < 75f) overheadCullDistance = 75f;
         _cullDistSq = overheadCullDistance * overheadCullDistance;
         _ambientAnimator = GetComponent<NpcAmbientAnimator>();
 
@@ -152,13 +154,32 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
         if (cam == null) return;
 
         Vector3 delta = cam.transform.position - transform.position;
-        bool visible = !GameplayInput.IsBlocked && delta.sqrMagnitude <= _cullDistSq;
+        float distSq = delta.sqrMagnitude;
+        bool visible = !GameplayInput.IsBlocked && distSq <= _cullDistSq;
         if (_overheadLabel.enabled != visible)
             _overheadLabel.enabled = visible;
 
         if (visible)
         {
+            float dist = Mathf.Sqrt(distSq);
+            // ระยะใกล้ (<= 9m): คงขนาดกะทัดรัดไม่ใหญ่เกินร้านค้า / ระยะกลาง-ไกล: ขยายชัดขึ้นตามระยะและค่อยๆ จางก่อนพ้น 75m
+            float scale = dist <= 9f
+                ? 0.85f
+                : Mathf.Clamp(0.85f + (dist - 9f) * 0.028f, 0.85f, 2.55f);
+            float extraLift = dist <= 9f
+                ? 0f
+                : Mathf.Clamp((dist - 9f) * 0.020f, 0f, 1.35f);
+
+            _labelTransform.localPosition = new Vector3(0f, overheadLabelHeight + extraLift, 0f);
+            _labelTransform.localScale = Vector3.one * scale;
             _labelTransform.rotation = cam.transform.rotation;
+
+            float fadeStart = overheadCullDistance * 0.74f;
+            float alpha = dist > fadeStart
+                ? Mathf.Clamp01(1f - (dist - fadeStart) / Mathf.Max(1f, overheadCullDistance - fadeStart))
+                : 1f;
+            if (Mathf.Abs(_overheadLabel.alpha - alpha) > 0.01f)
+                _overheadLabel.alpha = alpha;
         }
     }
 
@@ -244,10 +265,12 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
         // ต้องเก็บ transform หลัง AddComponent<TextMeshPro>() เพราะ TMP จะเปลี่ยน Transform เป็น RectTransform!
         _labelTransform = _overheadLabel.transform;
         _labelTransform.localPosition = new Vector3(0f, overheadLabelHeight, 0f);
-        _overheadLabel.fontSize = 2.6f;
+        _overheadLabel.fontSize = 2.8f;
         _overheadLabel.fontStyle = FontStyles.Bold;
         _overheadLabel.alignment = TextAlignmentOptions.Center;
         _overheadLabel.textWrappingMode = TextWrappingModes.NoWrap;
+        _overheadLabel.outlineWidth = 0.22f;
+        _overheadLabel.outlineColor = new Color32(10, 8, 6, 235);
         _overheadLabel.color = role == TownNpcRole.Merchant
             ? new Color(0.32f, 0.98f, 0.74f, 1f)
             : new Color(1.00f, 0.74f, 0.28f, 1f);

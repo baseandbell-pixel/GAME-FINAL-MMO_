@@ -24,10 +24,10 @@ public class BladeSweepDetector : MonoBehaviour
     [SerializeField] private Transform bladeTip;
 
     [Header("Sweep Tuning")]
-    [Tooltip("รัศมีแคปซูลรอบใบดาบ (เมตร)")]
-    [SerializeField] private float defaultBladeRadius = 0.24f;
-    [Tooltip("ระยะเผื่อจากขอบ Collider ของศัตรูสูงสุดไม่เกิน 0.35m เพื่อความแม่นยำโดยไม่ตีอากาศ")]
-    [SerializeField] private float maxEdgeGraceMeters = 0.32f;
+    [Tooltip("รัศมีแคปซูลรอบใบดาบใหญ่ (เมตร) — ปรับให้สมจริงกับระยะกวาดดาบใหญ่ ไม่ต้องเดินชิดอกศัตรู")]
+    [SerializeField] private float defaultBladeRadius = 0.38f;
+    [Tooltip("ระยะเผื่อจากขอบ Collider ของศัตรู (เมตร) สำหรับวงฟันดาบใหญ่")]
+    [SerializeField] private float maxEdgeGraceMeters = 0.65f;
     [SerializeField] private LayerMask hitMask = ~0;
 
     public bool IsSweepActive => _sweepActive;
@@ -195,7 +195,7 @@ public class BladeSweepDetector : MonoBehaviour
             _lastSwingDirection = swingDir;
 
         float radius = radiusOverride > 0f ? radiusOverride : defaultBladeRadius;
-        float grace = edgeGraceOverride >= 0f ? Mathf.Min(edgeGraceOverride, 0.35f) : maxEdgeGraceMeters;
+        float grace = edgeGraceOverride >= 0f ? Mathf.Min(edgeGraceOverride, 0.85f) : maxEdgeGraceMeters;
 
         // 1) ตรวจ OverlapCapsule ตามแนวใบดาบปัจจุบัน
         int overlapCount = Physics.OverlapCapsuleNonAlloc(

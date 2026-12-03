@@ -114,7 +114,27 @@ public class MonsterSpawnZone : MonoBehaviour
     private MonsterSystemManager _parentManager;
     private bool _heroicModeEnabled;
 
-    public bool HeroicModeEnabled => _heroicModeEnabled;
+    public int ZoneSignature => _zoneSignature;
+
+    public bool HeroicModeEnabled
+    {
+        get
+        {
+            // ซิงก์สถานะ Heroic สดจากบอสที่มีชีวิตอยู่ในโซนนี้ด้วย (รองรับผู้เล่นที่เข้าห้องทีหลัง / Late-Joiner 100%)
+            if (_zoneSignature != 0)
+            {
+                for (int i = 0; i < EnemyNPC.All.Count; i++)
+                {
+                    if (EnemyNPC.All[i] is MonsterEnemyNPC m && m.IsSpawned && m.IsAlive && m.IsBoss && m.ZoneSignature == _zoneSignature)
+                    {
+                        _heroicModeEnabled = m.IsHeroicNet;
+                        break;
+                    }
+                }
+            }
+            return _heroicModeEnabled;
+        }
+    }
 
     public void SetHeroicMode(bool enabled)
     {
@@ -126,6 +146,36 @@ public class MonsterSpawnZone : MonoBehaviour
                 m.State != NpcState.Chasing && m.State != NpcState.Attacking)
             {
                 m.IsHeroicNet = enabled;
+            }
+        }
+    }
+
+    /// <summary>ซิงก์สถานะโหมด Heroic จากหัวห้อง (Host RPC) มายังทุกเครื่องในห้อง Co-op</summary>
+    public static void ApplyNetworkedHeroicState(int zoneSignature, bool enabled)
+    {
+        if (zoneSignature == 0) return;
+        for (int i = 0; i < All.Count; i++)
+        {
+            MonsterSpawnZone z = All[i];
+            if (z != null && z._zoneSignature == zoneSignature)
+            {
+                z._heroicModeEnabled = enabled;
+                BossSummonPedestal.NotifyActiveModalRefreshIfMatches(zoneSignature);
+            }
+        }
+    }
+
+    /// <summary>ซิงก์คำสั่งอัญเชิญบอสด่วน (150G) จากหัวห้อง เพื่อรีเซ็ตตัวนับถอยหลังฝั่ง Client ทุกเครื่องทันที</summary>
+    public static void ApplyNetworkedInstantSummon(int zoneSignature)
+    {
+        if (zoneSignature == 0) return;
+        for (int i = 0; i < All.Count; i++)
+        {
+            MonsterSpawnZone z = All[i];
+            if (z != null && z._zoneSignature == zoneSignature)
+            {
+                z._clientEstimatedRespawnAt = Time.time;
+                BossSummonPedestal.NotifyActiveModalRefreshIfMatches(zoneSignature);
             }
         }
     }

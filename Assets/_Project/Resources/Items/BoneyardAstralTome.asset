@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a50f769c8171e1d4ab1fb508bf69d8be, type: 3}
+  m_Name: BoneyardAstralTome
+  m_EditorClassIdentifier: Assembly-CSharp::ItemData
+  itemId: boneyard_astral_tome
+  displayName: Boneyard Sovereign Tome
+  description: The pinnacle arcane relic of the Lord of the Death. Unmatched spell
+    power and swift casting stride.
+  obtainAndUseGuide: Drops from Lord of the Death and Legendary Boss Chests. Mage
+    (Elara) only.
+  type: 1
+  tier: 3
+  requiredClass: 1
+  weaponArchetype: 2
+  icon: {fileID: 21300000, guid: 598b579aceef4104f96676da45ba1504, type: 3}
+  worldColor: {r: 0.32, g: 0.96, b: 0.72, a: 1}
+  stackable: 0
+  maxStack: 1
+  healAmount: 0
+  staminaRestoreAmount: 0
+  attackBuffBonus: 0
+  attackBuffDuration: 0
+  damageBonus: 24
+  maxHealthBonus: 0
+  maxStaminaBonus: 12
+  defenseBonus: 0
+  moveSpeedBonus: 0.15
+  critChanceBonus: 0
+  droppable: 1

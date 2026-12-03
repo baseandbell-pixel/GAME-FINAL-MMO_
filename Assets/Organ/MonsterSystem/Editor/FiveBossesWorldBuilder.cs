@@ -2098,21 +2098,49 @@ public static class FiveBossesWorldBuilder
     {
         QuestNPC[] npcs = UnityEngine.Object.FindObjectsByType<QuestNPC>(FindObjectsInactive.Include);
         QuestNPC targetNpc = null;
+
+        // เลือก NPC เจ้าของเควส mq_06_boss_ogre (Frontier Warden) เพื่อให้เควสบอส 7-11 ต่อท้ายเควส 1-6 อย่างถูกต้อง!
         for (int i = 0; i < npcs.Length; i++)
         {
-            if (npcs[i] != null && npcs[i].questChain != null && npcs[i].questChain.Count > 0)
+            if (npcs[i] == null || npcs[i].questChain == null) continue;
+            for (int q = 0; q < npcs[i].questChain.Count; q++)
             {
-                targetNpc = npcs[i];
-                break;
+                if (npcs[i].questChain[q] != null && npcs[i].questChain[q].questId == "mq_06_boss_ogre")
+                {
+                    targetNpc = npcs[i];
+                    break;
+                }
+            }
+            if (targetNpc != null) break;
+        }
+        if (targetNpc == null)
+        {
+            for (int i = 0; i < npcs.Length; i++)
+            {
+                if (npcs[i] != null && npcs[i].questChain != null && npcs[i].questChain.Count > 0)
+                {
+                    targetNpc = npcs[i];
+                    break;
+                }
             }
         }
         if (targetNpc == null && npcs.Length > 0) targetNpc = npcs[0];
         if (targetNpc == null) return 0;
 
+        // ล้างเควส mq_07..mq_11 ที่อาจตกค้างอยู่บน NPC ตัวอื่น (เช่น Village Elder) เพื่อไม่ให้เควสซ้ำซ้อน
+        for (int i = 0; i < npcs.Length; i++)
+        {
+            if (npcs[i] == null || npcs[i] == targetNpc || npcs[i].questChain == null) continue;
+            int removed = npcs[i].questChain.RemoveAll(q => q != null && !string.IsNullOrEmpty(q.questId) &&
+                (q.questId.StartsWith("mq_07") || q.questId.StartsWith("mq_08") || q.questId.StartsWith("mq_09") ||
+                 q.questId.StartsWith("mq_10") || q.questId.StartsWith("mq_11")));
+            if (removed > 0) EditorUtility.SetDirty(npcs[i]);
+        }
+
         if (targetNpc.questChain == null) targetNpc.questChain = new List<NpcQuestConfig>();
 
-        // Determine prerequisite from the last pre-existing quest (e.g. mq_06_boss_ogre)
-        string lastPreId = "";
+        // Determine prerequisite from the last pre-existing quest (mq_06_boss_ogre on Frontier Warden)
+        string lastPreId = "mq_06_boss_ogre";
         for (int i = 0; i < targetNpc.questChain.Count; i++)
         {
             var q = targetNpc.questChain[i];

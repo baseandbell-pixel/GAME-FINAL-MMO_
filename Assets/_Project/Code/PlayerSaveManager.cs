@@ -49,6 +49,15 @@ public class SavedHotbarBindingData
     public string itemId;          // รหัสไอเทม
 }
 
+// โครงสร้างข้อมูลสถิติการล่ามอนสเตอร์/บอสในสารานุกรม (Bestiary Cloud Persistence)
+[Serializable]
+public class SavedBestiaryEntryData
+{
+    public string speciesId;
+    public int killCount;
+    public float bestClearSeconds;
+}
+
 // โครงสร้างข้อมูลเซฟผู้เล่นทั้งหมด (Player Save Data Schema v2 — รองรับ Firestore Cloud Sync + Anti-Rollback Revision)
 [Serializable]
 public class PlayerSaveData
@@ -75,11 +84,13 @@ public class PlayerSaveData
     public int currentHealth = 100;
     public float currentStamina = 100f;
 
-    // รายการไอเทมในกระเป๋า, อุปกรณ์ที่สวมใส่, ปุ่มลัด Hotbar 1-6 และหินเทเลพอร์ตที่ปลดล็อกแล้ว
+    // รายการไอเทมในกระเป๋า, อุปกรณ์ที่สวมใส่, ปุ่มลัด Hotbar 1-6, หินเทเลพอร์ต และสารานุกรมบอส (Bestiary)
     public List<SavedInventorySlotData> inventorySlots = new List<SavedInventorySlotData>();
     public List<SavedEquippedSlotData> equippedSlots = new List<SavedEquippedSlotData>();
     public List<SavedHotbarBindingData> hotbarBindings = new List<SavedHotbarBindingData>();
     public List<string> unlockedWaystones = new List<string>();
+    public List<SavedBestiaryEntryData> bestiaryEntries = new List<SavedBestiaryEntryData>();
+    public List<string> discoveredBossDrops = new List<string>();
 
     // ค่าแฮช SHA-256 สำหรับตรวจสอบความสมบูรณ์ของไฟล์เซฟ (ป้องกันการเปิดไฟล์ JSON แก้ค่าสเตตัส/เงิน/ตีบวก)
     public string integrityHash = "";
@@ -309,8 +320,9 @@ public class PlayerSaveManager : MonoBehaviour
         {
             _currentSaveRevision = 0;
             LastLoadWasReturningPlayer = false;
-            // ล้าง Static Waystones ที่อาจค้างมาจาก Profile อื่นในเซสชันเดียวกัน (กัน Waystone รั่วข้าม Profile!)
+            // ล้าง Static Waystones และ Bestiary ที่อาจค้างมาจาก Profile อื่นในเซสชันเดียวกัน (กันข้อมูลรั่วข้าม Profile!)
             TeleportWaystone.ResetUnlockedForTesting();
+            BossBestiaryTracker.ResetSessionCacheForNewProfile();
             // แจกชุดเริ่มต้นสำหรับผู้เล่นใหม่ (ดาบ Iron GreatSword สวมใส่ในช่อง WEAPON + ยาเลือด Healing Potion x3 ผูกปุ่มลัดช่อง [2])
             GrantFirstTimeStarterKit(inv);
             Debug.Log($"[PlayerSaveManager] FIRST-TIME PLAYER '{key}' -> cleared waystones, granted starter kit, keeping New Player Start Point {combat.transform.position} and creating initial save.");
@@ -348,6 +360,7 @@ public class PlayerSaveManager : MonoBehaviour
             combat.ApplySaveData(loaded);
             inv.RestoreSaveData(loaded);
             TeleportWaystone.RestoreSaveData(loaded);
+            BossBestiaryTracker.RestoreSaveData(loaded);
             // เมื่อผู้เล่นกลับเข้าเกมในเขตปลอดภัย (Comfort SafeZone) ให้ฟื้นฟู HP และ Stamina เต็ม 100% ทันที
             // ป้องกันปัญหาผู้เล่นเพิ่งเข้าห้องมายังไม่ทันโดนตีแต่เลือดแหว่งค้างจากเซสชันก่อน (เช่น 415/441)
             combat.ApplySaveHealthAndStamina(combat.MaxHealth, combat.MaxStamina);
@@ -606,6 +619,7 @@ public class PlayerSaveManager : MonoBehaviour
         combat.ExportSaveData(data);
         inv.ExportSaveData(data);
         TeleportWaystone.ExportSaveData(data);
+        BossBestiaryTracker.ExportSaveData(data);
 
         // คำนวณลายเซ็น SHA-256 เพื่อตรวจสอบความถูกต้องของข้อมูลเซฟในครั้งถัดไป
         data.integrityHash = ComputeIntegrityHash(data);

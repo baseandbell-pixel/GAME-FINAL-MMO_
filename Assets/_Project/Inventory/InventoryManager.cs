@@ -550,6 +550,42 @@ public class InventoryManager : MonoBehaviour
         return EquipSlotByIndex(slotIndex, toggleOffIfAlreadyEquipped: true);
     }
 
+    /// <summary>
+    /// ตรวจสอบสิทธิ์สวมใส่อุปกรณ์ตามสายอาชีพ: อาวุธ (Sword/Staff/Grimoire) บังคับตรงคลาส GreatSword vs Magic
+    /// ส่วนโล่ (Shield), ชุดเกราะ (Armor) และกางเกง (Pants) ใช้ร่วมกันได้ทุกคลาส
+    /// </summary>
+    public bool CanLocalPlayerEquip(ItemData item, out string denyReason)
+    {
+        denyReason = string.Empty;
+        if (item == null || !item.IsEquippable)
+        {
+            denyReason = GameLocalization.T("This item cannot be equipped.", "ไอเทมนี้ไม่สามารถสวมใส่ได้");
+            return false;
+        }
+
+        if (item.GetEquipmentSlot() == EquipmentSlotType.Sword)
+        {
+            var combat = _combat != null ? _combat : PlayerCombat.Local;
+            if (combat != null)
+            {
+                bool playerIsMage = combat.IsMageCaster;
+                bool weaponIsMage = item.requiredClass == CombatClassType.Magic;
+                if (playerIsMage != weaponIsMage)
+                {
+                    denyReason = weaponIsMage
+                        ? GameLocalization.T(
+                            $"Cannot equip {item.displayName}: Mage class (Elara) only!",
+                            $"สวมใส่ {item.displayName} ไม่ได้: อาวุธเฉพาะสายเวท (Elara) เท่านั้น!")
+                        : GameLocalization.T(
+                            $"Cannot equip {item.displayName}: GreatSword class (Aurelia) only!",
+                            $"สวมใส่ {item.displayName} ไม่ได้: อาวุธเฉพาะสายดาบใหญ่ (Aurelia) เท่านั้น!");
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private bool EquipSlotByIndex(int slotIndex, bool toggleOffIfAlreadyEquipped)
     {
         var s = GetSlot(slotIndex);
@@ -579,6 +615,12 @@ public class InventoryManager : MonoBehaviour
         }
         else
         {
+            if (!CanLocalPlayerEquip(item, out string denyReason))
+            {
+                Debug.LogWarning($"[Inventory] Blocked cross-class weapon equip: {denyReason}");
+                PlayerStatusHud.Instance?.ShowToast(denyReason, new Color(1f, 0.42f, 0.22f), 2.8f);
+                return false;
+            }
             eqRef.slotType = slotType;
             eqRef.instanceId = s.instanceId;
             eqRef.itemId = item.itemId;
@@ -1525,9 +1567,21 @@ public class InventoryManager : MonoBehaviour
         GearMoveSpeedBonus = spd;
         GearCritChanceBonus = crit;
 
-        if (_combat != null)
-            _combat.ApplyEquipmentBonuses(dmg, hp, sta, def, spd, crit);
+        int shieldTier = -1;
+        int shieldEnh = 0;
+        if (_equipped.TryGetValue(EquipmentSlotType.Shield, out var shieldRef) && shieldRef != null && !shieldRef.IsEmpty)
+        {
+            var shieldItem = shieldRef.ResolveItem();
+            if (shieldItem != null)
+            {
+                shieldTier = (int)shieldItem.tier;
+                shieldEnh = Mathf.Clamp(shieldRef.enhancementLevel, 0, 10);
+            }
+        }
 
-        Debug.Log($"[Inventory] Gear Totals -> ATK +{dmg}, HP +{hp}, STA +{sta}, DEF +{def}, SPD +{spd:0.00}, CRIT +{crit * 100f:0}%.");
+        if (_combat != null)
+            _combat.ApplyEquipmentBonuses(dmg, hp, sta, def, spd, crit, shieldTier, shieldEnh);
+
+        Debug.Log($"[Inventory] Gear Totals -> ATK +{dmg}, HP +{hp}, STA +{sta}, DEF +{def}, SPD +{spd:0.00}, CRIT +{crit * 100f:0}%, ShieldTier={shieldTier} (+{shieldEnh}).");
     }
 }

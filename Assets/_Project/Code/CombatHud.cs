@@ -211,6 +211,16 @@ public sealed class CombatHud : MonoBehaviour
     private Text _comboCountText;
     private Image _comboTimerFill;
 
+    // แถบความคงทนโล่สไตล์ Where Winds Meet (แสดงเฉพาะตอนกด [F] บล็อก หรือตอนโล่กำลังฟื้น/แตก ไม่รกจอ!)
+    private GameObject _guardBarRoot;
+    private CanvasGroup _guardBarGroup;
+    private Image _guardBarFill;
+    private Text _guardBarLabel;
+    private int _lastGuardVal = -1;
+    private int _lastGuardMax = -1;
+    private int _lastGuardTier = -99;
+    private bool _lastGuardBroken;
+
     private PooledPopup[] _popupPool;
     private int _popupCursor;
 
@@ -362,6 +372,7 @@ public sealed class CombatHud : MonoBehaviour
 
         UpdateCrosshair(dt);
         UpdateComboWidget(dt, now);
+        UpdateGuardDurabilityWidget(dt);
         UpdatePooledPopups(now);
     }
 
@@ -514,6 +525,120 @@ public sealed class CombatHud : MonoBehaviour
         }
     }
 
+    private void UpdateGuardDurabilityWidget(float dt)
+    {
+        if (_guardBarRoot == null || _combat == null || !_combat.IsSpawned) return;
+
+        float maxG = Mathf.Max(1f, _combat.MaxGuardDurability);
+        float curG = Mathf.Clamp(_combat.CurrentGuardDurability, 0f, maxG);
+        bool broken = _combat.IsGuardBrokenNow;
+        bool blocking = _combat.IsBlocking;
+        bool show = !GameplayInput.IsBlocked && !_combat.IsDead && !_combat.IsInSafeZoneNow &&
+                    (blocking || broken || curG < maxG - 0.5f);
+
+        float targetAlpha = show ? 1f : 0f;
+        if (_guardBarGroup != null)
+        {
+            _guardBarGroup.alpha = Mathf.MoveTowards(_guardBarGroup.alpha, targetAlpha, dt * (show ? 10f : 3.5f));
+            bool active = _guardBarGroup.alpha > 0.01f;
+            if (_guardBarRoot.activeSelf != active)
+                _guardBarRoot.SetActive(active);
+            if (!active) return;
+        }
+
+        float frac = Mathf.Clamp01(curG / maxG);
+        if (_guardBarFill != null)
+        {
+            _guardBarFill.rectTransform.anchorMax = new Vector2(frac, 1f);
+            Color tierCol = _combat.EquippedShieldTier switch
+            {
+                0 => new Color(0.86f, 0.89f, 0.94f, 1f), // T1 Common Steel
+                1 => new Color(0.32f, 0.78f, 1.00f, 1f), // T2 Rare Azure
+                2 => new Color(0.78f, 0.45f, 1.00f, 1f), // T3 Epic Amethyst
+                3 => new Color(1.00f, 0.80f, 0.24f, 1f), // T4 Legendary Gold
+                _ => new Color(0.66f, 0.76f, 0.86f, 1f)  // No Shield Bare Guard
+            };
+            if (broken)
+            {
+                float flash = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 11f);
+                _guardBarFill.color = Color.Lerp(new Color(0.88f, 0.16f, 0.14f, 1f), new Color(1f, 0.48f, 0.20f, 1f), flash);
+            }
+            else if (frac < 0.28f)
+            {
+                _guardBarFill.color = new Color(1.0f, 0.36f, 0.20f, 1f);
+            }
+            else if (blocking && _combat.IsInParryWindow)
+            {
+                _guardBarFill.color = new Color(0.35f, 1.0f, 1.0f, 1f);
+            }
+            else
+            {
+                _guardBarFill.color = tierCol;
+            }
+        }
+
+        int curInt = Mathf.RoundToInt(curG);
+        int maxInt = Mathf.RoundToInt(maxG);
+        int tierInt = _combat.EquippedShieldTier;
+        if (_guardBarLabel != null && (curInt != _lastGuardVal || maxInt != _lastGuardMax || tierInt != _lastGuardTier || broken != _lastGuardBroken))
+        {
+            _lastGuardVal = curInt;
+            _lastGuardMax = maxInt;
+            _lastGuardTier = tierInt;
+            _lastGuardBroken = broken;
+
+            if (broken)
+            {
+                _guardBarLabel.text = GameLocalization.Tf("GUARD BROKEN  ({0}/{1})", "โล่แตก! กำลังฟื้น ({0}/{1})", curInt, maxInt);
+                _guardBarLabel.color = new Color(1.0f, 0.42f, 0.30f, 1f);
+            }
+            else
+            {
+                _guardBarLabel.text = $"{_combat.GuardTierDisplayName}  •  {curInt} / {maxInt}";
+                _guardBarLabel.color = UITheme.TextPrimary;
+            }
+        }
+    }
+
+    private void BuildGuardDurabilityWidget(Transform parent, Font font)
+    {
+        var go = new GameObject("GuardDurabilityGauge", typeof(RectTransform), typeof(CanvasGroup));
+        go.transform.SetParent(parent, false);
+        _guardBarRoot = go;
+        _guardBarGroup = go.GetComponent<CanvasGroup>();
+        _guardBarGroup.alpha = 0f;
+
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(0f, -148f);
+        rt.sizeDelta = new Vector2(246f, 34f);
+
+        var bg = MakeHudImage(rt, "Bg", new Color(0.05f, 0.055f, 0.08f, 0.80f), Vector2.zero, Vector2.zero);
+        UITheme.ApplySlicedStyle(bg, new Color(0.05f, 0.055f, 0.08f, 0.80f));
+        StretchFull(bg.rectTransform);
+
+        var border = MakeHudImage(rt, "Border", new Color(0.84f, 0.72f, 0.42f, 0.72f), Vector2.zero, Vector2.zero);
+        UITheme.ApplyDoubleGoldBorder(border, new Color(0.84f, 0.72f, 0.42f, 0.72f));
+        StretchFull(border.rectTransform);
+
+        _guardBarLabel = MakeHudText(rt, "Label", "GUARD", font, 11, FontStyle.Bold, TextAnchor.MiddleCenter,
+            UITheme.TextPrimary, new Vector2(0f, 6f), new Vector2(236f, 16f), new Vector2(0.5f, 0.5f));
+        UITheme.AddOutline(_guardBarLabel.gameObject);
+
+        var barTrack = MakeHudImage(rt, "Track", new Color(0.11f, 0.13f, 0.19f, 0.94f), Vector2.zero, Vector2.zero);
+        barTrack.rectTransform.anchorMin = new Vector2(0f, 0f);
+        barTrack.rectTransform.anchorMax = new Vector2(1f, 0f);
+        barTrack.rectTransform.pivot = new Vector2(0.5f, 0f);
+        barTrack.rectTransform.offsetMin = new Vector2(10f, 6f);
+        barTrack.rectTransform.offsetMax = new Vector2(-10f, 13f);
+
+        _guardBarFill = MakeHudImage(barTrack.rectTransform, "Fill", Color.white, Vector2.zero, Vector2.zero);
+        _guardBarFill.sprite = UITheme.GetFillSprite();
+        StretchFull(_guardBarFill.rectTransform);
+
+        _guardBarRoot.SetActive(false);
+    }
+
     private void UpdatePooledPopups(float now)
     {
         if (_popupPool == null) return;
@@ -582,6 +707,7 @@ public sealed class CombatHud : MonoBehaviour
 
         BuildCrosshair(_canvasRect);
         BuildComboWidget(_canvasRect, font);
+        BuildGuardDurabilityWidget(_canvasRect, font);
         BuildPopupPool(_canvasRect, font);
     }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// ตัวเชื่อมระบบเอฟเฟกต์อัตโนมัติ (Zero-Edit Runtime VFX Auto-Integrator)
@@ -69,6 +70,8 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     private readonly HashSet<ArcaneProjectile> _skinnedArcaneProjectiles = new HashSet<ArcaneProjectile>();
 
     private float _nextSlowScanTime = 0f;
+    private bool _sceneAnimatorScanDoneForCurrentScene;
+    internal static bool IsAppQuittingOrSceneUnloading { get; private set; }
 
     private sealed class ChestTrackState
     {
@@ -87,6 +90,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     private static void ResetStaticInstance()
     {
         _instance = null;
+        IsAppQuittingOrSceneUnloading = false;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -107,11 +111,36 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             return;
         }
         _instance = this;
+        IsAppQuittingOrSceneUnloading = false;
         CombatHud.SuppressLegacyComboDisplay = true;
+        ArcaneProjectile.SuppressBuiltinVisuals = true;
+        ArcaneProjectile.ProjectileSpawned += HandleArcaneProjectileSpawned;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        SceneManager.sceneUnloaded += OnSceneUnloaded;
+    }
+
+    private void OnApplicationQuit()
+    {
+        IsAppQuittingOrSceneUnloading = true;
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        IsAppQuittingOrSceneUnloading = false;
+        _sceneAnimatorScanDoneForCurrentScene = false;
+    }
+
+    private void OnSceneUnloaded(Scene scene)
+    {
+        IsAppQuittingOrSceneUnloading = true;
     }
 
     private void OnDestroy()
     {
+        ArcaneProjectile.ProjectileSpawned -= HandleArcaneProjectileSpawned;
+        ArcaneProjectile.SuppressBuiltinVisuals = false;
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneUnloaded -= OnSceneUnloaded;
         UnbindLocalPlayer();
         UnbindAllSharedGuardBreakHandlers();
         if (_instance == this) _instance = null;
@@ -147,8 +176,9 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         PollLootChests();
         PollRecentChestLootArcs();
 
-        // 7. แทนที่ภาพกระสุนเวทอันเก่า (ArcaneProjectile) ด้วยลูกไฟ 4 เลเยอร์จาก yeen VFX ขนาดพอดีตัวจอมเวท
-        PollMageArcaneProjectilesToFireballVFX();
+        // 7. เก็บตกกระสุนเวท (ArcaneProjectile.All — Zero-GC, ไม่เรียก FindObjectsByType ทุกเฟรมแล้ว!)
+        if (ArcaneProjectile.All.Count > 0)
+            PollMageArcaneProjectilesToFireballVFX();
     }
 
     // ================================================================================================
@@ -275,14 +305,19 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     {
         if (player == null || !player.IsSpawned) return;
         if (!IsMageNormalAttack(player, attackKind)) return;
-        if (!CombatHud.IsWithinCombatVisualRange(player.transform.position, false)) return;
+        if (!MultiplayerPerformanceManager.ShouldSpawnWorldVfx(player.transform.position, player.IsLocallyControlled, isBoss: false)) return;
 
-        // สำหรับ Elara ที่ยิง ArcaneProjectile อยู่แล้ว ระบบ PollMageArcaneProjectilesToFireballVFX
-        // จะสวมทับภาพลูกไฟ 4 เลเยอร์ให้ตรงกับวิถีกระสุนจริงอัตโนมัติ (ไม่ยิงซ้ำ 2 ลูก)
-        // ส่วนตรงนี้เสกเฉพาะวงเวทย์หน้ามือตอนเริ่มร่ายขนาดพอดีตัวจอมเวท
+        // สำหรับ Elara ที่ยิง ArcaneProjectile อยู่แล้ว ระบบ HandleArcaneProjectileSpawned
+        // จะสวมทับภาพลูกไฟ 4 เลเยอร์ให้ตรงกับวิถีกระสุนจริงทันทีตั้งแต่เฟรมแรก (ไม่ยิงซ้ำ 2 ลูก และไม่กระพริบ)
+        // ส่วนตรงนี้เสกเฉพาะวงเวทย์หน้ามือตอนเริ่มร่ายขนาดพอดีตัวจอมเวท (คงสีส้ม-ทองต้นฉบับของ Yeen 100%)
         try
         {
-            float mageScale = ComputeMageProportionalFireballScale(player.transform, false);
+            bool isHeavyOrFinisher = comboStep >= 3 ||
+                                     attackKind == PlayerAttackKind.HeavyCombo ||
+                                     attackKind == PlayerAttackKind.RunHeavyAttack ||
+                                     attackKind == PlayerAttackKind.JumpHeavyAttack ||
+                                     attackKind == PlayerAttackKind.RunJumpHeavyAttack;
+            float mageScale = ComputeMageProportionalFireballScale(player.transform, isHeavyOrFinisher);
             Vector3 handPos = player.transform.position + Vector3.up * (1.22f * Mathf.Max(0.6f, player.transform.lossyScale.y)) + player.transform.forward * 0.65f;
             MMOMageFireballVFX.SpawnCastCircleVisual(handPos, Quaternion.LookRotation(player.transform.forward, Vector3.up), mageScale);
         }
@@ -292,50 +327,66 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         }
     }
 
+    private void HandleArcaneProjectileSpawned(ArcaneProjectile proj)
+    {
+        TryAttachFireballSkinToProjectile(proj);
+    }
+
     private void PollMageArcaneProjectilesToFireballVFX()
     {
-        ArcaneProjectile[] projectiles = FindObjectsByType<ArcaneProjectile>(FindObjectsSortMode.None);
-        for (int i = 0; i < projectiles.Length; i++)
+        var projectiles = ArcaneProjectile.All;
+        for (int i = 0; i < projectiles.Count; i++)
         {
-            ArcaneProjectile proj = projectiles[i];
-            if (proj == null || _skinnedArcaneProjectiles.Contains(proj)) continue;
-            _skinnedArcaneProjectiles.Add(proj);
+            TryAttachFireballSkinToProjectile(projectiles[i]);
+        }
+    }
 
-            try
+    private void TryAttachFireballSkinToProjectile(ArcaneProjectile proj)
+    {
+        if (proj == null || _skinnedArcaneProjectiles.Contains(proj)) return;
+        _skinnedArcaneProjectiles.Add(proj);
+
+        try
+        {
+            PlayerCombat owner = proj.OwnerPlayer;
+            bool isLocalOwner = owner != null && owner.IsLocallyControlled;
+            // คัดกรองระยะ/งบ VFX บน Remote Player ระยะไกลในห้อง Co-op (Local Player แสดงเต็ม 100% เสมอ!)
+            if (!isLocalOwner && !MultiplayerPerformanceManager.ShouldSpawnWorldVfx(proj.transform.position, false, isBoss: false, maxDistanceOverride: 34f))
+                return;
+
+            bool isFinisher = proj.IsEmpoweredFinisher || proj.gameObject.name.IndexOf("Surge", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            // 1) ปิดภาพเดิมหากถูกสร้างไว้ (เมื่อ SuppressBuiltinVisuals = true จะไม่มีภาพเดิมให้เสียเวลาสร้างเลย)
+            MeshRenderer[] oldMeshes = proj.GetComponentsInChildren<MeshRenderer>(true);
+            for (int m = 0; m < oldMeshes.Length; m++)
             {
-                bool isFinisher = proj.gameObject.name.IndexOf("Surge", StringComparison.OrdinalIgnoreCase) >= 0;
-
-                // 1) ปิดภาพลูกกลมสีฟ้า/ม่วงและ Trail แบบเก่าของ ArcaneProjectile (คงสคริปต์ดาเมจและ Homing ของเพื่อนไว้ 100%)
-                MeshRenderer[] oldMeshes = proj.GetComponentsInChildren<MeshRenderer>(true);
-                for (int m = 0; m < oldMeshes.Length; m++)
-                {
-                    if (oldMeshes[m] != null) oldMeshes[m].enabled = false;
-                }
-
-                TrailRenderer[] oldTrails = proj.GetComponentsInChildren<TrailRenderer>(true);
-                for (int t = 0; t < oldTrails.Length; t++)
-                {
-                    if (oldTrails[t] == null) continue;
-                    oldTrails[t].emitting = false;
-                    oldTrails[t].Clear();
-                    oldTrails[t].enabled = false;
-                }
-
-                // 2) คำนวณขนาดลูกไฟให้พอดีกับสัดส่วนตัวจอมเวทที่อยู่ใกล้จุดปล่อยที่สุด
-                Transform nearestMage = FindNearestMageTransform(proj.transform.position);
-                float fireballScale = ComputeMageProportionalFireballScale(nearestMage, isFinisher);
-
-                // 3) สวมทับภาพลูกไฟพลาสมา + หางไฟ + สะเก็ดถ่านไฟจาก yeen VFX ลงบนตัว ArcaneProjectile โดยตรง
-                GameObject skin = MMOMageFireballVFX.AttachProjectileVisualTo(proj.transform, fireballScale);
-
-                // 4) ผูกตัวเชื่อมระเบิด (Layer 4) ให้ทำงานทันทีเมื่อกระสุนชนศัตรูและถูกทำลาย
-                YeenArcaneToFireballBridge bridge = proj.gameObject.AddComponent<YeenArcaneToFireballBridge>();
-                bridge.Initialize(skin, fireballScale);
+                if (oldMeshes[m] != null) oldMeshes[m].enabled = false;
             }
-            catch (Exception ex)
+
+            TrailRenderer[] oldTrails = proj.GetComponentsInChildren<TrailRenderer>(true);
+            for (int t = 0; t < oldTrails.Length; t++)
             {
-                Debug.LogWarning($"[YeenVFXAutoIntegrator] Skinned ArcaneProjectile failed: {ex.Message}");
+                if (oldTrails[t] == null) continue;
+                oldTrails[t].emitting = false;
+                oldTrails[t].Clear();
+                oldTrails[t].enabled = false;
             }
+
+            // 2) คำนวณขนาดลูกไฟให้พอดีกับสัดส่วนตัวจอมเวท (อ้างอิง OwnerPlayer ตรงๆ ไม่ต้องวนหา!)
+            Transform mageTr = owner != null ? owner.transform : FindNearestMageTransform(proj.transform.position);
+            float fireballScale = ComputeMageProportionalFireballScale(mageTr, isFinisher);
+
+            // 3) สวมทับภาพลูกไฟพลาสมา + หางไฟ + สะเก็ดถ่านไฟจาก yeen VFX ลงบนตัว ArcaneProjectile โดยตรง (สีส้ม-ทองต้นฉบับ Yeen 100%)
+            GameObject skin = MMOMageFireballVFX.AttachProjectileVisualTo(proj.transform, fireballScale);
+            proj.HasExternalVfxSkin = true;
+
+            // 4) ผูกตัวเชื่อมระเบิด (Layer 4) ให้ทำงานเฉพาะเมื่อกระสุนชน/หมดระยะจริง (ไม่ลั่นตอนเปลี่ยนฉากหรือปิดเกม!)
+            YeenArcaneToFireballBridge bridge = proj.gameObject.AddComponent<YeenArcaneToFireballBridge>();
+            bridge.Initialize(proj, skin, fireballScale, isLocalOwner);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[YeenVFXAutoIntegrator] Skinned ArcaneProjectile failed: {ex.Message}");
         }
     }
 
@@ -373,9 +424,9 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     private static bool IsMageNormalAttack(PlayerCombat player, PlayerAttackKind attackKind)
     {
         if (attackKind == PlayerAttackKind.SpellCast) return true;
-        if (attackKind != PlayerAttackKind.LightCombo) return false;
+        if (attackKind == PlayerAttackKind.StealthAssassination) return false;
 
-        if (player.ActiveClass == CombatClassType.Magic) return true;
+        if (player.ActiveClass == CombatClassType.Magic || player.IsMageCaster) return true;
 
         WeaponArchetype weapon = player.ActiveWeaponArchetype;
         if (weapon == WeaponArchetype.MagicStaff ||
@@ -755,16 +806,24 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             }
         }
 
-        // 2) สแกน Animator ของบอสที่อาจวางไว้ในฉากโดยตรง (เช่น ฉากทดสอบหรือบอสที่ยังไม่มี EnemyNPC)
-        Animator[] sceneAnims = FindObjectsByType<Animator>(FindObjectsSortMode.None);
-        for (int i = 0; i < sceneAnims.Length; i++)
+        // 2) สแกน Animator ในฉากเฉพาะ "ครั้งเดียวหลังโหลดฉาก" สำหรับฉากทดสอบที่ยังไม่มี EnemyNPC/PlayerCombat
+        //    (ตัด FindObjectsByType<Animator>() ทุก 0.25 วินาทีออกทั้งหมด เพื่อลด CPU/GC Spike ในฉาก Open World!)
+        if (!_sceneAnimatorScanDoneForCurrentScene)
         {
-            Animator anim = sceneAnims[i];
-            if (anim == null || !anim.gameObject.activeInHierarchy) continue;
-            if (_configuredBossSpecialAnimators.Contains(anim)) continue;
+            _sceneAnimatorScanDoneForCurrentScene = true;
+            if (!isLiveGameSession)
+            {
+                Animator[] sceneAnims = FindObjectsByType<Animator>(FindObjectsSortMode.None);
+                for (int i = 0; i < sceneAnims.Length; i++)
+                {
+                    Animator anim = sceneAnims[i];
+                    if (anim == null || !anim.gameObject.activeInHierarchy) continue;
+                    if (_configuredBossSpecialAnimators.Contains(anim)) continue;
 
-            bool hasEnemyComp = anim.GetComponentInParent<EnemyNPC>() != null;
-            TryWireBossVFXOnAnimator(anim, anim.gameObject, isLiveGameSession || hasEnemyComp);
+                    bool hasEnemyComp = anim.GetComponentInParent<EnemyNPC>() != null;
+                    TryWireBossVFXOnAnimator(anim, anim.gameObject, hasEnemyComp);
+                }
+            }
         }
     }
 
@@ -1246,16 +1305,20 @@ internal sealed class YeenChestLootArcRunner : MonoBehaviour
 /// </summary>
 internal sealed class YeenArcaneToFireballBridge : MonoBehaviour
 {
+    private ArcaneProjectile _projectile;
     private GameObject _skinRoot;
     private float _visualScale = 0.42f;
+    private bool _isLocalOwner;
     private Vector3 _lastPosition;
     private Vector3 _lastForward = Vector3.forward;
     private bool _initialized;
 
-    public void Initialize(GameObject skinRoot, float visualScale)
+    public void Initialize(ArcaneProjectile projectile, GameObject skinRoot, float visualScale, bool isLocalOwner)
     {
+        _projectile = projectile;
         _skinRoot = skinRoot;
         _visualScale = Mathf.Clamp(visualScale, 0.2f, 2.0f);
+        _isLocalOwner = isLocalOwner;
         _lastPosition = transform.position;
         _lastForward = transform.forward;
         _initialized = true;
@@ -1272,6 +1335,10 @@ internal sealed class YeenArcaneToFireballBridge : MonoBehaviour
     private void OnDestroy()
     {
         if (!_initialized || !Application.isPlaying) return;
+        // ป้องกันการเสก Object ระเบิด/หางไฟค้างระหว่างสลับฉากกลับ Lobby หรือปิดเกม!
+        if (YeenVFXAutoIntegrator.IsAppQuittingOrSceneUnloading) return;
+        if (!gameObject.scene.IsValid() || !gameObject.scene.isLoaded) return;
+        if (_projectile != null && !_projectile.HasImpactedOrExpired) return;
 
         // ปลดหางไฟ TrailRenderer ออกมาให้ค่อยๆ จางเนียนไม่ขาดแหว่ง
         if (_skinRoot != null)
@@ -1286,7 +1353,8 @@ internal sealed class YeenArcaneToFireballBridge : MonoBehaviour
             }
         }
 
-        // เสกแรงระเบิดลูกไฟ (Layer 4) ขนาดพอดีตัวจอมเวทตรงจุดปะทะ
-        MMOMageFireballVFX.SpawnExplosionVisual(_lastPosition, -_lastForward, _visualScale);
+        // เสกแรงระเบิดลูกไฟ (Layer 4) ขนาดพอดีตัวจอมเวทตรงจุดปะทะ (คุม VFX Budget ใน Co-op สำหรับ Remote Player)
+        if (_isLocalOwner || MultiplayerPerformanceManager.ShouldSpawnWorldVfx(_lastPosition, false, isBoss: false, maxDistanceOverride: 34f))
+            MMOMageFireballVFX.SpawnExplosionVisual(_lastPosition, -_lastForward, _visualScale);
     }
 }

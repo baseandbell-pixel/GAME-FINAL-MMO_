@@ -22,7 +22,7 @@ MonoBehaviour:
   tier: 0
   requiredClass: 1
   weaponArchetype: 1
-  icon: {fileID: 0}
+  icon: {fileID: 21300000, guid: 649dcba3d392b8243b87c86eb6c6d48b, type: 3}
   worldColor: {r: 0.45, g: 0.85, b: 1, a: 1}
   stackable: 0
   maxStack: 1

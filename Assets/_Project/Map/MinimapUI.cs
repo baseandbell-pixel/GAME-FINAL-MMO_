@@ -826,7 +826,7 @@ public class MinimapUI : MonoBehaviour
             case MarkerKind.Boss:
                 w.icon.sprite = HudIcons.GetSprite("boss");
                 w.icon.color = new Color(1f, 0.35f, 0.18f);
-                irt.sizeDelta = worldMode ? new Vector2(26f, 26f) : new Vector2(18f, 18f);
+                irt.sizeDelta = worldMode ? new Vector2(28f, 28f) : new Vector2(21f, 21f);
                 w.label.color = new Color(1f, 0.72f, 0.25f);
                 lrt.anchoredPosition = new Vector2(0f, -18f);
                 break;
@@ -834,7 +834,7 @@ public class MinimapUI : MonoBehaviour
             case MarkerKind.EnemyCamp:
                 w.icon.sprite = HudIcons.GetSprite("camp");
                 w.icon.color = new Color(1f, 0.58f, 0.15f, 0.92f);
-                irt.sizeDelta = worldMode ? new Vector2(20f, 20f) : new Vector2(14f, 14f);
+                irt.sizeDelta = worldMode ? new Vector2(22f, 22f) : new Vector2(17f, 17f);
                 w.label.color = new Color(1f, 0.78f, 0.40f);
                 lrt.anchoredPosition = new Vector2(0f, -16f);
                 break;
@@ -842,7 +842,7 @@ public class MinimapUI : MonoBehaviour
             case MarkerKind.LootChest:
                 w.icon.sprite = HudIcons.GetSprite("chest");
                 w.icon.color = UITheme.BrushedGoldBright;
-                irt.sizeDelta = worldMode ? new Vector2(18f, 18f) : new Vector2(13f, 13f);
+                irt.sizeDelta = worldMode ? new Vector2(20f, 20f) : new Vector2(16f, 16f);
                 w.label.color = UITheme.BrushedGoldBright;
                 lrt.anchoredPosition = new Vector2(0f, 24f);
                 break;
@@ -850,7 +850,7 @@ public class MinimapUI : MonoBehaviour
             case MarkerKind.SafeZone:
                 w.icon.sprite = HudIcons.GetSprite("shield");
                 w.icon.color = UITheme.JadeAccent;
-                irt.sizeDelta = worldMode ? new Vector2(24f, 24f) : new Vector2(15f, 15f);
+                irt.sizeDelta = worldMode ? new Vector2(26f, 26f) : new Vector2(18f, 18f);
                 w.label.color = UITheme.JadeAccent;
                 lrt.anchoredPosition = new Vector2(0f, 26f);
                 break;
@@ -858,7 +858,7 @@ public class MinimapUI : MonoBehaviour
             case MarkerKind.NpcMerchant:
                 w.icon.sprite = HudIcons.GetSprite("chest");
                 w.icon.color = new Color(0.28f, 0.98f, 0.72f, 1f);
-                irt.sizeDelta = worldMode ? new Vector2(18f, 18f) : new Vector2(13f, 13f);
+                irt.sizeDelta = worldMode ? new Vector2(21f, 21f) : new Vector2(16f, 16f);
                 w.label.color = new Color(0.36f, 1.00f, 0.78f, 1f);
                 lrt.anchoredPosition = new Vector2(0f, -17f);
                 break;
@@ -866,7 +866,7 @@ public class MinimapUI : MonoBehaviour
             case MarkerKind.NpcBlacksmith:
                 w.icon.sprite = HudIcons.GetSprite("sword");
                 w.icon.color = new Color(1.00f, 0.68f, 0.22f, 1f);
-                irt.sizeDelta = worldMode ? new Vector2(18f, 18f) : new Vector2(13f, 13f);
+                irt.sizeDelta = worldMode ? new Vector2(21f, 21f) : new Vector2(16f, 16f);
                 w.label.color = new Color(1.00f, 0.76f, 0.34f, 1f);
                 lrt.anchoredPosition = new Vector2(0f, -17f);
                 break;
@@ -877,7 +877,7 @@ public class MinimapUI : MonoBehaviour
                 w.icon.sprite = qPin != null ? qPin : HudIcons.GetSprite("diamond");
                 w.icon.color = qPin != null ? Color.white : GrimoireTheme.BrassGoldBright;
                 w.icon.preserveAspect = true;
-                irt.sizeDelta = worldMode ? new Vector2(24f, 34f) : new Vector2(16f, 22f);
+                irt.sizeDelta = worldMode ? new Vector2(26f, 36f) : new Vector2(19f, 26f);
                 w.label.color = GrimoireTheme.BrassGoldBright;
                 lrt.anchoredPosition = new Vector2(0f, -20f);
                 break;
@@ -889,7 +889,7 @@ public class MinimapUI : MonoBehaviour
                 w.icon.sprite = tPin != null ? tPin : HudIcons.GetSprite("diamond");
                 w.icon.color = tPin != null ? Color.white : new Color(0.32f, 0.98f, 0.68f, 1f);
                 w.icon.preserveAspect = true;
-                irt.sizeDelta = worldMode ? new Vector2(26f, 36f) : new Vector2(18f, 24f);
+                irt.sizeDelta = worldMode ? new Vector2(28f, 38f) : new Vector2(21f, 28f);
                 w.label.color = new Color(0.42f, 1f, 0.72f, 1f);
                 lrt.anchoredPosition = new Vector2(0f, -22f);
                 break;
@@ -898,7 +898,7 @@ public class MinimapUI : MonoBehaviour
             case MarkerKind.WaystoneUnlocked:
                 w.icon.sprite = HudIcons.GetSprite("diamond");
                 w.icon.color = new Color(0.24f, 0.98f, 0.80f, 1f);
-                irt.sizeDelta = worldMode ? new Vector2(22f, 22f) : new Vector2(14f, 14f);
+                irt.sizeDelta = worldMode ? new Vector2(24f, 24f) : new Vector2(17f, 17f);
                 w.label.color = new Color(0.38f, 1.00f, 0.84f, 1f);
                 lrt.anchoredPosition = new Vector2(0f, 22f);
                 showLabel = worldMode;
@@ -907,7 +907,7 @@ public class MinimapUI : MonoBehaviour
             case MarkerKind.WaystoneLocked:
                 w.icon.sprite = HudIcons.GetSprite("diamond");
                 w.icon.color = new Color(0.62f, 0.68f, 0.78f, 0.85f);
-                irt.sizeDelta = worldMode ? new Vector2(17f, 17f) : new Vector2(11f, 11f);
+                irt.sizeDelta = worldMode ? new Vector2(19f, 19f) : new Vector2(14f, 14f);
                 w.label.color = new Color(0.75f, 0.80f, 0.88f, 0.9f);
                 lrt.anchoredPosition = new Vector2(0f, 20f);
                 showLabel = worldMode;

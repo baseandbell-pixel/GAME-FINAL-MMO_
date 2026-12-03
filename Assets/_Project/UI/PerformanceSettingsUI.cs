@@ -205,15 +205,18 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         {
             if (kb.f8Key.wasPressedThisFrame)
             {
-                // รวม [F8] ให้เปิด/ปิดหน้าตั้งค่า Astrolabe แท็บ Graphics เดียวกันทั้งในเกมและนอกเกม
-                if (IsOpen) SetOpen(false);
+                // คืนค่าให้ [F8] ในเกมเปิด/ปิดหน้าตั้งค่า Graphics ภายในสมุด Grimoire 2 หน้า (ตามที่ baseandbell ฝากไว้)
                 if (LobbyOptionsPanelUI.IsInGameOverlayOpen)
-                {
                     LobbyOptionsPanelUI.CloseFullScreenInGameIfOpen();
+
+                if (InventoryUI.Instance != null)
+                {
+                    if (IsOpen) SetOpen(false);
+                    InventoryUI.Instance.ToggleGraphicsSettingsTab();
                 }
                 else
                 {
-                    LobbyOptionsPanelUI.OpenFullScreenInGame(null, LobbyOptionsPanelUI.SettingsTab.Graphics);
+                    SetOpen(!IsOpen);
                 }
             }
             else if (IsOpen && kb.escapeKey.wasPressedThisFrame)
@@ -245,14 +248,26 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
 
     public void SetOpen(bool open)
     {
-        if (open)
-        {
-            if (IsOpen) SetOpen(false);
-            LobbyOptionsPanelUI.OpenFullScreenInGame(null, LobbyOptionsPanelUI.SettingsTab.Graphics);
-            return;
-        }
         if (LobbyOptionsPanelUI.IsInGameOverlayOpen)
             LobbyOptionsPanelUI.CloseFullScreenInGameIfOpen();
+
+        // ในฉากเกมหลักให้เปิดหน้า Graphics ภายในสมุด Grimoire 2 หน้าโดยตรง
+        if (InventoryUI.Instance != null && IsInGameplayScene())
+        {
+            if (open)
+            {
+                if (IsOpen) IsOpen = false;
+                if (_modalRoot != null) _modalRoot.SetActive(false);
+                InventoryUI.Instance.OpenToGraphicsSettingsTab();
+                return;
+            }
+            else if (InventoryUI.Instance.IsSystemMenuTabActive)
+            {
+                InventoryUI.Instance.SetOpen(false);
+                if (!IsOpen) return;
+            }
+        }
+
         if (open == IsOpen) return;
         if (open && GameplayInput.IsBlocked) return;
 

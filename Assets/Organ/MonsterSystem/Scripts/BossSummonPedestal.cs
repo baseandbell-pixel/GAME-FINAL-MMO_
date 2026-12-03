@@ -409,6 +409,14 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         GameAudioManager.Play(GameSfxCue.UiClose);
     }
 
+    /// <summary>รีเฟรชหน้าต่างแท่นบูชาที่เปิดค้างอยู่ฝั่ง Client ทันทีเมื่อ Host สั่งสลับโหมด Heroic หรืออัญเชิญบอส</summary>
+    public static void NotifyActiveModalRefreshIfMatches(int zoneSignature)
+    {
+        if (s_activeModalPedestal == null || s_activeModalPedestal._cachedZone == null) return;
+        if (s_activeModalPedestal._cachedZone.ZoneSignature == zoneSignature)
+            s_activeModalPedestal.RefreshModalContents();
+    }
+
     private void RefreshModalContents()
     {
         if (_cachedZone == null) ResolveZone();
@@ -487,13 +495,16 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
 
         bool nextHeroic = !_cachedZone.HeroicModeEnabled;
         _cachedZone.SetHeroicMode(nextHeroic);
+        if (local.Object != null && local.Object.IsValid && local.Object.HasStateAuthority)
+            local.RPC_BroadcastBossZoneHeroicState(_cachedZone.ZoneSignature, nextHeroic, bossDisplayName);
         BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 1.7f, 2.2f,
             nextHeroic ? new Color(1.0f, 0.35f, 0.12f, 1f) : new Color(0.42f, 0.88f, 1.0f, 1f), Color.white, 24);
         string msg = nextHeroic
             ? GameLocalization.T("HEROIC MODE ACTIVATED! (x1.55 HP, +50% Gold & Drops)", "เปิดโหมด HEROIC แล้ว! (เลือด x1.55, รางวัล +50%)")
             : GameLocalization.T("Normal Mode Restored.", "กลับสู่โหมดปกติเรียบร้อย");
         ShowModalFeedback(msg, nextHeroic ? new Color(1.0f, 0.56f, 0.22f, 1f) : new Color(0.45f, 0.96f, 0.68f, 1f));
-        PlayerStatusHud.Instance?.ShowToast(msg, nextHeroic ? new Color(1.0f, 0.52f, 0.20f) : new Color(0.35f, 0.92f, 0.68f), 2.8f);
+        if (local.Runner == null || !local.Runner.IsRunning)
+            PlayerStatusHud.Instance?.ShowToast(msg, nextHeroic ? new Color(1.0f, 0.52f, 0.20f) : new Color(0.35f, 0.92f, 0.68f), 2.8f);
         RefreshModalContents();
     }
 
@@ -516,11 +527,16 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         if (local.TrySpendGold(instantSummonGoldCost))
         {
             _cachedZone.TryForceInstantRespawn();
+            if (local.Object != null && local.Object.IsValid && local.Object.HasStateAuthority)
+                local.RPC_BroadcastBossZoneInstantSummon(_cachedZone.ZoneSignature, bossDisplayName, _cachedZone.transform.position + Vector3.up * 0.6f);
             BossVfxFactory.SpawnImpactBurst(_cachedZone.transform.position + Vector3.up * 0.6f, 6.5f, accentColor, Color.white, 42);
             BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 1.7f, 2.4f, accentColor, Color.white, 24);
-            PlayerStatusHud.Instance?.ShowToast(
-                GameLocalization.Tf("{0} has been summoned into the Arena!", "อัญเชิญ {0} เข้าสู่ลานประลองแล้ว!", bossDisplayName),
-                GrimoireTheme.BrassGoldBright, 3.0f);
+            if (local.Runner == null || !local.Runner.IsRunning)
+            {
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.Tf("{0} has been summoned into the Arena!", "อัญเชิญ {0} เข้าสู่ลานประลองแล้ว!", bossDisplayName),
+                    GrimoireTheme.BrassGoldBright, 3.0f);
+            }
             CloseModal();
         }
     }

@@ -1,14 +1,27 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
 /// กระสุนเวทมนตร์ระยะไกลของ Elara (Arcane Bolt) แบบน้ำหนักเบา รองรับ Co-op/MMO 4–10 คน:
 ///   - รันภาพและแสง Trail บนทุกเครื่อง (ผ่าน RPC) แต่คำนวณดาเมจเฉพาะเครื่อง StateAuthority ของผู้ยิงเท่านั้น (ไม่ทำดาเมจซ้ำ!)
 ///   - มี Soft-Homing ติดตามเป้าหมายเบาๆ + ตรวจการชนด้วย SphereCast ป้องกันกระสุนทะลุศัตรูตัวเล็กอย่าง Slime/Goblin
-///   - แชร์ Material แบบ Static + ทำลายตัวเองและคืน Mesh อัตโนมัติ (0 Memory Leak)
+///   - รองรับ Event ProjectileSpawned + SuppressBuiltinVisuals สำหรับ YeenVFXAutoIntegrator (Zero FindObjectsByType & Zero 1-Frame Flicker)
 /// </summary>
 public sealed class ArcaneProjectile : MonoBehaviour
 {
+    public static readonly List<ArcaneProjectile> All = new List<ArcaneProjectile>(16);
+    public static event Action<ArcaneProjectile> ProjectileSpawned;
+    public static bool SuppressBuiltinVisuals { get; set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticRegistry()
+    {
+        All.Clear();
+        ProjectileSpawned = null;
+        SuppressBuiltinVisuals = false;
+    }
+
     private Vector3 _velocity;
     private float _speed;
     private float _hitRadius;
@@ -23,6 +36,12 @@ public sealed class ArcaneProjectile : MonoBehaviour
 
     private Transform _ringVisual;
     private bool _impacted;
+    private bool _expired;
+
+    public PlayerCombat OwnerPlayer => _pvpOwner;
+    public bool IsEmpoweredFinisher => _isEmpoweredFinisher;
+    public bool HasImpactedOrExpired => _impacted || _expired;
+    public bool HasExternalVfxSkin { get; set; }
 
     private static Material _sCoreCyanMat;
     private static Material _sCoreVioletMat;
@@ -49,7 +68,14 @@ public sealed class ArcaneProjectile : MonoBehaviour
 
         var proj = go.AddComponent<ArcaneProjectile>();
         proj.Init(dir, speed, maxRange, hitRadius, isFinisher, authoritativeDamage, homingTarget, onHitEnemy, pvpOwner, onHitPvpPlayer);
+        All.Add(proj);
+        ProjectileSpawned?.Invoke(proj);
         return proj;
+    }
+
+    private void OnDestroy()
+    {
+        All.Remove(this);
     }
 
     private void Init(
@@ -75,7 +101,8 @@ public sealed class ArcaneProjectile : MonoBehaviour
         _pvpOwner = pvpOwner;
         _onHitPvpPlayer = onHitPvpPlayer;
 
-        BuildVisual(isFinisher);
+        if (!SuppressBuiltinVisuals)
+            BuildVisual(isFinisher);
     }
 
     private void BuildVisual(bool isFinisher)
@@ -133,7 +160,9 @@ public sealed class ArcaneProjectile : MonoBehaviour
         _elapsed += dt;
         if (_elapsed >= _maxLifetime)
         {
-            SpawnBurstVisual(transform.position, _isEmpoweredFinisher ? 0.75f : 0.50f, _isEmpoweredFinisher);
+            _expired = true;
+            if (!HasExternalVfxSkin)
+                SpawnBurstVisual(transform.position, _isEmpoweredFinisher ? 0.75f : 0.50f, _isEmpoweredFinisher);
             Destroy(gameObject);
             return;
         }
@@ -172,7 +201,8 @@ public sealed class ArcaneProjectile : MonoBehaviour
             {
                 Vector3 impactPoint = hitPlayer.transform.position + Vector3.up * 1.1f;
                 _impacted = true;
-                SpawnBurstVisual(impactPoint, _isEmpoweredFinisher ? 1.15f : 0.78f, _isEmpoweredFinisher);
+                if (!HasExternalVfxSkin)
+                    SpawnBurstVisual(impactPoint, _isEmpoweredFinisher ? 1.15f : 0.78f, _isEmpoweredFinisher);
                 if (_authoritativeDamage)
                     _onHitPvpPlayer?.Invoke(hitPlayer, impactPoint, dir);
                 Destroy(gameObject);
@@ -189,7 +219,8 @@ public sealed class ArcaneProjectile : MonoBehaviour
     private void TriggerImpact(EnemyNPC hitNpc, Vector3 hitPoint, Vector3 hitDir)
     {
         _impacted = true;
-        SpawnBurstVisual(hitPoint, _isEmpoweredFinisher ? 1.15f : 0.78f, _isEmpoweredFinisher);
+        if (!HasExternalVfxSkin)
+            SpawnBurstVisual(hitPoint, _isEmpoweredFinisher ? 1.15f : 0.78f, _isEmpoweredFinisher);
 
         if (_authoritativeDamage && hitNpc != null)
         {
@@ -319,12 +350,80 @@ public sealed class ArcaneProjectile : MonoBehaviour
         ps.Play();
     }
 
+    private static Material _sMeteorFireMat;
+    private static Material _sMeteorGlowMat;
+
+    /// <summary>
+    /// คำนวณจุดตกของอุกกาบาตแต่ละก้อนในฝนอุกกาบาต [X] แบบ Deterministic เพื่อให้จุดตกและวงดาเมจตรงกันทุกเครื่อง Co-op:
+    ///   - ก้อนสุดท้าย (index == totalCount - 1) พุ่งเข้ากลางวงใหญ่สุดเสมอ!
+    ///   - ก้อนก่อนหน้ากระจายเป็นวงรอบเป้าหมายให้ครอบคลุมพื้นที่ AoE เหมือนสายฝนอุกกาบาตจริง
+    /// </summary>
+    public static Vector3 ComputeMeteorImpactPoint(Vector3 center, float areaRadius, int index, int totalCount, int seed)
+    {
+        if (totalCount <= 1 || index >= totalCount - 1)
+            return center;
+
+        int ringCount = Mathf.Max(1, totalCount - 1);
+        float baseAngle = ((seed & 0xFF) / 255f) * Mathf.PI * 2f;
+        float stepAngle = (Mathf.PI * 2f) / ringCount;
+        // สุ่มเบี่ยงมุมและรัศมีแบบ Deterministic จาก seed + index เพื่อดูเป็นธรรมชาติแต่ซิงก์ตรงทุกเครื่อง
+        float hash = Mathf.Abs(Mathf.Sin((seed * 12.9898f + index * 78.233f)) * 43758.5453f);
+        float frac = hash - Mathf.Floor(hash);
+        float angle = baseAngle + index * stepAngle + (frac - 0.5f) * 0.45f;
+        float rFrac = index == 0 ? 0.28f : Mathf.Lerp(0.50f, 0.84f, frac);
+        float r = Mathf.Max(0.8f, areaRadius * rFrac);
+
+        Vector3 pt = center + new Vector3(Mathf.Cos(angle) * r, 0f, Mathf.Sin(angle) * r);
+        pt.y = SandboxWorldSpawner.SampleGroundY(pt, center.y);
+        return pt;
+    }
+
     public static void SpawnFallingCometVisual(Vector3 impactPoint, float fallDuration, bool empowered)
     {
+        SpawnFallingMeteorVisual(impactPoint, fallDuration, delaySeconds: 0f, empowered, isFinalMeteor: true, meteorIndex: 0, lightweightRemote: false);
+    }
+
+    /// <summary>
+    /// สร้างสายฝนอุกกาบาตตกลงมาจากท้องฟ้าเป็นแนวเฉียง 4–6 ก้อนพร้อมแกนไฟร้อนแรง เปลือกแสง หางอุกกาบาต และแรงระเบิดเมื่อตกกระทบพื้น
+    /// </summary>
+    public static void SpawnMeteorShowerVisual(
+        Vector3 center,
+        float areaRadius,
+        int meteorCount,
+        float fallDuration,
+        float staggerSeconds,
+        bool empowered,
+        int seed,
+        bool lightweightRemote = false)
+    {
         EnsureMaterials();
-        var go = new GameObject("VFX_Elara_ArcaneCometFall");
+        int count = Mathf.Clamp(meteorCount, 1, 8);
+        for (int i = 0; i < count; i++)
+        {
+            bool isFinal = (i == count - 1);
+            Vector3 dropPoint = ComputeMeteorImpactPoint(center, areaRadius, i, count, seed);
+            float delay = i * Mathf.Max(0.06f, staggerSeconds);
+            float dur = isFinal ? fallDuration * 1.05f : fallDuration * (0.92f + (i % 3) * 0.05f);
+            SpawnFallingMeteorVisual(dropPoint, dur, delay, empowered, isFinal, i, lightweightRemote);
+        }
+    }
+
+    public static void SpawnFallingMeteorVisual(
+        Vector3 impactPoint,
+        float fallDuration,
+        float delaySeconds,
+        bool empowered,
+        bool isFinalMeteor,
+        int meteorIndex,
+        bool lightweightRemote)
+    {
+        EnsureMaterials();
+        var go = new GameObject($"VFX_Elara_Meteor_{meteorIndex}");
         var runner = go.AddComponent<ArcaneCometFallRunner>();
-        runner.Init(impactPoint, fallDuration, empowered, empowered ? _sCoreVioletMat : _sCoreCyanMat, _sRingMat);
+        Material coreMat = empowered ? _sCoreVioletMat : _sMeteorFireMat;
+        Material glowMat = empowered ? _sMeteorGlowMat : _sMeteorGlowMat;
+        Material trailMat = empowered ? _sCoreVioletMat : _sMeteorGlowMat;
+        runner.Init(impactPoint, fallDuration, delaySeconds, empowered, isFinalMeteor, meteorIndex, coreMat, glowMat, trailMat, _sSparkMat, lightweightRemote);
     }
 
     private static void EnsureMaterials()
@@ -332,7 +431,11 @@ public sealed class ArcaneProjectile : MonoBehaviour
         if (_sCoreCyanMat == null)
             _sCoreCyanMat = BuildAdditiveMat(new Color(0.32f, 0.88f, 1.00f, 0.92f));
         if (_sCoreVioletMat == null)
-            _sCoreVioletMat = BuildAdditiveMat(new Color(0.76f, 0.42f, 1.00f, 0.95f));
+            _sCoreVioletMat = BuildAdditiveMat(new Color(0.86f, 0.42f, 1.00f, 0.96f));
+        if (_sMeteorFireMat == null)
+            _sMeteorFireMat = BuildAdditiveMat(new Color(1.00f, 0.56f, 0.14f, 0.98f));
+        if (_sMeteorGlowMat == null)
+            _sMeteorGlowMat = BuildAdditiveMat(new Color(1.00f, 0.34f, 0.08f, 0.72f));
         if (_sRingMat == null)
             _sRingMat = BuildAdditiveMat(new Color(0.68f, 0.92f, 1.00f, 0.62f));
         if (_sSparkMat == null)
@@ -382,29 +485,58 @@ public sealed class ArcaneProjectile : MonoBehaviour
 }
 
 /// <summary>
-/// แอนิเมชันดาวตกเวทย์พุ่งจากฟ้าลงสู่วงเป้าหมายสำหรับสกิล [X] Arcane Comet ของ Elara
+/// แอนิเมชันฝนอุกกาบาตพุ่งเฉียงจากท้องฟ้าลงกระแทกพื้นเป็นสายฝน (4–6 ก้อน) สำหรับสกิล [X] ของ Elara
 /// </summary>
 public sealed class ArcaneCometFallRunner : MonoBehaviour
 {
     private Vector3 _startPos;
     private Vector3 _endPos;
     private float _duration;
+    private float _delayRemaining;
     private float _elapsed;
     private bool _empowered;
+    private bool _isFinalMeteor;
+    private bool _startedFall;
+    private GameObject _visualRoot;
+    private TrailRenderer _trail;
 
-    public void Init(Vector3 impactPoint, float fallDuration, bool empowered, Material coreMat, Material trailMat)
+    public void Init(
+        Vector3 impactPoint,
+        float fallDuration,
+        float delaySeconds,
+        bool empowered,
+        bool isFinalMeteor,
+        int meteorIndex,
+        Material coreMat,
+        Material glowMat,
+        Material trailMat,
+        Material sparkMat,
+        bool lightweightRemote)
     {
-        _endPos = impactPoint + Vector3.up * 0.15f;
-        _startPos = impactPoint + new Vector3(-2.4f, 10.5f, -1.8f);
-        _duration = Mathf.Max(0.18f, fallDuration);
+        _endPos = impactPoint + Vector3.up * 0.12f;
+        // แนวเฉียงสายฝนอุกกาบาตเดียวกันทุกก้อน (ต่างกันเล็กน้อยให้ดูเป็นธรรมชาติ) พุ่งลงมาจากฟากฟ้า 14–17 เมตร!
+        float jitterX = ((meteorIndex % 3) - 1) * 0.95f;
+        float jitterZ = (((meteorIndex + 1) % 3) - 1) * 0.85f;
+        float height = isFinalMeteor ? 17.5f : (13.8f + (meteorIndex % 3) * 1.1f);
+        _startPos = impactPoint + new Vector3(-5.2f + jitterX, height, -3.6f + jitterZ);
+        _duration = Mathf.Max(0.20f, fallDuration);
+        _delayRemaining = Mathf.Max(0f, delaySeconds);
         _empowered = empowered;
+        _isFinalMeteor = isFinalMeteor;
         transform.position = _startPos;
 
-        float scale = empowered ? 0.92f : 0.68f;
+        _visualRoot = new GameObject("MeteorVisual");
+        _visualRoot.transform.SetParent(transform, false);
+
+        float scale = isFinalMeteor
+            ? (empowered ? 1.18f : 0.92f)
+            : (empowered ? 0.80f : 0.64f);
+
+        // แกนอุกกาบาตทรงไม่สมมาตรเล็กน้อย (ดูเหมือนก้อนหินอุกกาบาตลุกไหม้ ไม่ใช่ลูกบอลเรียบๆ)
         var orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        orb.name = "CometCore";
-        orb.transform.SetParent(transform, false);
-        orb.transform.localScale = Vector3.one * scale;
+        orb.name = "MeteorCore";
+        orb.transform.SetParent(_visualRoot.transform, false);
+        orb.transform.localScale = new Vector3(scale * 1.08f, scale * 0.88f, scale * 1.15f);
         var col = orb.GetComponent<Collider>();
         if (col != null) Destroy(col);
         var mr = orb.GetComponent<MeshRenderer>();
@@ -415,26 +547,101 @@ public sealed class ArcaneCometFallRunner : MonoBehaviour
             mr.receiveShadows = false;
         }
 
-        var trail = gameObject.AddComponent<TrailRenderer>();
-        trail.time = 0.28f;
-        trail.startWidth = scale * 0.95f;
-        trail.endWidth = 0.04f;
-        trail.sharedMaterial = trailMat;
-        trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        trail.receiveShadows = false;
+        // เปลือกไฟ/พลังงานล้อมรอบก้อนอุกกาบาต
+        var halo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        halo.name = "MeteorFlameHalo";
+        halo.transform.SetParent(_visualRoot.transform, false);
+        halo.transform.localScale = Vector3.one * (scale * 1.48f);
+        var hCol = halo.GetComponent<Collider>();
+        if (hCol != null) Destroy(hCol);
+        var hMr = halo.GetComponent<MeshRenderer>();
+        if (hMr != null)
+        {
+            hMr.sharedMaterial = glowMat;
+            hMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            hMr.receiveShadows = false;
+        }
+
+        _trail = _visualRoot.AddComponent<TrailRenderer>();
+        _trail.time = isFinalMeteor ? 0.34f : 0.24f;
+        _trail.startWidth = scale * 1.15f;
+        _trail.endWidth = 0.04f;
+        _trail.sharedMaterial = trailMat;
+        _trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        _trail.receiveShadows = false;
+        _trail.emitting = false;
+
+        if (!lightweightRemote && sparkMat != null)
+        {
+            var ps = _visualRoot.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.playOnAwake = false;
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.14f, 0.28f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 2.2f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.12f * scale, 0.28f * scale);
+            main.startColor = empowered
+                ? new ParticleSystem.MinMaxGradient(new Color(1.0f, 0.62f, 0.20f, 1f), new Color(0.84f, 0.42f, 1.0f, 1f))
+                : new ParticleSystem.MinMaxGradient(new Color(1.0f, 0.78f, 0.26f, 1f), new Color(1.0f, 0.32f, 0.08f, 1f));
+            main.maxParticles = isFinalMeteor ? 28 : 16;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var em = ps.emission;
+            em.rateOverTime = isFinalMeteor ? 52f : 32f;
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = 0.25f * scale;
+            var pr = _visualRoot.GetComponent<ParticleSystemRenderer>();
+            if (pr != null)
+            {
+                pr.sharedMaterial = sparkMat;
+                pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                pr.receiveShadows = false;
+            }
+        }
+
+        if (_delayRemaining > 0.001f)
+            _visualRoot.SetActive(false);
+        else
+            StartFall();
+    }
+
+    private void StartFall()
+    {
+        _startedFall = true;
+        if (_visualRoot != null)
+        {
+            _visualRoot.SetActive(true);
+            var ps = _visualRoot.GetComponent<ParticleSystem>();
+            if (ps != null) ps.Play();
+        }
+        if (_trail != null)
+        {
+            _trail.Clear();
+            _trail.emitting = true;
+        }
     }
 
     private void Update()
     {
+        if (!_startedFall)
+        {
+            _delayRemaining -= Time.deltaTime;
+            if (_delayRemaining <= 0f)
+                StartFall();
+            return;
+        }
+
         _elapsed += Time.deltaTime;
         float t = Mathf.Clamp01(_elapsed / _duration);
-        float easeIn = t * t; // เร่งความเร็วเหมือนดาวตกตกลงกระแทกพื้น
+        float easeIn = t * t; // เร่งความเร็วเหมือนอุกกาบาตพุ่งฝ่าชั้นบรรยากาศกระแทกพื้น
         transform.position = Vector3.Lerp(_startPos, _endPos, easeIn);
-        transform.Rotate(0f, 480f * Time.deltaTime, 240f * Time.deltaTime, Space.Self);
+        transform.Rotate(240f * Time.deltaTime, 520f * Time.deltaTime, 180f * Time.deltaTime, Space.Self);
 
         if (_elapsed >= _duration)
         {
-            ArcaneProjectile.SpawnBurstVisual(_endPos, _empowered ? 2.1f : 1.55f, _empowered);
+            float burstScale = _isFinalMeteor ? (_empowered ? 2.4f : 1.85f) : (_empowered ? 1.55f : 1.25f);
+            ArcaneProjectile.SpawnBurstVisual(_endPos, burstScale, _empowered);
             Destroy(gameObject);
         }
     }

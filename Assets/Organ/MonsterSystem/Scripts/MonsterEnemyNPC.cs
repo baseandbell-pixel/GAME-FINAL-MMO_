@@ -78,8 +78,8 @@ public class MonsterEnemyNPC : EnemyNPC
     [Range(0.2f, 1.5f)] [SerializeField] private float combatStrafeSpeedFactor = 0.72f;
     [Tooltip("เปิดประกายแสงสีแดง-ทองเตือนก่อนดาเมจลง 0.22 วินาที เพื่อให้ผู้เล่นกะจังหวะ Perfect Parry ได้สนุก")]
     [SerializeField] private bool enableParryTelegraphGlint = true;
-    [Tooltip("ระยะเวลาเปิดแสงเตือนก่อนดาเมจลง (วินาที — ตรงกับหน้าต่าง Parry 0.25 วิ ของเพื่อน)")]
-    [Range(0.12f, 0.35f)] [SerializeField] private float parryTelegraphLeadTime = 0.22f;
+    [Tooltip("ระยะเวลาเปิดแสงเตือนก่อนดาเมจลง (วินาที — 0.34 วิ อ่านจังหวะกด [F] Perfect Parry ได้ชัดเจนสไตล์ Where Winds Meet)")]
+    [Range(0.18f, 0.48f)] [SerializeField] private float parryTelegraphLeadTime = 0.34f;
     [Tooltip("ระยะผงะถอยหลังเล็กน้อยเมื่อโดนตีหนักหรือการ์ดแตก (เมตร)")]
     [Range(0f, 0.8f)] [SerializeField] private float microKnockbackDistance = 0.32f;
 
@@ -2649,9 +2649,9 @@ public class MonsterEnemyNPC : EnemyNPC
 
     private IEnumerator MeleeSwingImpactRoutine(PlayerCombat target, bool isCounter, bool isHeavyBrute)
     {
-        // Enforce human-reactable minimum impact delay (>= 0.40s) so players can reliably Block or Perfect Parry all 7 monsters!
-        float baseImpactDelay = Mathf.Max(0.40f, attackImpactDelay);
-        float baseCounterDelay = Mathf.Max(0.36f, counterImpactDelay);
+        // Enforce human-reactable minimum impact delay (>= 0.48s) so players have a crisp ~0.34s Where Winds Meet Parry Flash window!
+        float baseImpactDelay = Mathf.Max(0.48f, attackImpactDelay);
+        float baseCounterDelay = Mathf.Max(0.42f, counterImpactDelay);
         float delay = isCounter ? baseCounterDelay : (isHeavyBrute ? baseImpactDelay + 0.24f : baseImpactDelay);
 
         // Ensure Counter impact never lands inside PlayerCombat's 0.4 * AttackCooldown anti-spam rejection window!
@@ -2663,8 +2663,8 @@ public class MonsterEnemyNPC : EnemyNPC
                 delay = Mathf.Min(neededDelay, 0.72f);
         }
 
-        // Fire Parry Telegraph Glint (~0.22s before impact, matching friend's 0.25s Perfect Parry window!)
-        float glintLead = Mathf.Clamp(parryTelegraphLeadTime, 0.14f, Mathf.Max(0.14f, delay - 0.12f));
+        // Fire Parry Telegraph Glint (~0.34s before impact for crisp readable Perfect Parry timing across all mobs!)
+        float glintLead = Mathf.Clamp(Mathf.Max(parryTelegraphLeadTime, 0.32f), 0.24f, Mathf.Max(0.24f, delay - 0.10f));
         float preGlintWait = Mathf.Max(0f, delay - glintLead);
         if (preGlintWait > 0.01f)
             yield return new WaitForSeconds(preGlintWait);
@@ -2734,6 +2734,19 @@ public class MonsterEnemyNPC : EnemyNPC
 
     // ------------------------------------------------------------------ Anti-Stunlock Poise, Guard, Counter & Guard Break
 
+    private float _nextOutsideArenaCalloutAt;
+
+    /// <summary>เรียกจาก EnemyNPC ก่อนหัก HP ทันทีเมื่อผู้เล่นยิงบอสจากนอกกำแพงหมอก (กันทั้งฮิตปิดชีพและกันคืนเลือดผิดคนใน Co-op!)</summary>
+    protected override void OnBossOutsideArenaBlocked(PlayerCombat attacker)
+    {
+        if (!IsSpawned || !Object.HasStateAuthority) return;
+        if (Time.time >= _nextOutsideArenaCalloutAt)
+        {
+            _nextOutsideArenaCalloutAt = Time.time + 1.15f;
+            RPC_MonsterSpeciesCallout("ENTER ARENA!", new Color(1.0f, 0.35f, 0.25f, 1f));
+        }
+    }
+
     private void HandleBaseOnHit()
     {
         if (!IsSpawned || !IsAlive) return;
@@ -2742,18 +2755,13 @@ public class MonsterEnemyNPC : EnemyNPC
         if (!Object.HasStateAuthority) return;
 
         PlayerCombat attacker = FindLikelyAttacker(7.5f);
-        if (attacker == null && IsBoss) attacker = FindLikelyAttacker(38.0f); // detect long-range archers/mages outside barrier!
+        if (attacker == null && IsBoss) attacker = FindLikelyAttacker(38.0f);
         if (attacker != null)
             _lastKnownAttacker = attacker;
 
-        // Anti-Cheese Boss Arena Barrier Enforcement: reject free damage poked from OUTSIDE the active Fog Wall!
-        if (IsBoss && attacker != null && BossArenaBarrier.IsAttackerOutsideBossArena(this, attacker))
-        {
-            if (_lastValidArenaHp > CurrentHealth)
-                CurrentHealth = Mathf.Min(MaxHealth, _lastValidArenaHp);
-            RPC_MonsterSpeciesCallout("ENTER ARENA!", new Color(1.0f, 0.35f, 0.25f, 1f));
-            return;
-        }
+        // หมายเหตุ: การบล็อกดาเมจจากนอกกำแพงหมอก (BossArenaBarrier) ถูกตรวจแบบ Pre-Damage ใน EnemyNPC
+        // ด้วยตัวตนผู้โจมตีจริง (info.Source) แล้ว จึงไม่ทำ Post-Damage Rollback ที่อาจคืนเลือดบอสผิดจังหวะใน Co-op!
+        int hpBeforeThisHit = _lastValidArenaHp;
         _lastValidArenaHp = CurrentHealth;
 
         // Visual Hit-Stop + Metallic Clash Sparks on Heavy / Guard-Break hits against Bosses!
@@ -2834,7 +2842,7 @@ public class MonsterEnemyNPC : EnemyNPC
         // Boss Exposed Stagger Crit (+45% bonus damage while Poise-Broken!) & Elemental/Class Weakness Matrix (+20%)
         if (IsBoss && CurrentHealth > 1 && attacker != null)
         {
-            int rawHit = Mathf.Max(1, _lastValidArenaHp - CurrentHealth);
+            int rawHit = Mathf.Max(1, hpBeforeThisHit - CurrentHealth);
             if (State == NpcState.Staggered)
             {
                 int exposedBonus = Mathf.Max(10, Mathf.RoundToInt(rawHit * 0.45f));
@@ -3366,8 +3374,16 @@ public class MonsterEnemyNPC : EnemyNPC
     private IEnumerator ParryGlintRoutine(float duration, bool showBruteRing)
     {
         SetParryGlintVisible(true);
-        if (showBruteRing) SetBruteRingVisible(true);
+        // แสดงวงเตือนพื้นจางๆ ทั้งมอนปกติและตัวใหญ่ เพื่อให้อ่านจังหวะกด [F] Perfect Parry ได้ชัดเจนทั้งแมป
+        SetBruteRingVisible(true);
         animatorBridge?.PlayBlockFlash();
+
+        // สร้างดาวประกายทอง-แดงสไตล์ Where Winds Meet / Sekiro เหนืออาวุธ/ตัวมอนเพื่อชูจังหวะปัดป้อง [F]
+        Vector3 glintPos = _parryGlintRoot != null
+            ? _parryGlintRoot.transform.position
+            : (transform.position + Vector3.up * 1.45f + transform.forward * 0.6f);
+        if (MultiplayerPerformanceManager.ShouldSpawnWorldVfx(glintPos, false, isBoss: IsBoss))
+            EnemyNPC.SpawnParryGlintBurst(glintPos, duration, isHeavy: showBruteRing || IsBoss);
 
         float elapsed = 0f;
         while (elapsed < duration && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
@@ -3376,13 +3392,14 @@ public class MonsterEnemyNPC : EnemyNPC
             float t = Mathf.Clamp01(elapsed / Mathf.Max(0.05f, duration));
             if (_parryGlintRoot != null)
             {
-                float s = Mathf.Lerp(0.18f, 0.62f, Mathf.Sin(t * Mathf.PI));
-                _parryGlintRoot.transform.localScale = new Vector3(s, s * 1.4f, s);
-                _parryGlintRoot.transform.Rotate(0f, 360f * Time.deltaTime, 180f * Time.deltaTime, Space.Self);
+                float s = Mathf.Lerp(0.32f, showBruteRing ? 1.15f : 0.92f, Mathf.Sin(t * Mathf.PI));
+                _parryGlintRoot.transform.localScale = new Vector3(s, s * 1.45f, s);
+                _parryGlintRoot.transform.Rotate(0f, 420f * Time.deltaTime, 200f * Time.deltaTime, Space.Self);
             }
-            if (showBruteRing && _bruteRingRoot != null)
+            if (_bruteRingRoot != null)
             {
-                float r = Mathf.Lerp(0.8f, AttackRange * 1.75f, t);
+                float ringMax = showBruteRing ? (AttackRange * 1.75f) : (AttackRange * 1.25f);
+                float r = Mathf.Lerp(0.65f, ringMax, t);
                 _bruteRingRoot.transform.localScale = new Vector3(r, 0.02f, r);
             }
             yield return null;

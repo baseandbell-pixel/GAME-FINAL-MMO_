@@ -163,7 +163,10 @@ public sealed class GameSystemMenuUI : MonoBehaviour
             _graphicsBtn.onClick.AddListener(() =>
             {
                 SetMenuOpen(false, silent: true);
-                LobbyOptionsPanelUI.OpenFullScreenInGame();
+                if (InventoryUI.Instance != null)
+                    InventoryUI.Instance.OpenToGraphicsSettingsTab();
+                else
+                    PerformanceSettingsUI.Instance?.SetOpen(true);
             });
         }
         if (_unstuckBtn != null)
@@ -591,7 +594,10 @@ public sealed class GameSystemMenuUI : MonoBehaviour
             new Color(0.16f, 0.20f, 0.30f), () =>
             {
                 SetMenuOpen(false, silent: true);
-                LobbyOptionsPanelUI.OpenFullScreenInGame();
+                if (InventoryUI.Instance != null)
+                    InventoryUI.Instance.OpenToGraphicsSettingsTab();
+                else
+                    PerformanceSettingsUI.Instance?.SetOpen(true);
             });
         y += 54f;
 

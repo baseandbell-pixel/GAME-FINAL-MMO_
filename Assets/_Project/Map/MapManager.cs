@@ -199,10 +199,28 @@ public class MapManager : MonoBehaviour
 
         if (HasActiveWaypoint && PlayerCombat.Local != null && PlayerCombat.Local.IsSpawned)
         {
-            if (GetLocalPlayerDistanceToWaypoint() <= waypointAutoClearRadius)
+            float wpDist = GetLocalPlayerDistanceToWaypoint();
+            if (wpDist <= waypointAutoClearRadius)
             {
                 Debug.Log("[MapManager] Reached active waypoint - clearing pin.");
                 ClearWaypoint();
+            }
+            else if (_worldWaypointBeacon != null && _worldWaypointBeacon.activeSelf)
+            {
+                // ปรับขนาดลำแสง Waypoint 3D ตามระยะ: กะทัดรัดเมื่อเข้าใกล้ และกว้าง/สูงพอให้เห็นชัดจากระยะไกล (สูงสุด 220m)
+                bool showBeacon = wpDist <= 220f;
+                var beamTr = _worldWaypointBeacon.transform.childCount > 0 ? _worldWaypointBeacon.transform.GetChild(0) : null;
+                if (beamTr != null)
+                {
+                    if (beamTr.gameObject.activeSelf != showBeacon) beamTr.gameObject.SetActive(showBeacon);
+                    if (showBeacon)
+                    {
+                        float w = wpDist <= 14f ? 0.36f : Mathf.Clamp(0.36f + (wpDist - 14f) * 0.009f, 0.36f, 1.25f);
+                        float h = wpDist <= 14f ? 12f : Mathf.Clamp(12f + (wpDist - 14f) * 0.14f, 12f, 28f);
+                        beamTr.localScale = new Vector3(w, h, w);
+                        beamTr.localPosition = new Vector3(0f, h, 0f);
+                    }
+                }
             }
         }
     }

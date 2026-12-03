@@ -30,13 +30,17 @@ MonoBehaviour:
   attackImpactDelay: 0.46
   counterImpactDelay: 0.42000002
   lootRollMode: 0
-  maxDropsPerKill: 2
+  maxDropsPerKill: 3
   lootDrops:
   - item: {fileID: 11400000, guid: 4021906729958af44b2fd02043b90a86, type: 2}
     dropRatePercent: 100
     minAmount: 1
     maxAmount: 1
   - item: {fileID: 11400000, guid: bbc7b6c3fc439394996c32c762ebd93f, type: 2}
+    dropRatePercent: 40
+    minAmount: 1
+    maxAmount: 1
+  - item: {fileID: 11400000, guid: 9451f07d69f1258479e465b0024257f7, type: 2}
     dropRatePercent: 40
     minAmount: 1
     maxAmount: 1

@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -55,6 +56,14 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
     private const float VfxBudgetWindowSeconds = 0.10f;
     private static int _maxRemoteVfxBurstsPerWindow = 4;
 
+    // ---- Cached URP SSAO RendererFeature toggle (avoids dirtying asset on exit) ----
+    private static readonly FieldInfo UrpRendererDataListField =
+        typeof(UniversalRenderPipelineAsset).GetField("m_RendererDataList", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static ScriptableRendererFeature _cachedSsaoFeature;
+    private static bool _ssaoOriginalActive = true;
+    private static bool _ssaoFeatureResolved;
+    private static bool _ssaoModifiedInSession;
+
     // ---- Smoothed FPS metrics ----
     public static float SmoothedFps { get; private set; } = 60f;
     public static float SmoothedFrameMs { get; private set; } = 16.6f;
@@ -69,6 +78,9 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         _activePlayerCount = 1;
         _vfxBudgetWindowStart = 0f;
         _vfxBurstsInWindow = 0;
+        _cachedSsaoFeature = null;
+        _ssaoFeatureResolved = false;
+        _ssaoModifiedInSession = false;
         SettingsChanged = null;
     }
 
@@ -99,7 +111,22 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         if (Instance == this)
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            RestoreSsaoFeatureOnExit();
             Instance = null;
+        }
+    }
+
+    private void OnApplicationQuit()
+    {
+        RestoreSsaoFeatureOnExit();
+    }
+
+    private static void RestoreSsaoFeatureOnExit()
+    {
+        if (_ssaoModifiedInSession && _cachedSsaoFeature != null)
+        {
+            _cachedSsaoFeature.SetActive(_ssaoOriginalActive);
+            _ssaoModifiedInSession = false;
         }
     }
 
@@ -108,6 +135,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         _cachedMainCamera = null;
         OptimizeLoadedWorldScene();
         ApplyCameraClipForPreset();
+        ApplyTerrainQualityForPreset();
     }
 
     // Unused physics-compatible layers (28..30) for spherical per-layer view-distance culling on massive open-world maps
@@ -329,6 +357,45 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// ตรวจระยะและงบประมาณ VFX สำหรับระบบเอฟเฟกต์ภายนอก (เช่น YeenVFXAutoIntegrator)
+    /// เพื่อให้เอฟเฟกต์ของทีมทำงานครบถ้วนแต่ไม่ทำให้เฟรมตกในห้อง Co-op หรือบนเครื่องสเปกต่ำ
+    /// </summary>
+    public static bool ShouldSpawnWorldVfx(Vector3 worldPos, bool isLocalPlayer, bool isBoss = false, float maxDistanceOverride = -1f)
+    {
+        if (isLocalPlayer) return true;
+
+        float maxDistSqr;
+        if (maxDistanceOverride > 0.1f)
+        {
+            float presetScale = CurrentPreset == PerformanceQualityPreset.Low ? 0.68f :
+                                (CurrentPreset == PerformanceQualityPreset.Medium ? 0.85f : 1.0f);
+            float scaled = maxDistanceOverride * presetScale;
+            maxDistSqr = scaled * scaled;
+        }
+        else
+        {
+            maxDistSqr = isBoss ? (58f * 58f) : RemoteVfxDistanceSqr;
+        }
+
+        if (isBoss)
+            return GetDistanceSqrToFocus(worldPos) <= maxDistSqr;
+
+        return TryConsumeVfxBurstBudget(worldPos, false, false) &&
+               GetDistanceSqrToFocus(worldPos) <= maxDistSqr;
+    }
+
+    /// <summary>ตัวคูณความหนาแน่นของ Particle ตามพรีเซ็ตกราฟิก (Low 0.55x / Medium 0.80x / High 1.0x)</summary>
+    public static float GetParticleDensityMultiplier()
+    {
+        return CurrentPreset switch
+        {
+            PerformanceQualityPreset.Low => 0.55f,
+            PerformanceQualityPreset.Medium => 0.80f,
+            _ => 1.0f
+        };
+    }
+
     private static void RecalculateDynamicBudgets()
     {
         // ปรับงบประมาณระยะ LOD ของ Remote Player อัตโนมัติตามทั้ง Preset และจำนวนผู้เล่นในห้อง (4-10+ คน)
@@ -418,36 +485,136 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         ApplyFrameRateLimit();
         RecalculateDynamicBudgets();
         ApplyCameraClipForPreset();
+        ApplyTerrainQualityForPreset();
+
+        // เปิด Texture Mipmap Streaming เพื่อลดภาระ VRAM ในฉาก Open World ที่มีโมเดลบอสและแผนที่ขนาดใหญ่
+        QualitySettings.streamingMipmapsActive = true;
+        QualitySettings.asyncUploadPersistentBuffer = true;
 
         var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
-        if (urp != null)
+        switch (CurrentPreset)
         {
-            switch (CurrentPreset)
-            {
-                case PerformanceQualityPreset.Low:
-                    urp.renderScale = 0.80f;
-                    urp.shadowDistance = 30f;
+            case PerformanceQualityPreset.Low:
+                if (urp != null)
+                {
+                    urp.renderScale = 0.78f;
+                    urp.shadowDistance = 28f;
                     urp.shadowCascadeCount = 1;
-                    QualitySettings.skinWeights = SkinWeights.TwoBones;
-                    QualitySettings.lodBias = 1.0f;
-                    break;
+                    urp.msaaSampleCount = 1;
+                    urp.supportsHDR = false;
+                    urp.maxAdditionalLightsCount = 2;
+                }
+                SetSsaoFeatureEnabled(false);
+                QualitySettings.skinWeights = SkinWeights.TwoBones;
+                QualitySettings.lodBias = 0.85f;
+                QualitySettings.globalTextureMipmapLimit = 1; // ลดความละเอียดเท็กซ์เจอร์ลงครึ่งหนึ่ง ลด VRAM ~75%
+                QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
+                QualitySettings.particleRaycastBudget = 64;
+                QualitySettings.streamingMipmapsMemoryBudget = 512f;
+                QualitySettings.shadowResolution = UnityEngine.ShadowResolution.Low;
+                break;
 
-                case PerformanceQualityPreset.Medium:
+            case PerformanceQualityPreset.Medium:
+                if (urp != null)
+                {
                     urp.renderScale = 0.90f;
-                    urp.shadowDistance = 40f;
+                    urp.shadowDistance = 42f;
                     urp.shadowCascadeCount = 2;
-                    QualitySettings.skinWeights = SkinWeights.TwoBones;
-                    QualitySettings.lodBias = 1.35f;
-                    break;
+                    urp.msaaSampleCount = 1;
+                    urp.supportsHDR = true;
+                    urp.maxAdditionalLightsCount = 4;
+                }
+                SetSsaoFeatureEnabled(true);
+                QualitySettings.skinWeights = SkinWeights.TwoBones;
+                QualitySettings.lodBias = 1.25f;
+                QualitySettings.globalTextureMipmapLimit = 0;
+                QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+                QualitySettings.particleRaycastBudget = 128;
+                QualitySettings.streamingMipmapsMemoryBudget = 768f;
+                QualitySettings.shadowResolution = UnityEngine.ShadowResolution.Medium;
+                break;
 
-                default: // High
+            default: // High
+                if (urp != null)
+                {
                     urp.renderScale = 1.0f;
-                    urp.shadowDistance = 48f;
+                    urp.shadowDistance = 54f;
                     urp.shadowCascadeCount = 2;
-                    QualitySettings.skinWeights = SkinWeights.FourBones;
-                    QualitySettings.lodBias = 1.75f;
-                    break;
+                    urp.msaaSampleCount = 1;
+                    urp.supportsHDR = true;
+                    urp.maxAdditionalLightsCount = 4;
+                }
+                SetSsaoFeatureEnabled(true);
+                QualitySettings.skinWeights = SkinWeights.FourBones;
+                QualitySettings.lodBias = 1.55f;
+                QualitySettings.globalTextureMipmapLimit = 0;
+                QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+                QualitySettings.particleRaycastBudget = 256;
+                QualitySettings.streamingMipmapsMemoryBudget = 1024f;
+                QualitySettings.shadowResolution = UnityEngine.ShadowResolution.High;
+                break;
+        }
+    }
+
+    private static void ApplyTerrainQualityForPreset()
+    {
+        var terrains = Terrain.activeTerrains;
+        if (terrains == null || terrains.Length == 0) return;
+
+        float pixelErr = CurrentPreset == PerformanceQualityPreset.Low ? 10f :
+                         (CurrentPreset == PerformanceQualityPreset.Medium ? 6f : 4f);
+        float detailDist = CurrentPreset == PerformanceQualityPreset.Low ? 45f :
+                           (CurrentPreset == PerformanceQualityPreset.Medium ? 70f : 95f);
+        float treeDist = CurrentPreset == PerformanceQualityPreset.Low ? 280f :
+                         (CurrentPreset == PerformanceQualityPreset.Medium ? 450f : 650f);
+        float billboardStart = CurrentPreset == PerformanceQualityPreset.Low ? 40f :
+                               (CurrentPreset == PerformanceQualityPreset.Medium ? 55f : 75f);
+
+        for (int i = 0; i < terrains.Length; i++)
+        {
+            Terrain t = terrains[i];
+            if (t == null) continue;
+            t.heightmapPixelError = pixelErr;
+            t.detailObjectDistance = detailDist;
+            t.treeDistance = treeDist;
+            t.treeBillboardDistance = billboardStart;
+        }
+    }
+
+    private static void SetSsaoFeatureEnabled(bool enabled)
+    {
+        if (!_ssaoFeatureResolved)
+        {
+            _ssaoFeatureResolved = true;
+            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (urp != null && UrpRendererDataListField != null)
+            {
+                if (UrpRendererDataListField.GetValue(urp) is ScriptableRendererData[] list)
+                {
+                    for (int i = 0; i < list.Length; i++)
+                    {
+                        var rd = list[i];
+                        if (rd == null || rd.rendererFeatures == null) continue;
+                        for (int f = 0; f < rd.rendererFeatures.Count; f++)
+                        {
+                            var feat = rd.rendererFeatures[f];
+                            if (feat != null && feat.name.IndexOf("AmbientOcclusion", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                _cachedSsaoFeature = feat;
+                                _ssaoOriginalActive = feat.isActive;
+                                break;
+                            }
+                        }
+                        if (_cachedSsaoFeature != null) break;
+                    }
+                }
             }
+        }
+
+        if (_cachedSsaoFeature != null && _cachedSsaoFeature.isActive != enabled)
+        {
+            _cachedSsaoFeature.SetActive(enabled);
+            _ssaoModifiedInSession = true;
         }
     }
 }

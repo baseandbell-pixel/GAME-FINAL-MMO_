@@ -81,8 +81,9 @@ public class PlayerCapsule : NetworkBehaviour
     // ตัวละครของผู้เล่นเครื่องนี้ (Local Player)
     public static PlayerCapsule Local { get; private set; }
 
-    // ล็อกการเคลื่อนที่ชั่วคราว (เช่น ขณะตาย)
+    // ล็อกการเคลื่อนที่ชั่วคราว (เช่น ขณะตาย หรือขณะกำลังร่ายสกิล / ออกท่าโจมตีจนกว่าอนิเมชันจะจบ)
     public bool MovementLocked { get; set; }
+    public bool IsMovementFrozen => MovementLocked || (_combat != null && _combat.IsAttackLocked);
 
     // แกนอ้างอิงทิศทางจากกล้อง (PlayerFollowCamera)
     public Transform MovementReference { get; set; }
@@ -121,7 +122,9 @@ public class PlayerCapsule : NetworkBehaviour
     public int StatVIT => _combat != null && _combat.IsSpawned ? _combat.StatPointsVIT : 0;
     public int StatEND => _combat != null && _combat.IsSpawned ? _combat.StatPointsEND : 0;
     public int StatAGI => _combat != null && _combat.IsSpawned ? _combat.StatPointsAGI : 0;
-    public float TotalMoveSpeed => moveSpeed + (_combat != null ? _combat.TotalMoveSpeedBonus : 0f);
+    // ความเร็วพื้นฐานแยกตามอัตลักษณ์คลาส: Aurelia ดาบใหญ่เกราะหนัก (0.90x หนักแน่นมั่นคง) / Elara จอมเวทผ้าคลุมเบา (1.04x คล่องตัวจัดตำแหน่ง)
+    public float ClassMoveWeightMultiplier => (_combat != null && _combat.IsMageCaster) ? 1.04f : 0.90f;
+    public float TotalMoveSpeed => (moveSpeed * ClassMoveWeightMultiplier) + (_combat != null ? _combat.TotalMoveSpeedBonus : 0f);
 
     public void AddExperience(int amount) => _combat?.AddExperience(amount);
     public bool AllocateStatPoint(PlayerStatType stat) => _combat != null && _combat.AllocateStatPoint(stat);
@@ -201,12 +204,46 @@ public class PlayerCapsule : NetworkBehaviour
             bodyRenderer.enabled = false;
 
         // หากมี CharacterController ให้ใช้โหมด Kinematic Rigidbody เพื่อป้องกันการชนซ้อนกันใน PhysX
-        if (_cc != null && rb != null)
+        if (_cc != null)
         {
-            rb.isKinematic = true;
-            rb.useGravity = false;
+            CalibrateCharacterControllerGrounding();
+            if (rb != null)
+            {
+                rb.isKinematic = true;
+                rb.useGravity = false;
+            }
         }
         if (rb != null) rb.freezeRotation = true;
+    }
+
+    /// <summary>
+    /// ปรับแนวขอบล่างของ CharacterController (center.y + skinWidth + radius) ให้พอดีระดับพื้นเท้า Y=0 เป๊ะตาม Scale จริงของตัวละคร
+    /// แก้ปัญหาตัวละครที่ถูกปรับ Scale (เช่น Elf6 scale 1.6x) มีขอบ CC ยื่นต่ำกว่าเท้าทำให้ตัวลอยขึ้นเหนือพื้น ~10 ซม.
+    /// </summary>
+    private void CalibrateCharacterControllerGrounding()
+    {
+        if (_cc == null) return;
+        float scaleY = Mathf.Max(0.1f, Mathf.Abs(transform.lossyScale.y));
+
+        // ลด skinWidth และรัศมีโลกไม่ให้ใหญ่เกินตัวบนตัวละครที่ถูก Scale สูง (เช่น Elf6 scale 1.6x -> worldRadius เดิม 0.48m เหลือ 0.34m)
+        if (scaleY > 1.15f)
+        {
+            if (_cc.skinWidth > 0.035f)
+                _cc.skinWidth = 0.03f;
+            float maxLocalRadius = 0.34f / scaleY;
+            if (_cc.radius > maxLocalRadius)
+                _cc.radius = maxLocalRadius;
+        }
+
+        // สูตรให้ขอบล่างสุดของ CC (รวม skinWidth) แตะระดับ Y = 0 ของเท้าตัวละครพอดีไม่ลอยและไม่จมพื้น
+        float localHalfHeight = Mathf.Max(_cc.height * 0.5f, _cc.radius);
+        float exactGroundCenterY = localHalfHeight + (_cc.skinWidth / scaleY);
+        if (Mathf.Abs(_cc.center.y - exactGroundCenterY) > 0.002f)
+        {
+            Vector3 c = _cc.center;
+            c.y = exactGroundCenterY;
+            _cc.center = c;
+        }
     }
 
     public override void Spawned()
@@ -399,12 +436,12 @@ public class PlayerCapsule : NetworkBehaviour
                 if (sprintHeld && _crouchToggle)
                     SetCrouch(false);
 
-                // กด C เพื่อสลับท่าย่อง (Crouch / Stealth)
-                if (keyboard[crouchKey].wasPressedThisFrame && !MovementLocked && !IsDashing)
+                // กด C เพื่อสลับท่าย่อง (Crouch / Stealth) — ห้ามกดระหว่างออกท่าโจมตี/สกิล
+                if (keyboard[crouchKey].wasPressedThisFrame && !IsMovementFrozen && !IsDashing)
                     SetCrouch(!_crouchToggle);
 
-                // กด Spacebar เพื่อกระโดด (คิวไว้ประมวลผลใน FixedUpdateNetwork เพื่อไม่ให้เฟรมตกแล้วกดไม่ติด)
-                if (keyboard[jumpKey].wasPressedThisFrame && !MovementLocked && !IsDashing)
+                // กด Spacebar เพื่อกระโดด — ห้ามกระโดดแคนเซิลระหว่างออกท่าโจมตี/สกิล
+                if (keyboard[jumpKey].wasPressedThisFrame && !IsMovementFrozen && !IsDashing)
                     _jumpQueued = true;
             }
         }
@@ -550,7 +587,7 @@ public class PlayerCapsule : NetworkBehaviour
     /// </summary>
     public bool TryJump()
     {
-        if (!isOwner || MovementLocked || IsDashing) return false;
+        if (!isOwner || IsMovementFrozen || IsDashing) return false;
         if (Time.time - _lastJumpTime < 0.55f || !_localGrounded) return false;
 
         _lastJumpTime = Time.time;
@@ -582,14 +619,15 @@ public class PlayerCapsule : NetworkBehaviour
 
         bool wasGrounded = _cc.isGrounded && (Time.time - _lastJumpTime >= 0.16f);
         if (wasGrounded && _ccVerticalVel < 0f)
-            _ccVerticalVel = -2.2f;
+            _ccVerticalVel = -4.5f;
         else
             _ccVerticalVel += gravity * dt;
 
-        var wanted = MovementLocked ? Vector3.zero : DesiredMoveWorld();
-        bool isMoving = wanted.sqrMagnitude > 0.001f;
+        bool frozen = IsMovementFrozen;
+        var wanted = frozen ? Vector3.zero : DesiredMoveWorld();
+        bool isMoving = !frozen && wanted.sqrMagnitude > 0.001f;
 
-        bool canSprint = _combat == null || (_combat.CanSprint && !_combat.IsBlocking);
+        bool canSprint = !frozen && (_combat == null || (_combat.CanSprint && !_combat.IsBlocking));
         bool effectiveSprint = sprintHeld && isMoving && canSprint && !_crouchToggle;
         if (effectiveSprint && _combat != null)
             effectiveSprint = _combat.ConsumeSprintStamina(dt);
@@ -602,6 +640,17 @@ public class PlayerCapsule : NetworkBehaviour
             _localGrounded = _cc.isGrounded && (Time.time - _lastJumpTime >= 0.16f);
             if (Object != null && Object.IsValid && Object.HasStateAuthority)
                 NetworkGrounded = _localGrounded;
+            return;
+        }
+
+        // เมื่อกดโจมตี/ร่ายสกิล ให้หยุดความเร็วแนวราบทันที 100% (ไม่มีสไลด์เท้า!) คงไว้เฉพาะแรงโน้มถ่วงแกน Y
+        if (frozen)
+        {
+            _ccHorizontalVel = Vector3.zero;
+            _cc.Move(Vector3.up * (_ccVerticalVel * dt));
+            if (rb != null) rb.position = transform.position;
+            _localGrounded = CheckGrounded();
+            UpdateFacingAndNetworkParams(Vector3.zero, false, dt);
             return;
         }
 
@@ -641,13 +690,22 @@ public class PlayerCapsule : NetworkBehaviour
             return;
         }
 
-        var wanted = MovementLocked ? Vector3.zero : DesiredMoveWorld();
-        bool isMoving = wanted.sqrMagnitude > 0.001f;
+        bool frozen = IsMovementFrozen;
+        var wanted = frozen ? Vector3.zero : DesiredMoveWorld();
+        bool isMoving = !frozen && wanted.sqrMagnitude > 0.001f;
 
-        bool canSprint = _combat == null || (_combat.CanSprint && !_combat.IsBlocking);
+        bool canSprint = !frozen && (_combat == null || (_combat.CanSprint && !_combat.IsBlocking));
         bool effectiveSprint = sprintHeld && isMoving && canSprint && !_crouchToggle;
         if (effectiveSprint && _combat != null)
             effectiveSprint = _combat.ConsumeSprintStamina(Time.fixedDeltaTime);
+
+        if (frozen)
+        {
+            Vector3 curVel = rb.linearVelocity;
+            rb.linearVelocity = new Vector3(0f, curVel.y, 0f);
+            UpdateFacingAndNetworkParams(Vector3.zero, false, Time.fixedDeltaTime);
+            return;
+        }
 
         float basePlusGearSpeed = Mathf.Min(TotalMoveSpeed, 5.2f);
         float sprintFactor = Mathf.Clamp(runSpeed, 1.35f, 1.75f);
@@ -703,7 +761,7 @@ public class PlayerCapsule : NetworkBehaviour
         bool blocking = _combat != null && _combat.IsBlocking;
         bool strafeMode = IsStrafeFacingActive();
 
-        if (FacingTarget != null && !MovementLocked)
+        if (FacingTarget != null && !IsMovementFrozen)
         {
             Vector3 toTarget = FacingTarget.position - transform.position;
             toTarget.y = 0f;
@@ -713,7 +771,7 @@ public class PlayerCapsule : NetworkBehaviour
                 rotateApplied = true;
             }
         }
-        else if (MovementReference != null && blocking && !MovementLocked)
+        else if (MovementReference != null && blocking && !IsMovementFrozen)
         {
             // ขณะตั้งการ์ด (กด F) ให้หันหน้าเข้าหาทิศกล้องเสมอเพื่อให้ยกโล่/ดาบรับการโจมตีได้แม่นยำ
             targetRotation = Quaternion.Euler(0f, MovementReference.eulerAngles.y, 0f);

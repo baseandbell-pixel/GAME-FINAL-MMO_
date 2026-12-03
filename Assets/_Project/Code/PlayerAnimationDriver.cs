@@ -423,19 +423,37 @@ public class PlayerAnimationDriver : MonoBehaviour
             return;
         }
 
-        // ขณะอยู่ในท่าโจมตี (Tag = "Attack") ให้หยุดการส่งค่า Moving ชั่วคราวเพื่อให้แอนิเมชันฟันจบครบวงสวิง
+        // ขณะอยู่ในท่าโจมตี (Tag = "Attack") หรือระบบล็อกเท้าโจมตี/สกิลทำงานอยู่ ให้หยุดค่า Moving ชั่วคราวเพื่อให้แอนิเมชันฟัน/ร่ายจบครบวงสวิง
         var currentState = animator.GetCurrentAnimatorStateInfo(0);
         bool inAttackState = currentState.IsTag("Attack") ||
                              (animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).IsTag("Attack"));
+        bool combatActionLocked = combatSpawned && (_combat.IsAttackLocked || _combat.IsSkillCasting);
 
-        if (inAttackState)
+        if (inAttackState || combatActionLocked)
         {
-            animator.SetBool(HashMoving, false);
-            if (_hasIsMovingParam) animator.SetBool(HashIsMoving, false);
-            animator.SetFloat(HashMoveX, 0f, locomotionDampTime, Time.deltaTime);
-            animator.SetFloat(HashMoveY, 0f, locomotionDampTime, Time.deltaTime);
-            if (_hasSpeedParam) animator.SetFloat(HashSpeed, 0f, locomotionDampTime, Time.deltaTime);
-            return;
+            ClearAllAttackTriggers();
+
+            // กันอาการ "ตีไปวิ่งไป": หากระยะล็อกโจมตีจบแล้วและผู้เล่นกดเดินขณะอนิเมชันเหลือแค่หางท่า ให้เบลนด์กลับท่าพร้อมเดินทันที
+            bool playerWantsMove = netMove.sqrMagnitude > 0.001f;
+            if (!combatActionLocked && inAttackState && playerWantsMove && !animator.IsInTransition(0) && currentState.normalizedTime >= 0.45f)
+            {
+                int exitState = armedStance
+                    ? (animator.HasState(0, Animator.StringToHash("Base Layer.Cast Idle"))
+                        ? Animator.StringToHash("Base Layer.Cast Idle")
+                        : Animator.StringToHash("Base Layer.Great Sword Idle"))
+                    : Animator.StringToHash("Base Layer.Unarmed Idle");
+                if (animator.HasState(0, exitState))
+                    animator.CrossFadeInFixedTime(exitState, 0.10f, 0);
+            }
+            else
+            {
+                animator.SetBool(HashMoving, false);
+                if (_hasIsMovingParam) animator.SetBool(HashIsMoving, false);
+                animator.SetFloat(HashMoveX, 0f, locomotionDampTime, Time.deltaTime);
+                animator.SetFloat(HashMoveY, 0f, locomotionDampTime, Time.deltaTime);
+                if (_hasSpeedParam) animator.SetFloat(HashSpeed, 0f, locomotionDampTime, Time.deltaTime);
+                return;
+            }
         }
 
         bool moving = netMove.sqrMagnitude > 0.001f;
@@ -592,7 +610,8 @@ public class PlayerAnimationDriver : MonoBehaviour
         if (_idleVariationTimer <= 0f)
         {
             _idleVariationTimer = Random.Range(minIdleVariationWait, maxIdleVariationWait);
-            int maxVar = 5;
+            // จอมเวท Elara มีท่า Armed Idle 4 ท่า (Elf Look 1..4) และ Unarmed 5 ท่า (Unarmed Look 1..5) ตามที่ Organ ออกแบบไว้
+            int maxVar = (armed && _combat != null && _combat.IsMageCaster) ? 4 : 5;
             int nextVar = Random.Range(1, maxVar + 1);
             if (nextVar == _lastIdleVariant) nextVar = (nextVar % maxVar) + 1;
             _lastIdleVariant = nextVar;
@@ -634,11 +653,33 @@ public class PlayerAnimationDriver : MonoBehaviour
     }
 
     /// <summary>
+    /// เคลียร์ Trigger โจมตีและสกิลทั้งหมดบน Animator เพื่อป้องกัน NetworkMecanimAnimator หรือ Trigger ค้างสั่งเล่นท่าผีซ้ำหลังจบท่าโจมตี
+    /// </summary>
+    private void ClearAllAttackTriggers()
+    {
+        if (animator == null) return;
+        animator.ResetTrigger(HashAttack);
+        animator.ResetTrigger(HashHeavyAttack);
+        animator.ResetTrigger(HashRunAttack);
+        animator.ResetTrigger(HashRunHeavyAttack);
+        animator.ResetTrigger(HashJumpAttack);
+        animator.ResetTrigger(HashJumpHeavyAttack);
+        animator.ResetTrigger(HashRunJumpHeavyAttack);
+        if (_hasAssassinateParam) animator.ResetTrigger(HashAssassinate);
+        if (_hasSpellCastParam) animator.ResetTrigger(HashSpellCast);
+        if (_hasSkillCycloneParam) animator.ResetTrigger(HashSkillCyclone);
+        if (_hasSkillBreakerParam) animator.ResetTrigger(HashSkillBreaker);
+    }
+
+    /// <summary>
     /// สั่งเล่นอนิเมชันโจมตีครบทุกรูปแบบใน PlayerAnimator (Light 1..3, Heavy 1..3, Run, Jump, Stealth Assassination, Spell Cast)
+    /// ใช้ CrossFadeInFixedTime โดยตรง (ซิงก์ทุกเครื่องผ่าน RPC_BroadcastAttack / RPC_BroadcastAttackKind อยู่แล้ว)
+    /// โดยไม่ยิง NetworkMecanimAnimator.SetTrigger ซ้ำ เพื่อแก้บั๊กท่าโจมตีผีเด้งซ้ำหลังจบอนิเมชัน 0.5–1.0 วินาที
     /// </summary>
     public void PlayAttackKind(PlayerAttackKind kind, int comboStep = 1)
     {
         if (animator == null || animator.runtimeAnimatorController == null) return;
+        if (!_parametersChecked) CacheParameterAvailability();
 
         animator.SetBool(HashSkipDraw, true);
         animator.SetBool(HashInCombat, true);
@@ -649,65 +690,66 @@ public class PlayerAnimationDriver : MonoBehaviour
 
         animator.ResetTrigger(HashRoll);
         if (_hasDodgeParam) animator.ResetTrigger(HashDodge);
+        ClearAllAttackTriggers();
 
+        int targetLayer = 0;
         int targetState;
         switch (kind)
         {
             case PlayerAttackKind.StealthAssassination:
-                if (_hasAssassinateParam) FireSyncedTrigger(HashAssassinate);
                 targetState = StateStealthAssassination;
                 LastPlayedActionState = "Stealth Assassination";
                 break;
 
             case PlayerAttackKind.HeavyCombo:
-                FireSyncedTrigger(HashHeavyAttack);
                 targetState = comboStep switch
                 {
                     2 => StateHeavySlash2,
                     3 => StateHeavySlash3,
                     _ => StateHeavySlash1
                 };
-                LastPlayedActionState = $"Heavy Slash {Mathf.Clamp(comboStep, 1, 3)}";
+                if (!animator.HasState(0, targetState) && animator.HasState(0, StateHeavyAttack))
+                {
+                    targetState = StateHeavyAttack;
+                    LastPlayedActionState = "Heavy Attack";
+                }
+                else
+                {
+                    LastPlayedActionState = $"Heavy Slash {Mathf.Clamp(comboStep, 1, 3)}";
+                }
                 break;
 
             case PlayerAttackKind.RunAttack:
-                FireSyncedTrigger(HashRunAttack);
                 targetState = StateRunAttack;
                 LastPlayedActionState = "Run Attack";
                 break;
 
             case PlayerAttackKind.RunHeavyAttack:
-                FireSyncedTrigger(HashRunHeavyAttack);
                 targetState = StateRunHeavyAttack;
                 LastPlayedActionState = "Run Heavy Attack";
                 break;
 
             case PlayerAttackKind.JumpAttack:
-                FireSyncedTrigger(HashJumpAttack);
                 targetState = StateJumpAttack;
                 LastPlayedActionState = "Jump Attack";
                 break;
 
             case PlayerAttackKind.JumpHeavyAttack:
-                FireSyncedTrigger(HashJumpHeavyAttack);
                 targetState = StateJumpHeavyAttack;
                 LastPlayedActionState = "Jump Heavy Attack";
                 break;
 
             case PlayerAttackKind.RunJumpHeavyAttack:
-                FireSyncedTrigger(HashRunJumpHeavyAttack);
                 targetState = StateRunJumpHeavyAttack;
                 LastPlayedActionState = "Run Jump Heavy Attack";
                 break;
 
             case PlayerAttackKind.SpellCast:
-                if (_hasSpellCastParam) FireSyncedTrigger(HashSpellCast);
-                targetState = StateSpellCast;
+                targetState = animator.HasState(0, StateSpellCast) ? StateSpellCast : StateLightAttack1;
                 LastPlayedActionState = "Spell Cast";
                 break;
 
             default:
-                FireSyncedTrigger(HashAttack);
                 targetState = comboStep switch
                 {
                     2 => StateLightAttack2,
@@ -718,12 +760,23 @@ public class PlayerAnimationDriver : MonoBehaviour
                 break;
         }
 
-        animator.CrossFadeInFixedTime(targetState, 0.09f, 0, 0f);
+        // รองรับ State บน Upperbody Layer (เช่น Jump Attack ของ ElaraMageAnimator) โดยไม่พ่น Warning บน Base Layer
+        if (animator.HasState(0, targetState))
+        {
+            animator.CrossFadeInFixedTime(targetState, 0.08f, targetLayer, 0f);
+        }
+        else if (animator.layerCount > 2)
+        {
+            int upperState = Animator.StringToHash("Upperbody." + LastPlayedActionState);
+            if (animator.HasState(2, upperState))
+                animator.CrossFadeInFixedTime(upperState, 0.08f, 2, 0f);
+        }
+        ClearAllAttackTriggers();
     }
 
     /// <summary>
-    /// สั่งเล่นอนิเมชันสกิลประจำตัวละคร Aurelia ([Q] Crimson Cyclone / [X] Sovereign Breaker)
-    /// ซิงก์ผ่าน NetworkMecanimAnimator ไปยังทุกเครื่อง และมี Fallback ไปท่า Heavy/RunJump หาก Controller เดิมยังไม่มี State
+    /// สั่งเล่นอนิเมชันสกิลประจำตัวละคร ([Q] / [X]) โดยใช้ CrossFadeInFixedTime ตรงทุกเครื่องผ่าน RPC_BroadcastSkillCast
+    /// ไม่ยิง Trigger ซ้ำผ่าน NetworkMecanimAnimator เพื่อกันท่าสกิลหรือท่าโจมตีเด้งซ้ำหลังจบอนิเมชัน
     /// </summary>
     public void PlaySkillAnimation(SkillSlotIndex slot)
     {
@@ -739,37 +792,45 @@ public class PlayerAnimationDriver : MonoBehaviour
 
         animator.ResetTrigger(HashRoll);
         if (_hasDodgeParam) animator.ResetTrigger(HashDodge);
+        ClearAllAttackTriggers();
 
         if (slot == SkillSlotIndex.Skill1)
         {
-            if (_hasSkillCycloneParam && animator.HasState(0, StateSkillCyclone))
+            if (animator.HasState(0, StateSkillCyclone))
             {
-                FireSyncedTrigger(HashSkillCyclone);
                 LastPlayedActionState = "Skill_CrimsonCyclone";
                 animator.CrossFadeInFixedTime(StateSkillCyclone, 0.10f, 0, 0f);
             }
-            else
+            else if (animator.HasState(0, StateHeavySlash3))
             {
-                FireSyncedTrigger(HashHeavyAttack);
                 LastPlayedActionState = "Heavy Slash 3";
                 animator.CrossFadeInFixedTime(StateHeavySlash3, 0.10f, 0, 0f);
+            }
+            else if (animator.HasState(0, StateHeavyAttack))
+            {
+                LastPlayedActionState = "Heavy Attack";
+                animator.CrossFadeInFixedTime(StateHeavyAttack, 0.10f, 0, 0f);
             }
         }
         else
         {
-            if (_hasSkillBreakerParam && animator.HasState(0, StateSkillBreaker))
+            if (animator.HasState(0, StateSkillBreaker))
             {
-                FireSyncedTrigger(HashSkillBreaker);
                 LastPlayedActionState = "Skill_SovereignBreaker";
                 animator.CrossFadeInFixedTime(StateSkillBreaker, 0.10f, 0, 0f);
             }
-            else
+            else if (animator.HasState(0, StateRunJumpHeavyAttack))
             {
-                FireSyncedTrigger(HashRunJumpHeavyAttack);
                 LastPlayedActionState = "Run Jump Heavy Attack";
                 animator.CrossFadeInFixedTime(StateRunJumpHeavyAttack, 0.10f, 0, 0f);
             }
+            else if (animator.HasState(0, StateHeavyAttack))
+            {
+                LastPlayedActionState = "Heavy Attack";
+                animator.CrossFadeInFixedTime(StateHeavyAttack, 0.10f, 0, 0f);
+            }
         }
+        ClearAllAttackTriggers();
     }
 
     /// <summary>

@@ -309,6 +309,146 @@ public class BossBestiaryTracker : MonoBehaviour
             RefreshRows();
     }
 
+    // แคชสถิติในหน่วยความจำระดับโปรไฟล์ (ซิงก์ตรงกับ PlayerSaveManager / Firebase Firestore ไม่ปนกันข้ามบัญชีหรือข้ามเครื่อง!)
+    private static readonly Dictionary<string, int> s_killCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, float> s_bestClearSeconds = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> s_discoveredDrops = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private static string s_loadedProfileKey = string.Empty;
+    private static bool s_hasCloudRestored;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticBestiaryState()
+    {
+        s_killCounts.Clear();
+        s_bestClearSeconds.Clear();
+        s_discoveredDrops.Clear();
+        s_loadedProfileKey = string.Empty;
+        s_hasCloudRestored = false;
+    }
+
+    private static string ResolveScopedPrefix()
+    {
+        string key = PlayerSaveManager.ResolveActivePlayerKey();
+        return string.IsNullOrEmpty(key) ? "MMO_Bestiary_" : $"MMO_Bestiary_{key}_";
+    }
+
+    private static void EnsureLoadedForActiveProfile()
+    {
+        string activeKey = PlayerSaveManager.ResolveActivePlayerKey();
+        if (string.Equals(s_loadedProfileKey, activeKey, StringComparison.Ordinal))
+            return;
+
+        s_loadedProfileKey = activeKey;
+        s_killCounts.Clear();
+        s_bestClearSeconds.Clear();
+        s_discoveredDrops.Clear();
+        s_hasCloudRestored = false;
+
+        string prefix = ResolveScopedPrefix();
+        for (int i = 0; i < Entries.Length; i++)
+        {
+            string id = Entries[i].id;
+            int k = PlayerPrefs.GetInt($"{prefix}Kills_{id}", 0);
+            float b = PlayerPrefs.GetFloat($"{prefix}BestSec_{id}", 0f);
+            if (k > 0) s_killCounts[id] = k;
+            if (b > 0.1f) s_bestClearSeconds[id] = b;
+        }
+    }
+
+    /// <summary>ล้างข้อมูล Bestiary ชั่วคราวเมื่อเริ่มสร้างตัวละครใหม่ (ป้องกันสถิติจากสล็อตเก่าติดมา)</summary>
+    public static void ResetSessionCacheForNewProfile()
+    {
+        s_loadedProfileKey = PlayerSaveManager.ResolveActivePlayerKey();
+        s_killCounts.Clear();
+        s_bestClearSeconds.Clear();
+        s_discoveredDrops.Clear();
+        s_hasCloudRestored = true;
+        if (Instance != null && Instance._isOpen)
+            Instance.RefreshRows();
+    }
+
+    /// <summary>ส่งออกข้อมูล Bestiary (จำนวนสังหาร, เวลาเร็วสุด, ของดรอปบอส) ลง PlayerSaveData เพื่ออัปโหลดขึ้น Firebase Firestore</summary>
+    public static void ExportSaveData(PlayerSaveData data)
+    {
+        if (data == null) return;
+        EnsureLoadedForActiveProfile();
+
+        if (data.bestiaryEntries == null) data.bestiaryEntries = new List<SavedBestiaryEntryData>();
+        else data.bestiaryEntries.Clear();
+
+        for (int i = 0; i < Entries.Length; i++)
+        {
+            string id = Entries[i].id;
+            int kills = s_killCounts.TryGetValue(id, out int k) ? k : 0;
+            float best = s_bestClearSeconds.TryGetValue(id, out float b) ? b : 0f;
+            if (kills > 0 || best > 0.1f)
+            {
+                data.bestiaryEntries.Add(new SavedBestiaryEntryData
+                {
+                    speciesId = id,
+                    killCount = kills,
+                    bestClearSeconds = best
+                });
+            }
+        }
+
+        if (data.discoveredBossDrops == null) data.discoveredBossDrops = new List<string>();
+        else data.discoveredBossDrops.Clear();
+
+        foreach (string dropId in s_discoveredDrops)
+        {
+            if (!string.IsNullOrEmpty(dropId))
+                data.discoveredBossDrops.Add(dropId);
+        }
+    }
+
+    /// <summary>กู้คืนข้อมูล Bestiary จากเซฟ Local JSON / Firebase Firestore (ผสานค่าสูงสุดอัตโนมัติป้องกันข้อมูลหาย)</summary>
+    public static void RestoreSaveData(PlayerSaveData data)
+    {
+        if (data == null) return;
+        s_loadedProfileKey = PlayerSaveManager.ResolveActivePlayerKey();
+        s_killCounts.Clear();
+        s_bestClearSeconds.Clear();
+        s_discoveredDrops.Clear();
+        s_hasCloudRestored = true;
+
+        string prefix = ResolveScopedPrefix();
+        if (data.bestiaryEntries != null)
+        {
+            for (int i = 0; i < data.bestiaryEntries.Count; i++)
+            {
+                var entry = data.bestiaryEntries[i];
+                if (entry == null || string.IsNullOrEmpty(entry.speciesId)) continue;
+                string key = NormalizeEntryKey(entry.speciesId);
+                if (entry.killCount > 0)
+                {
+                    s_killCounts[key] = entry.killCount;
+                    PlayerPrefs.SetInt($"{prefix}Kills_{key}", entry.killCount);
+                }
+                if (entry.bestClearSeconds > 0.1f)
+                {
+                    s_bestClearSeconds[key] = entry.bestClearSeconds;
+                    PlayerPrefs.SetFloat($"{prefix}BestSec_{key}", entry.bestClearSeconds);
+                }
+            }
+        }
+
+        if (data.discoveredBossDrops != null)
+        {
+            for (int i = 0; i < data.discoveredBossDrops.Count; i++)
+            {
+                string dropId = data.discoveredBossDrops[i];
+                if (string.IsNullOrEmpty(dropId)) continue;
+                s_discoveredDrops.Add(dropId);
+                PlayerPrefs.SetInt($"{prefix}Drop_{dropId}", 1);
+            }
+        }
+
+        PlayerPrefs.Save();
+        if (Instance != null && Instance._isOpen)
+            Instance.RefreshRows();
+    }
+
     private static string NormalizeEntryKey(string speciesId)
     {
         if (string.IsNullOrWhiteSpace(speciesId)) return "";
@@ -316,25 +456,48 @@ public class BossBestiaryTracker : MonoBehaviour
         return speciesId.Trim();
     }
 
-    public static int GetKillCount(string speciesId) => PlayerPrefs.GetInt($"MMO_Bestiary_Kills_{NormalizeEntryKey(speciesId)}", 0);
-    public static float GetBestClearSeconds(string speciesId) => PlayerPrefs.GetFloat($"MMO_Bestiary_BestSec_{NormalizeEntryKey(speciesId)}", 0f);
+    public static int GetKillCount(string speciesId)
+    {
+        EnsureLoadedForActiveProfile();
+        string key = NormalizeEntryKey(speciesId);
+        if (string.IsNullOrEmpty(key)) return 0;
+        if (s_killCounts.TryGetValue(key, out int cached)) return cached;
+        if (s_hasCloudRestored) return 0;
+        return PlayerPrefs.GetInt($"{ResolveScopedPrefix()}Kills_{key}", 0);
+    }
 
-    /// <summary>Records a local monster/boss kill, awards +500G First-Clear Boss Bonus, and saves fastest Boss clear time!</summary>
+    public static float GetBestClearSeconds(string speciesId)
+    {
+        EnsureLoadedForActiveProfile();
+        string key = NormalizeEntryKey(speciesId);
+        if (string.IsNullOrEmpty(key)) return 0f;
+        if (s_bestClearSeconds.TryGetValue(key, out float cached)) return cached;
+        if (s_hasCloudRestored) return 0f;
+        return PlayerPrefs.GetFloat($"{ResolveScopedPrefix()}BestSec_{key}", 0f);
+    }
+
+    /// <summary>Records a local monster/boss kill, awards +500G First-Clear Boss Bonus, saves fastest Boss clear time, and syncs to Firestore!</summary>
     public static void NotifyLocalKill(string speciesId, bool isBoss, float fightDurationSec)
     {
         EnsureExists();
+        EnsureLoadedForActiveProfile();
         string key = NormalizeEntryKey(speciesId);
         if (string.IsNullOrEmpty(key)) return;
 
+        string prefix = ResolveScopedPrefix();
         int prevKills = GetKillCount(key);
         int newKills = prevKills + 1;
-        PlayerPrefs.SetInt($"MMO_Bestiary_Kills_{key}", newKills);
+        s_killCounts[key] = newKills;
+        PlayerPrefs.SetInt($"{prefix}Kills_{key}", newKills);
 
         if (isBoss && fightDurationSec > 1.0f && fightDurationSec < 3600f)
         {
             float prevBest = GetBestClearSeconds(key);
             if (prevBest <= 0.1f || fightDurationSec < prevBest)
-                PlayerPrefs.SetFloat($"MMO_Bestiary_BestSec_{key}", fightDurationSec);
+            {
+                s_bestClearSeconds[key] = fightDurationSec;
+                PlayerPrefs.SetFloat($"{prefix}BestSec_{key}", fightDurationSec);
+            }
         }
         PlayerPrefs.Save();
 
@@ -350,6 +513,9 @@ public class BossBestiaryTracker : MonoBehaviour
                     new Color(1.0f, 0.86f, 0.25f, 1f), isBoss: true);
             }
         }
+
+        // บันทึกขึ้น Local JSON + Firebase Firestore ทันที (โดยเฉพาะการฆ่าบอสหรือเปิดสมุดครั้งแรก)
+        PlayerSaveManager.RequestAutoSave(isBoss ? $"BestiaryBossKill:{key}" : "BestiaryKill");
 
         if (Instance != null && Instance._isOpen)
             Instance.RefreshRows();
@@ -556,12 +722,15 @@ public class BossBestiaryTracker : MonoBehaviour
             _ => null
         };
         if (checkIds == null) return "";
+        EnsureLoadedForActiveProfile();
+        string prefix = ResolveScopedPrefix();
         int owned = 0;
+        bool newlyDiscovered = false;
         var inv = InventoryManager.Local;
         for (int i = 0; i < checkIds.Length; i++)
         {
             string id = checkIds[i];
-            string prefKey = $"MMO_Bestiary_Drop_{id}";
+            string prefKey = $"{prefix}Drop_{id}";
             bool hasNow = false;
             if (inv != null)
             {
@@ -577,8 +746,19 @@ public class BossBestiaryTracker : MonoBehaviour
                     }
                 }
             }
-            if (hasNow) PlayerPrefs.SetInt(prefKey, 1);
-            if (hasNow || PlayerPrefs.GetInt(prefKey, 0) > 0) owned++;
+            if (hasNow)
+            {
+                if (s_discoveredDrops.Add(id))
+                    newlyDiscovered = true;
+                PlayerPrefs.SetInt(prefKey, 1);
+            }
+            bool unlocked = hasNow || s_discoveredDrops.Contains(id) || (!s_hasCloudRestored && PlayerPrefs.GetInt(prefKey, 0) > 0);
+            if (unlocked) owned++;
+        }
+        if (newlyDiscovered)
+        {
+            PlayerPrefs.Save();
+            PlayerSaveManager.RequestAutoSave("BestiaryBossDropDiscovered");
         }
         return GameLocalization.Tf("\nDrops {0}/{1}", "\nดรอป {0}/{1}", owned, checkIds.Length);
     }

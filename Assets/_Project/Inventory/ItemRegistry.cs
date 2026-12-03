@@ -30,40 +30,47 @@ public static class ItemRegistry
     public const float BossEpicChance = 0.18f;
     public const float BossLegendaryChance = 0.07f;
 
-    // รายชื่อไอเทมระดับ Normal (ตัด basic_iron_scraps, old_key, wolf_pelt ออกตามข้อกำหนด)
+    // รายชื่อไอเทมระดับ Normal (ตัด basic_iron_scraps, old_key, wolf_pelt ออกตามข้อกำหนด — ครบทั้ง GreatSword + Mage)
     private static readonly string[] NormalIds =
     {
         "health_potion",
         "iron_sword",
+        "apprentice_arcane_staff",
         "wooden_buckler",
         "hunter_vest",
         "leather_greaves"
     };
 
-    // รายชื่อไอเทมระดับ Rare
+    // รายชื่อไอเทมระดับ Rare (ครบทั้ง GreatSword + Mage)
     private static readonly string[] RareIds =
     {
         "stamina_elixir",
         "reinforced_greatsword_oil",
         "steel_claymore",
+        "astral_crystal_staff",
         "guardian_kite_shield",
         "chainmail_cuirass",
         "plated_greaves"
     };
 
-    // รายชื่อไอเทมระดับ Epic
+    // รายชื่อไอเทมระดับ Epic (ครบทั้ง GreatSword + Mage)
     private static readonly string[] EpicIds =
     {
         "runed_whetstone",
+        "sovereign_arcane_grimoire",
+        "frostvoid_spirit_orb",
         "aegis_tower_shield",
         "knights_crest",
         "valkyrie_greaves"
     };
 
-    // รายชื่อไอเทมระดับ Legendary
+    // รายชื่อไอเทมระดับ Legendary (ครบทั้ง GreatSword + Mage)
     private static readonly string[] LegendaryIds =
     {
         "sovereign_greatsword_shard",
+        "souleater_arcane_codex",
+        "skyfire_meteor_staff",
+        "boneyard_astral_tome",
         "dragonscale_bulwark",
         "dragon_slayer_relic",
         "sovereign_war_greaves"

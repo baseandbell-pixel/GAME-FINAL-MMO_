@@ -222,12 +222,30 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     [Networked, OnChangedRender(nameof(OnProgressionNetChanged))]
     public int StatPointsAGI { get; set; } = 0;
 
-    // ---- Networked Economy & Safe Zone ----
+    // ---- Networked Economy, Safe Zone & Stamina Exhaustion ----
     [Networked, OnChangedRender(nameof(OnProgressionNetChanged))]
     public int NetworkGold { get; set; } = 0;
 
     [Networked]
     public NetworkBool IsInSafeZone { get; set; }
+
+    [Networked]
+    public NetworkBool IsStaminaExhausted { get; set; }
+
+    // ---- Networked Where Winds Meet Tiered Shield Guard Durability System (กด [F] ไม่ใช้ Stamina!) ----
+    [Networked]
+    public float NetworkGuardDurability { get; set; } = 80f;
+
+    [Networked]
+    public int NetworkShieldTier { get; set; } = -1; // -1=Bare/Weapon Guard, 0=Normal, 1=Rare, 2=Epic, 3=Legendary
+
+    [Networked]
+    public int NetworkShieldEnhancement { get; set; } = 0;
+
+    [Networked]
+    public NetworkBool IsGuardBroken { get; set; }
+
+    private float _nextGuardRegenTime;
 
     // ---- Networked Action-MMORPG PvP System ----
     [Networked]
@@ -277,11 +295,21 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public bool IsParryCounterReady => Time.time <= _parryCounterReadyUntil;
 
     /// <summary>
-    /// ค่า Max HP รวม = Base (100) + โบนัสเลเวล (+10 HP/เลเวล รวม +290 ที่ Lv.30) + VIT (+6 HP/แต้ม) + อุปกรณ์สวมใส่
+    /// ค่า Max HP รวมแยกตามอัตลักษณ์คลาส:
+    ///   - Aurelia (GreatSword Juggernaut): แกร่งและอึด (+25% Max HP)
+    ///   - Elara (Glass-Cannon AoE Mage): เปราะบาง เอาตัวรอดยาก (0.78x Max HP)
     /// </summary>
-    public int MaxHealth => _isSpawned
-        ? maxHealth + (ClampedLevel - 1) * 10 + StatPointsVIT * 6 + NetworkGearMaxHealthBonus
-        : maxHealth;
+    public int MaxHealth
+    {
+        get
+        {
+            int raw = _isSpawned
+                ? maxHealth + (ClampedLevel - 1) * 10 + StatPointsVIT * 6 + NetworkGearMaxHealthBonus
+                : maxHealth;
+            float classMult = IsMageCaster ? 0.78f : 1.25f;
+            return Mathf.Max(50, Mathf.RoundToInt(raw * classMult));
+        }
+    }
 
     /// <summary>
     /// ค่า Max Stamina รวม = Base (100) + โบนัสเลเวล (สูงสุด +16 STA) + END (+2 STA/แต้ม) + อุปกรณ์สวมใส่
@@ -309,11 +337,16 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         : attackDamage;
 
     /// <summary>
-    /// ค่า DEF รวม = โบนัสเลเวล (+1 DEF ทุก 3 เลเวล รวม +9 ที่ Lv.30) + โล่/ชุดเกราะ (Flat Integer)
+    /// ค่า DEF รวมแยกตามคลาส: Aurelia ได้เกราะพื้นฐาน +4 (แกร่งสมสายดาบใหญ่) / Elara เปราะบางกว่า (0.80x DEF)
     /// </summary>
-    public int TotalDefense => _isSpawned
-        ? ((ClampedLevel - 1) / 3) + NetworkGearDefenseBonus
-        : 0;
+    public int TotalDefense
+    {
+        get
+        {
+            int baseDef = _isSpawned ? ((ClampedLevel - 1) / 3) + NetworkGearDefenseBonus : 0;
+            return IsMageCaster ? Mathf.Max(0, Mathf.FloorToInt(baseDef * 0.80f)) : (baseDef + 4);
+        }
+    }
 
     /// <summary>
     /// โบนัสความเร็วเคลื่อนที่จากค่า AGI (+0.08/แต้ม สูงสุด +1.60) รวมกับกางเกง/รองเท้าที่สวมใส่
@@ -355,11 +388,88 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         }
     }
 
+    public bool IsInSafeZoneNow => IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position);
     public float CurrentStamina => _isSpawned ? NetworkStamina : maxStamina;
-    public bool CanSprint => !IsDead && (IsFreeExplorationSprintActive || (CurrentStamina > 0.5f && !_sprintExhaustedCooldown));
-    // ต้องชักดาบออกมาก่อน (Aurelia) หรือเป็นจอมเวท (Elara) และอยู่นอกเขตปลอดภัยจึงจะโจมตีได้
-    public bool CanAttack => !IsDead && (IsWeaponDrawn || IsMageCaster) && !IsInSafeZone && !SafeZone.IsPointInAnySafeZone(transform.position) && CurrentStamina > 0f;
-    public bool CanDodge => !IsDead && CurrentStamina > 0f;
+    public float MinAttackStaminaCost => IsMageCaster ? 14f : 18f;
+    public float EffectiveDodgeStaminaCost => dodgeStaminaCost * EndStaminaCostMultiplier;
+    public bool IsExhausted => _isSpawned && (bool)IsStaminaExhausted;
+    /// <summary>True ขณะตัวละครกำลังออกท่าโจมตี (ล็อกเท้าไม่ให้เดิน/วิ่ง/กระโดด/แดชจนกว่าอนิเมชันโจมตีจะจบ!)</summary>
+    public bool IsAttackLocked => Time.time < _attackActionLockUntil;
+
+    // ---- Where Winds Meet Tiered Shield Guard System (ความคงทนโล่แยกตาม Tier ไม่กิน Stamina!) ----
+    public float CurrentGuardDurability => _isSpawned ? NetworkGuardDurability : MaxGuardDurability;
+    public bool IsGuardBrokenNow => _isSpawned && (bool)IsGuardBroken;
+    public int EquippedShieldTier => _isSpawned ? NetworkShieldTier : -1;
+    public int EquippedShieldEnhancement => _isSpawned ? NetworkShieldEnhancement : 0;
+
+    /// <summary>
+    /// ความคงทนสูงสุดของโล่/การตั้งการ์ด [F] แยกตาม Tier โล่ที่สวมใส่ + ระดับตีบวก (+0..+10) + โบนัส END:
+    ///   - ไม่ใส่โล่ (Bare Guard): Aurelia 80 / Elara 60
+    ///   - T1 Common Shield: 100 (+5/ตีบวก)
+    ///   - T2 Rare Shield: 145 (+7/ตีบวก)
+    ///   - T3 Epic Shield: 200 (+10/ตีบวก)
+    ///   - T4 Legendary Shield: 270 (+14/ตีบวก)
+    /// </summary>
+    public float MaxGuardDurability
+    {
+        get
+        {
+            int tier = EquippedShieldTier;
+            int enh = Mathf.Clamp(EquippedShieldEnhancement, 0, 10);
+            float baseCap = tier switch
+            {
+                0 => 100f + enh * 5f,
+                1 => 145f + enh * 7f,
+                2 => 200f + enh * 10f,
+                3 => 270f + enh * 14f,
+                _ => IsMageCaster ? 60f : 80f
+            };
+            float endBonus = _isSpawned ? Mathf.Min(StatPointsEND, 20) * 2f : 0f;
+            return baseCap + endBonus;
+        }
+    }
+
+    public float GuardRegenRate => EquippedShieldTier switch
+    {
+        0 => 18f,
+        1 => 22f,
+        2 => 27f,
+        3 => 34f,
+        _ => 14f
+    };
+
+    public float EffectiveBlockDamageReduction => EquippedShieldTier switch
+    {
+        0 => 0.72f,
+        1 => 0.78f,
+        2 => 0.84f,
+        3 => 0.90f,
+        _ => 0.65f
+    };
+
+    public string GuardTierDisplayName => EquippedShieldTier switch
+    {
+        0 => GameLocalization.T("T1 COMMON SHIELD", "โล่ระดับ 1 (ธรรมดา)"),
+        1 => GameLocalization.T("T2 RARE SHIELD", "โล่ระดับ 2 (หายาก)"),
+        2 => GameLocalization.T("T3 EPIC SHIELD", "โล่ระดับ 3 (มหากาพย์)"),
+        3 => GameLocalization.T("T4 LEGENDARY SHIELD", "โล่ระดับ 4 (ตำนาน)"),
+        _ => IsMageCaster
+            ? GameLocalization.T("ARCANE WARD (NO SHIELD)", "ม่านเวทพื้นฐาน (ไม่ใส่โล่)")
+            : GameLocalization.T("WEAPON GUARD (NO SHIELD)", "การ์ดดาบ (ไม่ใส่โล่)")
+    };
+
+    public bool CanBlock => !IsDead && !IsInSafeZoneNow && !IsGuardBrokenNow &&
+                            CurrentGuardDurability > 0.5f && (IsWeaponDrawn || IsMageCaster);
+
+    public bool CanSprint => !IsDead && !IsAttackLocked && !IsSkillCasting &&
+                             (IsInSafeZoneNow || (!IsExhausted && (IsFreeExplorationSprintActive || (CurrentStamina > 0.5f && !_sprintExhaustedCooldown))));
+    // ต้องมี Stamina พอจริงตามต้นทุนท่า, ไม่ติดหอบ (Exhausted), ไม่ค้างท่าโจมตี/สกิล และอยู่นอก SafeZone
+    public bool CanAttack => !IsDead && !IsAttackLocked && !IsSkillCasting && !IsExhausted &&
+                             (IsWeaponDrawn || IsMageCaster) &&
+                             !IsInSafeZoneNow &&
+                             (GmInfiniteStamina || CurrentStamina + 0.01f >= MinAttackStaminaCost);
+    public bool CanDodge => !IsDead && !IsAttackLocked && !IsSkillCasting &&
+                            (IsInSafeZoneNow || (!IsExhausted && (GmInfiniteStamina || CurrentStamina + 0.01f >= EffectiveDodgeStaminaCost)));
     // ข้อความแจ้งเตือนเมื่อผู้เล่นพยายามโจมตีหรือป้องกันขณะยังเก็บดาบอยู่กลางหลัง
     public const string DrawWeaponPromptMessage = "Press [1] to Draw GreatSword before attacking! (กด [1] ชักดาบก่อนโจมตี)";
     public bool IsDead => _isSpawned && NetworkHealth <= 0;
@@ -371,6 +481,45 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public float SkillBlockStaminaMultiplier { get; set; } = 1f;
     /// <summary>True เมื่อตัวละครได้รับ Light Poise จาก Passive (ไม่เสียจังหวะสกิลจากฮิตเบาของมอนสเตอร์ทั่วไป)</summary>
     public bool HasSkillLightPoise { get; set; }
+
+    private float _attackActionLockUntil = -100f;
+    private float _localComboWindowExpiresAt = -100f;
+    private float _authorityComboWindowExpiresAt = -100f;
+    private float _lastExhaustedPromptTime = -100f;
+
+    public float GetAttackStaminaCost(PlayerAttackKind kind, int comboStep)
+    {
+        bool isHeavy = kind == PlayerAttackKind.HeavyCombo ||
+                       kind == PlayerAttackKind.RunHeavyAttack ||
+                       kind == PlayerAttackKind.JumpHeavyAttack ||
+                       kind == PlayerAttackKind.RunJumpHeavyAttack;
+        if (IsMageCaster)
+        {
+            if (isHeavy) return 26f;
+            if (kind == PlayerAttackKind.RunAttack || kind == PlayerAttackKind.JumpAttack) return 18f;
+            return comboStep >= 3 ? 22f : (comboStep == 2 ? 16f : 14f);
+        }
+        else
+        {
+            if (isHeavy) return 32f;
+            if (kind == PlayerAttackKind.RunAttack || kind == PlayerAttackKind.JumpAttack) return 22f;
+            return comboStep >= 3 ? 25f : (comboStep == 2 ? 20f : 18f);
+        }
+    }
+
+    private void NotifyExhaustedStamina()
+    {
+        if (!IsLocallyControlled) return;
+        if (Time.unscaledTime - _lastExhaustedPromptTime < 1.3f) return;
+        _lastExhaustedPromptTime = Time.unscaledTime;
+        FloatingDamagePopup.SpawnWarning(
+            transform.position + Vector3.up * 2.15f,
+            GameLocalization.T("EXHAUSTED!", "สตามิน่าหมด!"),
+            new Color(1.0f, 0.42f, 0.24f, 1f), isBoss: false);
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.T("Stamina Exhausted — Catch your breath (30% STA)!", "สตามิน่าหมด — รอฟื้นถึง 30% ก่อนโจมตีหรือหลบ!"),
+            new Color(1.0f, 0.48f, 0.28f), 1.8f);
+    }
 
     // ---- GM System Hooks (ควบคุมจาก GMSystemManager เท่านั้น) ----
     public bool GmGodMode { get; set; }
@@ -749,6 +898,8 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             if (NetworkLevel >= MaxLevel) NetworkExperience = 0;
             NetworkHealth = MaxHealth;
             NetworkStamina = MaxStamina;
+            NetworkGuardDurability = MaxGuardDurability;
+            IsGuardBroken = false;
             bool startInSafeZone = SafeZone.IsPointInAnySafeZone(transform.position);
             IsInSafeZone = startInSafeZone;
             // เริ่มต้นแบบเก็บดาบไว้กลางหลังเสมอ (โหมดสำรวจ/เขตปลอดภัย) ผู้เล่นกด [1] นอกเขตปลอดภัยเพื่อชักดาบ
@@ -1100,31 +1251,32 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         StaminaChanged?.Invoke(NetworkStamina, MaxStamina);
     }
 
-    /// <summary>Syncs total equipped gear bonuses (Sword + Shield + Armor + Pants) over Photon Fusion.</summary>
-    public void ApplyEquipmentBonuses(int dmgBonus, int maxHpBonus, int maxStaBonus, int defBonus, float moveSpeedBonus, float critBonus)
+    /// <summary>Syncs total equipped gear bonuses (Sword + Shield + Armor + Pants) and Shield Tier over Photon Fusion.</summary>
+    public void ApplyEquipmentBonuses(int dmgBonus, int maxHpBonus, int maxStaBonus, int defBonus, float moveSpeedBonus, float critBonus, int shieldTier = -1, int shieldEnhancement = 0)
     {
         if (!_isSpawned) return;
         if (Object.HasStateAuthority)
         {
-            SetEquipmentBonusesAuthority(dmgBonus, maxHpBonus, maxStaBonus, defBonus, moveSpeedBonus, critBonus);
+            SetEquipmentBonusesAuthority(dmgBonus, maxHpBonus, maxStaBonus, defBonus, moveSpeedBonus, critBonus, shieldTier, shieldEnhancement);
         }
         else if (IsLocallyControlled)
         {
-            RPC_SyncEquipmentBonuses(dmgBonus, maxHpBonus, maxStaBonus, defBonus, moveSpeedBonus, critBonus);
+            RPC_SyncEquipmentBonuses(dmgBonus, maxHpBonus, maxStaBonus, defBonus, moveSpeedBonus, critBonus, shieldTier, shieldEnhancement);
         }
     }
 
     [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_SyncEquipmentBonuses(int dmgBonus, int maxHpBonus, int maxStaBonus, int defBonus, float moveSpeedBonus, float critBonus)
+    public void RPC_SyncEquipmentBonuses(int dmgBonus, int maxHpBonus, int maxStaBonus, int defBonus, float moveSpeedBonus, float critBonus, int shieldTier, int shieldEnhancement)
     {
         if (!Object.HasStateAuthority) return;
-        SetEquipmentBonusesAuthority(dmgBonus, maxHpBonus, maxStaBonus, defBonus, moveSpeedBonus, critBonus);
+        SetEquipmentBonusesAuthority(dmgBonus, maxHpBonus, maxStaBonus, defBonus, moveSpeedBonus, critBonus, shieldTier, shieldEnhancement);
     }
 
-    private void SetEquipmentBonusesAuthority(int dmgBonus, int maxHpBonus, int maxStaBonus, int defBonus, float moveSpeedBonus, float critBonus)
+    private void SetEquipmentBonusesAuthority(int dmgBonus, int maxHpBonus, int maxStaBonus, int defBonus, float moveSpeedBonus, float critBonus, int shieldTier, int shieldEnhancement)
     {
         int prevMaxHp = MaxHealth;
         float prevMaxSta = MaxStamina;
+        float prevMaxGuard = MaxGuardDurability;
 
         // บีบเพดานโบนัสอุปกรณ์ฝั่ง State Authority ป้องกันค่าผิดปกติจากการยิง RPC โกงอุปกรณ์
         NetworkGearDamageBonus = Mathf.Clamp(dmgBonus, 0, 250);
@@ -1133,6 +1285,14 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         NetworkGearDefenseBonus = Mathf.Clamp(defBonus, 0, 250);
         NetworkGearMoveSpeedBonus = Mathf.Clamp(moveSpeedBonus, 0f, 4f);
         NetworkGearCritBonus = Mathf.Clamp(critBonus, 0f, 1f);
+        NetworkShieldTier = Mathf.Clamp(shieldTier, -1, 3);
+        NetworkShieldEnhancement = Mathf.Clamp(shieldEnhancement, 0, 10);
+
+        float guardDiff = MaxGuardDurability - prevMaxGuard;
+        if (guardDiff > 0f && !IsDead && !IsGuardBroken)
+            NetworkGuardDurability = Mathf.Min(MaxGuardDurability, NetworkGuardDurability + guardDiff);
+        else if (NetworkGuardDurability > MaxGuardDurability)
+            NetworkGuardDurability = MaxGuardDurability;
 
         int hpDiff = MaxHealth - prevMaxHp;
         if (hpDiff > 0 && !IsDead)
@@ -1217,6 +1377,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         }
 
         TickStaminaRegen(Runner.DeltaTime);
+        TickGuardDurabilityRegen(Runner.DeltaTime);
     }
 
     private void Update()
@@ -1259,6 +1420,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (IsDead)
         {
             _bufferedUntil = -1f;
+            _attackActionLockUntil = -100f;
             SetBlockingInput(false);
             return;
         }
@@ -1275,21 +1437,36 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         }
 
         bool inSafeNow = IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position);
+        if (inSafeNow && IsAttackLocked)
+            _attackActionLockUntil = -100f;
 
         if (Application.isFocused && Time.time >= _overrideBlockUntil)
         {
             bool blockPressedNow = PollBlockJustPressed();
-            if (blockPressedNow && !inSafeNow && !IsWeaponDrawn && IsMageCaster)
+            if (blockPressedNow && !inSafeNow && !IsWeaponDrawn && IsMageCaster && !IsAttackLocked)
                 TrySetWeaponDrawn(true);
-            bool wantBlock = !IsDodging && !IsSkillCasting && !inSafeNow && (IsWeaponDrawn || IsMageCaster) && CurrentStamina > 0f && PollBlockHeld();
+            // กด [F] ตั้งการ์ดใช้ระบบความคงทนโล่ตาม Tier (Where Winds Meet) — ไม่ใช้ Stamina และไม่ถูกบล็อกเมื่อ Stamina หมด!
+            bool hasGuardIntegrity = !IsGuardBrokenNow && CurrentGuardDurability > 0.5f;
+            bool wantBlock = !IsDodging && !IsSkillCasting && !IsAttackLocked &&
+                             !inSafeNow && (IsWeaponDrawn || IsMageCaster) && hasGuardIntegrity && PollBlockHeld();
             if (blockPressedNow && !inSafeNow && !IsWeaponDrawn && !IsMageCaster)
             {
                 NotifyWeaponMustBeDrawn();
             }
+            else if (blockPressedNow && !inSafeNow && IsGuardBrokenNow)
+            {
+                FloatingDamagePopup.SpawnWarning(
+                    transform.position + Vector3.up * 2.15f,
+                    GameLocalization.T("GUARD RECOVERING!", "โล่กำลังฟื้นความคงทน!"),
+                    new Color(1f, 0.52f, 0.24f, 1f));
+            }
             SetBlockingInput(wantBlock);
         }
 
-        // รองรับทั้งโจมตีปกติ (LMB -> Light / Run / Jump / Stealth / Arcane Bolt) และโจมตีหนัก (R -> Heavy / Arcane Surge)
+        // ระบบจับจังหวะคอมโบแบบ Action-RPG (Precision Rhythm Window):
+        //   - รับบัฟเฟอร์เฉพาะช่วง 0.16 วินาทีท้ายท่า หรือเมื่อจบอนิเมชันแล้ว (กดรัวมั่วตั้งแต่ต้นท่าจะไม่ต่อให้!)
+        //   - ตรวจ Stamina จริง + สถานะ Exhausted ไม่ให้สแปมตีตอน Stamina หมด
+        const float rhythmBufferWindow = 0.16f;
         if (PollAttackPressed())
         {
             if (inSafeNow)
@@ -1300,10 +1477,14 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             {
                 NotifyWeaponMustBeDrawn();
             }
-            else
+            else if (IsExhausted || (!GmInfiniteStamina && CurrentStamina + 0.01f < MinAttackStaminaCost))
+            {
+                NotifyExhaustedStamina();
+            }
+            else if (Time.time >= _nextLocalAttackTime - rhythmBufferWindow)
             {
                 if (!IsWeaponDrawn && IsMageCaster) TrySetWeaponDrawn(true);
-                _bufferedUntil = Time.time + inputBufferSeconds;
+                _bufferedUntil = Time.time + rhythmBufferWindow;
                 _bufferedHeavy = false;
             }
         }
@@ -1317,15 +1498,19 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             {
                 NotifyWeaponMustBeDrawn();
             }
-            else
+            else if (IsExhausted || (!GmInfiniteStamina && CurrentStamina + 0.01f < GetAttackStaminaCost(PlayerAttackKind.HeavyCombo, 1)))
+            {
+                NotifyExhaustedStamina();
+            }
+            else if (Time.time >= _nextLocalAttackTime - rhythmBufferWindow)
             {
                 if (!IsWeaponDrawn && IsMageCaster) TrySetWeaponDrawn(true);
-                _bufferedUntil = Time.time + inputBufferSeconds;
+                _bufferedUntil = Time.time + rhythmBufferWindow;
                 _bufferedHeavy = true;
             }
         }
 
-        if (_bufferedUntil >= Time.time && Time.time >= _nextLocalAttackTime && !IsDodging && !IsSkillCasting)
+        if (_bufferedUntil >= Time.time && Time.time >= _nextLocalAttackTime && !IsDodging && !IsSkillCasting && !IsAttackLocked)
         {
             _bufferedUntil = -1f;
             if (CanAttack)
@@ -1343,19 +1528,80 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     {
         if (IsDead) return;
 
+        // ภายในเขตปลอดภัย (SafeZone): วิ่ง/กระโดด/กลิ้งหลบฟรี 100% — ล้างอาการหอบและคง Stamina เต็มทันที
+        if (IsInSafeZoneNow)
+        {
+            IsStaminaExhausted = false;
+            _sprintExhaustedCooldown = false;
+            float safeCap = MaxStamina;
+            if (NetworkStamina < safeCap)
+                NetworkStamina = Mathf.Min(safeCap, NetworkStamina + Mathf.Max(45f, TotalStaminaRegenRate * 2.5f) * dt);
+            return;
+        }
+
         bool sprinting = _capsule != null && _capsule.NetworkSprinting;
         bool freeSprint = IsFreeExplorationSprintActive;
-        // ในโหมดสำรวจนอกต่อสู้หรือ SafeZone การวิ่ง Sprint ไม่เสีย Stamina และยังฟื้น Stamina กลับเต็มได้ปกติ
-        if ((sprinting && !freeSprint) || IsDodging || IsHitWindowOpen || IsSkillCasting) return;
-        if (Time.time < _nextStaminaRegenTime && !freeSprint) return;
+        // หยุดการฟื้น Stamina เฉพาะระหว่างออกท่าโจมตี/ร่ายสกิล/กลิ้ง/วิ่งสู้จริง (การกด [F] บล็อกไม่กินและไม่แช่ Stamina!)
+        if ((sprinting && !freeSprint) || IsDodging || IsHitWindowOpen || IsAttackLocked || IsSkillCasting) return;
+        // สำคัญ: ห้ามข้าม staminaRegenDelay แม้จะอยู่นอกการต่อสู้ (กันบั๊กตีหุ่นซ้อมหรือมอนก่อน Aggro แล้ว Stamina เด้งกลับในเฟรมถัดไป!)
+        if (Time.time < _nextStaminaRegenTime) return;
 
         float cap = MaxStamina;
         if (NetworkStamina < cap)
         {
-            // ใช้ TotalStaminaRegenRate ที่รวมโบนัสฟื้นฟู +4%/แต้ม จากค่า END
-            NetworkStamina = Mathf.Min(cap, NetworkStamina + TotalStaminaRegenRate * dt);
-            if (_sprintExhaustedCooldown && NetworkStamina >= 12f)
+            // หากติดหอบ (Exhausted) ฟื้นตัวช้าลงเล็กน้อยในจังหวะพักหายใจ ก่อนปลดล็อกเมื่อฟื้นถึง 30%
+            float regenRate = IsStaminaExhausted ? (TotalStaminaRegenRate * 0.85f) : TotalStaminaRegenRate;
+            NetworkStamina = Mathf.Min(cap, NetworkStamina + regenRate * dt);
+            float recoverThreshold = Mathf.Max(24f, cap * 0.30f);
+            if (IsStaminaExhausted && NetworkStamina >= recoverThreshold)
+            {
+                IsStaminaExhausted = false;
                 _sprintExhaustedCooldown = false;
+            }
+            else if (!IsStaminaExhausted && _sprintExhaustedCooldown && NetworkStamina >= 18f)
+            {
+                _sprintExhaustedCooldown = false;
+            }
+        }
+        else if (IsStaminaExhausted)
+        {
+            IsStaminaExhausted = false;
+            _sprintExhaustedCooldown = false;
+        }
+    }
+
+    /// <summary>
+    /// ฟื้นฟูความคงทนโล่ (Where Winds Meet Guard Durability) เมื่อลดการ์ด [F] ลงแล้วครบเวลาหน่วง
+    /// เมื่อโล่แตก (IsGuardBroken) จะต้องฟื้นความคงทนถึง 35% ก่อนจึงจะยกบล็อกใหม่ได้
+    /// </summary>
+    private void TickGuardDurabilityRegen(float dt)
+    {
+        if (IsDead) return;
+        float cap = MaxGuardDurability;
+
+        if (IsInSafeZoneNow)
+        {
+            IsGuardBroken = false;
+            if (NetworkGuardDurability < cap)
+                NetworkGuardDurability = cap;
+            return;
+        }
+
+        if (IsBlocking) return;
+        if (Time.time < _nextGuardRegenTime) return;
+
+        if (NetworkGuardDurability < cap)
+        {
+            float rate = GuardRegenRate * (IsGuardBroken ? 0.85f : 1f);
+            NetworkGuardDurability = Mathf.Min(cap, NetworkGuardDurability + rate * dt);
+            if (IsGuardBroken && NetworkGuardDurability >= cap * 0.35f)
+            {
+                IsGuardBroken = false;
+            }
+        }
+        else if (IsGuardBroken)
+        {
+            IsGuardBroken = false;
         }
     }
 
@@ -1398,23 +1644,32 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         return NetworkStamina > 0f;
     }
 
-    private bool TryConsumeAuthorityStamina(float cost)
+    private bool TryConsumeAuthorityStamina(float cost, bool requireFullCost = true)
     {
         if (!Object.HasStateAuthority) return false;
         if (GmInfiniteStamina)
         {
             NetworkStamina = MaxStamina;
+            IsStaminaExhausted = false;
             _sprintExhaustedCooldown = false;
             return true;
         }
-        if (NetworkStamina <= 0f) return false;
+        if (IsStaminaExhausted || NetworkStamina <= 0.01f) return false;
+        if (requireFullCost && NetworkStamina + 0.01f < cost) return false;
 
         NetworkStamina = Mathf.Max(0f, NetworkStamina - cost);
-        _nextStaminaRegenTime = Time.time + staminaRegenDelay;
-        if (NetworkStamina <= 0.01f)
+        // หลังใช้ Stamina ทุกครั้งต้องรอหน่วงเวลาฟื้นฟูจริง; หากหมดเกลี้ยงจะติดสถานะ Exhausted (หอบ 2.0 วิ + ต้องฟื้นถึง 30%)!
+        if (NetworkStamina <= 0.5f)
         {
             NetworkStamina = 0f;
+            IsStaminaExhausted = true;
             _sprintExhaustedCooldown = true;
+            _nextStaminaRegenTime = Time.time + 2.0f;
+            if (IsLocallyControlled) NotifyExhaustedStamina();
+        }
+        else
+        {
+            _nextStaminaRegenTime = Time.time + Mathf.Max(1.30f, staminaRegenDelay);
         }
         return true;
     }
@@ -1425,12 +1680,13 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (GmInfiniteStamina)
         {
             NetworkStamina = MaxStamina;
+            IsStaminaExhausted = false;
             _sprintExhaustedCooldown = false;
             return true;
         }
         if (cost <= 0f) return true;
-        if (NetworkStamina + 0.01f < cost) return false;
-        return TryConsumeAuthorityStamina(cost);
+        if (IsStaminaExhausted || NetworkStamina + 0.01f < cost) return false;
+        return TryConsumeAuthorityStamina(cost, requireFullCost: true);
     }
 
     public void MarkCombatActivity()
@@ -1456,13 +1712,15 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     {
         if (!_isSpawned || !Object.HasStateAuthority) return;
         NetworkStamina = Mathf.Clamp(value, 0f, MaxStamina);
-        if (NetworkStamina <= 0f)
+        if (NetworkStamina <= 0.5f)
         {
+            IsStaminaExhausted = true;
             _sprintExhaustedCooldown = true;
-            _nextStaminaRegenTime = Time.time + staminaRegenDelay;
+            _nextStaminaRegenTime = Time.time + 2.0f;
         }
-        else if (NetworkStamina >= 12f)
+        else if (NetworkStamina >= Mathf.Max(24f, MaxStamina * 0.30f))
         {
+            IsStaminaExhausted = false;
             _sprintExhaustedCooldown = false;
         }
     }
@@ -1472,6 +1730,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (!_isSpawned || !Object.HasStateAuthority || IsDead || amount <= 0f) return;
         float before = NetworkStamina;
         NetworkStamina = Mathf.Min(MaxStamina, NetworkStamina + amount);
+        IsStaminaExhausted = false;
         _sprintExhaustedCooldown = false;
         Debug.Log($"[PlayerCombat] Restored {NetworkStamina - before:0} Stamina ({before:0} -> {NetworkStamina:0}/{MaxStamina:0}).");
     }
@@ -1678,75 +1937,211 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     }
 
     /// <summary>
-    /// คำนวณระยะเวลา Cooldown และช่วงเปิด Hitbox ของแต่ละรูปแบบท่าโจมตีให้สอดคล้องกับความเร็วอนิเมชันจริง
+    /// คำนวณระยะเวลา Cooldown, ระยะล็อกการเคลื่อนที่ (ActionLock) และช่วงเปิด Hitbox แยกตามอัตลักษณ์ของแต่ละอาชีพ:
+    ///   - Aurelia (ดาบใหญ่หนักแน่น): ฟันช้าลงมีน้ำหนักชัดเจน (0.78s -> 0.86s -> 1.08s + พักเปิดช่อง 0.32s)
+    ///   - Elara (จอมเวท 3 จังหวะ ซ้าย -> ขวา -> 2 มือ): ร่ายเป็นจังหวะไม่รัวเป็นปืนกล (0.58s -> 0.62s -> 0.92s + พักเปิดช่อง 0.26s)
     /// </summary>
     public void GetAttackTiming(PlayerAttackKind kind, int comboStep, out float cooldown, out float hitDelay, out float hitDuration)
     {
-        float baseCd = Mathf.Max(0.15f, attackCooldown);
-        float baseDelay = Mathf.Max(0.02f, hitWindowDelay);
-        float baseDur = Mathf.Max(0.08f, hitWindowDuration);
+        GetAttackTimingDetailed(kind, comboStep, out float actionLock, out float postRecovery, out hitDelay, out hitDuration);
+        cooldown = actionLock + postRecovery;
+    }
 
+    public void GetAttackTimingDetailed(PlayerAttackKind kind, int comboStep, out float actionLock, out float postRecovery, out float hitDelay, out float hitDuration)
+    {
+        if (IsMageCaster)
+        {
+            switch (kind)
+            {
+                case PlayerAttackKind.HeavyCombo:
+                case PlayerAttackKind.RunHeavyAttack:
+                case PlayerAttackKind.JumpHeavyAttack:
+                case PlayerAttackKind.RunJumpHeavyAttack:
+                    actionLock = 0.92f;
+                    postRecovery = 0.28f;
+                    hitDelay = 0.24f;
+                    hitDuration = 0.22f;
+                    return;
+
+                case PlayerAttackKind.RunAttack:
+                case PlayerAttackKind.JumpAttack:
+                    actionLock = 0.64f;
+                    postRecovery = 0.10f;
+                    hitDelay = 0.22f;
+                    hitDuration = 0.18f;
+                    return;
+
+                default:
+                    // คอมโบจอมเวทซิงก์ตรงกับความยาวจริงของอนิเมชัน (exitTime) เป๊ะ:
+                    // ฮิต 1 มือซ้าย (0.65s) -> ฮิต 2 มือขวา (0.67s) -> ฮิต 3 สองมือ AoE (0.80s + พักเปิดช่อง)
+                    if (comboStep >= 3)
+                    {
+                        actionLock = 0.80f;
+                        postRecovery = 0.24f;
+                        hitDelay = 0.20f;
+                        hitDuration = 0.24f;
+                    }
+                    else if (comboStep == 2)
+                    {
+                        actionLock = 0.66f;
+                        postRecovery = 0.04f;
+                        hitDelay = 0.24f;
+                        hitDuration = 0.18f;
+                    }
+                    else
+                    {
+                        actionLock = 0.64f;
+                        postRecovery = 0.04f;
+                        hitDelay = 0.23f;
+                        hitDuration = 0.18f;
+                    }
+                    return;
+            }
+        }
+
+        // Aurelia (GreatSword Juggernaut): ซิงก์ความเร็ว + exitTime ให้ตรงช่วงฟันจริงของคลิป 100% (ตัดหางท่ายืนรอทิ้ง ไม่ค้าง ไม่เดินสไลด์!)
         switch (kind)
         {
             case PlayerAttackKind.HeavyCombo:
-                cooldown = baseCd * 1.28f;
-                hitDelay = Mathf.Max(0.14f, baseDelay * 1.9f);
-                hitDuration = baseDur * 1.15f;
+                actionLock = 1.18f;
+                postRecovery = 0.32f;
+                hitDelay = 0.56f;
+                hitDuration = 0.40f;
                 break;
 
             case PlayerAttackKind.RunAttack:
-                cooldown = baseCd * 0.95f;
-                hitDelay = baseDelay;
-                hitDuration = baseDur;
+                actionLock = 0.82f;
+                postRecovery = 0.14f;
+                hitDelay = 0.28f;
+                hitDuration = 0.38f;
                 break;
 
             case PlayerAttackKind.RunHeavyAttack:
-                cooldown = baseCd * 1.22f;
-                hitDelay = Mathf.Max(0.13f, baseDelay * 1.7f);
-                hitDuration = baseDur * 1.15f;
+                actionLock = 1.22f;
+                postRecovery = 0.30f;
+                hitDelay = 0.44f;
+                hitDuration = 0.44f;
                 break;
 
             case PlayerAttackKind.JumpAttack:
-                cooldown = baseCd * 0.92f;
-                hitDelay = Mathf.Max(0.05f, baseDelay * 0.8f);
-                hitDuration = baseDur;
+                actionLock = 0.74f;
+                postRecovery = 0.12f;
+                hitDelay = 0.20f;
+                hitDuration = 0.34f;
                 break;
 
             case PlayerAttackKind.JumpHeavyAttack:
             case PlayerAttackKind.RunJumpHeavyAttack:
-                cooldown = baseCd * 1.35f;
-                hitDelay = Mathf.Max(0.16f, baseDelay * 2.1f);
-                hitDuration = baseDur * 1.25f;
+                actionLock = 1.08f;
+                postRecovery = 0.28f;
+                hitDelay = 0.32f;
+                hitDuration = 0.40f;
                 break;
 
             case PlayerAttackKind.StealthAssassination:
-                cooldown = baseCd * 1.35f;
-                hitDelay = baseDelay * 1.2f;
-                hitDuration = baseDur * 1.2f;
-                break;
-
-            case PlayerAttackKind.SpellCast:
-                cooldown = baseCd * 1.05f;
-                hitDelay = Mathf.Max(0.14f, baseDelay * 1.8f);
-                hitDuration = baseDur * 0.75f;
+                actionLock = 1.10f;
+                postRecovery = 0.20f;
+                hitDelay = 0.24f;
+                hitDuration = 0.36f;
                 break;
 
             default:
-                // LightCombo: จังหวะที่ 1-2 ออกไว, จังหวะปิดคอมโบที่ 3 หนักแน่นขึ้นเล็กน้อย
+                // LightCombo ดาบใหญ่: ซิงก์เฟรมฟันจริงของ 1Hand_Up_Attack_B_1..3 และปลดล็อกตรงจังหวะ exitTime พอดี
                 if (comboStep >= 3)
                 {
-                    cooldown = baseCd * 1.05f;
-                    hitDelay = baseDelay * 1.15f;
-                    hitDuration = baseDur;
+                    actionLock = 1.10f;
+                    postRecovery = 0.28f;
+                    hitDelay = 0.44f;
+                    hitDuration = 0.48f;
+                }
+                else if (comboStep == 2)
+                {
+                    actionLock = 0.88f;
+                    postRecovery = 0.06f;
+                    hitDelay = 0.32f;
+                    hitDuration = 0.40f;
                 }
                 else
                 {
-                    cooldown = baseCd * 0.85f;
-                    hitDelay = baseDelay;
-                    hitDuration = baseDur * 0.85f;
+                    actionLock = 0.90f;
+                    postRecovery = 0.06f;
+                    hitDelay = 0.40f;
+                    hitDuration = 0.42f;
                 }
                 break;
         }
+    }
+
+    private const float ComboLinkWindowDuration = 0.75f;
+
+    /// <summary>
+    /// หันหน้าหาเป้าหมาย (TargetLock -> ศัตรูที่อยู่ด้านหน้า -> ทิศกล้อง) 1 จังหวะตอนเริ่มกดโจมตี
+    /// จากนั้นล็อกเท้าอยู่กับที่ 100% ตลอดอนิเมชันโจมตีเพื่อไม่ให้เดินสไลด์!
+    /// </summary>
+    private void SnapFacingOnAttackStart()
+    {
+        if (!IsLocallyControlled) return;
+
+        Vector3 aimDir = Vector3.zero;
+        if (_cachedTargetLock == null) _cachedTargetLock = GetComponent<TargetLockSystem>();
+        if (_cachedTargetLock != null && _cachedTargetLock.IsLocked && _cachedTargetLock.CurrentTarget != null && _cachedTargetLock.CurrentTarget.LockPoint != null)
+        {
+            aimDir = _cachedTargetLock.CurrentTarget.LockPoint.position - transform.position;
+        }
+        else if (IsMageCaster)
+        {
+            EnemyNPC softNpc = FindSoftAimEnemyForBolt();
+            if (softNpc != null) aimDir = softNpc.transform.position - transform.position;
+            else
+            {
+                PlayerCombat softPvp = FindSoftAimPvpPlayerForBolt();
+                if (softPvp != null) aimDir = softPvp.transform.position - transform.position;
+            }
+        }
+        else
+        {
+            // ดาบใหญ่ Aurelia: ช่วยหันหาศัตรูใกล้สุดในระยะ 4.2m ด้านหน้าเพื่อให้ฟันตรงเป้าเป็นธรรมชาติ
+            EnemyNPC nearNpc = FindNearestMeleeEnemyInFront(4.2f, 95f);
+            if (nearNpc != null) aimDir = nearNpc.transform.position - transform.position;
+        }
+
+        if (aimDir.sqrMagnitude < 0.04f && _capsule != null && _capsule.MovementReference != null)
+            aimDir = _capsule.MovementReference.forward;
+
+        aimDir.y = 0f;
+        if (aimDir.sqrMagnitude > 0.01f)
+            transform.rotation = Quaternion.LookRotation(aimDir.normalized, Vector3.up);
+    }
+
+    private EnemyNPC FindNearestMeleeEnemyInFront(float maxDist, float maxAngle)
+    {
+        Vector3 origin = transform.position;
+        Vector3 refFwd = (_capsule != null && _capsule.MovementReference != null) ? _capsule.MovementReference.forward : transform.forward;
+        refFwd.y = 0f;
+        if (refFwd.sqrMagnitude < 0.001f) refFwd = transform.forward;
+        refFwd.Normalize();
+
+        EnemyNPC best = null;
+        float bestScore = float.MaxValue;
+        for (int i = 0; i < EnemyNPC.All.Count; i++)
+        {
+            var npc = EnemyNPC.All[i];
+            if (npc == null || !npc.IsSpawned || !npc.IsAlive) continue;
+            Vector3 to = npc.transform.position - origin;
+            if (Mathf.Abs(to.y) > 2.8f) continue;
+            to.y = 0f;
+            float dist = to.magnitude;
+            if (dist < 0.1f || dist > maxDist) continue;
+            float ang = Vector3.Angle(refFwd, to / dist);
+            if (ang > maxAngle) continue;
+            float score = dist + ang * 0.04f;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = npc;
+            }
+        }
+        return best;
     }
 
     /// <summary>
@@ -1754,7 +2149,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     /// </summary>
     public bool TryRequestAttackKind(PlayerAttackKind kind)
     {
-        if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting) return false;
+        if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting || IsAttackLocked) return false;
         if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position))
         {
             Debug.Log("[PlayerCombat] Attack prevented: Inside Comfort Zone (Safe Haven).");
@@ -1764,7 +2159,6 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         {
             if (IsMageCaster)
             {
-                // นักเวทย์ไม่ต้องชักดาบจากหลัง — พร้อมร่ายเวทย์ทันทีเมื่ออยู่นอกเขตปลอดภัย
                 TrySetWeaponDrawn(true);
             }
             else
@@ -1773,22 +2167,32 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
                 return false;
             }
         }
-        if (CurrentStamina <= 0f)
+
+        int predictedStep = (kind == PlayerAttackKind.LightCombo && _localPredictedComboStep < 3 && Time.time <= _localComboWindowExpiresAt)
+            ? (_localPredictedComboStep + 1)
+            : 1;
+
+        float requiredStamina = GetAttackStaminaCost(kind, predictedStep);
+        if (IsExhausted || (!GmInfiniteStamina && CurrentStamina + 0.01f < requiredStamina))
         {
-            Debug.Log("[PlayerCombat] Attack prevented: Stamina depleted.");
+            NotifyExhaustedStamina();
             return false;
         }
         if (Time.time < _nextLocalAttackTime) return false;
 
-        int predictedStep = (Time.time - _lastLocalAttackTime <= comboResetSeconds)
-            ? (_localPredictedComboStep % 3) + 1
-            : 1;
         _localPredictedComboStep = predictedStep;
         _lastLocalAttackTime = Time.time;
 
-        GetAttackTiming(kind, predictedStep, out float attackCd, out _, out _);
-        _nextLocalAttackTime = Time.time + attackCd;
+        GetAttackTimingDetailed(kind, predictedStep, out float actionLock, out float postRecovery, out _, out _);
+        _attackActionLockUntil = Time.time + actionLock;
+        _nextLocalAttackTime = Time.time + actionLock + postRecovery;
+        _localComboWindowExpiresAt = (kind == PlayerAttackKind.LightCombo && predictedStep < 3)
+            ? (_nextLocalAttackTime + ComboLinkWindowDuration)
+            : -100f;
         _lastCombatActivityTime = Time.time;
+
+        // หันหน้า 1 จังหวะตามเป้า/กล้องก่อนล็อกเท้าอยู่กับที่ตลอดอนิเมชันโจมตี!
+        SnapFacingOnAttackStart();
 
         if (kind == PlayerAttackKind.LightCombo)
             RPC_RequestAttack();
@@ -1798,12 +2202,19 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     }
 
     /// <summary>
-    /// วิเคราะห์บริบทการโจมตีเบา (LMB): ลอบสังหารด้านหลัง -> กลางอากาศ -> วิ่งฟัน -> คอมโบปกติ
+    /// วิเคราะห์บริบทการโจมตีเบา (LMB): ลอบสังหารด้านหลัง -> กลางอากาศ -> วิ่งโจมตี -> คอมโบปกติ
+    /// รองรับทั้ง Aurelia (GreatSword) และ Elara (Mage — ใช้ท่า Light Attack 1..3 / Run Attack / Jump Attack ของ Organ ครบทุกท่า!)
     /// </summary>
     public PlayerAttackKind ResolveContextualLightAttackKind()
     {
-        if (ActiveWeaponArchetype != WeaponArchetype.GreatSword)
-            return PlayerAttackKind.SpellCast;
+        if (IsMageCaster || ActiveWeaponArchetype != WeaponArchetype.GreatSword)
+        {
+            if (_capsule != null && !_capsule.IsGrounded)
+                return PlayerAttackKind.JumpAttack;
+            if (_capsule != null && _capsule.NetworkSprinting)
+                return PlayerAttackKind.RunAttack;
+            return PlayerAttackKind.LightCombo;
+        }
 
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
@@ -1822,13 +2233,11 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     }
 
     /// <summary>
-    /// วิเคราะห์บริบทการโจมตีหนัก (ปุ่ม R): วิ่งกระโดดฟัน -> กระโดดฟันหนัก -> วิ่งฟันหนัก -> คอมโบฟันหนัก
+    /// วิเคราะห์บริบทการโจมตีหนัก (ปุ่ม R): วิ่งกระโดดตีหนัก -> กระโดดตีหนัก -> วิ่งตีหนัก -> ตีหนักปกติ
+    /// สำหรับ Elara จะใช้ท่า Heavy Attack / Run Heavy Attack / Jump Heavy Attack ของ Organ เพื่อยิง Charged Heavy Arcane Orb (ทำลายเกราะได้!)
     /// </summary>
     public PlayerAttackKind ResolveContextualHeavyAttackKind()
     {
-        if (ActiveWeaponArchetype != WeaponArchetype.GreatSword)
-            return PlayerAttackKind.SpellCast;
-
         bool sprinting = _capsule != null && _capsule.NetworkSprinting;
         bool airborne = _capsule != null && !_capsule.IsGrounded;
 
@@ -1852,10 +2261,12 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
     public bool TryRequestDodge()
     {
-        if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting) return false;
-        if (CurrentStamina <= 0f)
+        // ห้ามแดช/กลิ้งหลบแคนเซิลกลางอนิเมชันโจมตีหรือร่ายสกิล — ใน SafeZone กลิ้งฟรีไม่เสีย Stamina!
+        if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting || IsAttackLocked) return false;
+        bool freeSafeDodge = IsInSafeZoneNow;
+        if (!freeSafeDodge && (IsExhausted || (!GmInfiniteStamina && CurrentStamina + 0.01f < EffectiveDodgeStaminaCost)))
         {
-            Debug.Log("[PlayerCombat] Dodge prevented: Stamina depleted.");
+            NotifyExhaustedStamina();
             return false;
         }
         if (Time.time < _nextLocalDodgeTime) return false;
@@ -1883,8 +2294,9 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public void SetBlockingInput(bool blocking, float holdSeconds = 0f)
     {
         if (!_isSpawned || !IsLocallyControlled) return;
-        bool inSafe = IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position);
-        if (IsDead || inSafe || !IsWeaponDrawn || CurrentStamina <= 0f) blocking = false;
+        bool inSafe = IsInSafeZoneNow;
+        if (IsDead || inSafe || (!IsWeaponDrawn && !IsMageCaster) || IsGuardBrokenNow || CurrentGuardDurability <= 0.5f)
+            blocking = false;
         if (holdSeconds > 0f) _overrideBlockUntil = Time.time + holdSeconds;
 
         if (_capsule != null)
@@ -1903,14 +2315,15 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     }
 
     /// <summary>
-    /// อัปเดตสถานะการตั้งการ์ดฝั่ง State Authority พร้อมบันทึกเวลาเริ่มตั้งการ์ดสำหรับหน้าต่าง Perfect Parry
+    /// อัปเดตสถานะการตั้งการ์ดฝั่ง State Authority พร้อมบันทึกเวลาเริ่มตั้งการ์ดสำหรับหน้าต่าง Perfect Parry (ใช้ความคงทนโล่ตาม Tier ไม่กิน Stamina!)
     /// </summary>
     private void SetAuthorityBlockingState(bool wantBlock)
     {
         if (!Object.HasStateAuthority) return;
 
-        bool inSafe = IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position);
-        bool effectiveBlock = !IsDead && !inSafe && IsWeaponDrawn && NetworkStamina > 0f && wantBlock;
+        bool inSafe = IsInSafeZoneNow;
+        bool effectiveBlock = !IsDead && !inSafe && (IsWeaponDrawn || IsMageCaster) &&
+                              !IsGuardBroken && NetworkGuardDurability > 0.5f && wantBlock;
         bool wasBlocking = IsBlocking;
         IsBlocking = effectiveBlock;
 
@@ -1930,6 +2343,8 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         else if (!effectiveBlock)
         {
             _blockStartedTime = -100f;
+            if (wasBlocking)
+                _nextGuardRegenTime = Mathf.Max(_nextGuardRegenTime, Time.time + 0.85f);
         }
 
         UpdateBlockVfxVisual(IsBlocking);
@@ -1968,24 +2383,25 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             else
                 return;
         }
-        if (NetworkStamina <= 0f) return;
+        if (IsStaminaExhausted || NetworkStamina <= 0.01f) return;
 
         float now = Time.time;
         if (now < _nextAuthorityAttackTime - cooldownTolerance) return;
 
-        float staminaCost = (kind == PlayerAttackKind.HeavyCombo || kind == PlayerAttackKind.RunHeavyAttack ||
-                             kind == PlayerAttackKind.JumpHeavyAttack || kind == PlayerAttackKind.RunJumpHeavyAttack)
-            ? attackStaminaCost * 1.25f
-            : attackStaminaCost;
-        if (!TryConsumeAuthorityStamina(staminaCost)) return;
+        int nextStep = (kind == PlayerAttackKind.LightCombo && _authorityComboStep < 3 && now <= _authorityComboWindowExpiresAt)
+            ? (_authorityComboStep + 1)
+            : 1;
 
-        if (now - _lastAuthorityAttackTime <= comboResetSeconds)
-            _authorityComboStep = (_authorityComboStep % 3) + 1;
-        else
-            _authorityComboStep = 1;
+        float staminaCost = GetAttackStaminaCost(kind, nextStep);
+        if (!TryConsumeAuthorityStamina(staminaCost, requireFullCost: true)) return;
 
-        GetAttackTiming(kind, _authorityComboStep, out float attackCd, out _, out _);
-        _nextAuthorityAttackTime = now + attackCd;
+        _authorityComboStep = nextStep;
+        GetAttackTimingDetailed(kind, _authorityComboStep, out float actionLock, out float postRecovery, out _, out _);
+        _attackActionLockUntil = Mathf.Max(_attackActionLockUntil, now + actionLock);
+        _nextAuthorityAttackTime = now + actionLock + postRecovery;
+        _authorityComboWindowExpiresAt = (kind == PlayerAttackKind.LightCombo && _authorityComboStep < 3)
+            ? (_nextAuthorityAttackTime + ComboLinkWindowDuration)
+            : -100f;
         _lastCombatActivityTime = now;
 
         if (IsBlocking)
@@ -2027,44 +2443,67 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         CurrentAttackKind = kind;
         _lastCombatActivityTime = Time.time;
 
+        // ล็อกการเคลื่อนที่บนทุกเครื่องให้ตรงกับความยาวอนิเมชันโจมตีจริง (ห้ามเดิน/วิ่ง/แดชจนกว่าอนิเมชันจะจบ)
+        GetAttackTimingDetailed(kind, comboStep, out float actionLock, out _, out _, out _);
+        _attackActionLockUntil = Mathf.Max(_attackActionLockUntil, Time.time + actionLock);
+
         if (_animationDriver != null)
             _animationDriver.PlayAttackKind(kind, comboStep);
         else if (animator != null && _attackTriggerHash != 0)
             animator.SetTrigger(_attackTriggerHash);
+
+        if (IsLocallyControlled)
+            PlayerFollowCamera.NotifyAttackChoreography(kind, comboStep, IsMageCaster);
 
         if (attackVfx != null) attackVfx.Play();
         onAttackStarted?.Invoke();
         AttackPerformed?.Invoke(kind, comboStep);
 
         if (_hitWindowRoutine != null) StopCoroutine(_hitWindowRoutine);
-        if (kind == PlayerAttackKind.SpellCast)
-            _hitWindowRoutine = StartCoroutine(FireArcaneBoltRoutine(sequence, comboStep));
+        if (IsMageCaster || kind == PlayerAttackKind.SpellCast)
+            _hitWindowRoutine = StartCoroutine(FireArcaneBoltRoutine(sequence, comboStep, kind));
         else
             _hitWindowRoutine = StartCoroutine(HitWindowRoutine(kind, comboStep));
     }
 
-    private IEnumerator FireArcaneBoltRoutine(int sequence, int comboStep)
+    private static bool IsHeavyMageCastKind(PlayerAttackKind kind)
+    {
+        return kind == PlayerAttackKind.HeavyCombo ||
+               kind == PlayerAttackKind.RunHeavyAttack ||
+               kind == PlayerAttackKind.JumpHeavyAttack ||
+               kind == PlayerAttackKind.RunJumpHeavyAttack;
+    }
+
+    private IEnumerator FireArcaneBoltRoutine(int sequence, int comboStep, PlayerAttackKind kind)
     {
         CloseHitWindow();
 
-        // ล็อคหันหน้าหาเป้าหมายระยะไกลเบาๆ เพื่อให้ยิงเวทย์ตรงเป้าสวยงาม
+        // ล็อคหันหน้าหาเป้าหมายระยะไกลเบาๆ (รองรับทั้งมอนสเตอร์และคู่ต่อสู้ PvP) เพื่อให้ยิงเวทย์ตรงเป้าสวยงาม
         EnemyNPC aimTarget = FindSoftAimEnemyForBolt();
-        if (IsLocallyControlled && aimTarget != null)
+        PlayerCombat aimPvpTarget = aimTarget == null ? FindSoftAimPvpPlayerForBolt() : null;
+        if (IsLocallyControlled)
         {
-            Vector3 toTarget = aimTarget.transform.position - transform.position;
-            toTarget.y = 0f;
-            if (toTarget.sqrMagnitude > 0.04f)
-                transform.rotation = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
+            Transform softTr = aimTarget != null ? aimTarget.transform : (aimPvpTarget != null ? aimPvpTarget.transform : null);
+            if (softTr != null)
+            {
+                Vector3 toTarget = softTr.position - transform.position;
+                toTarget.y = 0f;
+                if (toTarget.sqrMagnitude > 0.04f)
+                    transform.rotation = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
+            }
         }
 
-        yield return new WaitForSeconds(ElaraSkillCatalog.BasicBoltReleaseDelay);
+        bool isHeavyCast = IsHeavyMageCastKind(kind);
+        bool isComboFinisherCast = !isHeavyCast && comboStep >= 3;
+        GetAttackTimingDetailed(kind, comboStep, out _, out _, out float releaseDelay, out _);
+        yield return new WaitForSeconds(releaseDelay);
         if (!_isSpawned || IsDead || IsInSafeZone)
         {
             _hitWindowRoutine = null;
             yield break;
         }
 
-        Vector3 spawnOrigin = transform.position + Vector3.up * 0.72f + transform.forward * 0.55f;
+        Vector3 spawnOrigin = transform.position + Vector3.up * 0.85f + transform.forward * 0.55f;
         Vector3 fireDir = transform.forward;
         if (aimTarget != null && aimTarget.IsSpawned && aimTarget.IsAlive)
         {
@@ -2072,26 +2511,66 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             if (toAim.sqrMagnitude > 0.04f)
                 fireDir = toAim.normalized;
         }
+        else if (aimPvpTarget != null && CanPvpDamage(this, aimPvpTarget))
+        {
+            Vector3 toAim = (aimPvpTarget.transform.position + Vector3.up * 1.1f) - spawnOrigin;
+            if (toAim.sqrMagnitude > 0.04f)
+                fireDir = toAim.normalized;
+        }
 
-        bool isFinisher = comboStep >= 3;
+        bool isEmpoweredVisual = isHeavyCast || comboStep >= 3;
+        float hitRadius = isHeavyCast ? ElaraSkillCatalog.HeavyBoltHitRadius : ElaraSkillCatalog.BasicBoltHitRadius;
         bool authoritative = Object != null && Object.HasStateAuthority;
         if (IsLocallyControlled)
-            GameAudioManager.Play(isFinisher ? GameSfxCue.Skill1Swing : GameSfxCue.SwordSwing);
+            GameAudioManager.Play(isEmpoweredVisual ? GameSfxCue.Skill1Swing : GameSfxCue.SwordSwing);
 
         ArcaneProjectile.Spawn(
             spawnOrigin,
             fireDir,
             ElaraSkillCatalog.BasicBoltSpeed,
             ElaraSkillCatalog.BasicBoltRange,
-            ElaraSkillCatalog.BasicBoltHitRadius,
-            isFinisher,
+            hitRadius,
+            isEmpoweredVisual,
             authoritative,
             aimTarget,
-            (hitNpc, hitPoint, hitDir) => ApplyArcaneBoltHit(hitNpc, hitPoint, hitDir, sequence, comboStep),
+            (hitNpc, hitPoint, hitDir) => ApplyArcaneBoltHit(hitNpc, hitPoint, hitDir, sequence, comboStep, kind),
             pvpOwner: this,
-            onHitPvpPlayer: (hitPlayer, hitPoint, hitDir) => ApplyArcaneBoltPvpHit(hitPlayer, hitPoint, hitDir, sequence, comboStep));
+            onHitPvpPlayer: (hitPlayer, hitPoint, hitDir) => ApplyArcaneBoltPvpHit(hitPlayer, hitPoint, hitDir, sequence, comboStep, kind));
 
         _hitWindowRoutine = null;
+    }
+
+    private PlayerCombat FindSoftAimPvpPlayerForBolt()
+    {
+        if (!IsPvpFlagged) return null;
+        float maxRange = ElaraSkillCatalog.BasicBoltRange;
+        float maxCone = ElaraSkillCatalog.BasicBoltAutoAimCone;
+        Vector3 origin = transform.position;
+        Vector3 fwd = transform.forward; fwd.y = 0f;
+        if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+        fwd.Normalize();
+
+        PlayerCombat best = null;
+        float bestScore = float.MaxValue;
+        for (int i = 0; i < All.Count; i++)
+        {
+            PlayerCombat p = All[i];
+            if (!CanPvpDamage(this, p)) continue;
+            Vector3 toP = p.transform.position - origin;
+            if (Mathf.Abs(toP.y) > 4.0f) continue;
+            toP.y = 0f;
+            float dist = toP.magnitude;
+            if (dist < 0.3f || dist > maxRange) continue;
+            float angle = Vector3.Angle(fwd, toP / dist);
+            if (angle > maxCone) continue;
+            float score = dist + angle * 0.14f;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = p;
+            }
+        }
+        return best;
     }
 
     private EnemyNPC FindSoftAimEnemyForBolt()
@@ -2139,7 +2618,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         return best;
     }
 
-    private void ApplyArcaneBoltHit(EnemyNPC npc, Vector3 hitPoint, Vector3 hitDir, int sequence, int comboStep)
+    private void ApplyArcaneBoltHit(EnemyNPC npc, Vector3 hitPoint, Vector3 hitDir, int sequence, int comboStep, PlayerAttackKind kind)
     {
         if (!_isSpawned || !Object.HasStateAuthority || IsDead || npc == null || !npc.IsSpawned || !npc.IsAlive) return;
         if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) return;
@@ -2148,37 +2627,96 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (_lastNpcHitSequence.TryGetValue(id, out int lastSeq) && lastSeq == sequence) return;
         _lastNpcHitSequence[id] = sequence;
 
-        bool isFinisher = comboStep >= 3;
+        bool isHeavyCast = IsHeavyMageCastKind(kind);
+        bool isRunCast = kind == PlayerAttackKind.RunAttack;
+        bool isFinisher = !isHeavyCast && comboStep >= 3;
         bool parryWindowReady = Time.time <= _parryCounterReadyUntil;
         bool isCrit = isFinisher || npc.IsStaggered || parryWindowReady;
-        float mult = isFinisher
-            ? ElaraSkillCatalog.BasicBoltFinisherMultiplier
-            : (comboStep == 2 ? 1.00f : ElaraSkillCatalog.BasicBoltDamageMultiplier);
-        if (isCrit && !isFinisher) mult = Mathf.Max(mult, 1.40f);
+        float mult;
+        if (isHeavyCast)
+            mult = ElaraSkillCatalog.HeavyBoltDamageMultiplier;
+        else if (isRunCast)
+            mult = ElaraSkillCatalog.RunBoltDamageMultiplier;
+        else if (isFinisher)
+            mult = ElaraSkillCatalog.BasicBoltFinisherMultiplier;
+        else
+            mult = comboStep == 2 ? ElaraSkillCatalog.BasicBoltStep2Multiplier : ElaraSkillCatalog.BasicBoltDamageMultiplier;
+
+        if (isCrit && !isFinisher) mult = Mathf.Max(mult, isHeavyCast ? 1.65f : 1.40f);
         if (parryWindowReady) _parryCounterReadyUntil = -100f;
 
         int finalDamage = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult));
         _lastCombatActivityTime = Time.time;
 
+        int reportComboStep = isHeavyCast ? 3 : comboStep;
         if (GmOneHitKill)
         {
             int lethal = Mathf.Max(finalDamage, npc.CurrentHealth);
             npc.RPC_GmInstantKill();
             HitLanded?.Invoke(npc, lethal, true);
-            DetailedHitLanded?.Invoke(npc, lethal, true, comboStep);
+            DetailedHitLanded?.Invoke(npc, lethal, true, reportComboStep);
         }
         else
         {
-            npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, comboStep, hitPoint, hitDir);
+            npc.RPC_TakeDamageWithCrit(finalDamage, isCrit, reportComboStep, hitPoint, hitDir);
             HitLanded?.Invoke(npc, finalDamage, isCrit);
-            DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, comboStep);
+            DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, reportComboStep);
+        }
+
+        // คอมโบจอมเวทขั้น 3 (2 มือ): ระเบิด AoE รอบจุดปะทะ (3.4m) + เปิดบัฟ Arcane Combo Overcharge เสริมพลังให้สกิล [X]!
+        if (isFinisher)
+        {
+            ApplyElaraComboFinisherAoESplash(npc, hitPoint, sequence);
+            if (_cachedSkillCtrl == null) _cachedSkillCtrl = GetComponent<PlayerSkillController>();
+            _cachedSkillCtrl?.TriggerElaraComboOvercharge();
         }
 
         if (IsLocallyControlled)
         {
             GameAudioManager.Play(isCrit ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.SwordHit);
             if (enableCameraShake)
-                PlayerFollowCamera.ShakeActiveDirectional(hitDir, isFinisher ? 0.16f : 0.08f, isFinisher ? 0.14f : 0.09f);
+                PlayerFollowCamera.ShakeActiveDirectional(hitDir, (isFinisher || isHeavyCast) ? 0.16f : 0.08f, (isFinisher || isHeavyCast) ? 0.14f : 0.09f);
+        }
+    }
+
+    /// <summary>ระเบิด AoE รอบจุดปะทะเมื่อ Elara จบคอมโบ 3 ฮิต (ซ้าย -> ขวา -> 2 มือ) เพื่อเน้นจุดเด่นพลังโจมตีหมู่สูง!</summary>
+    private void ApplyElaraComboFinisherAoESplash(EnemyNPC primaryTarget, Vector3 impactCenter, int sequence)
+    {
+        float splashRadius = ElaraSkillCatalog.FinisherSplashRadius;
+        int splashDmg = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * ElaraSkillCatalog.FinisherSplashDamageMultiplier));
+
+        for (int i = 0; i < EnemyNPC.All.Count; i++)
+        {
+            EnemyNPC other = EnemyNPC.All[i];
+            if (other == null || other == primaryTarget || !other.IsSpawned || !other.IsAlive) continue;
+
+            Vector3 pt = other.BodyCollider != null ? other.BodyCollider.ClosestPoint(impactCenter) : other.transform.position + Vector3.up * 1.0f;
+            Vector3 diff = pt - impactCenter;
+            if (Mathf.Abs(diff.y) > 3.2f) continue;
+            diff.y = 0f;
+            if (diff.magnitude > splashRadius) continue;
+
+            Vector3 dir = diff.sqrMagnitude > 0.001f ? diff.normalized : transform.forward;
+            if (GmOneHitKill)
+                other.RPC_GmInstantKill();
+            else
+                other.RPC_TakeDamageWithCrit(splashDmg, false, 3, pt, dir);
+        }
+
+        if (IsPvpFlagged && Object != null && Object.IsValid)
+        {
+            int pvpSplash = Mathf.Max(1, Mathf.RoundToInt(splashDmg * 0.55f));
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                PlayerCombat p = PlayerCombat.All[i];
+                if (!CanPvpDamage(this, p)) continue;
+                Vector3 diff = p.transform.position - impactCenter;
+                if (Mathf.Abs(diff.y) > 3.2f) continue;
+                diff.y = 0f;
+                if (diff.magnitude > splashRadius) continue;
+                Vector3 dir = diff.sqrMagnitude > 0.001f ? diff.normalized : transform.forward;
+                p.RPC_ReceivePvpDamage(Object.Id, pvpSplash, false, p.transform.position + Vector3.up * 1.05f, dir);
+            }
         }
     }
 
@@ -2213,7 +2751,8 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (IsLocallyControlled)
         {
             if (enableCombatHitStop) _animationDriver?.TriggerHitStop(0.065f, 0.05f);
-            if (enableCameraShake) PlayerFollowCamera.ShakeActive(0.22f, 0.14f);
+            PlayerFollowCamera.NotifyParrySnapActive();
+            if (enableCameraShake) PlayerFollowCamera.ShakeActive(0.24f, 0.16f);
         }
 
         ParrySucceeded?.Invoke(attackerNpc);
@@ -2250,9 +2789,14 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
     public void RPC_RequestDodge(float rollX, float rollY)
     {
-        if (!Object.HasStateAuthority || IsDead) return;
-        // ใช้ตัวคูณลดค่า Stamina จากแต้ม END สำหรับการกลิ้งหลบ
-        if (!TryConsumeAuthorityStamina(dodgeStaminaCost * EndStaminaCostMultiplier)) return;
+        if (!Object.HasStateAuthority || IsDead || IsAttackLocked || IsSkillCasting) return;
+        // ภายในเขตปลอดภัย (SafeZone) กลิ้งหลบ/แดชฟรี 100% ไม่ลด Stamina และไม่ติดหอบ!
+        bool freeSafeDodge = IsInSafeZoneNow;
+        if (!freeSafeDodge)
+        {
+            if (IsStaminaExhausted) return;
+            if (!TryConsumeAuthorityStamina(dodgeStaminaCost * EndStaminaCostMultiplier, requireFullCost: true)) return;
+        }
 
         if (IsBlocking)
         {
@@ -2416,12 +2960,42 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             }
         }
 
-        // 2) ตรวจ Collider Penetration ซ้ำสำหรับศัตรูขนาดใหญ่ที่ซ้อนทับใบดาบอยู่แล้ว
+        // 2) ตรวจวงฟันกว้างของดาบใหญ่ (GreatSword Wide Frontal Cleave Arc: 2.90m–3.25m ถึงผิว Collider ศัตรู)
+        //    แก้ปัญหาเก่าที่ต้องเดินชิดตัวศัตรูมากเกินไป ทำให้ดาบใหญ่กวาดโดนสมจริงตามความยาวใบดาบ!
+        Vector3 origin = transform.position;
+        Vector3 fwd = transform.forward;
+        fwd.y = 0f;
+        if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+        fwd.Normalize();
+        bool isHeavyOrFinisher = ComboStep >= 3 ||
+                                 CurrentAttackKind == PlayerAttackKind.HeavyCombo ||
+                                 CurrentAttackKind == PlayerAttackKind.RunHeavyAttack ||
+                                 CurrentAttackKind == PlayerAttackKind.JumpHeavyAttack ||
+                                 CurrentAttackKind == PlayerAttackKind.RunJumpHeavyAttack;
+        float cleaveReach = isHeavyOrFinisher ? 3.25f : 2.90f;
+        float cleaveHalfAngle = isHeavyOrFinisher ? 72f : 64f; // กวาดวงหน้า 128°-144°
+
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             EnemyNPC npc = EnemyNPC.All[i];
             if (npc == null || !npc.IsSpawned || !npc.IsAlive || npc.BodyCollider == null) continue;
             if (_bladeSweep != null && _bladeSweep.HasAlreadyHit(npc)) continue;
+
+            // ตรวจว่าอยู่ในวงฟันดาบใหญ่ด้านหน้า (วัดถึงผิว Collider จริง)
+            Vector3 closestEdge = npc.BodyCollider.ClosestPoint(origin + Vector3.up * 1.0f);
+            Vector3 toEdge = closestEdge - origin;
+            if (Mathf.Abs(toEdge.y) <= 1.75f)
+            {
+                Vector3 flat = new Vector3(toEdge.x, 0f, toEdge.z);
+                float edgeDist = flat.magnitude;
+                if (edgeDist <= cleaveReach && (edgeDist <= 0.85f || Vector3.Angle(fwd, flat / edgeDist) <= cleaveHalfAngle))
+                {
+                    Vector3 hitDir = edgeDist > 0.01f ? (flat / edgeDist) : fwd;
+                    TryHitNpc(npc, npc.BodyCollider, hasSweptContact: true, closestEdge, hitDir);
+                    continue;
+                }
+            }
+
             TryHitNpc(npc, npc.BodyCollider, hasSweptContact: false, Vector3.zero, Vector3.zero);
         }
 
@@ -2489,23 +3063,27 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         }
         else if (isParryCounter)
         {
-            // สวนกลับหลัง Perfect Parry การันตี CRIT 1.75x (ไม่ทะลุเพดานแม้กดทับกับ Finisher)
-            appliedMultiplier = parryCounterCritMultiplier;
+            // สวนกลับหลัง Perfect Parry การันตี CRIT 2.15x สมพลังดาบใหญ่!
+            appliedMultiplier = Mathf.Max(parryCounterCritMultiplier, 2.15f);
         }
         else if (isComboFinisher)
         {
-            // ฮิตปิดคอมโบ (ฮิต 3): Light Finisher = 1.55x CRIT, Heavy Finisher = 1.75x CRIT
-            appliedMultiplier = isHeavyStrike ? heavyFinisherCritMultiplier : lightFinisherCritMultiplier;
+            // ฮิตปิดคอมโบดาบใหญ่ (ฮิต 3): ฟันหนักและทรงพลังมหาศาลสมความช้าของท่า (Light 3 = 1.95x CRIT, Heavy = 2.25x CRIT)
+            appliedMultiplier = isHeavyStrike ? 2.25f : 1.95f;
         }
         else if (isHeavyStrike)
         {
-            // ท่าฟันหนักฮิต 1–2 / วิ่งฟันหนัก / กระโดดฟันหนัก: ดาเมจหนักกว่าปกติแต่ไม่ติด CRIT
-            appliedMultiplier = comboStep == 2 ? 1.25f : 1.20f;
+            // ท่าฟันหนักดาบใหญ่: ดาเมจหนักมหาศาล 2.15x (ช้าแต่แรงสะใจ!)
+            appliedMultiplier = 2.15f;
+        }
+        else if (attackKind == PlayerAttackKind.RunAttack || attackKind == PlayerAttackKind.JumpAttack)
+        {
+            appliedMultiplier = 1.30f;
         }
         else
         {
-            // ท่าฟันเบาฮิต 1–2 / วิ่งฟัน / กระโดดฟัน: ดาเมจปกติ ไม่ติด CRIT
-            appliedMultiplier = comboStep == 2 ? comboStep2NormalMultiplier : 1.00f;
+            // ท่าฟันดาบใหญ่ฮิต 1–2: แรงขึ้นชัดเจน (1.25x -> 1.45x) ชดเชยความช้าและน้ำหนักดาบใหญ่
+            appliedMultiplier = comboStep == 2 ? 1.45f : 1.25f;
         }
 
         return Mathf.Max(1, Mathf.RoundToInt(baseAtk * appliedMultiplier));
@@ -2536,12 +3114,12 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
             if (!bladeOverlap)
             {
-                // ลบระยะ fallback 2.65m ออกถาวร — ยอมรับเฉพาะระยะ Grace เล็กๆ (<= 0.35m แนวราบ XZ + ความสูงวงฟัน <= 0.80m สำหรับ Slime/Goblin)
+                // ยอมรับระยะเผื่อวงฟันดาบใหญ่ (0.65m แนวราบ + 1.15m แนวตั้งสำหรับ Slime/Goblin)
                 Vector3 closestOnBody = BladeSweepDetector.ClosestPointOnColliderToSegment(npc.BodyCollider, bladeBase, bladeTip);
                 Vector3 closestOnBlade = BladeSweepDetector.ClosestPointOnSegment(bladeBase, bladeTip, closestOnBody);
                 Vector3 diff = closestOnBody - closestOnBlade;
-                const float maxPlanarGrace = 0.35f;
-                const float maxVerticalGrace = 0.80f;
+                const float maxPlanarGrace = 0.65f;
+                const float maxVerticalGrace = 1.15f;
                 float planarSqr = diff.x * diff.x + diff.z * diff.z;
                 if (planarSqr > maxPlanarGrace * maxPlanarGrace || Mathf.Abs(diff.y) > maxVerticalGrace)
                     return;
@@ -2797,6 +3375,12 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         {
             IsPvpFlagged = true;
             PvpDisableReadyAt = 0f;
+            // กันช่องโหว่ฟาร์มเกจ Valor/Resonance 100% จากหุ่นซ้อมในลานฝึกก่อนกดเปิด PvP!
+            if (TrainingArenaZone.IsPointInTrainingArena(transform.position))
+            {
+                if (_cachedSkillCtrl == null) _cachedSkillCtrl = GetComponent<PlayerSkillController>();
+                _cachedSkillCtrl?.ResetValorForFairPvp();
+            }
             GameAudioManager.Play(GameSfxCue.UiClick);
             PlayerStatusHud.Instance?.ShowToast(
                 GameLocalization.T("⚔ PvP Mode ENABLED! You can fight other PvP players (Safe Zone still protects).",
@@ -2874,37 +3458,54 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         }
     }
 
-    private void ApplyArcaneBoltPvpHit(PlayerCombat victim, Vector3 hitPoint, Vector3 hitDir, int sequence, int comboStep)
+    private void ApplyArcaneBoltPvpHit(PlayerCombat victim, Vector3 hitPoint, Vector3 hitDir, int sequence, int comboStep, PlayerAttackKind kind)
     {
         if (!_isSpawned || !Object.HasStateAuthority || !CanPvpDamage(this, victim) || victim.Object == null) return;
         NetworkId vid = victim.Object.Id;
         if (_lastPvpSwingHitSeq.TryGetValue(vid, out int lastSeq) && lastSeq == sequence) return;
         _lastPvpSwingHitSeq[vid] = sequence;
 
-        bool isFinisher = comboStep >= 3;
-        float mult = isFinisher ? ElaraSkillCatalog.BasicBoltFinisherMultiplier : ElaraSkillCatalog.BasicBoltDamageMultiplier;
-        int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult * 0.58f));
+        bool isHeavyCast = IsHeavyMageCastKind(kind);
+        bool isFinisher = !isHeavyCast && comboStep >= 3;
+        float mult = isHeavyCast
+            ? ElaraSkillCatalog.HeavyBoltDamageMultiplier
+            : (isFinisher ? ElaraSkillCatalog.BasicBoltFinisherMultiplier :
+              (comboStep == 2 ? ElaraSkillCatalog.BasicBoltStep2Multiplier : ElaraSkillCatalog.BasicBoltDamageMultiplier));
+        int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult * 0.55f));
 
         LastPvpCombatTime = Time.time;
         if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
         _lastCombatActivityTime = Time.time;
 
-        victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, isFinisher, hitPoint, hitDir);
+        victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, isFinisher || isHeavyCast, hitPoint, hitDir);
     }
 
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_ReceivePvpDamage(NetworkId attackerId, int rawDamage, NetworkBool isCrit, Vector3 hitPoint, Vector3 hitDir)
+    public void RPC_ReceivePvpDamage(NetworkId attackerId, int rawDamage, NetworkBool isCrit, Vector3 hitPoint, Vector3 hitDir, RpcInfo info = default)
     {
         if (!Object.HasStateAuthority || IsDead || Runner == null) return;
         if (!Runner.TryFindObject(attackerId, out NetworkObject atkObj) || atkObj == null) return;
         var attacker = atkObj.GetComponent<PlayerCombat>();
         if (!CanPvpDamage(attacker, this)) return;
 
+        // ป้องกันการปลอม attackerId: ผู้ส่ง RPC ต้องเป็นเจ้าของ StateAuthority ของผู้โจมตีจริงเท่านั้น
+        if (info.Source != PlayerRef.None && atkObj.StateAuthority != PlayerRef.None && info.Source != atkObj.StateAuthority)
+            return;
+
+        // ตรวจระยะจริงฝั่งเหยื่อ (กันยิงแพ็กเก็ต PvP ข้ามแมป)
+        Vector3 delta = transform.position - attacker.transform.position;
+        if (Mathf.Abs(delta.y) > 6.5f) return;
+        delta.y = 0f;
+        float maxAllowedDist = attacker.IsMageCaster
+            ? (ElaraSkillCatalog.BasicBoltRange + 6.5f)
+            : Mathf.Max(7.0f, AureliaSkillCatalog.Skill2MaxLeapDistance + 2.5f);
+        if (delta.magnitude > maxAllowedDist) return;
+
         LastPvpCombatTime = Time.time;
         if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
 
         int beforeHp = NetworkHealth;
-        int safeDmg = Mathf.Clamp(rawDamage, 1, Mathf.Max(15, attacker.TotalAttackDamage * 2));
+        int safeDmg = Mathf.Clamp(rawDamage, 1, Mathf.Max(15, Mathf.RoundToInt(attacker.TotalAttackDamage * 2.25f)));
         ApplyIncomingDamageAuthority(safeDmg, attackerNpc: null);
         int dealt = Mathf.Max(0, beforeHp - NetworkHealth);
 
@@ -2918,7 +3519,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             PvpDeaths++;
             string killerName = PartyManager.GetDisplayName(attacker);
             string victimName = PartyManager.GetDisplayName(this);
-            attacker.RPC_NotifyPvpKill(victimName);
+            attacker.RPC_NotifyPvpKill(Object.Id, victimName);
             RPC_BroadcastPvpKillFeed(killerName, victimName);
         }
     }
@@ -2933,9 +3534,16 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     }
 
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_NotifyPvpKill(NetworkString<_32> victimName)
+    public void RPC_NotifyPvpKill(NetworkId victimId, NetworkString<_32> victimName, RpcInfo info = default)
     {
-        if (!Object.HasStateAuthority) return;
+        if (!Object.HasStateAuthority || Runner == null) return;
+        // ยืนยันว่าผู้ส่ง RPC เป็นเหยื่อที่เพิ่งตายจริง (ป้องกันการส่ง RPC ปั๊มยอด PvP Kills ปลอม)
+        if (!Runner.TryFindObject(victimId, out NetworkObject vicObj) || vicObj == null) return;
+        if (info.Source != PlayerRef.None && vicObj.StateAuthority != PlayerRef.None && info.Source != vicObj.StateAuthority)
+            return;
+        var victim = vicObj.GetComponent<PlayerCombat>();
+        if (victim == null || !victim.IsDead) return;
+
         PvpKills++;
         if (IsLocallyControlled)
         {
@@ -2953,6 +3561,30 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             new Color(1.0f, 0.38f, 0.24f), 3.6f);
     }
 
+    /// <summary>ซิงก์สถานะโหมด Heroic ของแท่นบูชาบอสจาก Host ไปยังเพื่อนทุกคนในห้อง Co-op</summary>
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastBossZoneHeroicState(int zoneSignature, NetworkBool heroicEnabled, NetworkString<_32> bossName)
+    {
+        MonsterSpawnZone.ApplyNetworkedHeroicState(zoneSignature, heroicEnabled);
+        string nameStr = bossName.ToString();
+        string msg = heroicEnabled
+            ? GameLocalization.Tf("{0}: HEROIC MODE ACTIVATED! (x1.55 HP, +50% Loot)", "{0}: เปิดโหมด HEROIC แล้ว! (เลือด x1.55, รางวัล +50%)", nameStr)
+            : GameLocalization.Tf("{0}: Normal Mode Restored.", "{0}: กลับสู่โหมดปกติแล้ว", nameStr);
+        PlayerStatusHud.Instance?.ShowToast(msg, heroicEnabled ? new Color(1.0f, 0.52f, 0.20f) : new Color(0.35f, 0.92f, 0.68f), 2.8f);
+    }
+
+    /// <summary>ซิงก์การอัญเชิญบอสด่วน (150G) จาก Host ไปยังเพื่อนทุกคนในห้อง Co-op พร้อมรีเซ็ตตัวนับเวลาและแสดง VFX</summary>
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastBossZoneInstantSummon(int zoneSignature, NetworkString<_32> bossName, Vector3 arenaCenter)
+    {
+        MonsterSpawnZone.ApplyNetworkedInstantSummon(zoneSignature);
+        if (!IsLocallyControlled && MultiplayerPerformanceManager.ShouldSpawnWorldVfx(arenaCenter, false, isBoss: true))
+            BossVfxFactory.SpawnImpactBurst(arenaCenter, 6.5f, new Color(1.0f, 0.64f, 0.20f, 1f), Color.white, 32);
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.Tf("{0} has been summoned into the Arena!", "อัญเชิญ {0} เข้าสู่ลานประลองแล้ว!", bossName.ToString()),
+            GrimoireTheme.BrassGoldBright, 3.0f);
+    }
+
     /// <summary>
     /// ประมวลผลดาเมจขาเข้าฝั่ง State Authority: ตรวจสอบ i-frame, Perfect Parry, Sustained Block, Defense และสถานะตาย
     /// </summary>
@@ -2965,13 +3597,17 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
         _lastCombatActivityTime = Time.time;
         damage = Mathf.Clamp(damage, 0, maxDamagePerHit);
+        int rawIncomingForGuard = damage;
 
-        // 1. ตรวจสอบ Perfect Parry ก่อน (กดตั้งการ์ดทันเวลาภายใน parryWindowSeconds -> รับดาเมจ 0 + คืน Stamina + ทำให้ศัตรู Stagger)
-        if (IsBlocking && NetworkStamina > 0f && (Time.time - _blockStartedTime <= parryWindowSeconds))
+        // 1. ตรวจสอบ Perfect Parry ก่อน (กด [F] ปัดป้องทันเวลาสไตล์ Where Winds Meet -> ดาเมจ 0 + ไม่เสียความคงทนโล่ + ฟื้นโล่ +25% + Stagger ศัตรู!)
+        if (IsBlocking && !IsGuardBroken && NetworkGuardDurability > 0.5f && (Time.time - _blockStartedTime <= parryWindowSeconds))
         {
+            // ฟื้นฟูความคงทนโล่ +25% และโบนัส Stamina เล็กน้อยเมื่อปัดป้องสมบูรณ์!
+            NetworkGuardDurability = Mathf.Min(MaxGuardDurability, NetworkGuardDurability + MaxGuardDurability * 0.25f);
             if (parryStaminaReward > 0f)
             {
                 NetworkStamina = Mathf.Min(MaxStamina, NetworkStamina + parryStaminaReward);
+                IsStaminaExhausted = false;
                 _sprintExhaustedCooldown = false;
             }
             // รีเซ็ตคูลดาวน์ Parry สั้นลงเมื่อปัดป้องสำเร็จ และเปิดหน้าต่าง Counter-Slash CRIT (3.5 วินาที)
@@ -2994,7 +3630,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
                 }
             }
 
-            Debug.Log($"[PlayerCombat] PERFECT PARRY! Blocked {damage} dmg cleanly from {(attackerNpc != null ? attackerNpc.name : "attacker")}.");
+            Debug.Log($"[PlayerCombat] PERFECT PARRY! Blocked {damage} dmg cleanly (0 Guard Durability lost) from {(attackerNpc != null ? attackerNpc.name : "attacker")}.");
             return;
         }
 
@@ -3002,14 +3638,24 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         if (TotalDefense > 0)
             damage = Mathf.Max(1, damage - TotalDefense);
 
-        // 3. ตั้งการ์ดป้องกันปกติ (Sustained Block: ลดดาเมจ 75% และใช้ Stamina ลดลงตามแต้ม END)
-        if (IsBlocking && NetworkStamina > 0f)
+        // 3. ตั้งการ์ดป้องกันปกติสไตล์ Where Winds Meet (ใช้ความคงทนโล่แยกตาม Tier — ไม่กิน Stamina เลย!)
+        if (IsBlocking && !IsGuardBroken && NetworkGuardDurability > 0.5f)
         {
-            damage = Mathf.Max(1, Mathf.RoundToInt(damage * (1f - blockDamageReduction)));
-            float blockMult = Mathf.Clamp(SkillBlockStaminaMultiplier, 0.5f, 1f);
-            TryConsumeAuthorityStamina(blockHitStaminaCost * EndStaminaCostMultiplier * blockMult);
-            if (NetworkStamina <= 0f)
+            float mitigation = EffectiveBlockDamageReduction;
+            damage = Mathf.Max(1, Mathf.RoundToInt(damage * (1f - mitigation)));
+
+            // คำนวณแรงกระแทกที่หักความคงทนโล่ตามความแรงท่าโจมตี (บอสตีหนักกว่ามอนปกติ 1.30x)
+            float bossImpactMult = (attackerNpc != null && attackerNpc.IsBoss) ? 1.30f : 1.0f;
+            float blockSkillMult = Mathf.Clamp(SkillBlockStaminaMultiplier, 0.5f, 1f);
+            float guardCost = Mathf.Clamp(rawIncomingForGuard * 1.15f, 14f, 68f) * bossImpactMult * EndStaminaCostMultiplier * blockSkillMult;
+
+            NetworkGuardDurability = Mathf.Max(0f, NetworkGuardDurability - guardCost);
+            _nextGuardRegenTime = Time.time + 1.15f;
+
+            if (NetworkGuardDurability <= 0.01f)
             {
+                IsGuardBroken = true;
+                _nextGuardRegenTime = Time.time + 2.20f;
                 IsBlocking = false;
                 _blockStartedTime = -100f;
                 _localBlockingSent = false;
@@ -3017,7 +3663,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
                 UpdateBlockVfxVisual(false);
                 RPC_BroadcastBlocking(false);
                 RPC_BroadcastGuardBreak();
-                Debug.Log("[PlayerCombat] Guard broken! Stamina depleted from blocking hit.");
+                Debug.Log($"[PlayerCombat] Guard BROKEN! Shield Tier {NetworkShieldTier} durability depleted ({guardCost:0.0} impact).");
             }
             else
             {
@@ -3085,7 +3731,11 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         TeleportToSpawn();
         _lastHitSequenceByAttacker.Clear();
         NetworkStamina = MaxStamina;
+        IsStaminaExhausted = false;
         _sprintExhaustedCooldown = false;
+        NetworkGuardDurability = MaxGuardDurability;
+        IsGuardBroken = false;
+        _attackActionLockUntil = -100f;
         _reviveInvulnerableUntil = Time.time + 2.0f;
         NetworkHealth = MaxHealth;
     }
@@ -3128,7 +3778,11 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
         _lastHitSequenceByAttacker.Clear();
         NetworkStamina = MaxStamina;
+        IsStaminaExhausted = false;
         _sprintExhaustedCooldown = false;
+        NetworkGuardDurability = MaxGuardDurability;
+        IsGuardBroken = false;
+        _attackActionLockUntil = -100f;
         _reviveInvulnerableUntil = Time.time + 2.5f;
         NetworkHealth = Mathf.Max(1, Mathf.RoundToInt(MaxHealth * 0.50f));
 

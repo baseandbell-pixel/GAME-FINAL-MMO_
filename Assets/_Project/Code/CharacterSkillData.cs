@@ -206,23 +206,37 @@ public static class ElaraSkillCatalog
     public const string ResourceName = "Astral Resonance";
     public const string PassiveName = "Leyline Attunement";
 
-    // ค่าสมดุลเกจ Astral Resonance (0..100)
+    // ค่าสมดุลเกจ Astral Resonance (0..100) — รางวัลสำหรับผู้เล่นที่กดจังหวะคอมโบ 1(ซ้าย)->2(ขวา)->3(2มือ) ติด!
     public const float MaxResonance = 100f;
     public const float ResonanceSurgeThreshold = 50f;
-    public const float ResonanceGainBasicBolt = 10f;
-    public const float ResonanceGainFinisherBolt = 22f;
+    public const float ResonanceGainBasicBolt = 14f;
+    public const float ResonanceGainStep2Bolt = 16f;
+    public const float ResonanceGainHeavyBolt = 22f;
+    public const float ResonanceGainFinisherBolt = 35f;
     public const float ResonanceGainPerfectParry = 35f;
     public const float ResonanceDecayDelaySeconds = 11f;
     public const float ResonanceDecayPerSecond = 7f;
 
-    // โจมตีปกติระยะไกล: Arcane Bolt (LMB)
-    public const float BasicBoltRange = 14.5f;
-    public const float BasicBoltSpeed = 24.0f;
+    // โจมตีปกติระยะไกล: คอมโบ 1 (มือซ้าย) -> คอมโบ 2 (มือขวา) -> คอมโบ 3 (2 มือ AoE Burst + เข้าเงื่อนไข Combo Overcharge!)
+    public const float BasicBoltRange = 17.5f;
+    public const float BasicBoltSpeed = 27.0f;
     public const float BasicBoltHitRadius = 0.85f;
+    public const float HeavyBoltHitRadius = 1.15f;
     public const float BasicBoltAutoAimCone = 65f;
-    public const float BasicBoltReleaseDelay = 0.14f;
-    public const float BasicBoltDamageMultiplier = 0.92f;
-    public const float BasicBoltFinisherMultiplier = 1.28f;
+    public const float BasicBoltReleaseDelay = 0.18f;
+    public const float HeavyBoltReleaseDelay = 0.28f;
+    public const float BasicBoltDamageMultiplier = 0.90f;
+    public const float BasicBoltStep2Multiplier = 1.05f;
+    public const float BasicBoltFinisherMultiplier = 1.45f;
+    public const float FinisherSplashRadius = 3.4f;
+    public const float FinisherSplashDamageMultiplier = 0.72f;
+    public const float HeavyBoltDamageMultiplier = 1.50f;
+    public const float RunBoltDamageMultiplier = 1.00f;
+
+    // เงื่อนไขคอมโบ -> เสริมพลังทำลายล้างหมู่สูงสุดให้ Skill [X] Arcane Comet!
+    public const float ComboOverchargeDurationSeconds = 6.5f;
+    public const float ComboOverchargeSkill2RadiusBonus = 1.30f; // รัศมีระเบิดกว้างขึ้น +30%
+    public const float ComboOverchargeSkill2DamageBonus = 1.35f; // ดาเมจหมู่แรงขึ้น +35%
 
     // Skill 1 ([Q]): Astral Nova — ระเบิดวงเวทย์น้ำแข็ง-อาร์เคนรอบตัว 360° พร้อมผลักมอนสเตอร์ถอยหลัง
     public const float Skill1TriggerFallbackDelay = 0.24f;
@@ -231,13 +245,17 @@ public static class ElaraSkillCatalog
     public const float Skill1EmpoweredStaggerSeconds = 1.15f;
     public const float Skill1EmpoweredHealRatio = 0.06f;
 
-    // Skill 2 ([X]): Arcane Comet — ล็อคเป้าระยะไกล เรียกดาวตกเวทย์ลงกลางวงทำ AoE Burst + Sunder
-    public const float Skill2AutoLockRange = 12.5f;
+    // Skill 2 ([X]): Arcane Comet — เรียกฝนอุกกาบาตตกลงมาเป็นสายฝน 4 ก้อน (ปกติ) / 6 ก้อน (Empowered / Combo Cataclysm!)
+    public const float Skill2AutoLockRange = 15.5f;
     public const float Skill2AutoLockConeAngle = 72f;
-    public const float Skill2NoTargetDistance = 7.5f;
-    public const float Skill2CometFallDuration = 0.42f;
-    public const float Skill2EmpoweredAftershockDelay = 0.25f;
-    public const float Skill2EmpoweredAftershockMultiplier = 0.50f;
+    public const float Skill2NoTargetDistance = 9.0f;
+    public const int Skill2NormalMeteorCount = 4;
+    public const int Skill2EmpoweredMeteorCount = 6;
+    public const float Skill2MeteorStaggerSeconds = 0.14f;
+    public const float Skill2EmpoweredMeteorStaggerSeconds = 0.11f;
+    public const float Skill2CometFallDuration = 0.36f;
+    public const float Skill2EmpoweredAftershockDelay = 0.22f;
+    public const float Skill2EmpoweredAftershockMultiplier = 0.48f;
     public const float Skill2SunderDurationSeconds = 5.0f;
     public const float Skill2MobStaggerSeconds = 0.85f;
     public const float Skill2EmpoweredBossStaggerSeconds = 0.90f;

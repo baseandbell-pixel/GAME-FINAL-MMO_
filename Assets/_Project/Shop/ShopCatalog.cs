@@ -196,13 +196,21 @@ public static class ShopCatalog
 
         // Epic Gear (ไม่วางขายในร้าน — ดรอปจาก Frontier Camps & Boss เท่านั้น)
         { "runed_whetstone", 500 },
+        { "boss_minotaur_greataxe", 560 },
+        { "frostvoid_spirit_orb", 560 },
         { "aegis_tower_shield", 440 },
         { "knights_crest", 460 },
         { "valkyrie_greaves", 420 },
 
-        // Legendary Gear (ไม่วางขายในร้าน — ดรอปจาก BossOgre / หีบระดับสูงเท่านั้น)
+        // Legendary Gear (ไม่วางขายในร้าน — ดรอปจาก World Bosses / หีบระดับสูงเท่านั้น)
         { "sovereign_greatsword_shard", 1150 },
+        { "souleater_arcane_codex", 1150 },
+        { "boss_inferno_fang_blade", 1320 },
+        { "skyfire_meteor_staff", 1320 },
+        { "boss_death_scythe", 1480 },
+        { "boneyard_astral_tome", 1480 },
         { "dragonscale_bulwark", 1000 },
+        { "boss_soul_eater_bulwark", 1120 },
         { "dragon_slayer_relic", 1050 },
         { "sovereign_war_greaves", 950 }
     };

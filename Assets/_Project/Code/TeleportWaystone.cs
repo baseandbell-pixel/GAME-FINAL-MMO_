@@ -99,6 +99,11 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
 
     private Vector3 _crystalBaseLocalPos;
     private bool _capturedCrystalPos;
+    private Vector3 _labelBaseLocalPos;
+    private Vector3 _labelBaseLocalScale = Vector3.one;
+    private bool _capturedLabelBase;
+    private const float WaystoneMarkerMaxDist = 110f;
+    private const float WaystoneMarkerFadeStart = 84f;
 
     private void Awake()
     {
@@ -140,7 +145,40 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         var cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (worldLabel != null && cam != null)
         {
-            worldLabel.transform.rotation = cam.transform.rotation;
+            if (!_capturedLabelBase)
+            {
+                _labelBaseLocalPos = worldLabel.transform.localPosition;
+                _labelBaseLocalScale = worldLabel.transform.localScale;
+                worldLabel.outlineWidth = 0.22f;
+                worldLabel.outlineColor = new Color32(10, 8, 6, 235);
+                _capturedLabelBase = true;
+            }
+
+            float dist = Vector3.Distance(cam.transform.position, transform.position);
+            bool visible = !GameplayInput.IsBlocked && dist <= WaystoneMarkerMaxDist;
+            if (worldLabel.enabled != visible)
+                worldLabel.enabled = visible;
+
+            if (visible)
+            {
+                // ใกล้ (<= 10m): คงขนาดกะทัดรัดไม่ใหญ่เกินเสาหิน / กลาง-ไกล: ขยายชัดขึ้นจนถึง 110m แล้วค่อยจางหาย
+                float scaleMult = dist <= 10f
+                    ? 0.88f
+                    : Mathf.Clamp(0.88f + (dist - 10f) * 0.030f, 0.88f, 3.10f);
+                float extraLift = dist <= 10f
+                    ? 0f
+                    : Mathf.Clamp((dist - 10f) * 0.022f, 0f, 1.85f);
+
+                worldLabel.transform.localPosition = _labelBaseLocalPos + Vector3.up * extraLift;
+                worldLabel.transform.localScale = _labelBaseLocalScale * scaleMult;
+                worldLabel.transform.rotation = cam.transform.rotation;
+
+                float alpha = dist > WaystoneMarkerFadeStart
+                    ? Mathf.Clamp01(1f - (dist - WaystoneMarkerFadeStart) / (WaystoneMarkerMaxDist - WaystoneMarkerFadeStart))
+                    : 1f;
+                if (Mathf.Abs(worldLabel.alpha - alpha) > 0.01f)
+                    worldLabel.alpha = alpha;
+            }
         }
     }
 

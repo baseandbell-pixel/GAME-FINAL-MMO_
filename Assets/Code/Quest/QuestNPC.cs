@@ -328,10 +328,49 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
         DistanceToLocalPlayer = Vector3.Distance(a, b);
         IsPlayerInRange = DistanceToLocalPlayer <= interactRadius;
 
-        if (_overheadMarker != null && Camera.main != null)
-            _overheadMarker.transform.rotation = Camera.main.transform.rotation;
+        var cam = MultiplayerPerformanceManager.CachedMainCamera;
+        if (_overheadMarker != null && cam != null)
+        {
+            UpdateDistanceScaledOverheadMarker(cam);
+        }
 
         // การรับปุ่มคุยกับ NPC ([G]) ถูกรวมศูนย์ไว้ที่ InteractionManager แล้ว เพื่อป้องกันการทับซ้อนกับ [E] และสกิล [Q]/[E]
+    }
+
+    private const float QuestMarkerMaxVisibleDist = 95f;
+    private const float QuestMarkerFadeStartDist = 72f;
+
+    /// <summary>
+    /// ปรับขนาดและความโปร่งใสของ Marker เหนือหัว NPC ตามระยะกล้อง:
+    ///   - ระยะใกล้ (&lt;= 10m): กะทัดรัด (0.85x) ไม่ใหญ่เกินตัว NPC
+    ///   - ระยะกลาง–ไกล (10m..95m): ขยายชัดขึ้นตามระยะ (สูงสุด 3.05x) ให้มองเห็นได้ชัดเจนตั้งแต่ไกล
+    ///   - เกิน 95m: ค่อยๆ จางหายและปิดการเรนเดอร์ (ไม่รกจอทุกระยะทั่วแผนที่)
+    /// </summary>
+    private void UpdateDistanceScaledOverheadMarker(Camera cam)
+    {
+        float dist = Vector3.Distance(cam.transform.position, transform.position);
+        bool visible = !GameplayInput.IsBlocked && dist <= QuestMarkerMaxVisibleDist;
+        if (_overheadMarker.enabled != visible)
+            _overheadMarker.enabled = visible;
+        if (!visible) return;
+
+        float scale = dist <= 10f
+            ? 0.85f
+            : Mathf.Clamp(0.85f + (dist - 10f) * 0.032f, 0.85f, 3.05f);
+        float extraLift = dist <= 10f
+            ? 0f
+            : Mathf.Clamp((dist - 10f) * 0.022f, 0f, 1.75f);
+
+        Transform mt = _overheadMarker.transform;
+        mt.localPosition = new Vector3(0f, overheadMarkerHeight + extraLift, 0f);
+        mt.localScale = Vector3.one * scale;
+        mt.rotation = cam.transform.rotation;
+
+        float alpha = dist > QuestMarkerFadeStartDist
+            ? Mathf.Clamp01(1f - (dist - QuestMarkerFadeStartDist) / (QuestMarkerMaxVisibleDist - QuestMarkerFadeStartDist))
+            : 1f;
+        if (Mathf.Abs(_overheadMarker.alpha - alpha) > 0.01f)
+            _overheadMarker.alpha = alpha;
     }
 
     public static QuestNPC GetClosestInteractableNPC()
@@ -388,10 +427,12 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
         go.transform.localPosition = new Vector3(0f, overheadMarkerHeight, 0f);
 
         _overheadMarker = go.AddComponent<TextMeshPro>();
-        _overheadMarker.fontSize = 4.2f;
+        _overheadMarker.fontSize = 4.6f;
         _overheadMarker.fontStyle = FontStyles.Bold;
         _overheadMarker.alignment = TextAlignmentOptions.Center;
         _overheadMarker.textWrappingMode = TextWrappingModes.NoWrap;
+        _overheadMarker.outlineWidth = 0.24f;
+        _overheadMarker.outlineColor = new Color32(10, 8, 6, 235);
         RefreshOverheadMarker();
     }
 
@@ -1105,11 +1146,12 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
     {
         UpdateInteractionPrompt();
 
-        // ซ่อนม้วนกระดาษ Quest Tracker ชั่วคราวระหว่างเปิดหน้าต่าง Modal หรือกำลังสู้เวิลด์บอส เพื่อไม่ให้ขอบจอรกรุงรัง
+        // ซ่อนม้วนกระดาษ Quest Tracker ฝั่งซ้ายอัตโนมัติเมื่อ QuestTrackerHudUI (ฝั่งขวา) ทำงานอยู่ เพื่อไม่ให้มีกล่องเควสต์ซ้ำซ้อน 2 ฝั่ง
         if (_trackerRoot != null)
         {
+            bool unifiedRightTrackerActive = QuestTrackerHudUI.Instance != null;
             bool inBossFight = BossHudUI.Instance != null && BossHudUI.Instance.IsVisible;
-            bool showTracker = _hasTrackedQuests && !GameplayInput.IsBlocked && !inBossFight;
+            bool showTracker = !unifiedRightTrackerActive && GameUserSettings.ShowQuestTracker && _hasTrackedQuests && !GameplayInput.IsBlocked && !inBossFight;
             if (_trackerRoot.activeSelf != showTracker)
                 _trackerRoot.SetActive(showTracker);
         }
@@ -1370,6 +1412,15 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
     {
         if (_trackerRoot == null || QuestSystemManager.Instance == null) return;
 
+        // รวมศูนย์การแสดงผล Quest Tracker ไว้ที่ QuestTrackerHudUI (ฝั่งขวา มี Progress Bar + บอกระยะเมตร)
+        // เพื่อไม่ให้หน้าจอมีกล่องเควสต์ซ้ำ 2 ฝั่ง และไม่ทับปุ่ม [V] PvP / Party HUD ฝั่งซ้าย!
+        if (QuestTrackerHudUI.Instance != null)
+        {
+            _hasTrackedQuests = false;
+            if (_trackerRoot.activeSelf) _trackerRoot.SetActive(false);
+            return;
+        }
+
         var activeList = QuestSystemManager.Instance.GetActiveTrackedQuests();
         _hasTrackedQuests = activeList.Count > 0;
         if (!_hasTrackedQuests)
@@ -1379,7 +1430,7 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         }
 
         bool inBossFight = BossHudUI.Instance != null && BossHudUI.Instance.IsVisible;
-        _trackerRoot.SetActive(!GameplayInput.IsBlocked && !inBossFight);
+        _trackerRoot.SetActive(GameUserSettings.ShowQuestTracker && !GameplayInput.IsBlocked && !inBossFight);
         // ปรับสีข้อความ RichText ให้ตัดกับพื้นกระดาษม้วนสว่าง (หมึกแดงเข้ม/เขียวมรกตเข้ม) หรือพื้นดำ (ทอง/เขียวมินต์)
         string titleHex = _hasQuestScrollArt ? "#7A1816" : "#FFD166";
         string doneHex = _hasQuestScrollArt ? "#0F6A44" : "#38E59E";
@@ -1574,11 +1625,10 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         UITheme.AddShadow(border.gameObject, 3f);
         _trackerRoot = border.gameObject;
 
-        // จัดความกว้างและตำแหน่งให้พอดีขอบซ้าย-ขวาของมินิแมป (Minimap: x=18..222, bottom=-246) และเว้นระยะห่างลงมา 16px ไม่ให้ซ้อนกัน
-        // ขอบแกนไม้บน-ล่างของ Grimoire_QuestScroll หนา 34px ต่อฝั่ง -> สูงรวม 148px เพื่อเหลือพื้นที่กระดาษเขียน 72px เต็มๆ
+        // จัดตำแหน่งให้พ้นปุ่ม [V] PvP (y = -250..-282) โดยเว้นช่องว่าง 14px ลงมาที่ y = -296 ไม่ซ้อนทับกันเด็ดขาด
         var rt = border.rectTransform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
-        rt.anchoredPosition = new Vector2(_hasQuestScrollArt ? 6f : 18f, -262f);
+        rt.anchoredPosition = new Vector2(_hasQuestScrollArt ? 6f : 18f, -296f);
         rt.sizeDelta = new Vector2(_hasQuestScrollArt ? 228f : 204f, _hasQuestScrollArt ? 148f : 96f);
 
         if (_hasQuestScrollArt)

@@ -26,28 +26,41 @@ public class PlayerFollowCamera : MonoBehaviour
     public Vector3 offset = new Vector3(0f, 8f, -8f);
     public float smoothing = 8f;
 
-    // ---------------- Where Winds Meet action camera ----------------
-    [Header("Where Winds Meet Action Camera")]
+    // ---------------- Wukong / Where Winds Meet / Sekiro action camera ----------------
+    [Header("Action Combat Camera (Black Myth: Wukong / Where Winds Meet / Sekiro)")]
     public bool useActionCamera = true;
-    [Min(1.5f)] public float distance = 5.2f;
-    [Min(1.5f)] public float minDistance = 3.2f;
-    [Min(3.5f)] public float maxDistance = 7.6f;
+    [Min(1.5f)] public float distance = 4.65f;
+    [Min(1.5f)] public float minDistance = 2.65f;
+    [Min(3.5f)] public float maxDistance = 7.4f;
     [Tooltip("ความเร็วในการซูมระยะกล้องด้วยลูกกลิ้งเมาส์ (Scroll Wheel)")]
     public float scrollZoomSpeed = 0.55f;
     public float zoomSmoothSpeed = 10f;
-    [Tooltip("ความสูงจุดศูนย์กลางกล้องเหนือเท้าตัวละคร (1.48m จัดเฟรมสไตล์กำลังภายใน เห็นเต็มตัวและขอบฟ้าชัดเจน)")]
-    public float pivotHeight = 1.48f;
-    [Tooltip("เยื้องไหล่ขวาเล็กน้อยเพื่อให้ดาบใหญ่ไม่บังเป้ากลางจอ แต่ยังดูสมดุลไม่เอียง")]
-    public float shoulderOffset = 0.24f;
-    public float pivotSmoothTime = 0.065f;
-    public float verticalSmoothTime = 0.11f;
+    [Tooltip("ความสูงจุดศูนย์กลางกล้องฐาน (จะปรับตามส่วนสูงจริงของตัวละครอัตโนมัติทั้ง Aurelia และ Elara)")]
+    public float pivotHeight = 1.42f;
+    [Tooltip("เยื้องไหล่ขวาตอนสำรวจปกติ เพื่อให้เห็นเส้นทางข้างหน้าชัดเจน")]
+    public float shoulderOffset = 0.30f;
+    public float pivotSmoothTime = 0.062f;
+    public float verticalSmoothTime = 0.10f;
+
+    [Header("Combat Framing (ดึงมุมกล้องแอ็กชันชูจังหวะต่อสู้)")]
+    [Tooltip("เยื้องไหล่ขวาขณะต่อสู้สไตล์ Wukong / Sekiro (ตัวละครอยู่ด้านซ้าย-ล่าง เปิดทางเห็นท่าโจมตีศัตรูชัด)")]
+    public float combatShoulderOffset = 0.56f;
+    [Tooltip("เยื้องไหล่ขวาตอนล็อกเป้า Target Lock เพื่อให้ตัวละครไม่บังศัตรู/บอส")]
+    public float lockShoulderOffset = 0.68f;
+    [Tooltip("ดึงกล้องเข้าใกล้ขึ้นขณะต่อสู้ประชิด (Aurelia ดาบใหญ่) เพื่อเพิ่มน้ำหนักและความดุดัน")]
+    public float meleeCombatPullIn = 0.72f;
+    [Tooltip("ดึงกล้องเข้าใกล้ขึ้นเล็กน้อยขณะต่อสู้สายเวท (Elara) โดยยังเห็นพื้นที่ AoE ชัด")]
+    public float mageCombatPullIn = 0.42f;
+    [Tooltip("ลดระดับความสูงกล้องลงเล็กน้อยขณะต่อสู้ เพื่อให้มุมมองดู Heroic และเห็นวงสวิงชัด")]
+    public float combatPivotDip = 0.12f;
+    public float combatStanceBlendSpeed = 4.2f;
 
     [Header("Free Look Orbit")]
     public float mouseSensitivity = 0.11f;
     public bool invertY = false;
     public float minPitch = -18f;
     public float maxPitch = 56f;
-    public float defaultPitch = 13f;
+    public float defaultPitch = 11.5f;
     [Tooltip("ความเนียนในการหมุนกล้องตามเมาส์ (ค่าสูง = ไวและคม แต่นุ่มนวลไม่มีไมโครกระตุก)")]
     public float rotationSmoothSpeed = 24f;
     [Tooltip("Optional ARPG style: rotate only while Right Mouse is held. Off keeps continuous free-look after cursor capture.")]
@@ -62,11 +75,11 @@ public class PlayerFollowCamera : MonoBehaviour
     public float sprintFovBonus = 5.5f;
     public float sprintFramingSpeed = 5.5f;
 
-    [Header("Target Lock")]
-    public float lockRotateSpeed = 7.5f;
-    public float lockPitch = 15f;
+    [Header("Target Lock (Sekiro / Wukong Boss Framing)")]
+    public float lockRotateSpeed = 8.2f;
+    public float lockPitch = 10.5f;
     [Tooltip("Extra camera distance per metre between player and target so both stay cleanly framed.")]
-    public float lockDistancePerMetre = 0.28f;
+    public float lockDistancePerMetre = 0.24f;
 
     [Header("Collision & Ground Clearance")]
     public float collisionRadius = 0.28f;
@@ -106,10 +119,12 @@ public class PlayerFollowCamera : MonoBehaviour
     private bool _cursorLocked, _manualUnlock;
     private CameraMode _loggedMode = CameraMode.Legacy;
     private PlayerCapsule _boundCapsule;
+    private PlayerCombat _boundCombat;
     private Transform _boundTarget;
+    private float _characterWorldHeight = 1.75f;
     private readonly RaycastHit[] _hits = new RaycastHit[12];
 
-    // ตัวแปรภายในสำหรับระบบสั่นกล้องแบบมีทิศทาง + FOV Punch (ลบค่าเยื้องเดิมออกก่อนคำนวณเฟรมถัดไปเพื่อป้องกันกล้องไหล)
+    // ตัวแปรภายในสำหรับระบบสั่นกล้องแบบมีทิศทาง + FOV Punch + Action Camera Choreography (Wukong / Sekiro / Where Winds Meet)
     private float _shakeIntensity;
     private float _shakeDuration;
     private float _shakeRemaining;
@@ -119,8 +134,154 @@ public class PlayerFollowCamera : MonoBehaviour
     private float _fovPunchVelocity;
     private Vector3 _lastAppliedShakeOffset;
     private float _bossLockZoomBonus;
+    private float _combatStanceBlend;
+    private float _combatHoldUntil;
+    private float _actionDistTarget;
+    private float _actionDistCurrent;
+    private float _actionDistVel;
+    private float _actionDistHoldUntil;
+    private float _actionFovTarget;
+    private float _actionFovCurrent;
+    private float _actionFovVel;
+    private float _actionFovHoldUntil;
+    private float _actionLateralTarget;
+    private float _actionLateralCurrent;
+    private float _actionLateralVel;
+    private float _actionLateralHoldUntil;
+    private float _actionRollTarget;
+    private float _actionRollCurrent;
+    private float _actionRollVel;
+    private float _actionRollHoldUntil;
+    private float _dodgeBlend;
 
     // ------------------------------------------------------------------ public API
+
+    /// <summary>
+    /// แจ้งกล้องเมื่อตัวละครเริ่มออกท่าโจมตี (Light 1/2/3, Heavy, Run/Jump) เพื่อทำจังหวะซูมดึงอารมณ์ + เหวี่ยงมุมกล้องสไตล์ Wukong / Sekiro
+    /// </summary>
+    public static void NotifyAttackChoreography(PlayerAttackKind kind, int comboStep, bool isMage)
+    {
+        if (Active != null)
+            Active.ApplyAttackChoreography(kind, comboStep, isMage);
+    }
+
+    /// <summary>
+    /// แจ้งกล้องเมื่อตัวละครร่ายสกิลใหญ่ ([Q] / [X]) เพื่อเปิดมุมมองกว้างโชว์พลัง AoE / ดาวตก / วงดาบอย่างอลังการ
+    /// </summary>
+    public static void NotifySkillChoreography(SkillSlotIndex slot, bool empowered, bool isMage)
+    {
+        if (Active != null)
+            Active.ApplySkillChoreography(slot, empowered, isMage);
+    }
+
+    /// <summary>
+    /// แจ้งกล้องเมื่อปัดป้องสำเร็จ (Perfect Parry สไตล์ Sekiro) เพื่อทำ Zoom-Snap คมกริบแล้วเด้งคืน
+    /// </summary>
+    public static void NotifyParrySnapActive()
+    {
+        if (Active != null)
+            Active.ApplyParrySnap();
+    }
+
+    public void ApplyAttackChoreography(PlayerAttackKind kind, int comboStep, bool isMage)
+    {
+        _combatHoldUntil = Mathf.Max(_combatHoldUntil, Time.time + 4.2f);
+        GameUserSettings.EnsureLoaded();
+        float fxScale = Mathf.Clamp(GameUserSettings.CameraShakeStrength, 0.25f, 1.4f);
+
+        bool isHeavy = kind == PlayerAttackKind.HeavyCombo ||
+                       kind == PlayerAttackKind.RunHeavyAttack ||
+                       kind == PlayerAttackKind.JumpHeavyAttack ||
+                       kind == PlayerAttackKind.RunJumpHeavyAttack;
+
+        if (isHeavy)
+        {
+            // โจมตีหนัก: ซูมเก็บแรงช่วงง้าง -> ขยายจังหวะทุบ/ระเบิด
+            SetActionCameraAccent(
+                distOffset: isMage ? -0.22f : -0.45f,
+                fovOffset: (isMage ? -2.8f : -4.2f) * fxScale,
+                lateralOffset: 0.12f,
+                rollDeg: (isMage ? 0.8f : 1.7f) * fxScale,
+                holdSeconds: isMage ? 0.34f : 0.48f);
+        }
+        else if (comboStep >= 3)
+        {
+            // คอมโบฮิต 3 ปิดฉาก: เปิดจังหวะ Heroic Push-Out เพื่อชูท่าใหญ่/AoE สองมือ
+            SetActionCameraAccent(
+                distOffset: isMage ? 0.38f : 0.42f,
+                fovOffset: (isMage ? 4.2f : 4.8f) * fxScale,
+                lateralOffset: 0.08f,
+                rollDeg: (isMage ? 0f : -1.8f) * fxScale,
+                holdSeconds: 0.36f);
+        }
+        else if (comboStep == 2)
+        {
+            // คอมโบฮิต 2: เอนจังหวะตามมือขวา/ฟันสวน
+            SetActionCameraAccent(
+                distOffset: isMage ? -0.10f : -0.22f,
+                fovOffset: (isMage ? -1.4f : -2.0f) * fxScale,
+                lateralOffset: isMage ? 0.15f : 0.18f,
+                rollDeg: (isMage ? 0.65f : 1.25f) * fxScale,
+                holdSeconds: 0.24f);
+        }
+        else
+        {
+            // คอมโบฮิต 1: เอนรับมือซ้าย/ฟันเปิดจังหวะ
+            SetActionCameraAccent(
+                distOffset: isMage ? -0.08f : -0.20f,
+                fovOffset: (isMage ? -1.2f : -1.8f) * fxScale,
+                lateralOffset: isMage ? -0.14f : -0.12f,
+                rollDeg: (isMage ? -0.65f : -1.15f) * fxScale,
+                holdSeconds: 0.22f);
+        }
+    }
+
+    public void ApplySkillChoreography(SkillSlotIndex slot, bool empowered, bool isMage)
+    {
+        _combatHoldUntil = Mathf.Max(_combatHoldUntil, Time.time + 5.0f);
+        GameUserSettings.EnsureLoaded();
+        float fxScale = Mathf.Clamp(GameUserSettings.CameraShakeStrength, 0.25f, 1.4f);
+
+        if (slot == SkillSlotIndex.Skill1)
+        {
+            // [Q] Crimson Cyclone / Astral Nova: ถอยเปิดมุมกว้างเห็นเอฟเฟกต์รอบตัว 360 องศา
+            float dist = (empowered ? 1.15f : 0.90f);
+            float fov = (empowered ? 7.2f : 5.5f) * fxScale;
+            SetActionCameraAccent(dist, fov, 0f, 0f, holdSeconds: isMage ? 0.52f : 0.78f);
+        }
+        else
+        {
+            // [X] Sovereign Breaker / Arcane Comet (Combo Cataclysm!): มุมกล้อง Cinematic กว้างพิเศษโชว์ท่าไม้ตาย!
+            float dist = empowered ? 1.45f : 1.15f;
+            float fov = (empowered ? 8.5f : 6.5f) * fxScale;
+            SetActionCameraAccent(dist, fov, 0.18f, (empowered ? -1.4f : -0.9f) * fxScale, holdSeconds: isMage ? 0.68f : 0.92f);
+        }
+    }
+
+    public void ApplyParrySnap()
+    {
+        _combatHoldUntil = Mathf.Max(_combatHoldUntil, Time.time + 4.5f);
+        GameUserSettings.EnsureLoaded();
+        float fxScale = Mathf.Clamp(GameUserSettings.CameraShakeStrength, 0.25f, 1.4f);
+        // Sekiro Perfect Parry Snap: ดึงซูมเข้าคมกริบแล้วดีดคืนอย่างเร้าใจ!
+        SetActionCameraAccent(-0.55f, -5.2f * fxScale, 0.14f, 1.9f * fxScale, holdSeconds: 0.16f);
+    }
+
+    private void SetActionCameraAccent(float distOffset, float fovOffset, float lateralOffset, float rollDeg, float holdSeconds)
+    {
+        float now = Time.time;
+        _actionDistTarget = Mathf.Clamp(distOffset, -0.85f, 1.65f);
+        _actionDistHoldUntil = now + holdSeconds;
+
+        _actionFovTarget = Mathf.Clamp(fovOffset, -7f, 10f);
+        _actionFovHoldUntil = now + holdSeconds;
+
+        _actionLateralTarget = Mathf.Clamp(lateralOffset, -0.35f, 0.35f);
+        _actionLateralHoldUntil = now + holdSeconds;
+
+        _actionRollTarget = Mathf.Clamp(rollDeg, -2.4f, 2.4f);
+        _actionRollHoldUntil = now + holdSeconds;
+    }
 
     /// <summary>
     /// สั่งสั่นกล้องบนกล้องที่ใช้งานอยู่ปัจจุบัน (ใช้เรียกจากระบบต่อสู้, Parry หรือบอส)
@@ -315,14 +476,41 @@ public class PlayerFollowCamera : MonoBehaviour
         transform.LookAt(target.position + Vector3.up);
     }
 
-    // ------------------------------------------------------------------ Where Winds Meet action camera
+    // ------------------------------------------------------------------ Wukong / Where Winds Meet / Sekiro action camera
 
     private void ActionUpdate()
     {
         float dt = Time.deltaTime;
         if (dt <= 0.00001f) return;
 
-        Vector3 rawPivot = target.position + Vector3.up * pivotHeight;
+        bool isMage = _boundCombat != null && _boundCombat.IsMageCaster;
+        bool inActiveCombat = _lockTarget != null
+            || Time.time < _combatHoldUntil
+            || (_boundCombat != null && (_boundCombat.IsAttackLocked || _boundCombat.IsSkillCasting || _boundCombat.IsBlocking || _boundCombat.IsInCombat));
+
+        float combatTarget = inActiveCombat ? 1f : 0f;
+        _combatStanceBlend = Mathf.Lerp(_combatStanceBlend, combatTarget, 1f - Mathf.Exp(-combatStanceBlendSpeed * dt));
+
+        // อัปเดตจังหวะ Action Camera Choreography (ซูมเก็บแรง / เปิดมุมกว้างตอนปิดคอมโบหรือสกิล / เอนรับแรงเหวี่ยง)
+        float now = Time.time;
+        float distTargetNow = now < _actionDistHoldUntil ? _actionDistTarget : 0f;
+        float fovTargetNow = now < _actionFovHoldUntil ? _actionFovTarget : 0f;
+        float latTargetNow = now < _actionLateralHoldUntil ? _actionLateralTarget : 0f;
+        float rollTargetNow = now < _actionRollHoldUntil ? _actionRollTarget : 0f;
+
+        _actionDistCurrent = Mathf.SmoothDamp(_actionDistCurrent, distTargetNow, ref _actionDistVel, now < _actionDistHoldUntil ? 0.08f : 0.22f, Mathf.Infinity, dt);
+        _actionFovCurrent = Mathf.SmoothDamp(_actionFovCurrent, fovTargetNow, ref _actionFovVel, now < _actionFovHoldUntil ? 0.07f : 0.20f, Mathf.Infinity, dt);
+        _actionLateralCurrent = Mathf.SmoothDamp(_actionLateralCurrent, latTargetNow, ref _actionLateralVel, now < _actionLateralHoldUntil ? 0.09f : 0.22f, Mathf.Infinity, dt);
+        _actionRollCurrent = Mathf.SmoothDamp(_actionRollCurrent, rollTargetNow, ref _actionRollVel, now < _actionRollHoldUntil ? 0.07f : 0.18f, Mathf.Infinity, dt);
+
+        // เอฟเฟกต์ความยืดหยุ่นขณะกลิ้งหลบ (Dodge Roll) สไตล์ Wukong / Where Winds Meet
+        bool isDodgingNow = _boundCapsule != null && _boundCapsule.IsDashing;
+        _dodgeBlend = Mathf.Lerp(_dodgeBlend, isDodgingNow ? 1f : 0f, 1f - Mathf.Exp(-(isDodgingNow ? 14f : 7f) * dt));
+
+        // ปรับความสูงจุดศูนย์กลางกล้องตามส่วนสูงจริงของตัวละคร (Aurelia ~1.37m / Elara ~0.98m) และลดต่ำลงเล็กน้อยตอนสู้ให้ดู Heroic
+        float smartPivotHeight = Mathf.Clamp(_characterWorldHeight * 0.78f, 0.96f, pivotHeight);
+        float dynamicPivotHeight = smartPivotHeight - (combatPivotDip * _combatStanceBlend);
+        Vector3 rawPivot = target.position + Vector3.up * dynamicPivotHeight;
 
         if (!_initialised)
         {
@@ -334,7 +522,7 @@ public class PlayerFollowCamera : MonoBehaviour
             _currentDistance = _desiredZoomDistance;
             _sprintBlend = 0f;
             _initialised = true;
-            Debug.Log("[ActionCamera] Initialised Where Winds Meet third-person camera behind target.");
+            Debug.Log($"[ActionCamera] Initialised Wukong/Sekiro action camera (charH={_characterWorldHeight:F2}m, pivot={smartPivotHeight:F2}m).");
         }
 
         // หากตัวละครวาร์ปข้ามระยะไกล (> 18 เมตร เช่น ใช้หินเทเลพอร์ตหรือเกิดใหม่) ให้ย้ายจุดหมุนกล้องตามทันทีไม่บินทะลุภูเขา
@@ -345,10 +533,11 @@ public class PlayerFollowCamera : MonoBehaviour
             _currentDistance = _smoothedZoomDistance;
         }
 
-        // แยกความนุ่มนวลแกนราบ (ตอบสนองไว) กับแกนตั้ง (นุ่มนวลลดแรงกระแทกเวลาขึ้นเนิน/กระโดด)
-        float sx = Mathf.SmoothDamp(_smoothPivot.x, rawPivot.x, ref _pivotVelX, pivotSmoothTime);
+        // แยกความนุ่มนวลแกนราบ (ยืดหยุ่นตอนแดชให้ดูพุ่งไว) กับแกนตั้ง (ลดแรงกระแทกตอนขึ้นเนิน/กระโดด)
+        float effectiveHorizSmooth = pivotSmoothTime * (1f + _dodgeBlend * 0.85f);
+        float sx = Mathf.SmoothDamp(_smoothPivot.x, rawPivot.x, ref _pivotVelX, effectiveHorizSmooth);
         float sy = Mathf.SmoothDamp(_smoothPivot.y, rawPivot.y, ref _pivotVelY, verticalSmoothTime);
-        float sz = Mathf.SmoothDamp(_smoothPivot.z, rawPivot.z, ref _pivotVelZ, pivotSmoothTime);
+        float sz = Mathf.SmoothDamp(_smoothPivot.z, rawPivot.z, ref _pivotVelZ, effectiveHorizSmooth);
         _smoothPivot = new Vector3(sx, sy, sz);
 
         // ซูมเข้า-ออกด้วยลูกกลิ้งเมาส์ (Scroll Wheel) เมื่อไม่ได้เปิดหน้าต่าง UI
@@ -374,25 +563,35 @@ public class PlayerFollowCamera : MonoBehaviour
 
         if (_camera != null)
         {
-            float wantedFov = Mathf.Clamp(baseFov + sprintFovBonus * _sprintBlend + _fovPunchCurrent, 40f, 100f);
+            // FOV ไดนามิก: วิ่ง Sprint (+5.5°) + กลิ้งหลบ (+2.8°) + จังหวะฟัน/สกิล/Parry + แรงกระแทก Hit Impact
+            float combatBaseFovOffset = -1.5f * _combatStanceBlend * (1f - _sprintBlend);
+            float wantedFov = Mathf.Clamp(
+                baseFov + combatBaseFovOffset + sprintFovBonus * _sprintBlend + 2.8f * _dodgeBlend + _actionFovCurrent + _fovPunchCurrent,
+                42f, 96f);
             _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, wantedFov, 1f - Mathf.Exp(-14f * dt));
         }
 
         float bossZoomTarget = 0f;
+        float lockedBossHeight = 0f;
         if (_lockTarget != null)
         {
             EnemyNPC lockedEnemy = _lockTarget.GetComponentInParent<EnemyNPC>();
             if (lockedEnemy != null && lockedEnemy.IsBoss)
             {
                 var br = lockedEnemy.GetComponent<MonsterAnimatorBridge>();
-                float h = (br != null && br.Config != null) ? br.Config.targetWorldHeight : 3.5f;
-                // Giant Bosses (4.2m - 5.2m like Minotaur / DragonFly / AncientGolem) automatically pull camera back so overhead wind-ups stay visible!
-                bossZoomTarget = Mathf.Clamp((h - 2.2f) * 1.05f, 1.2f, 3.2f);
+                lockedBossHeight = (br != null && br.Config != null) ? br.Config.targetWorldHeight : 3.5f;
+                // บอสยักษ์ (4.2m–5.2m) ถอยมุมกล้องอัตโนมัติพร้อมปรับมุมเงยให้เห็นท่าง้างโจมตีจากด้านบนครบถ้วน
+                bossZoomTarget = Mathf.Clamp((lockedBossHeight - 2.2f) * 1.05f, 1.2f, 3.2f);
             }
         }
         _bossLockZoomBonus = Mathf.Lerp(_bossLockZoomBonus, bossZoomTarget, 1f - Mathf.Exp(-6.0f * dt));
 
-        float desiredDistance = _smoothedZoomDistance + sprintDistanceBonus * _sprintBlend + _bossLockZoomBonus;
+        // ดึงระยะกล้องให้กระชับขึ้นขณะต่อสู้ (ชูอาวุธและจังหวะปะทะสไตล์ Wukong / Sekiro) + บวกระยะ Choreography สกิล/คอมโบ
+        float combatPullIn = (isMage ? mageCombatPullIn : meleeCombatPullIn) * _combatStanceBlend * (1f - _sprintBlend);
+        float desiredDistance = Mathf.Clamp(
+            _smoothedZoomDistance - combatPullIn + sprintDistanceBonus * _sprintBlend + 0.35f * _dodgeBlend + _bossLockZoomBonus + _actionDistCurrent,
+            minDistance - 0.45f,
+            maxDistance + 3.4f);
 
         if (_lockTarget != null)
         {
@@ -406,9 +605,16 @@ public class PlayerFollowCamera : MonoBehaviour
                 _yaw = Mathf.LerpAngle(_yaw, wantedYaw, t);
                 _targetYaw = _yaw;
             }
-            _pitch = Mathf.Lerp(_pitch, lockPitch, t);
+            // ล็อกเป้ามอนทั่วไปใช้มุมต่ำ Heroic (10.5°) ส่วนบอสตัวสูงลดมุมก้มลงเหลือ 4°–6° เพื่อเงยรับความยิ่งใหญ่ของบอส!
+            float wantedLockPitch = lockedBossHeight > 2.8f
+                ? Mathf.Clamp(lockPitch - (lockedBossHeight - 2.6f) * 2.4f, 3.5f, lockPitch)
+                : lockPitch;
+            _pitch = Mathf.Lerp(_pitch, wantedLockPitch, t);
             _targetPitch = _pitch;
-            desiredDistance = Mathf.Clamp(_smoothedZoomDistance + toTarget.magnitude * lockDistancePerMetre, minDistance, maxDistance + 3.0f);
+            desiredDistance = Mathf.Clamp(
+                (_smoothedZoomDistance - combatPullIn * 0.7f) + toTarget.magnitude * lockDistancePerMetre + _bossLockZoomBonus + _actionDistCurrent,
+                minDistance - 0.35f,
+                maxDistance + 3.4f);
         }
         else
         {
@@ -429,9 +635,15 @@ public class PlayerFollowCamera : MonoBehaviour
         Vector3 right = rot * Vector3.right;
         Vector3 back = rot * Vector3.back;
 
+        // เยื้องไหล่ขวาแบบไดนามิก: สำรวจ (0.30m) -> ต่อสู้สไตล์ Wukong/Sekiro (0.56m) -> ล็อกเป้า (0.68m) + จังหวะเอนซ้ายขวาตอนร่าย/ฟัน
+        float baseShoulder = _lockTarget != null
+            ? lockShoulderOffset
+            : Mathf.Lerp(shoulderOffset, combatShoulderOffset, _combatStanceBlend);
+        float activeShoulder = baseShoulder + _actionLateralCurrent;
+
         // เมื่อเงยกล้องต่ำกว่าแนวระนาบ ให้ยกจุดหมุนขึ้นเล็กน้อยเพื่อให้เงยชมภูเขา/บอสได้ลื่นโดยกล้องไม่จมพื้นหญ้า
         float lowPitchLift = _pitch < 2f ? Mathf.InverseLerp(2f, minPitch, _pitch) * 0.18f : 0f;
-        Vector3 origin = _smoothPivot + Vector3.up * lowPitchLift + right * shoulderOffset;
+        Vector3 origin = _smoothPivot + Vector3.up * lowPitchLift + right * activeShoulder;
 
         float resolved = ResolveDistance(origin, back, desiredDistance);
 
@@ -442,16 +654,25 @@ public class PlayerFollowCamera : MonoBehaviour
         Vector3 position = origin + back * _currentDistance;
         transform.position = position;
 
+        Quaternion finalRot;
         if (_lockTarget != null)
         {
-            Vector3 lookAt = Vector3.Lerp(_smoothPivot, _lockTarget.position, 0.38f);
+            // จัดจุดโฟกัสให้ผู้เล่นอยู่ด้านซ้าย-ล่าง ศัตรู/บอสอยู่กลาง-ขวา ชัดเจนทุกท่าง้างโจมตี!
+            Vector3 targetFocus = _lockTarget.position + Vector3.up * Mathf.Clamp(lockedBossHeight * 0.30f, 0.25f, 1.45f);
+            Vector3 lookAt = Vector3.Lerp(_smoothPivot + right * (activeShoulder * 0.35f), targetFocus, 0.44f);
             Vector3 dir = lookAt - position;
-            transform.rotation = dir.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(dir, Vector3.up) : rot;
+            finalRot = dir.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(dir, Vector3.up) : rot;
         }
         else
         {
-            transform.rotation = rot;
+            finalRot = rot;
         }
+
+        // เติมมุมเอียง Dutch Roll นุ่มๆ เล็กน้อยตามทิศวงสวิงดาบ/สกิล (ไม่เวียนหัว คืนกลับ 0° อัตโนมัติ)
+        if (Mathf.Abs(_actionRollCurrent) > 0.01f)
+            finalRot = finalRot * Quaternion.Euler(0f, 0f, _actionRollCurrent);
+
+        transform.rotation = finalRot;
     }
 
     private float ResolveDistance(Vector3 origin, Vector3 direction, float desired)
@@ -512,6 +733,8 @@ public class PlayerFollowCamera : MonoBehaviour
             UnbindCapsule();
             _boundTarget = target;
             _boundCapsule = target != null ? target.GetComponent<PlayerCapsule>() : null;
+            _boundCombat = target != null ? target.GetComponent<PlayerCombat>() : null;
+            _characterWorldHeight = MeasureTargetWorldHeight(target);
             if (_boundCapsule == null)
                 Debug.LogWarning("[ActionCamera] Target has no PlayerCapsule - movement stays world-relative.");
         }
@@ -522,11 +745,24 @@ public class PlayerFollowCamera : MonoBehaviour
         }
     }
 
+    private static float MeasureTargetWorldHeight(Transform t)
+    {
+        if (t == null) return 1.75f;
+        var cc = t.GetComponent<CharacterController>();
+        if (cc != null)
+            return Mathf.Clamp(cc.height * Mathf.Abs(t.lossyScale.y), 1.05f, 2.20f);
+        var cap = t.GetComponent<CapsuleCollider>();
+        if (cap != null)
+            return Mathf.Clamp(cap.height * Mathf.Abs(t.lossyScale.y), 1.05f, 2.20f);
+        return 1.75f;
+    }
+
     private void UnbindCapsule()
     {
         if (_boundCapsule != null && _boundCapsule.MovementReference == transform)
             _boundCapsule.MovementReference = null;
         _boundCapsule = null;
+        _boundCombat = null;
         _boundTarget = null;
     }
 
