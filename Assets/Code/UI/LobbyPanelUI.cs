@@ -548,14 +548,7 @@ public class LobbyPanelUI : MonoBehaviour
         GameObject inst = Instantiate(prefab, tempHolder.transform);
         inst.name = $"LobbyHeroVisual_{(heroId == 1 ? "Elara" : "Aurelia")}";
 
-        foreach (var mb in inst.GetComponentsInChildren<MonoBehaviour>(true))
-            DestroyImmediate(mb);
-        foreach (var cc in inst.GetComponentsInChildren<CharacterController>(true))
-            DestroyImmediate(cc);
-        foreach (var rb in inst.GetComponentsInChildren<Rigidbody>(true))
-            DestroyImmediate(rb);
-        foreach (var col in inst.GetComponentsInChildren<Collider>(true))
-            DestroyImmediate(col);
+        StripPreviewComponents(inst);
         foreach (var anim in inst.GetComponentsInChildren<Animator>(true))
             anim.applyRootMotion = false;
         foreach (var smr in inst.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -571,6 +564,74 @@ public class LobbyPanelUI : MonoBehaviour
         _seatVisualHeroIds[slotIndex] = heroId;
         SnapSeatHeroFeetToGround(slotIndex);
         _seatNeedsGroundSnap[slotIndex] = true;
+    }
+
+    /// <summary>
+    /// ลบสคริปต์และคอมโพเนนต์ฟิสิกส์ของตัวละครพรีวิวตามลำดับ Dependency ([RequireComponent])
+    /// เพื่อไม่ให้ Unity แจ้ง Error "Can't remove X because Y depends on it"
+    /// </summary>
+    private static void StripPreviewComponents(GameObject root)
+    {
+        if (root == null) return;
+
+        var pending = new List<Component>();
+        pending.AddRange(root.GetComponentsInChildren<MonoBehaviour>(true));
+        pending.AddRange(root.GetComponentsInChildren<CharacterController>(true));
+        pending.AddRange(root.GetComponentsInChildren<Rigidbody>(true));
+        pending.AddRange(root.GetComponentsInChildren<Collider>(true));
+
+        // วนลบทีละรอบ โดยลบเฉพาะ Component ที่ไม่มี Component อื่นบน GameObject เดียวกันต้องการ ([RequireComponent])
+        int maxPasses = pending.Count + 2;
+        for (int pass = 0; pass < maxPasses && pending.Count > 0; pass++)
+        {
+            bool removedAny = false;
+            for (int i = pending.Count - 1; i >= 0; i--)
+            {
+                Component comp = pending[i];
+                if (comp == null)
+                {
+                    pending.RemoveAt(i);
+                    continue;
+                }
+
+                if (IsRequiredByOtherComponent(comp))
+                    continue;
+
+                DestroyImmediate(comp);
+                pending.RemoveAt(i);
+                removedAny = true;
+            }
+
+            if (!removedAny)
+                break;
+        }
+    }
+
+    private static bool IsRequiredByOtherComponent(Component target)
+    {
+        if (target == null || target.gameObject == null) return false;
+        System.Type targetType = target.GetType();
+
+        foreach (Component other in target.gameObject.GetComponents<Component>())
+        {
+            if (other == null || other == target) continue;
+
+            object[] attrs = System.Attribute.GetCustomAttributes(other.GetType(), typeof(RequireComponent), true);
+            for (int i = 0; i < attrs.Length; i++)
+            {
+                if (attrs[i] is RequireComponent req)
+                {
+                    if ((req.m_Type0 != null && req.m_Type0.IsAssignableFrom(targetType)) ||
+                        (req.m_Type1 != null && req.m_Type1.IsAssignableFrom(targetType)) ||
+                        (req.m_Type2 != null && req.m_Type2.IsAssignableFrom(targetType)))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     void LateUpdate()
