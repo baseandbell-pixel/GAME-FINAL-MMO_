@@ -20,7 +20,7 @@ using UnityEngine.Rendering;
 /// </summary>
 public static class VFXMonsterAnimAttackGenerator
 {
-    private const string OutputFolder = "Assets/VFX_MonsterAnimAttack";
+    private const string OutputFolder = "Assets/yeen VFX/03_VFX_Prefabs_And_Assets/Generated_VFX/VFX_MonsterAnimAttack";
 
     private const string ClawArcMeshPath = OutputFolder + "/Mesh_BeastClawArc.asset";
 

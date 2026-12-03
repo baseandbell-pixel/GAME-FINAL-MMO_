@@ -615,8 +615,18 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
         {
             Transform handBone = FindMonsterRightHandOrHeadBone(transform, targetAnimator);
             GameObject pGo = new GameObject("Pivot_TelegraphCharge");
-            pGo.transform.SetParent(handBone != null ? handBone : vfxRoot, false);
+            Transform targetParent = handBone != null ? handBone : vfxRoot;
+            pGo.transform.SetParent(targetParent, false);
             pGo.transform.localPosition = handBone != null ? Vector3.zero : new Vector3(0.45f, 1.45f, 0.55f);
+
+            // Compensate for 0.01 FBX rig bone scale so telegraph flash never shrinks to 1cm
+            Vector3 parentLossy = targetParent.lossyScale;
+            float avgParentScale = (Mathf.Abs(parentLossy.x) + Mathf.Abs(parentLossy.y) + Mathf.Abs(parentLossy.z)) / 3f;
+            if (avgParentScale > 0.0001f && avgParentScale < 0.25f)
+            {
+                float inv = Mathf.Clamp(1f / avgParentScale, 1f, 150f);
+                pGo.transform.localScale = Vector3.one * inv;
+            }
             telegraphPivot = pGo.transform;
         }
 
