@@ -47,10 +47,12 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     private readonly HashSet<PlayerCombat> _configuredPlayers = new HashSet<PlayerCombat>();
     private readonly HashSet<GameObject> _hiddenLegacyBlockDomes = new HashSet<GameObject>();
     private readonly Dictionary<PlayerCombat, Action> _guardBreakHandlers = new Dictionary<PlayerCombat, Action>();
+    private readonly Dictionary<PlayerCombat, Action<PlayerAttackKind, int>> _mageAttackHandlers = new Dictionary<PlayerCombat, Action<PlayerAttackKind, int>>();
     private readonly List<PlayerCombat> _playerCleanupBuffer = new List<PlayerCombat>(8);
 
     private readonly HashSet<EnemyNPC> _trackedAliveEnemies = new HashSet<EnemyNPC>();
     private readonly HashSet<EnemyNPC> _configuredAttackVfxEnemies = new HashSet<EnemyNPC>();
+    private readonly HashSet<Animator> _configuredBossSpecialAnimators = new HashSet<Animator>();
     private readonly HashSet<MonsterEnemyNPC> _trackedGuardingMonsters = new HashSet<MonsterEnemyNPC>();
     private readonly List<EnemyNPC> _enemyCleanupBuffer = new List<EnemyNPC>(32);
     private readonly List<MonsterEnemyNPC> _monsterGuardCleanupBuffer = new List<MonsterEnemyNPC>(16);
@@ -122,6 +124,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             _nextSlowScanTime = Time.unscaledTime + 0.25f;
             SyncAllPlayersVFX();
             SyncAllEnemiesAttackVFX();
+            SyncAllBossSpecialVFX();
             SyncLocalPlayerBinding();
             CleanupDestroyedTrackingEntries();
         }
@@ -215,6 +218,22 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
                 capturedPlayer.GuardBroken += handler;
                 _guardBreakHandlers.Add(capturedPlayer, handler);
             }
+
+            // E. เอฟเฟกต์ลูกไฟโจมตีปกติของจอมเวท (MMOMageFireballVFX — ซิงก์ผ่าน PlayerCombat.AttackPerformed, คูลดาวน์ 1.25s)
+            MMOMageFireballVFX mageFireball = player.GetComponent<MMOMageFireballVFX>();
+            if (mageFireball == null)
+            {
+                mageFireball = player.gameObject.AddComponent<MMOMageFireballVFX>();
+            }
+            mageFireball.ConfigureForLiveMageNormalAttack(player.IsLocallyControlled, 1.25f);
+
+            if (!_mageAttackHandlers.ContainsKey(player))
+            {
+                PlayerCombat capturedPlayer = player;
+                Action<PlayerAttackKind, int> atkHandler = (kind, comboStep) => HandleMageNormalAttackPerformed(capturedPlayer, kind, comboStep);
+                capturedPlayer.AttackPerformed += atkHandler;
+                _mageAttackHandlers.Add(capturedPlayer, atkHandler);
+            }
         }
         catch (Exception ex)
         {
@@ -248,6 +267,52 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         }
     }
 
+    private static void HandleMageNormalAttackPerformed(PlayerCombat player, PlayerAttackKind attackKind, int comboStep)
+    {
+        if (player == null || !player.IsSpawned) return;
+        if (!IsMageNormalAttack(player, attackKind)) return;
+        if (!CombatHud.IsWithinCombatVisualRange(player.transform.position, false)) return;
+
+        try
+        {
+            MMOMageFireballVFX fireballVfx = player.GetComponent<MMOMageFireballVFX>();
+            if (fireballVfx == null)
+            {
+                fireballVfx = player.gameObject.AddComponent<MMOMageFireballVFX>();
+                fireballVfx.ConfigureForLiveMageNormalAttack(player.IsLocallyControlled, 1.25f);
+            }
+
+            if (!fireballVfx.IsOnCooldown)
+            {
+                fireballVfx.CastFireball();
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[YeenVFXAutoIntegrator] Mage fireball VFX skipped: {ex.Message}");
+        }
+    }
+
+    private static bool IsMageNormalAttack(PlayerCombat player, PlayerAttackKind attackKind)
+    {
+        if (attackKind == PlayerAttackKind.SpellCast) return true;
+        if (attackKind != PlayerAttackKind.LightCombo) return false;
+
+        if (player.ActiveClass == CombatClassType.Magic) return true;
+
+        WeaponArchetype weapon = player.ActiveWeaponArchetype;
+        if (weapon == WeaponArchetype.MagicStaff ||
+            weapon == WeaponArchetype.Grimoire ||
+            weapon == WeaponArchetype.SpiritOrb ||
+            weapon == WeaponArchetype.JadeTalisman)
+        {
+            return true;
+        }
+
+        string lowerName = player.gameObject.name.ToLowerInvariant();
+        return lowerName.Contains("mage") || lowerName.Contains("wizard") || lowerName.Contains("sorcerer");
+    }
+
     private void UnbindAllSharedGuardBreakHandlers()
     {
         foreach (var kv in _guardBreakHandlers)
@@ -258,6 +323,15 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             }
         }
         _guardBreakHandlers.Clear();
+
+        foreach (var kv in _mageAttackHandlers)
+        {
+            if (kv.Key != null && kv.Value != null)
+            {
+                kv.Key.AttackPerformed -= kv.Value;
+            }
+        }
+        _mageAttackHandlers.Clear();
     }
 
     private void HideLegacyBlockDomeRenderers()
@@ -581,6 +655,142 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         }
     }
 
+    // ================================================================================================
+    // 5B. เชื่อมเอฟเฟกต์พิเศษของบอสทั้ง 5 ตัวอัตโนมัติ (DragonUsurper / SoulEater / Minotaur / LordOfDeath / UnknownTrio)
+    //     - ทำงานร่วมกับบอสที่สปอนด์แบบไดนามิก (Photon Fusion / Zone) โดยไม่แก้ไขสคริปต์บอสของเพื่อนแม้แต่บรรทัดเดียว
+    //     - ปิด Debug HUD และปุ่มทดสอบบนบอสในฉากเกมจริงเพื่อไม่ให้ทับหน้าจอหรือชนคีย์บอร์ดของเพื่อน
+    // ================================================================================================
+    private void SyncAllBossSpecialVFX()
+    {
+        bool isLiveGameSession = PlayerCombat.All.Count > 0 || EnemyNPC.All.Count > 0;
+
+        // 1) สแกนจาก EnemyNPC ทั้งหมดที่สปอนด์แล้ว
+        var enemies = EnemyNPC.All;
+        for (int i = 0; i < enemies.Count; i++)
+        {
+            EnemyNPC enemy = enemies[i];
+            if (enemy == null || !enemy.IsSpawned) continue;
+
+            Animator anim = enemy.GetComponentInChildren<Animator>(true) ?? enemy.GetComponent<Animator>();
+            if (anim != null)
+            {
+                TryWireBossVFXOnAnimator(anim, enemy.gameObject, true);
+            }
+        }
+
+        // 2) สแกน Animator ของบอสที่อาจวางไว้ในฉากโดยตรง (เช่น ฉากทดสอบหรือบอสที่ยังไม่มี EnemyNPC)
+        Animator[] sceneAnims = FindObjectsByType<Animator>(FindObjectsSortMode.None);
+        for (int i = 0; i < sceneAnims.Length; i++)
+        {
+            Animator anim = sceneAnims[i];
+            if (anim == null || !anim.gameObject.activeInHierarchy) continue;
+            if (_configuredBossSpecialAnimators.Contains(anim)) continue;
+
+            bool hasEnemyComp = anim.GetComponentInParent<EnemyNPC>() != null;
+            TryWireBossVFXOnAnimator(anim, anim.gameObject, isLiveGameSession || hasEnemyComp);
+        }
+    }
+
+    private void TryWireBossVFXOnAnimator(Animator anim, GameObject hostGo, bool suppressTestHudAndKeys)
+    {
+        if (anim == null || hostGo == null || _configuredBossSpecialAnimators.Contains(anim)) return;
+        _configuredBossSpecialAnimators.Add(anim);
+
+        string nameLower = (hostGo.name + " " + anim.gameObject.name).ToLowerInvariant();
+        string ctrlLower = anim.runtimeAnimatorController != null
+            ? anim.runtimeAnimatorController.name.ToLowerInvariant()
+            : string.Empty;
+        string combined = nameLower + " " + ctrlLower;
+
+        try
+        {
+            // 1. Boss Dragon Usurper Red (พ่นไฟ + กระโดดตบหินแตก + ฝนอุกกาบาตลาวา)
+            if (combined.Contains("usurper") || combined.Contains("dragonfly"))
+            {
+                MMODragonBreathVFX breath = hostGo.GetComponent<MMODragonBreathVFX>() ?? hostGo.AddComponent<MMODragonBreathVFX>();
+                breath.targetAnimator = anim;
+                breath.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) breath.enableTestHotkeys = false;
+
+                MMOLeapClawRockSlamVFX slam = hostGo.GetComponent<MMOLeapClawRockSlamVFX>() ?? hostGo.AddComponent<MMOLeapClawRockSlamVFX>();
+                slam.targetAnimator = anim;
+                slam.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) slam.enableTestHotkey = false;
+
+                MMOMeteorShowerVFX meteor = hostGo.GetComponent<MMOMeteorShowerVFX>() ?? hostGo.AddComponent<MMOMeteorShowerVFX>();
+                meteor.targetAnimator = anim;
+                meteor.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) { meteor.enableTestHotkey = false; meteor.showDebugHUD = false; }
+            }
+
+            // 2. Boss Dragon SoulEater (พ่นลูกไฟวิญญาณ 3 ลูก + สะบัดหางคริสตัลหินกระเด้ง)
+            if (combined.Contains("souleater"))
+            {
+                MMODragonCrystalWindBreathVFX soulOrbs = hostGo.GetComponent<MMODragonCrystalWindBreathVFX>() ?? hostGo.AddComponent<MMODragonCrystalWindBreathVFX>();
+                soulOrbs.targetAnimator = anim;
+                soulOrbs.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) { soulOrbs.enableTestHotkeys = false; soulOrbs.showDebugHUD = false; }
+
+                MMODragonSoulEaterTailVFX tailSwipe = hostGo.GetComponent<MMODragonSoulEaterTailVFX>() ?? hostGo.AddComponent<MMODragonSoulEaterTailVFX>();
+                tailSwipe.targetAnimator = anim;
+                tailSwipe.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) { tailSwipe.enableTestHotkey = false; tailSwipe.showDebugHUD = false; }
+            }
+
+            // 3. Boss Minotaur (กระทืบเท้าคลื่นทองแดง + วิ่งพุ่งชนสายลม)
+            if (combined.Contains("minotaur"))
+            {
+                MMOMinotaurStompShockwaveVFX stomp = hostGo.GetComponent<MMOMinotaurStompShockwaveVFX>() ?? hostGo.AddComponent<MMOMinotaurStompShockwaveVFX>();
+                stomp.targetAnimator = anim;
+                stomp.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) { stomp.enableTestHotkey = false; stomp.showDebugHUD = false; }
+
+                MMOMinotaurChargeRushVFX rush = hostGo.GetComponent<MMOMinotaurChargeRushVFX>() ?? hostGo.AddComponent<MMOMinotaurChargeRushVFX>();
+                rush.targetAnimator = anim;
+                rush.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) { rush.enableTestHotkey = false; rush.showDebugHUD = false; }
+            }
+
+            // 4. Boss Lord of the Death (วงเวทย์หัวกะโหลกเขียว + เสาแสงพุ่งขึ้นฟ้า + แสงเคียว + เคียวเขียว 3 เล่มหมุนรอบตัว)
+            if (combined.Contains("lord") || combined.Contains("necromancer"))
+            {
+                MMOLordOfDeathNecroPillarVFX pillar = hostGo.GetComponent<MMOLordOfDeathNecroPillarVFX>() ?? hostGo.AddComponent<MMOLordOfDeathNecroPillarVFX>();
+                pillar.targetAnimator = anim;
+                pillar.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) { pillar.enableTestHotkey = false; pillar.showDebugHUD = false; }
+
+                MMOOrbitingGreenScythesVFX scythes = hostGo.GetComponent<MMOOrbitingGreenScythesVFX>() ?? hostGo.AddComponent<MMOOrbitingGreenScythesVFX>();
+                scythes.targetAnimator = anim;
+                scythes.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) { scythes.enableHoldTestKey = false; scythes.showDebugHUD = false; }
+
+                if (suppressTestHudAndKeys)
+                {
+                    LordOfDeathAnimTester tester = hostGo.GetComponent<LordOfDeathAnimTester>();
+                    if (tester != null) { tester.enableKeyboardTest = false; tester.showHud = false; }
+                }
+            }
+
+            // 5. Boss The Unknown Trio (พ่นก้อนพิษสีม่วงเขียว + บ่อกรดเดือด + กรงเล็บข่วนอากาศ 3 นิ้ว)
+            if (combined.Contains("unknown") || combined.Contains("demonboss4") || combined.Contains("demonlady"))
+            {
+                MMOToxicPoisonBreathVFX poison = hostGo.GetComponent<MMOToxicPoisonBreathVFX>() ?? hostGo.AddComponent<MMOToxicPoisonBreathVFX>();
+                poison.targetAnimator = anim;
+                poison.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) { poison.enableTestHotkeys = false; poison.showDebugHUD = false; }
+
+                MMOUnknownTrioClawBloodVFX claw = hostGo.GetComponent<MMOUnknownTrioClawBloodVFX>() ?? hostGo.AddComponent<MMOUnknownTrioClawBloodVFX>();
+                claw.targetAnimator = anim;
+                claw.enableAutoAnimatorSync = true;
+                if (suppressTestHudAndKeys) { claw.enableTestHotkey = false; claw.showDebugHUD = false; }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[YeenVFXAutoIntegrator] Skipped boss special VFX on {hostGo.name}: {ex.Message}");
+        }
+    }
+
     private void PollEnemyDeaths()
     {
         var enemies = EnemyNPC.All;
@@ -765,6 +975,16 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             _guardBreakHandlers.Remove(_playerCleanupBuffer[i]);
         }
 
+        _playerCleanupBuffer.Clear();
+        foreach (var kv in _mageAttackHandlers)
+        {
+            if (kv.Key == null) _playerCleanupBuffer.Add(kv.Key);
+        }
+        for (int i = 0; i < _playerCleanupBuffer.Count; i++)
+        {
+            _mageAttackHandlers.Remove(_playerCleanupBuffer[i]);
+        }
+
         _enemyCleanupBuffer.Clear();
         foreach (EnemyNPC e in _trackedAliveEnemies)
         {
@@ -776,6 +996,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         }
 
         _configuredAttackVfxEnemies.RemoveWhere(e => e == null);
+        _configuredBossSpecialAnimators.RemoveWhere(a => a == null);
 
         _monsterGuardCleanupBuffer.Clear();
         foreach (MonsterEnemyNPC m in _trackedGuardingMonsters)

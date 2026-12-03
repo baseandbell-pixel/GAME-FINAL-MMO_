@@ -22,7 +22,7 @@ using UnityEngine.Rendering;
 /// </summary>
 public static class VFXUniversalGuardBreakGenerator
 {
-    private const string OutputFolder = "Assets/VFX_UniversalGuardBreak";
+    private const string OutputFolder = "Assets/yeen VFX/03_VFX_Prefabs_And_Assets/Generated_VFX/VFX_UniversalGuardBreak";
 
     private const string ShieldDomeMeshPath = OutputFolder + "/Mesh_UniversalShieldDome.asset";
     private const string ShardMeshPath = OutputFolder + "/Mesh_UniversalShard3D.asset";
