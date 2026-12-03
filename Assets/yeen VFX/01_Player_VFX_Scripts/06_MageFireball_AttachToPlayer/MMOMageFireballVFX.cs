@@ -62,6 +62,10 @@ public class MMOMageFireballVFX : MonoBehaviour
     [Range(0.10f, 5.0f)]
     public float castCooldown = 1.25f;
 
+    [Tooltip("สัดส่วนขนาดลูกไฟให้พอดีกับตัวจอมเวท (0.45 = พอดีตัว Elara)")]
+    [Range(0.15f, 2.0f)]
+    public float fireballVisualScale = 0.45f;
+
     [Header("=== 3. แรงสั่นกล้องตอนระเบิด (Micro Camera Shake) ===")]
     [Tooltip("สั่นกล้องเบาๆ เมื่อลูกไฟชนเป้าหมายและระเบิด")]
     public bool enableCameraShake = true;
@@ -224,6 +228,8 @@ public class MMOMageFireballVFX : MonoBehaviour
             ? Instantiate(projectilePrefab, castOrigin, rot)
             : BuildRuntimeFireballProjectileFallback(castOrigin, rot);
 
+        ApplyVisualScaleRecursive(projObj, fireballVisualScale);
+
         ParticleSystem[] projSystems = projObj.GetComponentsInChildren<ParticleSystem>(true);
         for (int i = 0; i < projSystems.Length; i++)
         {
@@ -259,6 +265,8 @@ public class MMOMageFireballVFX : MonoBehaviour
             ? Instantiate(castCirclePrefab, position, rotation)
             : BuildRuntimeCastCircleFallback(position, rotation);
 
+        ApplyVisualScaleRecursive(circleObj, fireballVisualScale);
+
         ParticleSystem[] systems = circleObj.GetComponentsInChildren<ParticleSystem>(true);
         for (int i = 0; i < systems.Length; i++)
         {
@@ -279,6 +287,8 @@ public class MMOMageFireballVFX : MonoBehaviour
             ? Instantiate(explosionPrefab, hitPos, explosionRot)
             : BuildRuntimeExplosionFallback(hitPos, explosionRot);
 
+        ApplyVisualScaleRecursive(expObj, fireballVisualScale);
+
         ParticleSystem[] systems = expObj.GetComponentsInChildren<ParticleSystem>(true);
         for (int i = 0; i < systems.Length; i++)
         {
@@ -298,6 +308,78 @@ public class MMOMageFireballVFX : MonoBehaviour
         lastCastFlashTime = Time.time;
 
         OnFireballImpact?.Invoke(hitPos, normalDir, hitTarget);
+    }
+
+    // =========================================================================
+    // STATIC VISUAL HELPERS (ใช้สวมทับ ArcaneProjectile ของจอมเวทโดยไม่แก้โค้ดเพื่อน)
+    // =========================================================================
+
+    public static void SpawnCastCircleVisual(Vector3 position, Quaternion rotation, float visualScale)
+    {
+        GameObject circleObj = BuildRuntimeCastCircleFallback(position, rotation);
+        ApplyVisualScaleRecursive(circleObj, visualScale);
+        ParticleSystem[] systems = circleObj.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < systems.Length; i++)
+        {
+            systems[i].Clear(true);
+            systems[i].Play(true);
+        }
+        Destroy(circleObj, 0.85f);
+    }
+
+    public static GameObject AttachProjectileVisualTo(Transform hostProjectile, float visualScale)
+    {
+        if (hostProjectile == null) return null;
+        GameObject visObj = BuildRuntimeFireballProjectileFallback(hostProjectile.position, hostProjectile.rotation);
+        visObj.name = "YeenVFX_MageFireballSkin";
+        visObj.transform.SetParent(hostProjectile, true);
+        visObj.transform.localPosition = Vector3.zero;
+        visObj.transform.localRotation = Quaternion.identity;
+
+        ApplyVisualScaleRecursive(visObj, visualScale);
+
+        ParticleSystem[] systems = visObj.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < systems.Length; i++)
+        {
+            systems[i].Clear(true);
+            systems[i].Play(true);
+        }
+        return visObj;
+    }
+
+    public static void SpawnExplosionVisual(Vector3 hitPos, Vector3 hitNormal, float visualScale)
+    {
+        Vector3 normalDir = hitNormal.sqrMagnitude > 0.001f ? hitNormal.normalized : Vector3.up;
+        Quaternion explosionRot = Quaternion.LookRotation(normalDir, Vector3.up);
+        GameObject expObj = BuildRuntimeExplosionFallback(hitPos, explosionRot);
+        ApplyVisualScaleRecursive(expObj, visualScale);
+        ParticleSystem[] systems = expObj.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < systems.Length; i++)
+        {
+            systems[i].Clear(true);
+            systems[i].Play(true);
+        }
+        Destroy(expObj, 2.2f);
+    }
+
+    private static void ApplyVisualScaleRecursive(GameObject root, float scale)
+    {
+        if (root == null) return;
+        float s = Mathf.Clamp(scale, 0.15f, 2.5f);
+        root.transform.localScale = Vector3.one * s;
+
+        ParticleSystem[] systems = root.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < systems.Length; i++)
+        {
+            var main = systems[i].main;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+        }
+
+        TrailRenderer[] trails = root.GetComponentsInChildren<TrailRenderer>(true);
+        for (int i = 0; i < trails.Length; i++)
+        {
+            trails[i].widthMultiplier *= s;
+        }
     }
 
     public Vector3 GetCastOriginWorldPosition()

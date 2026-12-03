@@ -538,7 +538,12 @@ public class MMOLordOfDeathNecroPillarVFX : MonoBehaviour
         return info.IsName("Attack Melee") || info.IsName("Base Layer.Attack Melee")
             || info.IsName("Attack1") || info.IsName("Base Layer.Attack1")
             || info.IsName("Charge Attack") || info.IsName("Base Layer.Charge Attack")
-            || info.IsName("Casting Attack") || info.IsName("Base Layer.Casting Attack");
+            || info.IsName("Casting Attack") || info.IsName("Base Layer.Casting Attack")
+            || info.IsName("Attack_01") || info.IsName("Base Layer.Attack_01")
+            || info.IsName("Attack_02") || info.IsName("Base Layer.Attack_02")
+            || info.IsName("Attack_03") || info.IsName("Base Layer.Attack_03")
+            || info.IsName("Skill_Cast") || info.IsName("Base Layer.Skill_Cast")
+            || info.IsName("Skill_Release") || info.IsName("Base Layer.Skill_Release");
     }
 
     // =========================================================================

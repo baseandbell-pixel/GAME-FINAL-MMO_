@@ -66,6 +66,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     private readonly HashSet<LocalPersonalLoot> _seenPersonalLoot = new HashSet<LocalPersonalLoot>();
     private readonly List<LocalPersonalLoot> _lootCleanupBuffer = new List<LocalPersonalLoot>(32);
     private readonly List<RecentOpenedChestWindow> _recentOpenedChests = new List<RecentOpenedChestWindow>(4);
+    private readonly HashSet<ArcaneProjectile> _skinnedArcaneProjectiles = new HashSet<ArcaneProjectile>();
 
     private float _nextSlowScanTime = 0f;
 
@@ -145,6 +146,9 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         // 6. ตรวจจับการเปิดหีบสมบัติ (LootChest -> แสงทอง 4 เลเยอร์ + เส้นแสงไอเทมลอยโค้งตามระดับความหายาก)
         PollLootChests();
         PollRecentChestLootArcs();
+
+        // 7. แทนที่ภาพกระสุนเวทอันเก่า (ArcaneProjectile) ด้วยลูกไฟ 4 เลเยอร์จาก yeen VFX ขนาดพอดีตัวจอมเวท
+        PollMageArcaneProjectilesToFireballVFX();
     }
 
     // ================================================================================================
@@ -273,24 +277,97 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         if (!IsMageNormalAttack(player, attackKind)) return;
         if (!CombatHud.IsWithinCombatVisualRange(player.transform.position, false)) return;
 
+        // สำหรับ Elara ที่ยิง ArcaneProjectile อยู่แล้ว ระบบ PollMageArcaneProjectilesToFireballVFX
+        // จะสวมทับภาพลูกไฟ 4 เลเยอร์ให้ตรงกับวิถีกระสุนจริงอัตโนมัติ (ไม่ยิงซ้ำ 2 ลูก)
+        // ส่วนตรงนี้เสกเฉพาะวงเวทย์หน้ามือตอนเริ่มร่ายขนาดพอดีตัวจอมเวท
         try
         {
-            MMOMageFireballVFX fireballVfx = player.GetComponent<MMOMageFireballVFX>();
-            if (fireballVfx == null)
-            {
-                fireballVfx = player.gameObject.AddComponent<MMOMageFireballVFX>();
-                fireballVfx.ConfigureForLiveMageNormalAttack(player.IsLocallyControlled, 1.25f);
-            }
-
-            if (!fireballVfx.IsOnCooldown)
-            {
-                fireballVfx.CastFireball();
-            }
+            float mageScale = ComputeMageProportionalFireballScale(player.transform, false);
+            Vector3 handPos = player.transform.position + Vector3.up * (1.22f * Mathf.Max(0.6f, player.transform.lossyScale.y)) + player.transform.forward * 0.65f;
+            MMOMageFireballVFX.SpawnCastCircleVisual(handPos, Quaternion.LookRotation(player.transform.forward, Vector3.up), mageScale);
         }
         catch (Exception ex)
         {
-            Debug.LogWarning($"[YeenVFXAutoIntegrator] Mage fireball VFX skipped: {ex.Message}");
+            Debug.LogWarning($"[YeenVFXAutoIntegrator] Mage cast circle VFX skipped: {ex.Message}");
         }
+    }
+
+    private void PollMageArcaneProjectilesToFireballVFX()
+    {
+        ArcaneProjectile[] projectiles = FindObjectsByType<ArcaneProjectile>(FindObjectsSortMode.None);
+        for (int i = 0; i < projectiles.Length; i++)
+        {
+            ArcaneProjectile proj = projectiles[i];
+            if (proj == null || _skinnedArcaneProjectiles.Contains(proj)) continue;
+            _skinnedArcaneProjectiles.Add(proj);
+
+            try
+            {
+                bool isFinisher = proj.gameObject.name.IndexOf("Surge", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                // 1) ปิดภาพลูกกลมสีฟ้า/ม่วงและ Trail แบบเก่าของ ArcaneProjectile (คงสคริปต์ดาเมจและ Homing ของเพื่อนไว้ 100%)
+                MeshRenderer[] oldMeshes = proj.GetComponentsInChildren<MeshRenderer>(true);
+                for (int m = 0; m < oldMeshes.Length; m++)
+                {
+                    if (oldMeshes[m] != null) oldMeshes[m].enabled = false;
+                }
+
+                TrailRenderer[] oldTrails = proj.GetComponentsInChildren<TrailRenderer>(true);
+                for (int t = 0; t < oldTrails.Length; t++)
+                {
+                    if (oldTrails[t] == null) continue;
+                    oldTrails[t].emitting = false;
+                    oldTrails[t].Clear();
+                    oldTrails[t].enabled = false;
+                }
+
+                // 2) คำนวณขนาดลูกไฟให้พอดีกับสัดส่วนตัวจอมเวทที่อยู่ใกล้จุดปล่อยที่สุด
+                Transform nearestMage = FindNearestMageTransform(proj.transform.position);
+                float fireballScale = ComputeMageProportionalFireballScale(nearestMage, isFinisher);
+
+                // 3) สวมทับภาพลูกไฟพลาสมา + หางไฟ + สะเก็ดถ่านไฟจาก yeen VFX ลงบนตัว ArcaneProjectile โดยตรง
+                GameObject skin = MMOMageFireballVFX.AttachProjectileVisualTo(proj.transform, fireballScale);
+
+                // 4) ผูกตัวเชื่อมระเบิด (Layer 4) ให้ทำงานทันทีเมื่อกระสุนชนศัตรูและถูกทำลาย
+                YeenArcaneToFireballBridge bridge = proj.gameObject.AddComponent<YeenArcaneToFireballBridge>();
+                bridge.Initialize(skin, fireballScale);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[YeenVFXAutoIntegrator] Skinned ArcaneProjectile failed: {ex.Message}");
+            }
+        }
+    }
+
+    private static Transform FindNearestMageTransform(Vector3 worldPos)
+    {
+        Transform best = null;
+        float bestSqr = 9f; // รัศมี 3 เมตรจากจุดปล่อย
+        var players = PlayerCombat.All;
+        for (int i = 0; i < players.Count; i++)
+        {
+            PlayerCombat p = players[i];
+            if (p == null || !p.IsSpawned) continue;
+            float sqr = (p.transform.position - worldPos).sqrMagnitude;
+            if (sqr < bestSqr)
+            {
+                bestSqr = sqr;
+                best = p.transform;
+            }
+        }
+        return best;
+    }
+
+    private static float ComputeMageProportionalFireballScale(Transform mageTr, bool isFinisher)
+    {
+        float bodyHeightFactor = 1.0f;
+        if (mageTr != null)
+        {
+            bodyHeightFactor = Mathf.Clamp(Mathf.Abs(mageTr.lossyScale.y), 0.65f, 1.45f);
+        }
+        // ขนาดพอดีสัดส่วนตัวจอมเวท Elara (ปกติ 0.42x, จังหวะปิดคอมโบ 0.55x)
+        float baseRatio = isFinisher ? 0.55f : 0.42f;
+        return baseRatio * bodyHeightFactor;
     }
 
     private static bool IsMageNormalAttack(PlayerCombat player, PlayerAttackKind attackKind)
@@ -696,6 +773,9 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         if (anim == null || hostGo == null || _configuredBossSpecialAnimators.Contains(anim)) return;
         _configuredBossSpecialAnimators.Add(anim);
 
+        // ติดคอมโพเนนต์ไว้บน anim.gameObject (VisualRoot ที่มีกระดูกจริง) เพื่อให้ Awake() เจอ Animator และกระดูกทันที
+        GameObject targetGo = anim.gameObject;
+
         string nameLower = (hostGo.name + " " + anim.gameObject.name).ToLowerInvariant();
         string ctrlLower = anim.runtimeAnimatorController != null
             ? anim.runtimeAnimatorController.name.ToLowerInvariant()
@@ -704,84 +784,106 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
 
         try
         {
-            // 1. Boss Dragon Usurper Red (พ่นไฟ + กระโดดตบหินแตก + ฝนอุกกาบาตลาวา)
+            // 1. Boss Dragon Usurper / Enemy_DragonFly (พ่นไฟ + กระโดดตบหินแตก + ฝนอุกกาบาตลาวา)
             if (combined.Contains("usurper") || combined.Contains("dragonfly"))
             {
-                MMODragonBreathVFX breath = hostGo.GetComponent<MMODragonBreathVFX>() ?? hostGo.AddComponent<MMODragonBreathVFX>();
+                MMODragonBreathVFX breath = targetGo.GetComponent<MMODragonBreathVFX>() ?? targetGo.AddComponent<MMODragonBreathVFX>();
                 breath.targetAnimator = anim;
                 breath.enableAutoAnimatorSync = true;
+                AddUnique(breath.autoSyncRules, r => r.stateName == "Skill_Release", new MMODragonBreathVFX.AutoAnimSyncRule { stateName = "Skill_Release", startNormalizedTime = 0.08f, stopNormalizedTime = 0.88f });
+                AddUnique(breath.autoSyncRules, r => r.stateName == "Attack_02", new MMODragonBreathVFX.AutoAnimSyncRule { stateName = "Attack_02", startNormalizedTime = 0.20f, stopNormalizedTime = 0.80f });
                 if (suppressTestHudAndKeys) breath.enableTestHotkeys = false;
 
-                MMOLeapClawRockSlamVFX slam = hostGo.GetComponent<MMOLeapClawRockSlamVFX>() ?? hostGo.AddComponent<MMOLeapClawRockSlamVFX>();
+                MMOLeapClawRockSlamVFX slam = targetGo.GetComponent<MMOLeapClawRockSlamVFX>() ?? targetGo.AddComponent<MMOLeapClawRockSlamVFX>();
                 slam.targetAnimator = anim;
                 slam.enableAutoAnimatorSync = true;
+                AddUnique(slam.autoSyncRules, r => r.stateName == "Attack_01", new MMOLeapClawRockSlamVFX.AutoAnimSyncRule { stateName = "Attack_01", triggerNormalizedTime = 0.40f });
+                AddUnique(slam.autoSyncRules, r => r.stateName == "Attack_03", new MMOLeapClawRockSlamVFX.AutoAnimSyncRule { stateName = "Attack_03", triggerNormalizedTime = 0.42f });
                 if (suppressTestHudAndKeys) slam.enableTestHotkey = false;
 
-                MMOMeteorShowerVFX meteor = hostGo.GetComponent<MMOMeteorShowerVFX>() ?? hostGo.AddComponent<MMOMeteorShowerVFX>();
+                MMOMeteorShowerVFX meteor = targetGo.GetComponent<MMOMeteorShowerVFX>() ?? targetGo.AddComponent<MMOMeteorShowerVFX>();
                 meteor.targetAnimator = anim;
                 meteor.enableAutoAnimatorSync = true;
+                AddUnique(meteor.meteorSyncRules, r => r.animatorStateName == "Skill_Cast", new MMOMeteorShowerVFX.MeteorAnimSyncRule { animatorStateName = "Skill_Cast", triggerNormalizedTime = 0.30f });
                 if (suppressTestHudAndKeys) { meteor.enableTestHotkey = false; meteor.showDebugHUD = false; }
             }
 
-            // 2. Boss Dragon SoulEater (พ่นลูกไฟวิญญาณ 3 ลูก + สะบัดหางคริสตัลหินกระเด้ง)
-            if (combined.Contains("souleater"))
+            // 2. Boss Dragon SoulEater / Enemy_PurpleEater (พ่นลูกไฟวิญญาณ 3 ลูก + สะบัดหางคริสตัลหินกระเด้ง)
+            if (combined.Contains("souleater") || combined.Contains("purpleeater"))
             {
-                MMODragonCrystalWindBreathVFX soulOrbs = hostGo.GetComponent<MMODragonCrystalWindBreathVFX>() ?? hostGo.AddComponent<MMODragonCrystalWindBreathVFX>();
+                MMODragonCrystalWindBreathVFX soulOrbs = targetGo.GetComponent<MMODragonCrystalWindBreathVFX>() ?? targetGo.AddComponent<MMODragonCrystalWindBreathVFX>();
                 soulOrbs.targetAnimator = anim;
                 soulOrbs.enableAutoAnimatorSync = true;
+                AddUnique(soulOrbs.breathSyncRules, r => r.animatorStateName == "Skill_Release", new MMODragonCrystalWindBreathVFX.BreathAnimSyncRule { animatorStateName = "Skill_Release", triggerNormalizedTime = 0.22f });
+                AddUnique(soulOrbs.breathSyncRules, r => r.animatorStateName == "Attack_02", new MMODragonCrystalWindBreathVFX.BreathAnimSyncRule { animatorStateName = "Attack_02", triggerNormalizedTime = 0.30f });
                 if (suppressTestHudAndKeys) { soulOrbs.enableTestHotkeys = false; soulOrbs.showDebugHUD = false; }
 
-                MMODragonSoulEaterTailVFX tailSwipe = hostGo.GetComponent<MMODragonSoulEaterTailVFX>() ?? hostGo.AddComponent<MMODragonSoulEaterTailVFX>();
+                MMODragonSoulEaterTailVFX tailSwipe = targetGo.GetComponent<MMODragonSoulEaterTailVFX>() ?? targetGo.AddComponent<MMODragonSoulEaterTailVFX>();
                 tailSwipe.targetAnimator = anim;
                 tailSwipe.enableAutoAnimatorSync = true;
+                AddUnique(tailSwipe.tailSyncRules, r => r.animatorStateName == "Attack_01", new MMODragonSoulEaterTailVFX.TailSwipeSyncRule { animatorStateName = "Attack_01", chargeNormalizedTime = 0.12f, slashNormalizedTime = 0.36f });
+                AddUnique(tailSwipe.tailSyncRules, r => r.animatorStateName == "Attack_03", new MMODragonSoulEaterTailVFX.TailSwipeSyncRule { animatorStateName = "Attack_03", chargeNormalizedTime = 0.12f, slashNormalizedTime = 0.38f });
                 if (suppressTestHudAndKeys) { tailSwipe.enableTestHotkey = false; tailSwipe.showDebugHUD = false; }
             }
 
-            // 3. Boss Minotaur (กระทืบเท้าคลื่นทองแดง + วิ่งพุ่งชนสายลม)
+            // 3. Boss Minotaur / Enemy_Minotaur (กระทืบเท้าคลื่นทองแดง + วิ่งพุ่งชนสายลม)
             if (combined.Contains("minotaur"))
             {
-                MMOMinotaurStompShockwaveVFX stomp = hostGo.GetComponent<MMOMinotaurStompShockwaveVFX>() ?? hostGo.AddComponent<MMOMinotaurStompShockwaveVFX>();
+                MMOMinotaurStompShockwaveVFX stomp = targetGo.GetComponent<MMOMinotaurStompShockwaveVFX>() ?? targetGo.AddComponent<MMOMinotaurStompShockwaveVFX>();
                 stomp.targetAnimator = anim;
                 stomp.enableAutoAnimatorSync = true;
+                AddUnique(stomp.stompSyncRules, r => r.animatorStateName == "Attack_02", new MMOMinotaurStompShockwaveVFX.StompAnimSyncRule { animatorStateName = "Attack_02", triggerNormalizedTime = 0.40f });
+                AddUnique(stomp.stompSyncRules, r => r.animatorStateName == "Attack_03", new MMOMinotaurStompShockwaveVFX.StompAnimSyncRule { animatorStateName = "Attack_03", triggerNormalizedTime = 0.40f });
+                AddUnique(stomp.stompSyncRules, r => r.animatorStateName == "Skill_Release", new MMOMinotaurStompShockwaveVFX.StompAnimSyncRule { animatorStateName = "Skill_Release", triggerNormalizedTime = 0.30f });
                 if (suppressTestHudAndKeys) { stomp.enableTestHotkey = false; stomp.showDebugHUD = false; }
 
-                MMOMinotaurChargeRushVFX rush = hostGo.GetComponent<MMOMinotaurChargeRushVFX>() ?? hostGo.AddComponent<MMOMinotaurChargeRushVFX>();
+                MMOMinotaurChargeRushVFX rush = targetGo.GetComponent<MMOMinotaurChargeRushVFX>() ?? targetGo.AddComponent<MMOMinotaurChargeRushVFX>();
                 rush.targetAnimator = anim;
                 rush.enableAutoAnimatorSync = true;
+                if (!rush.chargeStateNames.Contains("Skill_Cast")) rush.chargeStateNames.Add("Skill_Cast");
                 if (suppressTestHudAndKeys) { rush.enableTestHotkey = false; rush.showDebugHUD = false; }
             }
 
-            // 4. Boss Lord of the Death (วงเวทย์หัวกะโหลกเขียว + เสาแสงพุ่งขึ้นฟ้า + แสงเคียว + เคียวเขียว 3 เล่มหมุนรอบตัว)
+            // 4. Boss Lord of the Death / Enemy_LordOfDeath (วงเวทย์หัวกะโหลกเขียว + เสาแสงพุ่งขึ้นฟ้า + แสงเคียว + เคียวเขียว 3 เล่มหมุนรอบตัว)
             if (combined.Contains("lord") || combined.Contains("necromancer"))
             {
-                MMOLordOfDeathNecroPillarVFX pillar = hostGo.GetComponent<MMOLordOfDeathNecroPillarVFX>() ?? hostGo.AddComponent<MMOLordOfDeathNecroPillarVFX>();
+                MMOLordOfDeathNecroPillarVFX pillar = targetGo.GetComponent<MMOLordOfDeathNecroPillarVFX>() ?? targetGo.AddComponent<MMOLordOfDeathNecroPillarVFX>();
                 pillar.targetAnimator = anim;
                 pillar.enableAutoAnimatorSync = true;
+                AddUnique(pillar.chargeSyncRules, r => r.animatorStateName == "Skill_Release", new MMOLordOfDeathNecroPillarVFX.ChargeAnimSyncRule { animatorStateName = "Skill_Release", triggerNormalizedTime = 0.18f });
+                AddUnique(pillar.chargeSyncRules, r => r.animatorStateName == "Attack_03", new MMOLordOfDeathNecroPillarVFX.ChargeAnimSyncRule { animatorStateName = "Attack_03", triggerNormalizedTime = 0.25f });
                 if (suppressTestHudAndKeys) { pillar.enableTestHotkey = false; pillar.showDebugHUD = false; }
 
-                MMOOrbitingGreenScythesVFX scythes = hostGo.GetComponent<MMOOrbitingGreenScythesVFX>() ?? hostGo.AddComponent<MMOOrbitingGreenScythesVFX>();
+                MMOOrbitingGreenScythesVFX scythes = targetGo.GetComponent<MMOOrbitingGreenScythesVFX>() ?? targetGo.AddComponent<MMOOrbitingGreenScythesVFX>();
                 scythes.targetAnimator = anim;
                 scythes.enableAutoAnimatorSync = true;
+                scythes.castingStateName = "Skill_Cast";
+                scythes.alternateCastingStateName = "Casting Attack";
                 if (suppressTestHudAndKeys) { scythes.enableHoldTestKey = false; scythes.showDebugHUD = false; }
 
                 if (suppressTestHudAndKeys)
                 {
-                    LordOfDeathAnimTester tester = hostGo.GetComponent<LordOfDeathAnimTester>();
+                    LordOfDeathAnimTester tester = targetGo.GetComponent<LordOfDeathAnimTester>() ?? hostGo.GetComponent<LordOfDeathAnimTester>();
                     if (tester != null) { tester.enableKeyboardTest = false; tester.showHud = false; }
                 }
             }
 
-            // 5. Boss The Unknown Trio (พ่นก้อนพิษสีม่วงเขียว + บ่อกรดเดือด + กรงเล็บข่วนอากาศ 3 นิ้ว)
+            // 5. Boss The Unknown Trio / Enemy_TheUnknownSmall, Medium, Large (พ่นก้อนพิษสีม่วงเขียว + กรงเล็บข่วนอากาศ 3 นิ้ว)
             if (combined.Contains("unknown") || combined.Contains("demonboss4") || combined.Contains("demonlady"))
             {
-                MMOToxicPoisonBreathVFX poison = hostGo.GetComponent<MMOToxicPoisonBreathVFX>() ?? hostGo.AddComponent<MMOToxicPoisonBreathVFX>();
+                MMOToxicPoisonBreathVFX poison = targetGo.GetComponent<MMOToxicPoisonBreathVFX>() ?? targetGo.AddComponent<MMOToxicPoisonBreathVFX>();
                 poison.targetAnimator = anim;
                 poison.enableAutoAnimatorSync = true;
+                AddUnique(poison.poisonSyncRules, r => r.animatorStateName == "Skill_Cast", new MMOToxicPoisonBreathVFX.PoisonAnimSyncRule { animatorStateName = "Skill_Cast", startNormalizedTime = 0.15f, stopNormalizedTime = 0.90f });
+                AddUnique(poison.poisonSyncRules, r => r.animatorStateName == "Skill_Release", new MMOToxicPoisonBreathVFX.PoisonAnimSyncRule { animatorStateName = "Skill_Release", startNormalizedTime = 0.08f, stopNormalizedTime = 0.85f });
                 if (suppressTestHudAndKeys) { poison.enableTestHotkeys = false; poison.showDebugHUD = false; }
 
-                MMOUnknownTrioClawBloodVFX claw = hostGo.GetComponent<MMOUnknownTrioClawBloodVFX>() ?? hostGo.AddComponent<MMOUnknownTrioClawBloodVFX>();
+                MMOUnknownTrioClawBloodVFX claw = targetGo.GetComponent<MMOUnknownTrioClawBloodVFX>() ?? targetGo.AddComponent<MMOUnknownTrioClawBloodVFX>();
                 claw.targetAnimator = anim;
                 claw.enableAutoAnimatorSync = true;
+                AddUnique(claw.attackSyncRules, r => r.animatorStateName == "Attack_01", new MMOUnknownTrioClawBloodVFX.AttackClawSyncRule { animatorStateName = "Attack_01", startNormalizedTime = 0.18f, stopNormalizedTime = 0.65f, useLeftClaw = false, useRightClaw = true });
+                AddUnique(claw.attackSyncRules, r => r.animatorStateName == "Attack_02", new MMOUnknownTrioClawBloodVFX.AttackClawSyncRule { animatorStateName = "Attack_02", startNormalizedTime = 0.18f, stopNormalizedTime = 0.65f, useLeftClaw = true, useRightClaw = false });
+                AddUnique(claw.attackSyncRules, r => r.animatorStateName == "Attack_03", new MMOUnknownTrioClawBloodVFX.AttackClawSyncRule { animatorStateName = "Attack_03", startNormalizedTime = 0.18f, stopNormalizedTime = 0.68f, useLeftClaw = true, useRightClaw = true });
                 if (suppressTestHudAndKeys) { claw.enableTestHotkey = false; claw.showDebugHUD = false; }
             }
         }
@@ -789,6 +891,12 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         {
             Debug.LogWarning($"[YeenVFXAutoIntegrator] Skipped boss special VFX on {hostGo.name}: {ex.Message}");
         }
+    }
+
+    private static void AddUnique<T>(List<T> list, Predicate<T> match, T item)
+    {
+        if (list == null) return;
+        if (!list.Exists(match)) list.Add(item);
     }
 
     private void PollEnemyDeaths()
@@ -997,6 +1105,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
 
         _configuredAttackVfxEnemies.RemoveWhere(e => e == null);
         _configuredBossSpecialAnimators.RemoveWhere(a => a == null);
+        _skinnedArcaneProjectiles.RemoveWhere(p => p == null);
 
         _monsterGuardCleanupBuffer.Clear();
         foreach (MonsterEnemyNPC m in _trackedGuardingMonsters)
@@ -1128,5 +1237,56 @@ internal sealed class YeenChestLootArcRunner : MonoBehaviour
             _trail.emitting = false;
             Destroy(_trail.gameObject, _trail.time + 0.12f);
         }
+    }
+}
+
+/// <summary>
+/// ตัวเชื่อมปลดหางไฟ TrailRenderer อย่างนุ่มนวลและเสกแรงระเบิดลูกไฟ (Layer 4 จาก yeen VFX)
+/// ทันทีเมื่อ ArcaneProjectile ของจอมเวท Elara ชนศัตรูหรือสิ้นสุดระยะ (ไม่แก้ไข ArcaneProjectile.cs ของเพื่อน)
+/// </summary>
+internal sealed class YeenArcaneToFireballBridge : MonoBehaviour
+{
+    private GameObject _skinRoot;
+    private float _visualScale = 0.42f;
+    private Vector3 _lastPosition;
+    private Vector3 _lastForward = Vector3.forward;
+    private bool _initialized;
+
+    public void Initialize(GameObject skinRoot, float visualScale)
+    {
+        _skinRoot = skinRoot;
+        _visualScale = Mathf.Clamp(visualScale, 0.2f, 2.0f);
+        _lastPosition = transform.position;
+        _lastForward = transform.forward;
+        _initialized = true;
+    }
+
+    private void LateUpdate()
+    {
+        if (!_initialized) return;
+        _lastPosition = transform.position;
+        if (transform.forward.sqrMagnitude > 0.001f)
+            _lastForward = transform.forward;
+    }
+
+    private void OnDestroy()
+    {
+        if (!_initialized || !Application.isPlaying) return;
+
+        // ปลดหางไฟ TrailRenderer ออกมาให้ค่อยๆ จางเนียนไม่ขาดแหว่ง
+        if (_skinRoot != null)
+        {
+            TrailRenderer[] trails = _skinRoot.GetComponentsInChildren<TrailRenderer>(true);
+            for (int i = 0; i < trails.Length; i++)
+            {
+                if (trails[i] == null) continue;
+                trails[i].transform.SetParent(null, true);
+                trails[i].emitting = false;
+                Destroy(trails[i].gameObject, Mathf.Max(0.25f, trails[i].time + 0.1f));
+            }
+        }
+
+        // เสกแรงระเบิดลูกไฟ (Layer 4) ขนาดพอดีตัวจอมเวทตรงจุดปะทะ
+        MMOMageFireballVFX.SpawnExplosionVisual(_lastPosition, -_lastForward, _visualScale);
     }
 }
