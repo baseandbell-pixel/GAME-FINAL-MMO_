@@ -659,13 +659,65 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
     private static void EnsureRoomListScrollable(Transform roomListContainer)
     {
         if (roomListContainer == null) return;
-        var existingScroll = roomListContainer.GetComponentInParent<ScrollRect>();
+        // สำคัญ: ต้องส่ง includeInactive: true เพราะ CreateRoomPanel เริ่มต้นปิดอยู่ (active=false)
+        // ถ้าไม่ส่ง true ตัว GetComponentInParent จะคืน null แล้วไปซ้อน ScrollView 0x0 ทับข้างในอีกชั้นจนมองไม่เห็นห้อง!
+        var existingScroll = roomListContainer.GetComponentInParent<ScrollRect>(true);
         if (existingScroll != null)
         {
+            // จัดตำแหน่ง Scroll View ให้อยู่ใต้แถบ Search + Filter Pills บนหน้ากระดาษฝั่งซ้ายพอดี
+            var scrollRt = existingScroll.GetComponent<RectTransform>();
+            if (scrollRt != null)
+            {
+                scrollRt.anchorMin = new Vector2(0.085f, 0.11f);
+                scrollRt.anchorMax = new Vector2(0.465f, 0.765f);
+                scrollRt.offsetMin = Vector2.zero;
+                scrollRt.offsetMax = Vector2.zero;
+            }
+
+            // แก้บัค Viewport ที่ anchorMin=0,0 / anchorMax=0,0 / sizeDelta=0,0 ในซีน (ทำให้ Mask ตัดเหลือ 0x0 มองไม่เห็นห้อง!)
+            RectTransform vp = existingScroll.viewport;
+            if (vp == null && roomListContainer.parent != null)
+                vp = roomListContainer.parent as RectTransform;
+            if (vp != null)
+            {
+                vp.anchorMin = Vector2.zero;
+                vp.anchorMax = Vector2.one;
+                vp.pivot = new Vector2(0.5f, 0.5f);
+                vp.offsetMin = Vector2.zero;
+                vp.offsetMax = existingScroll.verticalScrollbar != null ? new Vector2(-18f, 0f) : Vector2.zero;
+
+                // ใช้ RectMask2D แทน Mask เดิมที่มี Sprite ว่าง/เพี้ยน เพื่อให้แสดงแถวห้องครบ 100%
+                var oldMask = vp.GetComponent<Mask>();
+                if (oldMask != null) oldMask.enabled = false;
+                var vpImg = vp.GetComponent<Image>();
+                if (vpImg != null) vpImg.enabled = false;
+                if (vp.GetComponent<RectMask2D>() == null)
+                    vp.gameObject.AddComponent<RectMask2D>();
+            }
+
+            var contentRt = roomListContainer as RectTransform;
+            if (contentRt != null)
+            {
+                contentRt.anchorMin = new Vector2(0f, 1f);
+                contentRt.anchorMax = new Vector2(1f, 1f);
+                contentRt.pivot = new Vector2(0.5f, 1f);
+                contentRt.anchoredPosition = Vector2.zero;
+                contentRt.sizeDelta = new Vector2(0f, contentRt.sizeDelta.y);
+            }
+
             // ปรับแต่ง Scrollbar ที่มีอยู่ให้เป็นโทนทองเหลือง
             existingScroll.scrollSensitivity = 28f;
             if (existingScroll.verticalScrollbar != null)
             {
+                var sbRt = existingScroll.verticalScrollbar.GetComponent<RectTransform>();
+                if (sbRt != null)
+                {
+                    sbRt.anchorMin = new Vector2(1f, 0f);
+                    sbRt.anchorMax = new Vector2(1f, 1f);
+                    sbRt.pivot = new Vector2(1f, 0.5f);
+                    sbRt.offsetMin = new Vector2(-12f, 4f);
+                    sbRt.offsetMax = new Vector2(0f, -4f);
+                }
                 var handleImg = existingScroll.verticalScrollbar.targetGraphic as Image;
                 if (handleImg != null) handleImg.color = GoldAntique;
             }

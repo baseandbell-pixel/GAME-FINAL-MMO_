@@ -32,11 +32,26 @@ public class RoomItemUI : MonoBehaviour
         {
             GameLocalization.EnsureTmpThaiSupport(roomNameText);
             roomNameText.color = LobbyGrimoireStyler.IvoryText;
+            roomNameText.fontSize = 22f;
+            var nrt = roomNameText.rectTransform;
+            nrt.anchorMin = new Vector2(0f, 0.5f);
+            nrt.anchorMax = new Vector2(1f, 0.5f);
+            nrt.pivot = new Vector2(0f, 0.5f);
+            nrt.offsetMin = new Vector2(22f, -28f);
+            nrt.offsetMax = new Vector2(-340f, 28f);
         }
         if (playerCountText != null)
         {
             GameLocalization.EnsureTmpThaiSupport(playerCountText);
             playerCountText.color = LobbyGrimoireStyler.GoldBright;
+            playerCountText.fontSize = 22f;
+            playerCountText.alignment = TextAlignmentOptions.Right;
+            var prt = playerCountText.rectTransform;
+            prt.anchorMin = new Vector2(1f, 0.5f);
+            prt.anchorMax = new Vector2(1f, 0.5f);
+            prt.pivot = new Vector2(1f, 0.5f);
+            prt.anchoredPosition = new Vector2(-265f, 0f);
+            prt.sizeDelta = new Vector2(68f, 34f);
         }
         if (joinButton != null)
         {

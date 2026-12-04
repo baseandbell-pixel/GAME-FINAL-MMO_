@@ -12,7 +12,7 @@ public static class GrimoireScrollHelper
     {
         if (existingContent == null || existingContent.parent == null) return null;
 
-        var existingScroll = existingContent.GetComponentInParent<ScrollRect>();
+        var existingScroll = existingContent.GetComponentInParent<ScrollRect>(true);
         if (existingScroll != null && existingScroll.content == existingContent)
             return existingScroll;
 
