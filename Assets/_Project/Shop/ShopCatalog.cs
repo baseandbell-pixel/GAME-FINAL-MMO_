@@ -73,102 +73,48 @@ public static class ShopCatalog
         },
 
         // ============================================================
-        // 2. NORMAL GEAR (Lv.1+ สำหรับมือใหม่หรือปิดช่องที่ขาด — ตั้งราคาสูงกว่าการฟาร์มเพื่อไม่ให้ซื้อมาปั๊มวัตถุดิบตีบวก)
+        // 2. NORMAL GEAR (Lv.1+ ครบทุกช่องเกราะ 6 ช่อง + อาวุธทั้ง 2 สาย เพื่อให้เริ่มแต่งตัวจากตัวเปล่าได้ทันที!)
         // ============================================================
-        new ShopEntry
-        {
-            itemId = "iron_sword",
-            category = ShopCategory.NormalGear,
-            buyPrice = 220,
-            requiredLevel = 1,
-            allowBulkBuy = false,
-            shopNote = "Starter GreatSword (+5 ATK). Cheaper to farm in Camp 1."
-        },
-        new ShopEntry
-        {
-            itemId = "apprentice_arcane_staff",
-            category = ShopCategory.NormalGear,
-            buyPrice = 220,
-            requiredLevel = 1,
-            allowBulkBuy = false,
-            shopNote = "Starter Mage Staff for Elara (+5 ATK, +2 STA)."
-        },
-        new ShopEntry
-        {
-            itemId = "wooden_buckler",
-            category = ShopCategory.NormalGear,
-            buyPrice = 170,
-            requiredLevel = 1,
-            allowBulkBuy = false,
-            shopNote = "Starter Shield (+5 HP, +3 STA, +1 DEF)."
-        },
-        new ShopEntry
-        {
-            itemId = "hunter_vest",
-            category = ShopCategory.NormalGear,
-            buyPrice = 190,
-            requiredLevel = 1,
-            allowBulkBuy = false,
-            shopNote = "Starter Chest Armor (+6 HP, +1 DEF)."
-        },
-        new ShopEntry
-        {
-            itemId = "leather_greaves",
-            category = ShopCategory.NormalGear,
-            buyPrice = 160,
-            requiredLevel = 1,
-            allowBulkBuy = false,
-            shopNote = "Starter Greaves (+4 HP, +3 STA, +0.10 SPD)."
-        },
+        new ShopEntry { itemId = "iron_sword", category = ShopCategory.NormalGear, buyPrice = 220, requiredLevel = 1, allowBulkBuy = false, shopNote = "[GreatSword Only] Starter Iron GreatSword (+5 ATK)." },
+        new ShopEntry { itemId = "bronze_warblade", category = ShopCategory.NormalGear, buyPrice = 260, requiredLevel = 2, allowBulkBuy = false, shopNote = "[GreatSword Only] Heavy Bronze Warblade (+6 ATK, +2 HP)." },
+        new ShopEntry { itemId = "wooden_buckler", category = ShopCategory.NormalGear, buyPrice = 170, requiredLevel = 1, allowBulkBuy = false, shopNote = "[GreatSword Only] Starter Shield (+5 HP, +3 STA, +1 DEF)." },
+        new ShopEntry { itemId = "novice_helm", category = ShopCategory.NormalGear, buyPrice = 150, requiredLevel = 1, allowBulkBuy = false, shopNote = "[GreatSword Only] 3D Helmet (+4 HP, +1 DEF)." },
+        new ShopEntry { itemId = "hunter_vest", category = ShopCategory.NormalGear, buyPrice = 190, requiredLevel = 1, allowBulkBuy = false, shopNote = "[GreatSword Only] 3D Chestplate (+6 HP, +1 DEF)." },
+        new ShopEntry { itemId = "leather_bracers", category = ShopCategory.NormalGear, buyPrice = 140, requiredLevel = 1, allowBulkBuy = false, shopNote = "[GreatSword Only] 3D Gloves (+3 HP, +2 STA, +1 DEF)." },
+        new ShopEntry { itemId = "scout_belt", category = ShopCategory.NormalGear, buyPrice = 140, requiredLevel = 1, allowBulkBuy = false, shopNote = "[GreatSword Only] 3D Belt (+4 HP, +2 STA)." },
+        new ShopEntry { itemId = "leather_greaves", category = ShopCategory.NormalGear, buyPrice = 160, requiredLevel = 1, allowBulkBuy = false, shopNote = "[GreatSword Only] 3D Legguards (+4 HP, +3 STA, +0.10 SPD)." },
+        new ShopEntry { itemId = "traveler_boots", category = ShopCategory.NormalGear, buyPrice = 145, requiredLevel = 1, allowBulkBuy = false, shopNote = "[GreatSword Only] 3D Boots (+3 HP, +2 STA, +0.12 SPD)." },
+
+        new ShopEntry { itemId = "apprentice_arcane_staff", category = ShopCategory.NormalGear, buyPrice = 220, requiredLevel = 1, allowBulkBuy = false, shopNote = "[Mage Only] Starter Oak Staff (+5 ATK, +2 STA)." },
+        new ShopEntry { itemId = "emerald_wand_staff", category = ShopCategory.NormalGear, buyPrice = 260, requiredLevel = 2, allowBulkBuy = false, shopNote = "[Mage Only] Emerald Nature Staff (+6 ATK, +4 STA)." },
+        new ShopEntry { itemId = "acolyte_helm", category = ShopCategory.NormalGear, buyPrice = 150, requiredLevel = 1, allowBulkBuy = false, shopNote = "[Mage Only] 3D Hood (+4 HP, +2 STA, +1 DEF)." },
+        new ShopEntry { itemId = "acolyte_chest", category = ShopCategory.NormalGear, buyPrice = 190, requiredLevel = 1, allowBulkBuy = false, shopNote = "[Mage Only] 3D Tunic (+5 HP, +3 STA, +1 DEF)." },
+        new ShopEntry { itemId = "acolyte_gloves", category = ShopCategory.NormalGear, buyPrice = 140, requiredLevel = 1, allowBulkBuy = false, shopNote = "[Mage Only] 3D Wraps (+3 HP, +3 STA, +1 DEF)." },
+        new ShopEntry { itemId = "acolyte_belt", category = ShopCategory.NormalGear, buyPrice = 140, requiredLevel = 1, allowBulkBuy = false, shopNote = "[Mage Only] 3D Sash (+3 HP, +3 STA)." },
+        new ShopEntry { itemId = "acolyte_legs", category = ShopCategory.NormalGear, buyPrice = 160, requiredLevel = 1, allowBulkBuy = false, shopNote = "[Mage Only] 3D Leggings (+4 HP, +3 STA, +0.12 SPD)." },
+        new ShopEntry { itemId = "acolyte_boots", category = ShopCategory.NormalGear, buyPrice = 145, requiredLevel = 1, allowBulkBuy = false, shopNote = "[Mage Only] 3D Boots (+3 HP, +3 STA, +0.14 SPD)." },
 
         // ============================================================
-        // 3. RARE GEAR (ปลดล็อก Lv.8+ — ตัวกันดวงซวยช่วงกลางเกม ห้ามวางขาย Epic/Legendary เด็ดขาด)
+        // 3. RARE GEAR (ปลดล็อก Lv.8+ ครบทั้ง 6 ช่องเกราะ + อาวุธทั้ง 2 สาย — Epic/Legendary ดรอปจากมอน/บอสเท่านั้น!)
         // ============================================================
-        new ShopEntry
-        {
-            itemId = "steel_claymore",
-            category = ShopCategory.RareGear,
-            buyPrice = 720,
-            requiredLevel = 8,
-            allowBulkBuy = false,
-            shopNote = "Mid-game Rare Sword (+8 ATK, +2 STA). Safety net if drops are unlucky."
-        },
-        new ShopEntry
-        {
-            itemId = "astral_crystal_staff",
-            category = ShopCategory.RareGear,
-            buyPrice = 720,
-            requiredLevel = 8,
-            allowBulkBuy = false,
-            shopNote = "Mid-game Rare Mage Staff for Elara (+8 ATK, +4 STA)."
-        },
-        new ShopEntry
-        {
-            itemId = "guardian_kite_shield",
-            category = ShopCategory.RareGear,
-            buyPrice = 580,
-            requiredLevel = 8,
-            allowBulkBuy = false,
-            shopNote = "Mid-game Rare Shield (+10 HP, +5 STA, +2 DEF)."
-        },
-        new ShopEntry
-        {
-            itemId = "chainmail_cuirass",
-            category = ShopCategory.RareGear,
-            buyPrice = 640,
-            requiredLevel = 8,
-            allowBulkBuy = false,
-            shopNote = "Mid-game Rare Armor (+13 HP, +3 STA, +2 DEF)."
-        },
-        new ShopEntry
-        {
-            itemId = "plated_greaves",
-            category = ShopCategory.RareGear,
-            buyPrice = 550,
-            requiredLevel = 8,
-            allowBulkBuy = false,
-            shopNote = "Mid-game Rare Greaves (+8 HP, +5 STA, +0.18 SPD)."
-        }
+        new ShopEntry { itemId = "steel_claymore", category = ShopCategory.RareGear, buyPrice = 720, requiredLevel = 8, allowBulkBuy = false, shopNote = "[GreatSword Only] Rare Claymore (+8 ATK, +2 STA)." },
+        new ShopEntry { itemId = "obsidian_cleaver", category = ShopCategory.RareGear, buyPrice = 840, requiredLevel = 10, allowBulkBuy = false, shopNote = "[GreatSword Only] Minotaur Greataxe (+10 ATK, +5 HP)." },
+        new ShopEntry { itemId = "guardian_kite_shield", category = ShopCategory.RareGear, buyPrice = 580, requiredLevel = 8, allowBulkBuy = false, shopNote = "[GreatSword Only] Rare Kite Shield (+10 HP, +5 STA, +2 DEF)." },
+        new ShopEntry { itemId = "iron_helm", category = ShopCategory.RareGear, buyPrice = 520, requiredLevel = 8, allowBulkBuy = false, shopNote = "[GreatSword Only] Rare 3D Greathelm (+9 HP, +2 DEF)." },
+        new ShopEntry { itemId = "chainmail_cuirass", category = ShopCategory.RareGear, buyPrice = 640, requiredLevel = 8, allowBulkBuy = false, shopNote = "[GreatSword Only] Rare 3D Chainmail (+13 HP, +3 STA, +2 DEF)." },
+        new ShopEntry { itemId = "iron_gauntlets", category = ShopCategory.RareGear, buyPrice = 480, requiredLevel = 8, allowBulkBuy = false, shopNote = "[GreatSword Only] Rare 3D Gauntlets (+6 HP, +4 STA, +2 DEF)." },
+        new ShopEntry { itemId = "guardian_belt", category = ShopCategory.RareGear, buyPrice = 480, requiredLevel = 8, allowBulkBuy = false, shopNote = "[GreatSword Only] Rare 3D Battle Belt (+8 HP, +4 STA, +1 DEF)." },
+        new ShopEntry { itemId = "plated_greaves", category = ShopCategory.RareGear, buyPrice = 550, requiredLevel = 8, allowBulkBuy = false, shopNote = "[GreatSword Only] Rare 3D Legguards (+8 HP, +5 STA, +0.18 SPD)." },
+        new ShopEntry { itemId = "iron_sabatons", category = ShopCategory.RareGear, buyPrice = 500, requiredLevel = 8, allowBulkBuy = false, shopNote = "[GreatSword Only] Rare 3D Sabatons (+7 HP, +4 STA, +0.20 SPD)." },
+
+        new ShopEntry { itemId = "astral_crystal_staff", category = ShopCategory.RareGear, buyPrice = 720, requiredLevel = 8, allowBulkBuy = false, shopNote = "[Mage Only] Rare Astral Scepter (+8 ATK, +5 STA)." },
+        new ShopEntry { itemId = "frostspire_rod", category = ShopCategory.RareGear, buyPrice = 840, requiredLevel = 10, allowBulkBuy = false, shopNote = "[Mage Only] Rare Frostspire Rod (+10 ATK, +6 STA)." },
+        new ShopEntry { itemId = "arcane_hood", category = ShopCategory.RareGear, buyPrice = 520, requiredLevel = 8, allowBulkBuy = false, shopNote = "[Mage Only] Rare 3D Scholar Helm (+8 HP, +4 STA, +2 DEF)." },
+        new ShopEntry { itemId = "arcane_raiment", category = ShopCategory.RareGear, buyPrice = 640, requiredLevel = 8, allowBulkBuy = false, shopNote = "[Mage Only] Rare 3D Battlemage Vest (+12 HP, +5 STA, +2 DEF)." },
+        new ShopEntry { itemId = "arcane_bracers", category = ShopCategory.RareGear, buyPrice = 480, requiredLevel = 8, allowBulkBuy = false, shopNote = "[Mage Only] Rare 3D Spell Bracers (+5 HP, +5 STA, +1 DEF)." },
+        new ShopEntry { itemId = "arcane_sash", category = ShopCategory.RareGear, buyPrice = 480, requiredLevel = 8, allowBulkBuy = false, shopNote = "[Mage Only] Rare 3D Leyline Belt (+7 HP, +5 STA, +1 DEF)." },
+        new ShopEntry { itemId = "arcane_greaves", category = ShopCategory.RareGear, buyPrice = 550, requiredLevel = 8, allowBulkBuy = false, shopNote = "[Mage Only] Rare 3D Leyline Legguards (+7 HP, +6 STA, +0.20 SPD)." },
+        new ShopEntry { itemId = "arcane_boots", category = ShopCategory.RareGear, buyPrice = 500, requiredLevel = 8, allowBulkBuy = false, shopNote = "[Mage Only] Rare 3D Astral Boots (+6 HP, +5 STA, +0.22 SPD)." }
     };
 
     // ราคารับซื้อคืนฐาน (+0) ที่จูนสมดุลแบบชัดเจนสำหรับไอเทมทุกชิ้นในเกม (รวมถึง Epic/Legendary ที่ไม่วางขาย)

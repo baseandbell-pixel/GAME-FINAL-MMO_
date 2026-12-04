@@ -105,6 +105,11 @@ public class PlayerCapsule : NetworkBehaviour
     // ทรานส์ฟอร์มของโมเดลตัวละคร
     public Transform CharacterVisual => characterVisual;
 
+    public void BindModularAnimator(Animator newAnimator)
+    {
+        if (newAnimator != null) animator = newAnimator;
+    }
+
     // สถานะพุ่งกลิ้งหลบ, แตะพื้น, ก้มย่อง, วิ่งเร็ว
     public bool IsDashing => Time.time < _dashUntil;
     public bool IsGrounded => Object != null && Object.IsValid ? (bool)NetworkGrounded : _localGrounded;

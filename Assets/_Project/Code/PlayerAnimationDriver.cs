@@ -50,6 +50,8 @@ public class PlayerAnimationDriver : MonoBehaviour
     // สถานะว่ากำลังอยู่ในช่วง Micro Hit-Stop (ชะลอภาพอนิเมชันชั่วคราวตอนฟันโดน) หรือไม่
     public bool IsInHitStop { get; private set; }
     // ตรวจสอบตำแหน่งปัจจุบันของโมเดลดาบ (อยู่ในมือขวา หรือสะพายอยู่กลางหลัง)
+    public GameObject SwordHand => swordHand;
+    public GameObject SwordBack => swordBack;
     public bool IsSwordInHand => swordHand != null && swordHand.activeSelf;
     public bool IsSwordOnBack => swordBack != null && swordBack.activeSelf;
 
@@ -195,6 +197,32 @@ public class PlayerAnimationDriver : MonoBehaviour
                 else if (swordBack == null && t.name == "Sword_Back") swordBack = t.gameObject;
             }
         }
+    }
+
+    /// <summary>
+    /// เชื่อม Animator และตำแหน่งอาวุธ (มือขวา / กลางหลัง) ของโมเดล GanzSe Modular Character ตัวใหม่เข้ากับ Driver และ NetworkMecanimAnimator
+    /// </summary>
+    public void BindModularVisual(Animator newAnimator, GameObject newSwordHand, GameObject newSwordBack)
+    {
+        if (newAnimator != null)
+        {
+            animator = newAnimator;
+            if (networkAnimator == null)
+                networkAnimator = GetComponentInChildren<NetworkMecanimAnimator>();
+            if (networkAnimator != null)
+                networkAnimator.Animator = newAnimator;
+        }
+
+        if (newSwordHand != null) swordHand = newSwordHand;
+        if (newSwordBack != null) swordBack = newSwordBack;
+
+        _parametersChecked = false;
+        _shadowLodInitialized = false;
+        _remoteSkinQualityApplied = false;
+        _remoteCullingModeApplied = false;
+
+        CacheParameterAvailability();
+        InitializeAnimatorDefaults();
     }
 
     /// <summary>

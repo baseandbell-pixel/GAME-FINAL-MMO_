@@ -86,6 +86,9 @@ public class LobbyPanelUI : MonoBehaviour
 
     // Live 3D Hero Swap in Lobby Seats
     private readonly int[] _seatVisualHeroIds = { -1, -1, -1, -1 };
+    private readonly ulong[] _seatVisualPackedGears = { ulong.MaxValue, ulong.MaxValue, ulong.MaxValue, ulong.MaxValue };
+    private readonly uint[] _seatVisualPackedFaces = { uint.MaxValue, uint.MaxValue, uint.MaxValue, uint.MaxValue };
+    private readonly ModularArmorVisualController[] _seatModularVisuals = new ModularArmorVisualController[LobbyNetwork.MaxPlayers];
     private readonly GameObject[] _seatDynamicModels = new GameObject[LobbyNetwork.MaxPlayers];
     private readonly float[] _seatGroundWorldY = new float[LobbyNetwork.MaxPlayers];
     private readonly bool[] _seatHasGroundY = new bool[LobbyNetwork.MaxPlayers];
@@ -679,7 +682,12 @@ public class LobbyPanelUI : MonoBehaviour
             _copyRoomLabel.text = GameLocalization.T("COPY ROOM", "คัดลอกชื่อห้อง");
     }
 
-    private void SyncLobby3DHeroSlot(int slotIndex, bool hasPlayer, int heroId)
+    private void SyncLobby3DHeroSlot(
+        int slotIndex,
+        bool hasPlayer,
+        int heroId,
+        ulong packedGear = 0UL,
+        uint packedFace = 0u)
     {
         if (characterSlots == null || slotIndex < 0 || slotIndex >= characterSlots.Length) return;
         GameObject slotObj = characterSlots[slotIndex];
@@ -689,7 +697,18 @@ public class LobbyPanelUI : MonoBehaviour
             slotObj.SetActive(hasPlayer);
 
         if (!hasPlayer) return;
-        if (_seatVisualHeroIds[slotIndex] == heroId && _seatDynamicModels[slotIndex] != null) return;
+
+        if (_seatVisualHeroIds[slotIndex] == heroId && _seatDynamicModels[slotIndex] != null)
+        {
+            if ((_seatVisualPackedGears[slotIndex] != packedGear || _seatVisualPackedFaces[slotIndex] != packedFace)
+                && _seatModularVisuals[slotIndex] != null)
+            {
+                _seatVisualPackedGears[slotIndex] = packedGear;
+                _seatVisualPackedFaces[slotIndex] = packedFace;
+                _seatModularVisuals[slotIndex].ApplyPackedAppearance(packedGear, packedFace, hideHelmet: false, force: true);
+            }
+            return;
+        }
 
         var charSelect = CharacterSelectPopupUI.Instance != null
             ? CharacterSelectPopupUI.Instance
@@ -699,6 +718,12 @@ public class LobbyPanelUI : MonoBehaviour
         if (charSelect != null)
             prefab = heroId == 1 ? charSelect.ElaraPreviewPrefab : charSelect.AureliaPreviewPrefab;
 
+        bool fallbackDirectModular = false;
+        if (prefab == null)
+        {
+            prefab = ModularArmorVisualController.LoadModularPrefab();
+            fallbackDirectModular = true;
+        }
         if (prefab == null) return;
 
         // 1. วัดระดับพื้นถนน/พื้นยืนจริงของช่องนี้ก่อนซ่อนหุ่นเดิม (ป้องกันขาตัวละครจมดินหรือลอย!)
@@ -713,11 +738,19 @@ public class LobbyPanelUI : MonoBehaviour
         {
             Destroy(_seatDynamicModels[slotIndex]);
             _seatDynamicModels[slotIndex] = null;
+            _seatModularVisuals[slotIndex] = null;
         }
 
-        // ซ่อนเมชหุ่นเดิมใน Slot เพื่อแสดงฮีโร่ตัวจริงแทน
+        // ปิดและซ่อนเมชหุ่นเก่า (Greek9/Elf6) ใน Slot ทั้งหมด (คงไว้เฉพาะ Light ถ้ามี) เพื่อไม่ให้มีโมเดลเก่าซ้อนกัน 100%!
         for (int c = 0; c < slotObj.transform.childCount; c++)
-            slotObj.transform.GetChild(c).gameObject.SetActive(false);
+        {
+            Transform ch = slotObj.transform.GetChild(c);
+            if (ch.GetComponent<Light>() != null && ch.GetComponentInChildren<Renderer>(true) == null)
+                continue;
+            ch.gameObject.SetActive(false);
+            foreach (var r in ch.GetComponentsInChildren<Renderer>(true))
+                if (r != null) r.enabled = false;
+        }
 
         var rootRenderers = slotObj.GetComponents<Renderer>();
         for (int r = 0; r < rootRenderers.Length; r++)
@@ -741,8 +774,31 @@ public class LobbyPanelUI : MonoBehaviour
         inst.transform.localScale = Vector3.one;
         Destroy(tempHolder);
 
+        // สลับโมเดลในช่อง Lobby 3D เป็น GanzSe Modular Character พร้อมชุดเกราะ 6 ช่อง + หน้าตาจริงของผู้เล่นคนนั้น!
+        bool isMage = heroId == 1;
+        var mod = inst.AddComponent<ModularArmorVisualController>();
+        if (mod.InitializeOnHero(isMage, isPreviewOnly: true))
+        {
+            // ย้ำปิดเมชเก่าทุกชิ้นที่อยู่นอก ModularVisualRoot กันชุดเก่า/ดาบเก่าหลุดโผล่มาซ้อน
+            if (!fallbackDirectModular && mod.ModularRoot != null)
+            {
+                Transform modTr = mod.ModularRoot.transform;
+                foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r != null && !r.transform.IsChildOf(modTr))
+                        r.enabled = false;
+                }
+            }
+            mod.ApplyPackedAppearance(packedGear, packedFace, hideHelmet: false, force: true);
+            foreach (var smr in inst.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                smr.updateWhenOffscreen = true;
+            _seatModularVisuals[slotIndex] = mod;
+        }
+
         _seatDynamicModels[slotIndex] = inst;
         _seatVisualHeroIds[slotIndex] = heroId;
+        _seatVisualPackedGears[slotIndex] = packedGear;
+        _seatVisualPackedFaces[slotIndex] = packedFace;
         SnapSeatHeroFeetToGround(slotIndex);
         _seatNeedsGroundSnap[slotIndex] = true;
     }
@@ -948,7 +1004,7 @@ public class LobbyPanelUI : MonoBehaviour
                 bool isLocal = p == LobbyPlayer.Local;
                 Sprite av = GetAvatar(p.AvatarIndex);
 
-                SyncLobby3DHeroSlot(i, true, p.HeroCharacterId);
+                SyncLobby3DHeroSlot(i, true, p.HeroCharacterId, p.PackedGear, p.PackedFace);
                 UpdateSeatCrest(i, true, av, p.Nick.Value, p.IsReady, isLocal, isHost, canKick: localIsHost && !isLocal, heroCharacterId: p.HeroCharacterId);
             }
             else

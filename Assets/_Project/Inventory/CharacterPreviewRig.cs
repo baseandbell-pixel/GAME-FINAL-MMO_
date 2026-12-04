@@ -75,13 +75,26 @@ public sealed class CharacterPreviewRig : MonoBehaviour
         if (active)
         {
             _orbitYaw = 0f;
+            if (InventoryManager.Local != null)
+            {
+                InventoryManager.Local.Changed -= OnLocalInventoryChangedForPreview;
+                InventoryManager.Local.Changed += OnLocalInventoryChangedForPreview;
+            }
             SyncPlayerVisualLayers();
             UpdateCameraFraming();
         }
         else
         {
+            if (InventoryManager.Local != null)
+                InventoryManager.Local.Changed -= OnLocalInventoryChangedForPreview;
             RestorePlayerLayers();
         }
+    }
+
+    private void OnLocalInventoryChangedForPreview()
+    {
+        if (!_active) return;
+        SyncPlayerVisualLayers();
     }
 
     /// <summary>หมุนมุมกล้องพรีวิวรอบตัวละครเมื่อผู้เล่นลากเมาส์บนภาพ 3D</summary>

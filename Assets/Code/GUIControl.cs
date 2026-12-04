@@ -195,8 +195,144 @@ public class GUIControl : MonoBehaviour
         GameAudioManager.VolumeChanged += SyncLobbyAudioFromSettings;
 
         OptimizeLobby3DStages();
+        EnsureMainMenuHeroButton();
         SetupAudioAndButtonSounds();
         SyncLobbyAudioFromSettings();
+    }
+
+    private Button _mainMenuHeroButton;
+    private ModularArmorVisualController _mainMenuModularHero;
+
+    /// <summary>
+    /// เพิ่มปุ่มเลือกตัวละคร (CHARACTERS) ลงบนเมนูหลัก 3D (โคลนสไตล์ปุ่มจาก PLAY เป๊ะๆ)
+    /// เพื่อให้ผู้เล่นเลือก/สร้าง/เปลี่ยนตัวละคร 3D ได้ตั้งแต่หน้าแรกนอกเกมเลย
+    /// </summary>
+    private void EnsureMainMenuHeroButton()
+    {
+        if (startGameButton == null || _mainMenuHeroButton != null) return;
+        Transform parent = startGameButton.transform.parent;
+        if (parent == null) return;
+
+        // ตรวจว่ามีปุ่มชื่อนี้อยู่แล้วหรือไม่
+        Transform existing = parent.Find("MenuButton_Characters");
+        if (existing != null)
+        {
+            _mainMenuHeroButton = existing.GetComponent<Button>();
+            if (_mainMenuHeroButton != null)
+            {
+                _mainMenuHeroButton.onClick.RemoveAllListeners();
+                _mainMenuHeroButton.onClick.AddListener(OpenCharacterSelectFromMenu);
+            }
+            return;
+        }
+
+        GameObject clone = Instantiate(startGameButton.gameObject, parent);
+        clone.name = "MenuButton_Characters";
+        clone.transform.SetSiblingIndex(startGameButton.transform.GetSiblingIndex() + 1);
+
+        // ปรับข้อความบนปุ่มเป็น HEROES / ตัวละคร
+        var tmp = clone.GetComponentInChildren<TMP_Text>(true);
+        if (tmp != null) tmp.text = GameLocalization.T("HEROES", "ตัวละคร");
+        var legacyTxt = clone.GetComponentInChildren<Text>(true);
+        if (legacyTxt != null) legacyTxt.text = GameLocalization.T("HEROES", "ตัวละคร");
+
+        _mainMenuHeroButton = clone.GetComponent<Button>();
+        if (_mainMenuHeroButton != null)
+        {
+            _mainMenuHeroButton.interactable = true;
+            _mainMenuHeroButton.onClick.RemoveAllListeners();
+            _mainMenuHeroButton.onClick.AddListener(OpenCharacterSelectFromMenu);
+        }
+
+        // จัดตำแหน่งปุ่มเมนูหลักทั้ง 5 ปุ่ม (PLAY / HEROES / SETTINGS / CREDIT / QUIT) ไม่ให้ซ้อนทับกัน
+        if (parent.GetComponent<VerticalLayoutGroup>() == null)
+        {
+            var orderedBtns = new System.Collections.Generic.List<RectTransform>();
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                var child = parent.GetChild(i);
+                if (child == null || !child.gameObject.activeSelf) continue;
+                if (child.GetComponent<Button>() == null) continue;
+                var rt = child as RectTransform;
+                if (rt != null) orderedBtns.Add(rt);
+            }
+
+            if (orderedBtns.Count >= 2)
+            {
+                // คงตำแหน่ง X เดิมของปุ่ม PLAY และจัดระยะห่างแนวตั้งให้สมมาตรครบ 5 ปุ่ม
+                float x = startGameButton.GetComponent<RectTransform>().anchoredPosition.x;
+                float topY = orderedBtns[0].anchoredPosition.y + 38f;
+                float stepY = 92f;
+
+                for (int i = 0; i < orderedBtns.Count; i++)
+                {
+                    orderedBtns[i].anchoredPosition = new Vector2(x, topY - i * stepY);
+                    var hover = orderedBtns[i].GetComponent<MenuButtonHoverEffect>();
+                    if (hover != null) hover.SyncOriginalPosition();
+                }
+            }
+        }
+    }
+
+    /// <summary>เปิดหน้าเลือก/สร้างตัวละคร 3D (CharacterSelectPopupUI) จากหน้าเมนูหลัก 3D โดยตรง</summary>
+    public void OpenCharacterSelectFromMenu()
+    {
+        var charSelect = CharacterSelectPopupUI.Instance != null
+            ? CharacterSelectPopupUI.Instance
+            : FindAnyObjectByType<CharacterSelectPopupUI>(FindObjectsInactive.Include);
+
+        if (charSelect == null)
+        {
+            SetStatus("Character select UI is not available in this scene.");
+            return;
+        }
+
+        if (menuPanel) menuPanel.SetActive(false);
+        if (mainMenu3DScene) mainMenu3DScene.SetActive(false);
+
+        charSelect.OpenForLobbyEdit(() =>
+        {
+            if (this == null) return;
+            if (menuPanel) menuPanel.SetActive(true);
+            if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
+            RefreshMainMenuModularHero();
+        }, startInAccountProfileTab: false);
+    }
+
+    /// <summary>อัปเดตตัวละคร 3D บนหน้าเมนูหลักให้ใส่ชุดเกราะและอาวุธจริงของโปรไฟล์ที่เลือกอยู่</summary>
+    public void RefreshMainMenuModularHero()
+    {
+        if (_mainMenuModularHero == null || !_mainMenuModularHero.IsInitialized) return;
+
+        var manifest = CharacterProfileManager.LoadOrCreateManifest();
+        int slot = CharacterProfileManager.PendingLobbyProfileSlot >= 0
+            ? CharacterProfileManager.PendingLobbyProfileSlot
+            : manifest.lastSelectedSlot;
+
+        if (slot < 0 || slot >= CharacterProfileManager.MaxProfileSlots || !manifest.slots[slot].isCreated)
+        {
+            slot = 0;
+            for (int i = 0; i < CharacterProfileManager.MaxProfileSlots; i++)
+            {
+                if (manifest.slots[i].isCreated) { slot = i; break; }
+            }
+        }
+
+        var summary = CharacterProfileManager.GetSlotSummary(slot);
+        bool isMage = summary.IsCreated && summary.CharacterId == CharacterIdentityId.Elara;
+        _mainMenuModularHero.SetClassStyle(isMage);
+
+        uint packedFace = CharacterProfileManager.GetProfileFace(slot, isMage);
+        if (summary.IsCreated)
+        {
+            ulong packedGear = ModularArmorVisualController.ComputePackedGearFromProfileSlot(slot, isMage);
+            _mainMenuModularHero.ApplyPackedAppearance(packedGear, packedFace, hideHelmet: false, force: true);
+        }
+        else
+        {
+            // ยังไม่มีตัวละคร -> โชว์ตัวเปล่า Lv.1 (Bare Starter) พร้อมหน้าตาเริ่มต้นรอให้สร้าง/ฟาร์มของ
+            _mainMenuModularHero.ApplyBareStarterForClass(isMage, packedFace);
+        }
     }
 
     private void EnsureLoginBindings()
@@ -366,6 +502,70 @@ public class GUIControl : MonoBehaviour
 
         OptimizeSingle3DStage(mainMenu3DScene);
         OptimizeSingle3DStage(lobbyStage3D);
+        ApplyModularVisualsToLobbyShowcase(mainMenu3DScene, isLobbySlots: false);
+        ApplyModularVisualsToLobbyShowcase(lobbyStage3D, isLobbySlots: true);
+        RefreshMainMenuModularHero();
+    }
+
+    private void ApplyModularVisualsToLobbyShowcase(GameObject stageRoot, bool isLobbySlots)
+    {
+        if (stageRoot == null) return;
+
+        // สำหรับ LobbyStage_3D (Slot1..Slot4): ซ่อนเมชตัวละครเก่า (Greek9/Elf6) ทิ้งทั้งหมด แล้วให้ LobbyPanelUI.SyncLobby3DHeroSlot เป็นคนสร้างตัว Modular ตัวเดียว (กันโมเดลซ้อนกัน 100%!)
+        if (isLobbySlots)
+        {
+            var allT = stageRoot.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < allT.Length; i++)
+            {
+                string nm = allT[i].name;
+                if (nm.StartsWith("Slot", StringComparison.OrdinalIgnoreCase) && nm.Length <= 6)
+                {
+                    for (int c = 0; c < allT[i].childCount; c++)
+                    {
+                        Transform child = allT[i].GetChild(c);
+                        if (child.GetComponentInChildren<Light>(true) != null && child.GetComponentInChildren<Renderer>(true) == null)
+                            continue;
+                        foreach (var r in child.GetComponentsInChildren<Renderer>(true))
+                            if (r != null) r.enabled = false;
+                    }
+                }
+            }
+            return;
+        }
+
+        // สำหรับ MainMenu_3DScene: ติดตั้ง ModularArmorVisualController บนตัวหลักของ Greek9/Character_Root ตัวเดียวและซ่อนเมชเก่าทั้งหมด
+        var animators = stageRoot.GetComponentsInChildren<Animator>(true);
+        for (int i = 0; i < animators.Length; i++)
+        {
+            var anim = animators[i];
+            if (anim == null || anim.gameObject == stageRoot) continue;
+            if (anim.GetComponentInParent<ModularArmorVisualController>() != null) continue;
+
+            string n = anim.gameObject.name;
+            if (n.IndexOf("Greek", StringComparison.OrdinalIgnoreCase) < 0 &&
+                n.IndexOf("Elf", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                continue;
+            }
+
+            // เลื่อนขึ้นไปหา root ตัวละครจริงใต้ Character_Root (เผื่อ Animator อยู่บนลูก) เพื่อซ่อนชุดเก่า/สร้อยคอ/ดาบเก่าให้หมดเกลี้ยง!
+            Transform targetRoot = anim.transform;
+            while (targetRoot.parent != null && targetRoot.parent.gameObject != stageRoot &&
+                   targetRoot.parent.name.IndexOf("Character_Root", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                targetRoot = targetRoot.parent;
+            }
+
+            var mod = targetRoot.gameObject.GetComponent<ModularArmorVisualController>();
+            if (mod == null) mod = targetRoot.gameObject.AddComponent<ModularArmorVisualController>();
+
+            if (mod.InitializeOnHero(isMage: false, isPreviewOnly: true))
+            {
+                _mainMenuModularHero = mod;
+                mod.ApplyBareStarterForClass(isMage: false, packedFace: 0u);
+                break;
+            }
+        }
     }
 
     private static void OptimizeSingle3DStage(GameObject stageRoot)
@@ -664,6 +864,7 @@ public class GUIControl : MonoBehaviour
 
         if (menuPanel) menuPanel.SetActive(true);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
+        RefreshMainMenuModularHero();
         if (_grimoireStyler != null) _grimoireStyler.RefreshMainMenuProfilePill();
 
         if (startGameButton) startGameButton.interactable = false;
@@ -738,6 +939,7 @@ public class GUIControl : MonoBehaviour
 
         if (menuPanel) menuPanel.SetActive(true);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
+        RefreshMainMenuModularHero();
     }
 
     public void OpenLobbyPanel()
@@ -756,6 +958,7 @@ public class GUIControl : MonoBehaviour
         if (lobbyStage3D) lobbyStage3D.SetActive(false);
         if (menuPanel) menuPanel.SetActive(true);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
+        RefreshMainMenuModularHero();
         if (_grimoireStyler != null) _grimoireStyler.RefreshMainMenuProfilePill();
     }
 

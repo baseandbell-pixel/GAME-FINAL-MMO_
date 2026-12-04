@@ -15,6 +15,8 @@ public class LobbyPlayer : NetworkBehaviour
     [Networked] public int AvatarIndex { get; set; }
     [Networked] public NetworkBool IsReady { get; set; }
     [Networked] public int HeroCharacterId { get; set; }
+    [Networked] public ulong PackedGear { get; set; }
+    [Networked] public uint PackedFace { get; set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -81,7 +83,13 @@ public class LobbyPlayer : NetworkBehaviour
             }
         }
         var summary = CharacterProfileManager.GetSlotSummary(slot);
-        HeroCharacterId = (summary.IsCreated && summary.CharacterId == CharacterIdentityId.Elara) ? 1 : 0;
+        if (summary.IsCreated)
+            CharacterProfileManager.SetPendingLobbyProfileSlot(slot);
+        bool isMage = summary.IsCreated && summary.CharacterId == CharacterIdentityId.Elara;
+        HeroCharacterId = isMage ? 1 : 0;
+
+        PackedGear = ModularArmorVisualController.ComputePackedGearFromProfileSlot(slot, isMage);
+        PackedFace = CharacterProfileManager.GetProfileFace(slot, isMage);
     }
 
     public void ToggleReady()

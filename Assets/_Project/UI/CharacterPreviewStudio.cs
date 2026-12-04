@@ -32,6 +32,7 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
     private Material _pedestalMat;
 
     private readonly Dictionary<CharacterIdentityId, GameObject> _previewModels = new Dictionary<CharacterIdentityId, GameObject>();
+    private readonly Dictionary<CharacterIdentityId, ModularArmorVisualController> _modularVisuals = new Dictionary<CharacterIdentityId, ModularArmorVisualController>();
     private readonly Dictionary<CharacterIdentityId, Bounds> _modelBounds = new Dictionary<CharacterIdentityId, Bounds>();
     private readonly Dictionary<CharacterIdentityId, Texture2D> _portraitSnapshots = new Dictionary<CharacterIdentityId, Texture2D>();
 
@@ -315,6 +316,66 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         if (dragging) _userHasDragged = true;
     }
 
+    public void ApplyProfileGear(
+        CharacterIdentityId id,
+        int profileSlotIndex,
+        bool isCreatedProfile,
+        uint overridePackedFace = 0u,
+        bool previewFullArmor = false,
+        bool forceHideHelmet = false)
+    {
+        if (!_modularVisuals.TryGetValue(id, out var mod) || mod == null || !mod.IsInitialized)
+            return;
+
+        bool isMage = id == CharacterIdentityId.Elara;
+        uint face = overridePackedFace != 0u
+            ? overridePackedFace
+            : CharacterProfileManager.GetProfileFace(profileSlotIndex, isMage);
+
+        if (previewFullArmor)
+        {
+            mod.ApplyShowcasePresetForClass(isMage, face);
+            if (forceHideHelmet)
+            {
+                // แสดงชุดตัวอย่างแต่ถอดหมวกเพื่อให้เห็นหน้าตา/ทรงผมที่แต่งไว้
+                ulong showcaseGear = isMage
+                    ? ModularArmorVisualController.PackGear(0, ModularArmorVisualController.EncodeArmorCode(4, 3), ModularArmorVisualController.EncodeArmorCode(4, 3), ModularArmorVisualController.EncodeArmorCode(4, 3), ModularArmorVisualController.EncodeArmorCode(4, 3), ModularArmorVisualController.EncodeArmorCode(4, 3), ModularArmorVisualController.WeaponAstralStaff, ModularArmorVisualController.OffhandSovereignGrimoire)
+                    : ModularArmorVisualController.PackGear(0, ModularArmorVisualController.EncodeArmorCode(4, 2), ModularArmorVisualController.EncodeArmorCode(4, 2), ModularArmorVisualController.EncodeArmorCode(4, 2), ModularArmorVisualController.EncodeArmorCode(4, 2), ModularArmorVisualController.EncodeArmorCode(4, 2), ModularArmorVisualController.WeaponSteelClaymore, ModularArmorVisualController.ShieldAegisTower);
+                mod.ApplyPackedAppearance(showcaseGear, face, hideHelmet: true, force: true);
+            }
+            return;
+        }
+
+        if (isCreatedProfile)
+        {
+            ulong packedGear = ModularArmorVisualController.ComputePackedGearFromProfileSlot(profileSlotIndex, isMage);
+            mod.ApplyPackedAppearance(packedGear, face, hideHelmet: forceHideHelmet, force: true);
+        }
+        else
+        {
+            // ตัวละครเริ่มต้นใหม่ Lv.1 -> ตัวโล้น/ตัวเปล่า ไม่มีเกราะ + หน้าตาที่เลือกแต่ง!
+            mod.ApplyBareStarterForClass(isMage, face);
+        }
+    }
+
+    private bool _faceZoomMode;
+
+    public void SetFaceZoomMode(bool faceZoom)
+    {
+        if (_faceZoomMode == faceZoom) return;
+        _faceZoomMode = faceZoom;
+        FrameCameraForHero(_activeHero);
+    }
+
+    public void RecapturePortraitSnapshot(CharacterIdentityId id)
+    {
+        bool prevZoom = _faceZoomMode;
+        _faceZoomMode = false;
+        CapturePortraitSnapshot(id);
+        _faceZoomMode = prevZoom;
+        FrameCameraForHero(_activeHero);
+    }
+
     public void DisposeStudio()
     {
         if (_previewCamera != null)
@@ -326,6 +387,7 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         }
         _portraitSnapshots.Clear();
         _previewModels.Clear();
+        _modularVisuals.Clear();
         _modelBounds.Clear();
 
         if (_renderTexture != null)
@@ -402,8 +464,18 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         clone.SetActive(true);
         DestroyImmediate(stagingParent);
 
+        // 3.5) สลับโมเดลพรีวิวเป็น GanzSe Modular Character เริ่มต้นแบบตัวเปล่า (Bare) พร้อมหน้าตาเริ่มต้น
+        var modularVis = clone.AddComponent<ModularArmorVisualController>();
+        if (modularVis.InitializeOnHero(isMage: id == CharacterIdentityId.Elara, isPreviewOnly: true))
+        {
+            modularVis.ApplyBareStarterForClass(isMage: id == CharacterIdentityId.Elara, packedFace: 0u);
+            _modularVisuals[id] = modularVis;
+        }
+
         // 4) ตั้งค่า Animator ให้เล่นท่า Idle นุ่มนวลด้วย UnscaledTime (ไม่ลอย ไม่เดินหนีแท่น)
-        var anim = clone.GetComponentInChildren<Animator>(true);
+        var anim = modularVis.ModularAnimator != null
+            ? modularVis.ModularAnimator
+            : clone.GetComponentInChildren<Animator>(true);
         if (anim != null)
         {
             anim.applyRootMotion = false;
@@ -440,31 +512,46 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         float aspect = PreviewWidth / (float)PreviewHeight;
 
         float halfFovRad = PortraitFov * 0.5f * Mathf.Deg2Rad;
-        float distByHeight = (height * 0.5f) / Mathf.Tan(halfFovRad);
-        float distByWidth = (width * 0.5f) / (Mathf.Tan(halfFovRad) * aspect);
-        float dist = Mathf.Max(distByHeight, distByWidth) * (height > 1.5f ? 1.14f : 1.22f);
+        float dist;
+        Vector3 lookCenter;
+        Vector3 camPos;
 
-        Vector3 lookCenter = new Vector3(StudioOrigin.x, b.min.y + height * 0.51f, StudioOrigin.z);
-        Vector3 camPos = lookCenter + new Vector3(0f, height * 0.05f, dist);
+        if (_faceZoomMode)
+        {
+            // ซูมใกล้ใบหน้าและศีรษะสำหรับโหมด Customize Face (แต่งทรงผม ตา คิ้ว จมูก หนวด หู)
+            dist = (height * 0.25f) / Mathf.Tan(halfFovRad);
+            lookCenter = new Vector3(StudioOrigin.x, b.min.y + height * 0.80f, StudioOrigin.z);
+            camPos = lookCenter + new Vector3(0f, height * 0.01f, dist);
+        }
+        else
+        {
+            float distByHeight = (height * 0.5f) / Mathf.Tan(halfFovRad);
+            float distByWidth = (width * 0.5f) / (Mathf.Tan(halfFovRad) * aspect);
+            dist = Mathf.Max(distByHeight, distByWidth) * (height > 1.5f ? 1.14f : 1.22f);
+
+            lookCenter = new Vector3(StudioOrigin.x, b.min.y + height * 0.51f, StudioOrigin.z);
+            camPos = lookCenter + new Vector3(0f, height * 0.05f, dist);
+        }
 
         _previewCamera.transform.position = camPos;
         _previewCamera.transform.LookAt(lookCenter);
 
-        // ปรับระยะไฟ Key/Fill/Rim ให้สัมพันธ์กับความสูงตัวละคร (Aurelia 2.25m vs Elara 0.79m)
+        // ปรับระยะไฟ Key/Fill/Rim ให้สัมพันธ์กับมุมกล้อง (กันหน้าสว่างจ้าขาวโพลนเวลาซูมใกล้ใบหน้า!)
+        float lightDist = _faceZoomMode ? Mathf.Max(2.2f, dist * 2.2f) : dist;
         if (_keyLight != null)
         {
-            _keyLight.transform.position = lookCenter + new Vector3(dist * 0.45f, height * 0.48f, dist * 0.85f);
-            _keyLight.intensity = height < 1.2f ? 6.2f : 16.5f;
+            _keyLight.transform.position = lookCenter + new Vector3(lightDist * 0.45f, height * 0.42f, lightDist * 0.85f);
+            _keyLight.intensity = _faceZoomMode ? 4.2f : (height < 1.2f ? 6.2f : 12.0f);
         }
         if (_fillLight != null)
         {
-            _fillLight.transform.position = lookCenter + new Vector3(-dist * 0.55f, height * 0.25f, dist * 0.70f);
-            _fillLight.intensity = height < 1.2f ? 2.4f : 5.8f;
+            _fillLight.transform.position = lookCenter + new Vector3(-lightDist * 0.55f, height * 0.22f, lightDist * 0.70f);
+            _fillLight.intensity = _faceZoomMode ? 1.8f : (height < 1.2f ? 2.4f : 4.6f);
         }
         if (_rimLight != null)
         {
-            _rimLight.transform.position = lookCenter + new Vector3(-dist * 0.65f, height * 0.45f, -dist * 0.70f);
-            _rimLight.intensity = height < 1.2f ? 4.8f : 10.5f;
+            _rimLight.transform.position = lookCenter + new Vector3(-lightDist * 0.65f, height * 0.40f, -lightDist * 0.70f);
+            _rimLight.intensity = _faceZoomMode ? 3.0f : (height < 1.2f ? 4.8f : 8.2f);
         }
     }
 
@@ -525,13 +612,24 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
 
     private static Bounds ComputeVisualBounds(GameObject root)
     {
-        var rends = root.GetComponentsInChildren<Renderer>(true);
-        Bounds total = new Bounds(root.transform.position + Vector3.up * 0.8f, Vector3.one);
+        // วัดจาก SkinnedMeshRenderer ของตัวละครและชุดเกราะก่อน เพื่อไม่ให้คทา/ดาบ/ตำราลอยดึงตัวละครลอยจากพื้นหรือเบี้ยวกรอบ Portrait
+        var skinned = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        Bounds total = new Bounds(root.transform.position + Vector3.up * 0.9f, new Vector3(0.6f, 1.8f, 0.6f));
         bool hasAny = false;
+        for (int i = 0; i < skinned.Length; i++)
+        {
+            var smr = skinned[i];
+            if (smr == null || !smr.enabled || !smr.gameObject.activeInHierarchy) continue;
+            if (!hasAny) { total = smr.bounds; hasAny = true; }
+            else total.Encapsulate(smr.bounds);
+        }
+        if (hasAny) return total;
+
+        var rends = root.GetComponentsInChildren<Renderer>(true);
         for (int i = 0; i < rends.Length; i++)
         {
             Renderer r = rends[i];
-            if (r == null || !r.gameObject.activeInHierarchy) continue;
+            if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
             if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
             if (!hasAny) { total = r.bounds; hasAny = true; }
             else total.Encapsulate(r.bounds);

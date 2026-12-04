@@ -193,7 +193,13 @@ public class BlacksmithPanelUI : MonoBehaviour
         if (_clearFodderBtn != null) { _clearFodderBtn.onClick.RemoveAllListeners(); _clearFodderBtn.onClick.AddListener(() => { GameAudioManager.Play(GameSfxCue.UiClick); ClearFodder(); }); }
         if (_enhanceBtn != null) { _enhanceBtn.onClick.RemoveAllListeners(); _enhanceBtn.onClick.AddListener(OnEnhanceClicked); }
 
-        EquipmentSlotType[] eqTypes = { EquipmentSlotType.Sword, EquipmentSlotType.Shield, EquipmentSlotType.Armor, EquipmentSlotType.Pants };
+        EquipmentSlotType[] eqTypes =
+        {
+            EquipmentSlotType.Sword, EquipmentSlotType.Shield,
+            EquipmentSlotType.Helmet, EquipmentSlotType.Armor,
+            EquipmentSlotType.Gloves, EquipmentSlotType.Belt,
+            EquipmentSlotType.Pants, EquipmentSlotType.Boots
+        };
         if (_eqQuickBtns != null)
         {
             for (int i = 0; i < _eqQuickBtns.Length && i < eqTypes.Length; i++)
@@ -351,7 +357,13 @@ public class BlacksmithPanelUI : MonoBehaviour
         UITheme.AddShadow(leftBg.transform.Find("EqTitle").gameObject, 1f);
 
         // ปุ่มลัด 4 ช่องอุปกรณ์ที่สวมใส่อยู่ พร้อมไอคอนเงา/ไอคอนจริง
-        EquipmentSlotType[] eqTypes = { EquipmentSlotType.Sword, EquipmentSlotType.Shield, EquipmentSlotType.Armor, EquipmentSlotType.Pants };
+        EquipmentSlotType[] eqTypes =
+        {
+            EquipmentSlotType.Sword, EquipmentSlotType.Shield,
+            EquipmentSlotType.Helmet, EquipmentSlotType.Armor,
+            EquipmentSlotType.Gloves, EquipmentSlotType.Belt,
+            EquipmentSlotType.Pants, EquipmentSlotType.Boots
+        };
         string[] eqNames = { "WEAPON", "SHIELD", "ARMOR", "PANTS" };
         for (int i = 0; i < 4; i++)
         {
@@ -949,7 +961,12 @@ public class BlacksmithPanelUI : MonoBehaviour
     private void AutoSelectInitialTarget()
     {
         if (_inv == null) return;
-        EquipmentSlotType[] order = { EquipmentSlotType.Sword, EquipmentSlotType.Armor, EquipmentSlotType.Shield, EquipmentSlotType.Pants };
+        EquipmentSlotType[] order =
+        {
+            EquipmentSlotType.Sword, EquipmentSlotType.Helmet, EquipmentSlotType.Armor,
+            EquipmentSlotType.Gloves, EquipmentSlotType.Belt, EquipmentSlotType.Shield,
+            EquipmentSlotType.Pants, EquipmentSlotType.Boots
+        };
         for (int i = 0; i < order.Length; i++)
         {
             var eq = _inv.GetEquippedRef(order[i]);
@@ -1232,7 +1249,13 @@ public class BlacksmithPanelUI : MonoBehaviour
                 _inv.Level, _inv.OccupiedBagSlotCount, _inv.Capacity);
 
         // 1. ปุ่มลัด Equipped 4 ช่อง
-        EquipmentSlotType[] eqTypes = { EquipmentSlotType.Sword, EquipmentSlotType.Shield, EquipmentSlotType.Armor, EquipmentSlotType.Pants };
+        EquipmentSlotType[] eqTypes =
+        {
+            EquipmentSlotType.Sword, EquipmentSlotType.Shield,
+            EquipmentSlotType.Helmet, EquipmentSlotType.Armor,
+            EquipmentSlotType.Gloves, EquipmentSlotType.Belt,
+            EquipmentSlotType.Pants, EquipmentSlotType.Boots
+        };
         string[] eqShort =
         {
             GameLocalization.T("WEAPON", "อาวุธ"),
@@ -1486,8 +1509,8 @@ public class BlacksmithPanelUI : MonoBehaviour
         return filter switch
         {
             ForgeGearFilter.Weapons => slot == EquipmentSlotType.Sword,
-            ForgeGearFilter.ArmorShield => slot == EquipmentSlotType.Armor || slot == EquipmentSlotType.Shield,
-            ForgeGearFilter.Pants => slot == EquipmentSlotType.Pants,
+            ForgeGearFilter.ArmorShield => slot == EquipmentSlotType.Helmet || slot == EquipmentSlotType.Armor || slot == EquipmentSlotType.Gloves || slot == EquipmentSlotType.Belt || slot == EquipmentSlotType.Shield,
+            ForgeGearFilter.Pants => slot == EquipmentSlotType.Pants || slot == EquipmentSlotType.Boots,
             _ => true
         };
     }

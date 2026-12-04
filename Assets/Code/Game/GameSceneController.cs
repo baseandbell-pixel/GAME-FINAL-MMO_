@@ -54,8 +54,12 @@ public class GameSceneController : MonoBehaviour
         {
             if (requireProfileSelectionBeforeSpawn && !CharacterProfileManager.HasSelectedProfileForSession)
             {
-                EnsurePreSpawnPopupOpen();
-                return;
+                // แต่งตัวและเลือกฮีโร่เสร็จตั้งแต่หน้า Lobby แล้ว -> เข้าฉากเกมให้ยืนยันโปรไฟล์ที่เลือกไว้อัตโนมัติแล้วเกิดเล่นทันที ไม่ต้องเด้งหน้าเลือกตัวซ้ำ!
+                if (!TryAutoConfirmLobbyOrLastProfile())
+                {
+                    EnsurePreSpawnPopupOpen();
+                    return;
+                }
             }
             TrySpawnLocalPlayer();
         }
@@ -71,6 +75,30 @@ public class GameSceneController : MonoBehaviour
         {
             followCamera.target = PlayerCapsule.Local.transform;
         }
+    }
+
+    bool TryAutoConfirmLobbyOrLastProfile()
+    {
+        var manifest = CharacterProfileManager.LoadOrCreateManifest();
+        int chosenSlot = CharacterProfileManager.PendingLobbyProfileSlot >= 0
+            ? CharacterProfileManager.PendingLobbyProfileSlot
+            : manifest.lastSelectedSlot;
+
+        if (chosenSlot < 0 || chosenSlot >= CharacterProfileManager.MaxProfileSlots || !manifest.slots[chosenSlot].isCreated)
+        {
+            chosenSlot = -1;
+            for (int i = 0; i < CharacterProfileManager.MaxProfileSlots; i++)
+            {
+                if (manifest.slots[i].isCreated)
+                {
+                    chosenSlot = i;
+                    break;
+                }
+            }
+        }
+
+        if (chosenSlot < 0) return false;
+        return CharacterProfileManager.TryConfirmProfileForSession(chosenSlot, out _);
     }
 
     void EnsurePreSpawnPopupOpen()

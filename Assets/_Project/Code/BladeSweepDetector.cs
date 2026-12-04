@@ -35,6 +35,14 @@ public class BladeSweepDetector : MonoBehaviour
     public Transform BladeBase => bladeBase;
     public Transform BladeTip => bladeTip;
 
+    public void BindBladeTransforms(Transform newSwordRoot, Transform newBase, Transform newTip)
+    {
+        if (newSwordRoot != null) swordRoot = newSwordRoot;
+        if (newBase != null) bladeBase = newBase;
+        if (newTip != null) bladeTip = newTip;
+        _hasPreviousSample = false;
+    }
+
     public Vector3 BladeBaseWorld => bladeBase != null ? bladeBase.position : transform.position + Vector3.up * 1.0f + transform.forward * 0.4f;
     public Vector3 BladeTipWorld => bladeTip != null ? bladeTip.position : transform.position + Vector3.up * 1.0f + transform.forward * 1.75f;
     public Vector3 BladeMidWorld => (BladeBaseWorld + BladeTipWorld) * 0.5f;

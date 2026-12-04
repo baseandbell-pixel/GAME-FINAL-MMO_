@@ -202,8 +202,12 @@ public static class GameLocalization
         {
             EquipmentSlotType.Sword => T("Weapon", "อาวุธ"),
             EquipmentSlotType.Shield => T("Shield", "โล่"),
-            EquipmentSlotType.Armor => T("Armor", "เกราะ"),
-            EquipmentSlotType.Pants => T("Greaves", "กางเกงเกราะ"),
+            EquipmentSlotType.Helmet => T("Helm", "หมวก"),
+            EquipmentSlotType.Armor => T("Chest", "เกราะอก"),
+            EquipmentSlotType.Gloves => T("Gloves", "ถุงมือ"),
+            EquipmentSlotType.Belt => T("Belt", "เข็มขัด"),
+            EquipmentSlotType.Pants => T("Legs", "เกราะขา"),
+            EquipmentSlotType.Boots => T("Boots", "รองเท้า"),
             _ => T("Gear", "อุปกรณ์")
         };
     }
@@ -215,8 +219,12 @@ public static class GameLocalization
         {
             ItemType.Weapon => T("Weapon", "อาวุธ"),
             ItemType.Shield => T("Shield", "โล่"),
-            ItemType.Armor => T("Armor", "ชุดเกราะ"),
-            ItemType.Pants => T("Greaves", "กางเกงเกราะ"),
+            ItemType.Helmet => T("Helmet", "หมวกเกราะ"),
+            ItemType.Armor => T("Chestplate", "เกราะอก"),
+            ItemType.Gloves => T("Gloves", "ถุงมือ"),
+            ItemType.Belt => T("Belt", "เข็มขัด"),
+            ItemType.Pants => T("Legguards", "เกราะขา"),
+            ItemType.Boots => T("Boots", "รองเท้าเกราะ"),
             ItemType.Consumable => T("Consumable", "ของกดใช้"),
             ItemType.Equipment => T("Equipment", "อุปกรณ์"),
             _ => T("Material", "วัตถุดิบ")

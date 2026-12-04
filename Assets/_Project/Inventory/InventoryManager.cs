@@ -74,8 +74,8 @@ public class InventoryManager : MonoBehaviour
 
     // ความจุกระเป๋ามาตรฐานขยายเป็น 48 ช่อง (รองรับอุปกรณ์และยาจำนวนมากโดยไม่กระทบไฟล์เซฟเก่า)
     public const int DefaultBagCapacity = 48;
-    // จำนวนช่องอุปกรณ์สวมใส่หลัก (Sword, Shield, Armor, Pants) — สำรองช่องภายในแยกจาก 48 ช่องกระเป๋าเพื่อไม่ให้กินโควตากระเป๋า
-    public const int EquipmentSlotCount = 4;
+    // จำนวนช่องอุปกรณ์สวมใส่หลักทั้ง 8 ช่อง (Sword, Shield, Helmet, Armor, Gloves, Belt, Pants, Boots) — สำรองแยกจาก 48 ช่องกระเป๋า
+    public const int EquipmentSlotCount = 8;
 
     [Min(1)] [SerializeField] private int capacity = DefaultBagCapacity;
     [Tooltip("Prefab used when dropping items back into the world.")]
@@ -87,8 +87,12 @@ public class InventoryManager : MonoBehaviour
     {
         { EquipmentSlotType.Sword, new EquippedGearRef { slotType = EquipmentSlotType.Sword } },
         { EquipmentSlotType.Shield, new EquippedGearRef { slotType = EquipmentSlotType.Shield } },
+        { EquipmentSlotType.Helmet, new EquippedGearRef { slotType = EquipmentSlotType.Helmet } },
         { EquipmentSlotType.Armor, new EquippedGearRef { slotType = EquipmentSlotType.Armor } },
-        { EquipmentSlotType.Pants, new EquippedGearRef { slotType = EquipmentSlotType.Pants } }
+        { EquipmentSlotType.Gloves, new EquippedGearRef { slotType = EquipmentSlotType.Gloves } },
+        { EquipmentSlotType.Belt, new EquippedGearRef { slotType = EquipmentSlotType.Belt } },
+        { EquipmentSlotType.Pants, new EquippedGearRef { slotType = EquipmentSlotType.Pants } },
+        { EquipmentSlotType.Boots, new EquippedGearRef { slotType = EquipmentSlotType.Boots } }
     };
 
     private PlayerCombat _combat;
@@ -133,8 +137,12 @@ public class InventoryManager : MonoBehaviour
 
     public string EquippedWeaponId => _equipped[EquipmentSlotType.Sword].itemId;
     public string EquippedShieldId => _equipped[EquipmentSlotType.Shield].itemId;
+    public string EquippedHelmetId => _equipped[EquipmentSlotType.Helmet].itemId;
     public string EquippedArmorId => _equipped[EquipmentSlotType.Armor].itemId;
+    public string EquippedGlovesId => _equipped[EquipmentSlotType.Gloves].itemId;
+    public string EquippedBeltId => _equipped[EquipmentSlotType.Belt].itemId;
     public string EquippedPantsId => _equipped[EquipmentSlotType.Pants].itemId;
+    public string EquippedBootsId => _equipped[EquipmentSlotType.Boots].itemId;
     public string EquippedEquipmentId => EquippedArmorId;
 
     // Aggregated gear bonuses
@@ -551,8 +559,8 @@ public class InventoryManager : MonoBehaviour
     }
 
     /// <summary>
-    /// ตรวจสอบสิทธิ์สวมใส่อุปกรณ์ตามสายอาชีพ: อาวุธ (Sword/Staff/Grimoire) บังคับตรงคลาส GreatSword vs Magic
-    /// ส่วนโล่ (Shield), ชุดเกราะ (Armor) และกางเกง (Pants) ใช้ร่วมกันได้ทุกคลาส
+    /// แยกสิทธิ์การสวมใส่อุปกรณ์ตามสายอาชีพอย่างเด็ดขาด (อาวุธ, โล่/ตำรา และชุดเกราะทั้ง 6 ช่อง):
+    /// สายดาบใหญ่ (Aurelia) ใส่เฉพาะของสายดาบ / สายเวท (Elara) ใส่เฉพาะของสายเวท!
     /// </summary>
     public bool CanLocalPlayerEquip(ItemData item, out string denyReason)
     {
@@ -563,22 +571,22 @@ public class InventoryManager : MonoBehaviour
             return false;
         }
 
-        if (item.GetEquipmentSlot() == EquipmentSlotType.Sword)
+        if (item.isClassRestricted || item.GetEquipmentSlot() == EquipmentSlotType.Sword)
         {
             var combat = _combat != null ? _combat : PlayerCombat.Local;
             if (combat != null)
             {
                 bool playerIsMage = combat.IsMageCaster;
-                bool weaponIsMage = item.requiredClass == CombatClassType.Magic;
-                if (playerIsMage != weaponIsMage)
+                bool itemIsMage = item.requiredClass == CombatClassType.Magic || item.weaponArchetype == WeaponArchetype.MagicStaff;
+                if (playerIsMage != itemIsMage)
                 {
-                    denyReason = weaponIsMage
+                    denyReason = itemIsMage
                         ? GameLocalization.T(
                             $"Cannot equip {item.displayName}: Mage class (Elara) only!",
-                            $"สวมใส่ {item.displayName} ไม่ได้: อาวุธเฉพาะสายเวท (Elara) เท่านั้น!")
+                            $"สวมใส่ {item.displayName} ไม่ได้: อุปกรณ์เฉพาะสายเวท (Elara) เท่านั้น!")
                         : GameLocalization.T(
                             $"Cannot equip {item.displayName}: GreatSword class (Aurelia) only!",
-                            $"สวมใส่ {item.displayName} ไม่ได้: อาวุธเฉพาะสายดาบใหญ่ (Aurelia) เท่านั้น!");
+                            $"สวมใส่ {item.displayName} ไม่ได้: อุปกรณ์เฉพาะสายดาบใหญ่ (Aurelia) เท่านั้น!");
                     return false;
                 }
             }

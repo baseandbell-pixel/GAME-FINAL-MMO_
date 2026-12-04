@@ -187,8 +187,12 @@ public static class GrimoireTheme
         {
             EquipmentSlotType.Sword => GetIconSword(),
             EquipmentSlotType.Shield => GetIconShield(),
+            EquipmentSlotType.Helmet => GetIconArmor(),
             EquipmentSlotType.Armor => GetIconArmor(),
+            EquipmentSlotType.Gloves => GetIconArmor(),
+            EquipmentSlotType.Belt => GetIconArmor(),
             EquipmentSlotType.Pants => GetIconBoots(),
+            EquipmentSlotType.Boots => GetIconBoots(),
             _ => null
         };
         return sp != null ? sp : HudIcons.GetForEquipmentSlot(slotType);
@@ -200,8 +204,12 @@ public static class GrimoireTheme
         {
             EquipmentSlotType.Sword => GetEquipSilSword(),
             EquipmentSlotType.Shield => GetEquipSilShield(),
+            EquipmentSlotType.Helmet => GetEquipSilArmor(),
             EquipmentSlotType.Armor => GetEquipSilArmor(),
+            EquipmentSlotType.Gloves => GetEquipSilArmor(),
+            EquipmentSlotType.Belt => GetEquipSilArmor(),
             EquipmentSlotType.Pants => GetEquipSilBoots(),
+            EquipmentSlotType.Boots => GetEquipSilBoots(),
             _ => null
         };
     }

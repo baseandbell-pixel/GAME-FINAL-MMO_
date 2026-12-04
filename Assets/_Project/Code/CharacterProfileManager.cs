@@ -14,6 +14,7 @@ public class CharacterProfileSlotData
     public bool isCreated;
     public string profileName = "";
     public int characterId = (int)CharacterIdentityId.Aurelia;
+    public uint packedFace = 0u;
     public long createdUtcTicks;
     public long lastPlayedUtcTicks;
 
@@ -32,6 +33,7 @@ public struct CharacterProfileSummary
     public bool IsCreated;
     public string ProfileName;
     public CharacterIdentityId CharacterId;
+    public uint PackedFace;
     public int Level;
     public int Experience;
     public int Gold;
@@ -277,6 +279,7 @@ public static class CharacterProfileManager
             IsCreated = slot.isCreated,
             ProfileName = slot.profileName,
             CharacterId = slot.CharacterIdentity,
+            PackedFace = slot.packedFace,
             Level = 1,
             Gold = 0,
             HasSaveFile = false
@@ -302,10 +305,44 @@ public static class CharacterProfileManager
         return summary;
     }
 
+    /// <summary>อ่านค่าหน้าตา/ทรงผมที่แต่งไว้ของโปรไฟล์ (0 = ใช้ค่าเริ่มต้นของสาย)</summary>
+    public static uint GetProfileFace(int slotIndex, bool isMage, string baseAccountKey = null)
+    {
+        var manifest = LoadOrCreateManifest(baseAccountKey);
+        if (slotIndex >= 0 && slotIndex < manifest.slots.Count && manifest.slots[slotIndex].packedFace != 0u)
+            return manifest.slots[slotIndex].packedFace;
+        return ModularFaceConfig.DefaultForClass(isMage).Pack();
+    }
+
+    /// <summary>อ่านค่าหน้าตา/ทรงผมของโปรไฟล์ที่กำลังใช้งานในเซสชันปัจจุบัน</summary>
+    public static uint GetActiveProfileFace(bool isMage)
+    {
+        int slot = ActiveProfileSlot >= 0 ? ActiveProfileSlot : PendingLobbyProfileSlot;
+        if (slot < 0)
+        {
+            var m = LoadOrCreateManifest();
+            slot = m.lastSelectedSlot;
+        }
+        return GetProfileFace(slot, isMage);
+    }
+
+    /// <summary>บันทึกค่าการแต่งหน้าตา/ทรงผมลงช่องโปรไฟล์ทันที</summary>
+    public static bool SaveProfileFace(int slotIndex, uint packedFace, string baseAccountKey = null)
+    {
+        if (slotIndex < 0 || slotIndex >= MaxProfileSlots) return false;
+        string accountKey = string.IsNullOrEmpty(baseAccountKey)
+            ? PlayerSaveManager.ResolveBaseAccountKey()
+            : baseAccountKey;
+        var manifest = LoadOrCreateManifest(accountKey);
+        manifest.slots[slotIndex].packedFace = packedFace;
+        SaveManifest(manifest, accountKey);
+        return true;
+    }
+
     /// <summary>
     /// สร้าง Profile ใหม่ในช่องที่ว่างอยู่ พร้อมล็อกตัวละครประจำ Profile ถาวรและล้างไฟล์เซฟค้างเก่า (ถ้ามี) เพื่อให้เริ่มใหม่ Lv.1 100%
     /// </summary>
-    public static bool TryCreateProfile(int slotIndex, CharacterIdentityId characterId, string customName, out string error, string baseAccountKey = null)
+    public static bool TryCreateProfile(int slotIndex, CharacterIdentityId characterId, string customName, out string error, string baseAccountKey = null, uint packedFace = 0u)
     {
         error = string.Empty;
         if (IsLockedInWorld)
@@ -342,6 +379,7 @@ public static class CharacterProfileManager
         slot.isCreated = true;
         slot.characterId = (int)characterId;
         slot.profileName = cleanName;
+        slot.packedFace = packedFace != 0u ? packedFace : ModularFaceConfig.DefaultForClass(characterId == CharacterIdentityId.Elara).Pack();
         slot.createdUtcTicks = nowTicks;
         slot.lastPlayedUtcTicks = nowTicks;
         manifest.lastSelectedSlot = slotIndex;

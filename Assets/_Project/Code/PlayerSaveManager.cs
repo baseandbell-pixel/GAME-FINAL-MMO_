@@ -359,6 +359,7 @@ public class PlayerSaveManager : MonoBehaviour
 
             combat.ApplySaveData(loaded);
             inv.RestoreSaveData(loaded);
+            combat.SyncEquippedVisualsFromInventory();
             TeleportWaystone.RestoreSaveData(loaded);
             BossBestiaryTracker.RestoreSaveData(loaded);
             // เมื่อผู้เล่นกลับเข้าเกมในเขตปลอดภัย (Comfort SafeZone) ให้ฟื้นฟู HP และ Stamina เต็ม 100% ทันที

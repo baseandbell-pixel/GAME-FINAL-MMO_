@@ -68,6 +68,14 @@ public static class HudIcons
     public static Sprite GetForItem(ItemData item)
     {
         if (item == null) return GetSprite("empty");
+
+        // ชิ้นส่วนชุดเกราะ GanzSe Modular ทั้ง 6 ช่อง + อาวุธ 3D ปั้นใหม่ทั้ง 14 แบบ -> ใช้ไอคอน 3D ของจริงแทนภาพ 2D เดิม!
+        if (item.modularArmorType > 0 || item.GetEquipmentSlot() == EquipmentSlotType.Sword)
+        {
+            Sprite modular3d = ModularArmorIconGenerator.GetOrRenderIcon(item);
+            if (modular3d != null) return modular3d;
+        }
+
         if (item.icon != null) return item.icon;
 
         Sprite painted = ResolvePaintedItemSprite(item);
@@ -77,9 +85,13 @@ public static class HudIcons
         {
             ItemType.Weapon => GetSprite("sword"),
             ItemType.Shield => GetSprite("shield"),
+            ItemType.Helmet => GetSprite("armor"),
             ItemType.Armor => GetSprite("armor"),
             ItemType.Equipment => GetSprite("armor"),
+            ItemType.Gloves => GetSprite("armor"),
+            ItemType.Belt => GetSprite("armor"),
             ItemType.Pants => GetSprite("pants"),
+            ItemType.Boots => GetSprite("pants"),
             ItemType.Consumable => GetSprite("potion"),
             _ => GetSprite("material")
         };
@@ -87,13 +99,13 @@ public static class HudIcons
 
     /// <summary>
     /// คืนสีที่ควรตั้งให้ Image.color ของไอคอนไอเทม:
-    ///   - ไอคอนวาดมือสีเต็ม (หรือ custom item.icon) -> Color.white เพื่อรักษาสีงานวาดให้สดคมชัด
+    ///   - ไอคอน 3D Modular / วาดมือสีเต็ม / custom item.icon -> Color.white เพื่อรักษาสีงานจริงให้สดคมชัด
     ///   - ไอคอน Fallback สีขาว -> ใช้สีประจำ Tier
     /// </summary>
     public static Color GetIconTintColor(ItemData item)
     {
         if (item == null) return Color.white;
-        if (item.icon != null || ResolvePaintedItemSprite(item) != null)
+        if (item.modularArmorType > 0 || item.GetEquipmentSlot() == EquipmentSlotType.Sword || item.icon != null || ResolvePaintedItemSprite(item) != null)
             return Color.white;
         return ItemData.GetTierColor(item.tier);
     }
@@ -193,7 +205,7 @@ public static class HudIcons
     }
 
     /// <summary>
-    /// คืนค่าไอคอนประจำช่องอุปกรณ์ทั้ง 4 ช่อง (Sword, Shield, Armor, Pants)
+    /// คืนค่าไอคอนประจำช่องอุปกรณ์ทั้ง 8 ช่อง (Sword, Shield, Helmet, Armor, Gloves, Belt, Pants, Boots)
     /// </summary>
     public static Sprite GetForEquipmentSlot(EquipmentSlotType slot)
     {
@@ -201,8 +213,12 @@ public static class HudIcons
         {
             EquipmentSlotType.Sword => GetSprite("sword"),
             EquipmentSlotType.Shield => GetSprite("shield"),
+            EquipmentSlotType.Helmet => GetSprite("armor"),
             EquipmentSlotType.Armor => GetSprite("armor"),
+            EquipmentSlotType.Gloves => GetSprite("armor"),
+            EquipmentSlotType.Belt => GetSprite("armor"),
             EquipmentSlotType.Pants => GetSprite("pants"),
+            EquipmentSlotType.Boots => GetSprite("pants"),
             _ => GetSprite("empty")
         };
     }

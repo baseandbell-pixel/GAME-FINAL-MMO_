@@ -8,19 +8,27 @@ public enum ItemType
     Equipment = 2,        // อุปกรณ์เกราะ (Legacy mapping -> Armor)
     QuestItem = 3,        // ไอเทมเควสต์
     CraftingMaterial = 4, // วัตถุดิบ
-    Shield = 5,           // โล่ป้องกัน (ช่อง Shield)
-    Armor = 6,            // เกราะลำตัว (ช่อง Armor)
-    Pants = 7             // กางเกง/เกราะขา (ช่อง Pants)
+    Shield = 5,           // โล่ป้องกัน / ตำราเวทย์ (ช่อง Shield)
+    Armor = 6,            // เกราะลำตัว (ช่อง Armor / Chestplate)
+    Pants = 7,            // กางเกง/เกราะขา (ช่อง Pants / Legguards)
+    Helmet = 8,           // หมวกเกราะ (ช่อง Helmet)
+    Gloves = 9,           // ถุงมือ/ปลอกแขน (ช่อง Gloves)
+    Belt = 10,            // เข็มขัดเกราะ (ช่อง Belt)
+    Boots = 11            // รองเท้าเกราะ (ช่อง Boots)
 }
 
-// ช่องสวมใส่อุปกรณ์หลักทั้ง 4 ช่องของตัวละคร
+// ช่องสวมใส่อุปกรณ์หลักทั้ง 8 ช่องของตัวละคร (อาวุธ + โล่ + เกราะ Modular 6 ชิ้น!)
 public enum EquipmentSlotType
 {
     None = 0,   // ไม่ใช่อุปกรณ์สวมใส่
-    Sword = 1,  // ช่องอาวุธดาบใหญ่
-    Shield = 2, // ช่องโล่
-    Armor = 3,  // ช่องเกราะลำตัว
-    Pants = 4   // ช่องกางเกง/เกราะขา
+    Sword = 1,  // ช่องอาวุธ (ดาบใหญ่ / คทาเวทย์)
+    Shield = 2, // ช่องโล่ / ตำราเวทย์
+    Armor = 3,  // ช่องเกราะอก (Chestplate)
+    Pants = 4,  // ช่องเกราะขา (Legguards)
+    Helmet = 5, // ช่องหมวกเกราะ (Helmet)
+    Gloves = 6, // ช่องถุงมือ/ปลอกแขน (Gloves)
+    Belt = 7,   // ช่องเข็มขัดเกราะ (Belt)
+    Boots = 8   // ช่องรองเท้าเกราะ (Boots)
 }
 
 // ระดับความหายากของไอเทม 4 ระดับ
@@ -87,9 +95,32 @@ public class ItemData : ScriptableObject
     public float moveSpeedBonus = 0f;
     [Range(0f, 1f)] public float critChanceBonus = 0f;
 
+    // ข้อมูลชิ้นส่วนเกราะ/อาวุธ 3D ของ GanzSe Modular Pack (Type 1..6, Color 1..3; 0 = ไม่ใช่เกราะ Modular)
+    [Header("Modular 3D Visual (GanzSe Pack & Custom Weapons)")]
+    [Range(0, 6)] public byte modularArmorType = 0;
+    [Range(1, 3)] public byte modularArmorColor = 1;
+    [Range(0, 20)] public byte modularWeaponVisualId = 0;
+    [Tooltip("บังคับคลาสในการสวมใส่ (GreatSword เฉพาะ Aurelia / Magic เฉพาะ Elara)")]
+    public bool isClassRestricted = true;
+
     // กฎการทิ้งไอเทมลงพื้น
     [Header("Rules")]
     public bool droppable = true;
+
+    public byte GetModularArmorCode()
+    {
+        if (modularArmorType < 1 || modularArmorType > 6) return 0;
+        int col = Mathf.Clamp(modularArmorColor, 1, 3);
+        return (byte)((modularArmorType - 1) * 3 + col);
+    }
+
+    public bool IsArmorCategorySlot()
+    {
+        EquipmentSlotType s = GetEquipmentSlot();
+        return s == EquipmentSlotType.Helmet || s == EquipmentSlotType.Armor ||
+               s == EquipmentSlotType.Gloves || s == EquipmentSlotType.Belt ||
+               s == EquipmentSlotType.Pants || s == EquipmentSlotType.Boots;
+    }
 
     // จำนวนสูงสุดต่อช่อง
     public int MaxStackSize => stackable ? Mathf.Max(1, maxStack) : 1;
@@ -101,7 +132,7 @@ public class ItemData : ScriptableObject
     public bool IsEquippable => GetEquipmentSlot() != EquipmentSlotType.None;
 
     /// <summary>
-    /// คืนค่าช่องสวมใส่อุปกรณ์ (Sword, Shield, Armor, Pants) ตามประเภทของไอเทม
+    /// คืนค่าช่องสวมใส่อุปกรณ์ (ทั้ง 8 ช่อง) ตามประเภทของไอเทม
     /// </summary>
     public EquipmentSlotType GetEquipmentSlot()
     {
@@ -112,6 +143,10 @@ public class ItemData : ScriptableObject
             ItemType.Armor => EquipmentSlotType.Armor,
             ItemType.Equipment => EquipmentSlotType.Armor,
             ItemType.Pants => EquipmentSlotType.Pants,
+            ItemType.Helmet => EquipmentSlotType.Helmet,
+            ItemType.Gloves => EquipmentSlotType.Gloves,
+            ItemType.Belt => EquipmentSlotType.Belt,
+            ItemType.Boots => EquipmentSlotType.Boots,
             _ => EquipmentSlotType.None
         };
     }
@@ -123,11 +158,15 @@ public class ItemData : ScriptableObject
     {
         return type switch
         {
-            ItemType.Weapon => "Weapons (Sword)",
-            ItemType.Shield => "Shields",
-            ItemType.Armor => "Armor (Chestplate)",
-            ItemType.Equipment => "Armor (Chestplate)",
-            ItemType.Pants => "Pants (Greaves)",
+            ItemType.Weapon => "Weapons",
+            ItemType.Shield => "Shields & Tomes",
+            ItemType.Helmet => "Helmets",
+            ItemType.Armor => "Chestplates",
+            ItemType.Equipment => "Chestplates",
+            ItemType.Gloves => "Gloves & Bracers",
+            ItemType.Belt => "Belts",
+            ItemType.Pants => "Legguards",
+            ItemType.Boots => "Boots",
             ItemType.Consumable => "Consumables",
             _ => "Other"
         };

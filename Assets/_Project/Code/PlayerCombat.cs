@@ -257,6 +257,25 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     [Networked]
     public int PvpDeaths { get; set; }
 
+    // ---- Networked Modular Character 6-Slot Armor + Weapon + Shield + Custom Face (GanzSe Modular Pack) ----
+    [Networked, OnChangedRender(nameof(OnEquippedVisualNetChanged))]
+    public ulong NetPackedGear { get; set; }
+
+    [Networked, OnChangedRender(nameof(OnEquippedVisualNetChanged))]
+    public uint NetPackedFace { get; set; }
+
+    [Networked, OnChangedRender(nameof(OnEquippedVisualNetChanged))]
+    public NetworkBool NetHideHelmet { get; set; }
+
+    private ModularArmorVisualController _modularVisual;
+    private InventoryManager _boundVisualInventory;
+    public ModularArmorVisualController ModularVisual => _modularVisual;
+
+    public void BindModularAnimator(Animator newAnimator)
+    {
+        if (newAnimator != null) animator = newAnimator;
+    }
+
     [Networked]
     public float PvpDisableReadyAt { get; set; }
 
@@ -908,11 +927,83 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
         ApplyHealthState(forceNotify: true);
         UpdateBlockVfxVisual(IsBlocking && !IsDead);
+
+        // สลับโมเดลตัวละครเป็น GanzSe Modular Character และซิงก์ชุดเกราะ/อาวุธจริงข้ามเครือข่าย
+        InitializeModularVisualSystem();
         _animationDriver?.SyncWeaponDrawnImmediate(IsWeaponDrawn && !IsInSafeZone);
+    }
+
+    private void InitializeModularVisualSystem()
+    {
+        if (_modularVisual == null)
+        {
+            _modularVisual = GetComponent<ModularArmorVisualController>();
+            if (_modularVisual == null)
+                _modularVisual = gameObject.AddComponent<ModularArmorVisualController>();
+        }
+
+        _modularVisual.InitializeOnHero(IsMageCaster, isPreviewOnly: false);
+
+        if (IsLocallyControlled)
+        {
+            var inv = GetComponent<InventoryManager>() ?? InventoryManager.Local;
+            if (inv != null)
+            {
+                if (_boundVisualInventory != null)
+                    _boundVisualInventory.Changed -= SyncEquippedVisualsFromInventory;
+                _boundVisualInventory = inv;
+                _boundVisualInventory.Changed += SyncEquippedVisualsFromInventory;
+            }
+            SyncEquippedVisualsFromInventory();
+        }
+        else
+        {
+            OnEquippedVisualNetChanged();
+        }
+    }
+
+    /// <summary>อ่านชุดเกราะ 6 ช่อง + อาวุธ + โล่ + หน้าตาที่แต่งไว้ แล้วซิงก์ชุด 3D ขึ้น Photon Fusion ทันที</summary>
+    public void SyncEquippedVisualsFromInventory()
+    {
+        if (!_isSpawned || !IsLocallyControlled) return;
+        var inv = _boundVisualInventory ?? GetComponent<InventoryManager>() ?? InventoryManager.Local;
+
+        ulong packedGear = ModularArmorVisualController.ComputePackedGearFromInventory(inv, IsMageCaster);
+        uint packedFace = CharacterProfileManager.GetActiveProfileFace(IsMageCaster);
+
+        if (Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            NetPackedGear = packedGear;
+            NetPackedFace = packedFace;
+        }
+
+        _modularVisual?.ApplyPackedAppearance(packedGear, packedFace, NetHideHelmet);
+    }
+
+    public void ToggleHideHelmet()
+    {
+        if (!_isSpawned || !IsLocallyControlled) return;
+        if (Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            NetHideHelmet = !NetHideHelmet;
+        }
+        OnEquippedVisualNetChanged();
+    }
+
+    private void OnEquippedVisualNetChanged()
+    {
+        if (!_isSpawned || _modularVisual == null) return;
+        _modularVisual.ApplyPackedAppearance(NetPackedGear, NetPackedFace, NetHideHelmet);
     }
 
     public override void Despawned(NetworkRunner runner, bool hasState)
     {
+        if (_boundVisualInventory != null)
+        {
+            _boundVisualInventory.Changed -= SyncEquippedVisualsFromInventory;
+            _boundVisualInventory = null;
+        }
+
         if (IsLocallyControlled && PlayerSaveManager.Instance != null)
             PlayerSaveManager.Instance.SaveNow("OnNetworkDespawn");
 

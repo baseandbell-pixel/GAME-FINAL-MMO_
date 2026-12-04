@@ -163,7 +163,7 @@ public class InventoryUI : MonoBehaviour
         public Text statText;
         public Button unequipBtn;
     }
-    private readonly EquipSlotWidget[] _equipWidgets = new EquipSlotWidget[4];
+    private readonly EquipSlotWidget[] _equipWidgets = new EquipSlotWidget[8];
 
     // แถวอัปเกรดสเตตัส 4 ค่า (STR / VIT / END / AGI)
     private class StatAllocWidget
@@ -413,7 +413,7 @@ public class InventoryUI : MonoBehaviour
                     if (_equipWidgets[i] == null) continue;
                     SetChildLabelText(_equipWidgets[i].border.transform, "SlotHeader", GameLocalization.SlotName(_equipWidgets[i].slotType).ToUpperInvariant());
                     if (_equipWidgets[i].unequipBtn != null)
-                        SetChildLabelText(_equipWidgets[i].unequipBtn.transform, "Text", GameLocalization.T("Remove", "ถอด"));
+                        SetChildLabelText(_equipWidgets[i].unequipBtn.transform, "Text", "X");
                 }
             }
         }
@@ -562,11 +562,36 @@ public class InventoryUI : MonoBehaviour
         var rotRelay = rawGo.AddComponent<PreviewRotateRelay>();
         rotRelay.rig = _previewRig;
 
-        // 4 ช่องอุปกรณ์วางขนาบซ้าย-ขวา (Left: Sword & Armor | Right: Shield & Pants, 134 x 110)
-        BuildEquipSlotWidget(root.transform, 0, EquipmentSlotType.Sword, "WEAPON", 4f, 66f);
-        BuildEquipSlotWidget(root.transform, 2, EquipmentSlotType.Armor, "ARMOR", 4f, 182f);
-        BuildEquipSlotWidget(root.transform, 1, EquipmentSlotType.Shield, "SHIELD", 342f, 66f);
-        BuildEquipSlotWidget(root.transform, 3, EquipmentSlotType.Pants, "PANTS", 342f, 182f);
+        // ปุ่มซ่อน/โชว์หมวกเกราะ (Toggle Helmet) มุมขวาล่างของกรอบพรีวิว 3D
+        var helmBtnGo = new GameObject("BtnToggleHelmet", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        helmBtnGo.transform.SetParent(stageFrame.transform, false);
+        var hRt = (RectTransform)helmBtnGo.transform;
+        hRt.anchorMin = hRt.anchorMax = hRt.pivot = new Vector2(1f, 0f);
+        hRt.anchoredPosition = new Vector2(-12f, 10f);
+        hRt.sizeDelta = new Vector2(68f, 22f);
+        var hImg = helmBtnGo.GetComponent<Image>();
+        var hBtn = helmBtnGo.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(hBtn, hImg);
+        var hLbl = MakeLabel(helmBtnGo.transform, "Lbl", GameLocalization.T("HELM", "หมวก"), 10, FontStyle.Bold,
+            TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright, 0f, 0f, 68f, 22f);
+        hLbl.raycastTarget = false;
+        hBtn.onClick.AddListener(() =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            PlayerCombat.Local?.ToggleHideHelmet();
+            _previewRig?.SetPreviewActive(true);
+        });
+
+        // 8 ช่องอุปกรณ์วางขนาบซ้าย-ขวา (Left: Helmet, Chest, Gloves, Belt | Right: Weapon, Shield, Legs, Boots — ขนาด 136 x 54 พอดีกรอบ 230px!)
+        BuildEquipSlotWidget(root.transform, 0, EquipmentSlotType.Helmet, "HELM", 4f, 64f);
+        BuildEquipSlotWidget(root.transform, 1, EquipmentSlotType.Armor, "CHEST", 4f, 122f);
+        BuildEquipSlotWidget(root.transform, 2, EquipmentSlotType.Gloves, "GLOVES", 4f, 180f);
+        BuildEquipSlotWidget(root.transform, 3, EquipmentSlotType.Belt, "BELT", 4f, 238f);
+
+        BuildEquipSlotWidget(root.transform, 4, EquipmentSlotType.Sword, "WEAPON", 340f, 64f);
+        BuildEquipSlotWidget(root.transform, 5, EquipmentSlotType.Shield, "SHIELD", 340f, 122f);
+        BuildEquipSlotWidget(root.transform, 6, EquipmentSlotType.Pants, "LEGS", 340f, 180f);
+        BuildEquipSlotWidget(root.transform, 7, EquipmentSlotType.Boots, "BOOTS", 340f, 238f);
 
         // เส้นคั่นทอง
         MakeParchmentDivider(root.transform, 6f, 302f, 468f);
@@ -624,11 +649,11 @@ public class InventoryUI : MonoBehaviour
 
     private void BuildEquipSlotWidget(Transform parent, int idx, EquipmentSlotType slotType, string header, float x, float y)
     {
-        // การ์ดช่องอุปกรณ์ใช้พาร์ชเมนต์ขอบบรอนซ์สว่างสะอาดตา ส่วนกรอบ Rarity สวมพอดีเฉพาะรอบกล่องไอคอนจัตุรัส
+        // การ์ดช่องอุปกรณ์แบบแนวนอนกะทัดรัด (136 x 54) รองรับครบ 8 ช่อง (เกราะ 6 ช่อง + อาวุธ + โล่) พร้อมไอคอน 3D จริง
         var border = MakeImage(parent, "EquipSlot_" + slotType, Color.white);
         GrimoireTheme.ApplySliced(border, GrimoireTheme.GetParchmentInsetSprite(), Color.white);
         border.raycastTarget = false;
-        Place(border.rectTransform, x, y, 134f, 110f);
+        Place(border.rectTransform, x, y, 136f, 54f);
 
         var bg = MakeImage(border.transform, "Bg", new Color(0.95f, 0.90f, 0.78f, 0.01f));
         FillWithPadding(bg.rectTransform, 2f);
@@ -637,26 +662,16 @@ public class InventoryUI : MonoBehaviour
         dropRelay.owner = this;
         dropRelay.slotType = slotType;
 
-        MakeLabel(bg.transform, "SlotHeader", header, 9, FontStyle.Bold, TextAnchor.MiddleLeft,
-            GrimoireTheme.InkCrimson, 5f, 3f, 60f, 16f);
-
-        var unequipBtn = MakeWoodButton(bg.transform, "UnequipBtn", "Remove", 67f, 2f, 59f, 20f, () =>
-        {
-            _inv.UnequipSlot(slotType);
-        }, out Text uTxt);
-        uTxt.fontSize = 9;
-        uTxt.color = GrimoireTheme.WaxSealText;
-
-        // กล่องไอคอนจัตุรัส 48x48 พร้อมกรอบสี Tier คมบาง 2.5px (ไม่ใช้ RarityFrame หนาที่บังไอคอนมิด!)
+        // กล่องไอคอนจัตุรัส 42x42 ทางซ้าย พร้อมกรอบสี Tier คมบาง
         var iconFrame = MakeImage(bg.transform, "IconFrame", GrimoireTheme.BrassGoldDark);
         UITheme.ApplySlicedStyle(iconFrame, GrimoireTheme.BrassGoldDark);
         iconFrame.raycastTarget = false;
-        Place(iconFrame.rectTransform, 41f, 23f, 48f, 48f);
+        Place(iconFrame.rectTransform, 4f, 4f, 42f, 42f);
 
         var iconInner = MakeImage(iconFrame.transform, "IconInner", new Color(0.24f, 0.19f, 0.13f, 0.92f));
         UITheme.ApplySlicedStyle(iconInner, new Color(0.24f, 0.19f, 0.13f, 0.92f));
         iconInner.raycastTarget = false;
-        FillWithPadding(iconInner.rectTransform, 2.5f);
+        FillWithPadding(iconInner.rectTransform, 2f);
 
         var icon = MakeImage(iconInner.transform, "Icon", Color.white);
         Sprite sil = GrimoireTheme.GetEmptyEquipmentSilhouette(slotType);
@@ -665,11 +680,21 @@ public class InventoryUI : MonoBehaviour
         icon.raycastTarget = false;
         FillWithPadding(icon.rectTransform, 1.5f);
 
-        var nameLbl = MakeLabel(bg.transform, "ItemName", "Empty", 10, FontStyle.Bold, TextAnchor.MiddleCenter,
-            GrimoireTheme.InkMuted, 3f, 73f, 124f, 16f);
+        MakeLabel(bg.transform, "SlotHeader", header, 8, FontStyle.Bold, TextAnchor.MiddleLeft,
+            GrimoireTheme.InkCrimson, 49f, 2f, 48f, 13f);
 
-        var statLbl = MakeLabel(bg.transform, "ItemStats", "-", 9, FontStyle.Normal, TextAnchor.MiddleCenter,
-            GrimoireTheme.InkSecondary, 3f, 89f, 124f, 16f);
+        var unequipBtn = MakeWoodButton(bg.transform, "UnequipBtn", "X", 104f, 1f, 24f, 15f, () =>
+        {
+            _inv.UnequipSlot(slotType);
+        }, out Text uTxt);
+        uTxt.fontSize = 8;
+        uTxt.color = GrimoireTheme.WaxSealText;
+
+        var nameLbl = MakeLabel(bg.transform, "ItemName", "Empty", 9, FontStyle.Bold, TextAnchor.MiddleLeft,
+            GrimoireTheme.InkMuted, 49f, 16f, 80f, 15f);
+
+        var statLbl = MakeLabel(bg.transform, "ItemStats", "-", 8, FontStyle.Normal, TextAnchor.MiddleLeft,
+            GrimoireTheme.InkSecondary, 49f, 32f, 80f, 14f);
 
         _equipWidgets[idx] = new EquipSlotWidget
         {
@@ -1958,8 +1983,7 @@ public class InventoryUI : MonoBehaviour
         {
             BagFilterMode.Weapons => item.GetEquipmentSlot() == EquipmentSlotType.Sword,
             BagFilterMode.Armor => item.GetEquipmentSlot() == EquipmentSlotType.Shield
-                || item.GetEquipmentSlot() == EquipmentSlotType.Armor
-                || item.GetEquipmentSlot() == EquipmentSlotType.Pants,
+                || item.IsArmorCategorySlot(),
             BagFilterMode.Consumables => item.type == ItemType.Consumable,
             _ => true
         };
@@ -2194,8 +2218,12 @@ public class InventoryUI : MonoBehaviour
         {
             CompendiumCategory.Weapons => item.GetEquipmentSlot() == EquipmentSlotType.Sword,
             CompendiumCategory.Shields => item.GetEquipmentSlot() == EquipmentSlotType.Shield,
-            CompendiumCategory.Armor => item.GetEquipmentSlot() == EquipmentSlotType.Armor,
-            CompendiumCategory.Pants => item.GetEquipmentSlot() == EquipmentSlotType.Pants,
+            CompendiumCategory.Armor => item.GetEquipmentSlot() == EquipmentSlotType.Helmet
+                || item.GetEquipmentSlot() == EquipmentSlotType.Armor
+                || item.GetEquipmentSlot() == EquipmentSlotType.Gloves
+                || item.GetEquipmentSlot() == EquipmentSlotType.Belt,
+            CompendiumCategory.Pants => item.GetEquipmentSlot() == EquipmentSlotType.Pants
+                || item.GetEquipmentSlot() == EquipmentSlotType.Boots,
             CompendiumCategory.Consumables => item.type == ItemType.Consumable,
             _ => true
         };
@@ -2255,12 +2283,21 @@ public class InventoryUI : MonoBehaviour
                 $"• {FormatShieldGuardTierLine(item, 0)} (At +10: {GetShieldMaxGuard(item, 10):0} Guard)\n" +
                 "• Tap [F] right on enemy flash for Perfect Parry: 0 damage, 0 Guard loss, +25% Guard restored & Counter CRIT!\n" +
                 "• Enhance (+Guard Durability, +2 HP/lv, +1 DEF every 2 levels) up to +10 at the Town Blacksmith [G].",
+            EquipmentSlotType.Helmet => desc +
+                "• Equip in the [HELMET] slot to upgrade Defense/HP and visibly wear this 3D helmet on your character.\n" +
+                "• Use the [HELM] toggle in Inventory to hide/show your helmet while keeping all stats.",
             EquipmentSlotType.Armor => desc +
-                "• Equip in the ARMOR slot for flat Defense and Max HP survivability.\n" +
-                "• Enhance (+2 HP/lv, +1 DEF every 2 levels) at the Town Blacksmith [G] using any gear tier as Fodder.",
+                "• Equip in the [CHEST] slot for flat Defense and Max HP survivability + 3D chestplate visual.\n" +
+                "• Enhance (+2 HP/lv, +1 DEF every 2 levels) at the Town Blacksmith [G].",
+            EquipmentSlotType.Gloves => desc +
+                "• Equip in the [GLOVES] slot for extra Defense, HP, and Stamina + 3D arm armor visual.",
+            EquipmentSlotType.Belt => desc +
+                "• Equip in the [BELT] slot for Max HP, Stamina, and Defense + 3D waist armor visual.",
             EquipmentSlotType.Pants => desc +
-                "• Equip in the PANTS slot for flat Max HP, Max Stamina (capped at 150 total), and Move Speed.\n" +
+                "• Equip in the [LEGS] slot for flat Max HP, Max Stamina, and Move Speed + 3D legguards visual.\n" +
                 "• Enhance (+2 HP/lv, +1 STA every 2 levels, +0.02 SPD/lv) up to +10 at the Town Blacksmith [G].",
+            EquipmentSlotType.Boots => desc +
+                "• Equip in the [BOOTS] slot for Move Speed, Stamina, and HP + 3D boots visual.",
             _ => desc + "• Standard adventurer item."
         };
     }
@@ -2356,8 +2393,12 @@ public class InventoryUI : MonoBehaviour
         {
             EquipmentSlotType.Sword => item.requiredClass == CombatClassType.Magic ? "Mage Weapon" : "GreatSword",
             EquipmentSlotType.Shield => $"Shield (T{(int)item.tier + 1})",
-            EquipmentSlotType.Armor => "Armor",
-            EquipmentSlotType.Pants => "Pants",
+            EquipmentSlotType.Helmet => "Helmet",
+            EquipmentSlotType.Armor => "Chestplate",
+            EquipmentSlotType.Gloves => "Gloves",
+            EquipmentSlotType.Belt => "Belt",
+            EquipmentSlotType.Pants => "Legguards",
+            EquipmentSlotType.Boots => "Boots",
             _ => item.type.ToString()
         };
     }
@@ -2390,7 +2431,7 @@ public class InventoryUI : MonoBehaviour
         int def = item.GetEnhancedDefense(enhancementLevel);
         float spd = item.GetEnhancedMoveSpeed(enhancementLevel);
 
-        if (item.GetEquipmentSlot() == EquipmentSlotType.Sword)
+        if (item.IsEquippable && item.isClassRestricted)
         {
             string clsTag = item.requiredClass == CombatClassType.Magic
                 ? GameLocalization.T("[Mage Only] ", "[เฉพาะจอมเวท] ")

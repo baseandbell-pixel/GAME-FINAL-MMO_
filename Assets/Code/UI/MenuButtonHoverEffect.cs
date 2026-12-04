@@ -37,6 +37,12 @@ public class MenuButtonHoverEffect : MonoBehaviour, IPointerEnterHandler, IPoint
         SetFrameAlpha(0f);
     }
 
+    public void SyncOriginalPosition()
+    {
+        if (_rect == null) _rect = GetComponent<RectTransform>();
+        if (_rect != null) _originalPos = _rect.anchoredPosition;
+    }
+
     void Update()
     {
         if (_rect != null)
