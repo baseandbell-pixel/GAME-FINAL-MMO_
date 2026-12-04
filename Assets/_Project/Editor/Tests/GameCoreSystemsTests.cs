@@ -323,6 +323,24 @@ public class GameCoreSystemsTests
         Assert.Greater(dragonfire.attackBuffBonus, 0, "dragonfire_elixir must grant ATK buff");
     }
 
+    [Test]
+    public void BossOutOfCombatRegen_IsGentleAndCapped_NeverHealsThousandsPerTickSolo()
+    {
+        Assert.AreEqual(10.0f, EnemyNPC.BossResetCooldownDuration, 0.01f);
+        Assert.LessOrEqual(EnemyNPC.BossRegenFractionPerTick, 0.05f, "Boss regen must be <= 5% per 3s tick");
+
+        // Normal Boss (2,000 HP solo): 3% = 60 HP per 3s
+        Assert.AreEqual(60, EnemyNPC.ComputeBossRegenHealPerTick(2000, coopPeakPlayers: 1));
+        // Mid Boss (5,000 HP solo): 3% = 150 HP per 3s
+        Assert.AreEqual(150, EnemyNPC.ComputeBossRegenHealPerTick(5000, coopPeakPlayers: 1));
+        // Heroic/Mythic+ Boss (20,000 HP solo): capped at 220 HP per 3s (never heals 5,000 HP!)
+        int mythicSoloHeal = EnemyNPC.ComputeBossRegenHealPerTick(20000, coopPeakPlayers: 1);
+        Assert.LessOrEqual(mythicSoloHeal, EnemyNPC.BossRegenMaxHealPerTickSolo);
+        Assert.AreEqual(220, mythicSoloHeal);
+        // 3-player Co-op Boss (25,000 HP): scales fairly to 660 HP per 3s (~220 per player)
+        Assert.AreEqual(660, EnemyNPC.ComputeBossRegenHealPerTick(25000, coopPeakPlayers: 3));
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -340,6 +358,7 @@ public class GameCoreSystemsTests
             (nameof(DailyBountyDate_ReturnsValidIsoUtcDate), suite.DailyBountyDate_ReturnsValidIsoUtcDate),
             (nameof(MultiQuestSystem_AllowsUpTo4ConcurrentQuests_Blocks5th_AndAbandonFreesSlot), suite.MultiQuestSystem_AllowsUpTo4ConcurrentQuests_Blocks5th_AndAbandonFreesSlot),
             (nameof(PurifyAndDragonfireElixirs_HaveValidCleanseAndHealDefinitions), suite.PurifyAndDragonfireElixirs_HaveValidCleanseAndHealDefinitions),
+            (nameof(BossOutOfCombatRegen_IsGentleAndCapped_NeverHealsThousandsPerTickSolo), suite.BossOutOfCombatRegen_IsGentleAndCapped_NeverHealsThousandsPerTickSolo),
         };
 
         int passed = 0, failed = 0;

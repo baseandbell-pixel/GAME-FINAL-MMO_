@@ -1603,7 +1603,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
 
             if (healPctPerHit > 0f && playersHit > 0 && MaxHealth > 0 && CurrentHealth < MaxHealth)
             {
-                int healAmt = Mathf.Max(15, Mathf.RoundToInt(MaxHealth * healPctPerHit * playersHit));
+                int healAmt = Mathf.Clamp(Mathf.RoundToInt(MaxHealth * healPctPerHit * playersHit), 15, 350 * playersHit);
                 CurrentHealth = Mathf.Min(MaxHealth, CurrentHealth + healAmt);
                 RPC_BossHealPopup(healAmt);
             }
@@ -2110,7 +2110,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             }
             if (hits > 0 && MaxHealth > 0 && CurrentHealth < MaxHealth)
             {
-                int heal = Mathf.Max(25, Mathf.RoundToInt(MaxHealth * 0.04f * hits));
+                int heal = Mathf.Clamp(Mathf.RoundToInt(MaxHealth * 0.04f * hits), 25, 400 * hits);
                 CurrentHealth = Mathf.Min(MaxHealth, CurrentHealth + heal);
                 RPC_BossHealPopup(heal);
             }

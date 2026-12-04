@@ -203,9 +203,21 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     // จำนวนผู้เล่นที่ร่วมตีบอสและยังมีชีวิตสู้ต่ออยู่ในลานบอส ณ ปัจจุบัน
     public int ActiveBossParticipantCount => IsBoss ? CountActiveBossParticipants() : 0;
     // ค่าคงที่เวลาคูลดาวน์และอัตราฟื้นฟูเลือดบอสหลังผู้เล่นทั้งหมดตายหรือออกจากการต่อสู้
+    // (ปรับลดจาก 25%/3วิ ซึ่งรีหลักพัน เป็น 3%/3วิ และจำกัดเพดานไม่เกิน 220 HP/3วิ ต่อผู้เล่น เพื่อให้ผู้เล่นที่ตีหลักร้อยสู้ต่อได้อย่างยุติธรรม)
     public const float BossResetCooldownDuration = 10.0f;
     public const float BossRegenIntervalSeconds = 3.0f;
-    public const float BossRegenFractionPerTick = 0.25f;
+    public const float BossRegenFractionPerTick = 0.03f;
+    public const int BossRegenMaxHealPerTickSolo = 220;
+
+    /// <summary>คำนวณจำนวนเลือดที่บอสฟื้นฟูต่อ 1 รอบ (ทุก 3 วิ) หลังหมดคูลดาวน์ 10 วิ — นุ่มนวลและมีเพดานไม่รีหลักพัน</summary>
+    public static int ComputeBossRegenHealPerTick(int maxHealth, int coopPeakPlayers = 1)
+    {
+        int safeMaxHp = Mathf.Max(1, maxHealth);
+        int players = Mathf.Max(1, coopPeakPlayers);
+        int pctHeal = Mathf.CeilToInt(safeMaxHp * BossRegenFractionPerTick);
+        int cap = BossRegenMaxHealPerTickSolo * players;
+        return Mathf.Clamp(pctHeal, 1, cap);
+    }
     // ค่าพลังพื้นฐานที่ 1.0x ของบอสก่อนคูณ Co-op (สำหรับตรวจสอบและรีเซ็ตหลังจบการต่อสู้)
     public int BaseMaxHealth => _baseMaxHealth > 0 ? _baseMaxHealth : MaxHealth;
     public int BaseAttackDamage => _baseAttackDamage > 0 ? _baseAttackDamage : AttackDamage;
@@ -975,23 +987,24 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
                 {
                     IsBossRegenerating = true;
                     _bossRegenTickTimer = BossRegenIntervalSeconds;
-                    Debug.Log($"[EnemyNPC] BOSS 10s cooldown finished -> Starting gradual regen (+25% MaxHP every {BossRegenIntervalSeconds:0.0}s) from {CurrentHealth}/{MaxHealth}.");
+                    int previewHeal = ComputeBossRegenHealPerTick(MaxHealth, CoopPeakPlayerCount);
+                    Debug.Log($"[EnemyNPC] BOSS 10s cooldown finished -> Starting gentle regen (+{previewHeal} HP / {BossRegenIntervalSeconds:0.0}s) from {CurrentHealth}/{MaxHealth}.");
                 }
             }
             return;
         }
 
-        // ระยะที่ 2: ฟื้นฟูเลือดทีละ 1/4 (25% ของ MaxHP) ทุก 3.0 วินาที จนกว่าจะเต็ม 100%
+        // ระยะที่ 2: ฟื้นฟูเลือดอย่างนุ่มนวล (3% ของ MaxHP สูงสุดไม่เกิน 220 HP/คน ทุก 3.0 วินาที) จนกว่าจะเต็ม 100%
         if (IsBossRegenerating)
         {
             _bossRegenTickTimer -= dt;
             if (_bossRegenTickTimer <= 0f)
             {
                 _bossRegenTickTimer += BossRegenIntervalSeconds;
-                int healAmount = Mathf.Max(1, Mathf.CeilToInt(MaxHealth * BossRegenFractionPerTick));
+                int healAmount = ComputeBossRegenHealPerTick(MaxHealth, CoopPeakPlayerCount);
                 int before = CurrentHealth;
                 CurrentHealth = Mathf.Min(MaxHealth, CurrentHealth + healAmount);
-                Debug.Log($"[EnemyNPC] BOSS GRADUAL REGEN (+25% MaxHP = +{healAmount}): {before} -> {CurrentHealth}/{MaxHealth}.");
+                Debug.Log($"[EnemyNPC] BOSS GENTLE REGEN (+{healAmount} HP): {before} -> {CurrentHealth}/{MaxHealth}.");
 
                 if (CurrentHealth >= MaxHealth)
                 {

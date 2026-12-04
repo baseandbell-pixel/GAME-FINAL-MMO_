@@ -783,10 +783,11 @@ public class BossHudUI : MonoBehaviour
             _lastRegen = isRegen;
             _lastResetSec = resetSec;
 
+            int regenPerTick = EnemyNPC.ComputeBossRegenHealPerTick(maxHp, coopMult);
             string staggerSuffix = isStaggered ? GameLocalization.T("  •  STAGGERED!", "  •  เสียหลัก!") : string.Empty;
             string coopSuffix = coopMult > 1 ? GameLocalization.Tf("  •  Co-op {0}x", "  •  ร่วมสู้ {0}x", coopMult) : string.Empty;
             string regenSuffix = isRegen
-                ? GameLocalization.T("  •  REGEN +25%", "  •  ฟื้นฟู +25%")
+                ? GameLocalization.Tf("  •  REGEN +{0}", "  •  ฟื้นฟู +{0}", regenPerTick)
                 : (resetSec > 0 ? GameLocalization.Tf("  •  Reset {0}s", "  •  รีเซ็ต {0}วิ", resetSec) : string.Empty);
 
             string bossRoleTitle = ResolveBossTitleText(boss);
@@ -798,7 +799,7 @@ public class BossHudUI : MonoBehaviour
                     : (coopMult > 1 ? new Color(1f, 0.58f, 0.30f, 1f) : new Color(0.95f, 0.78f, 0.42f, 1f)));
 
             _rightBadgeText.text = isRegen
-                ? GameLocalization.T("Regenerating (+25%/3s)", "กำลังฟื้นฟูเลือด (+25%/3วิ)")
+                ? GameLocalization.Tf("Regenerating (+{0}/3s)", "กำลังฟื้นฟูช้าๆ (+{0}/3วิ)", regenPerTick)
                 : (coopMult > 1
                     ? GameLocalization.Tf("Co-op {0}x  •  Boss Chest", "ร่วมสู้ {0}x  •  หีบบอส", coopMult)
                     : GameLocalization.T("Boss Reward Chest", "หีบรางวัลบอส"));

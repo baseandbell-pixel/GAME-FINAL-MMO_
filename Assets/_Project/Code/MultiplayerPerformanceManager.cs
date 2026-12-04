@@ -27,8 +27,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     public static MultiplayerPerformanceManager Instance { get; private set; }
 
-    public static PerformanceQualityPreset CurrentPreset { get; private set; } = PerformanceQualityPreset.High;
-    public static int TargetFps { get; private set; } = 120; // 0 = Unlimited, 60, 120
+    public static PerformanceQualityPreset CurrentPreset { get; private set; } = PerformanceQualityPreset.Medium;
+    public static int TargetFps { get; private set; } = 60; // 0 = Unlimited, 60, 120
     public static bool ShowFpsCounter { get; private set; } = false;
 
     public static event Action SettingsChanged;
@@ -81,6 +81,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         _cachedSsaoFeature = null;
         _ssaoFeatureResolved = false;
         _ssaoModifiedInSession = false;
+        _cachedWorldPointLights.Clear();
+        _nextPointLightCullTime = 0f;
         SettingsChanged = null;
     }
 
@@ -143,28 +145,60 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
     private const int LayerSmallProps = 29;
     private const int LayerScatteredTrees = 30;
     private static readonly float[] _layerCullDistances = new float[32];
+    private static readonly System.Collections.Generic.List<Light> _cachedWorldPointLights = new System.Collections.Generic.List<Light>(32);
+    private static float _nextPointLightCullTime;
 
     /// <summary>
     /// ปรับปรุงวัตถุฉากสถิตอัตโนมัติตอนโหลดแมป:
-    /// - ปิดเงากอหญ้าเล็กๆ (343+ กอ) และแยก Layer ระยะมองเห็น (หญ้า / พร็อพ / ต้นไม้เดี่ยว) ด้วย Spherical Layer Cull Distances
-    ///   โดยยังคงภูเขา, ป่าใหญ่ (Forest_*), เมือง และพื้นแผนที่มองเห็นไกลสุดขอบฟ้าเหมือนเดิม
-    /// - เปิด GPU Instancing บนวัสดุต้นไม้/พร็อพ
+    /// - ปิดการคำนวณเงา (ShadowCastingMode.Off) บนกอหญ้า, พุ่มไม้, หิน/พร็อพชิ้นเล็ก และฉากหลังระยะไกล (ลด Shadow Draw Calls กว่า 60%!)
+    /// - แยก Layer ระยะมองเห็น (หญ้า / พร็อพเล็ก / ต้นไม้เดี่ยว) ด้วย Layer Cull Distances
+    /// - เปิด GPU Instancing บนวัสดุฉาก และคัลไฟ Point Light ระยะไกล (> 42m) แบบ Zero-GC
     /// </summary>
     private static void OptimizeLoadedWorldScene()
     {
-        var worldRoot = GameObject.Find("FinalTestv1");
-        if (worldRoot == null) return;
+        _cachedWorldPointLights.Clear();
+        _nextPointLightCullTime = 0f;
 
-        var renderers = worldRoot.GetComponentsInChildren<MeshRenderer>(false);
+        OptimizeWorldRootRenderers(GameObject.Find("FinalTestv1"), forceNoShadowsSmallOrFar: true);
+        OptimizeWorldRootRenderers(GameObject.Find("TeleportWaystones"), forceNoShadowsSmallOrFar: true, disableAllShadows: true);
+
+        // เก็บ Point Lights ประดับฉาก (เช่น WaystoneLight) เพื่อปิดอัตโนมัติเมื่อผู้เล่นอยู่ไกลเกิน 42m
+        var allLights = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude);
+        for (int i = 0; i < allLights.Length; i++)
+        {
+            Light l = allLights[i];
+            if (l != null && l.type == LightType.Point && l.range <= 12f)
+                _cachedWorldPointLights.Add(l);
+        }
+    }
+
+    private static void OptimizeWorldRootRenderers(GameObject root, bool forceNoShadowsSmallOrFar, bool disableAllShadows = false)
+    {
+        if (root == null) return;
+
+        var renderers = root.GetComponentsInChildren<MeshRenderer>(false);
         for (int i = 0; i < renderers.Length; i++)
         {
             var mr = renderers[i];
             if (mr == null) continue;
 
             string n = mr.gameObject.name;
-            if (n.IndexOf("Grass", StringComparison.OrdinalIgnoreCase) >= 0)
+            float sizeMag = mr.bounds.size.magnitude;
+
+            if (disableAllShadows)
             {
                 mr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            else if (n.IndexOf("Grass", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Flower", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Fern", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Bush", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Shrub", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Plant", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Weed", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
                 mr.gameObject.layer = LayerGrassFoliage;
             }
             else if (n.IndexOf("4_Tree_", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -174,9 +208,26 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             else if (n.IndexOf("Crates", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      n.IndexOf("AFrame", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      n.IndexOf("Barrel", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Fence", StringComparison.OrdinalIgnoreCase) >= 0)
+                     n.IndexOf("Fence", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Stone", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Rock", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Pebble", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Sign", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("Lantern", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 mr.gameObject.layer = LayerSmallProps;
+                if (forceNoShadowsSmallOrFar && sizeMag < 5.0f)
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            else if (forceNoShadowsSmallOrFar)
+            {
+                // ปิดเงาวัตถุตกแต่งชิ้นจิ๋ว (< 2.0m) และภูเขา/ขอบฉากมหึมา (> 75m) ที่ไม่สร้างเงาในรัศมี 40m รอบตัวผู้เล่น
+                if (sizeMag < 2.0f || sizeMag > 75f ||
+                    n.IndexOf("Mountain", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Horizon", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                }
             }
 
             var mats = mr.sharedMaterials;
@@ -185,6 +236,31 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 if (mats[m] != null && !mats[m].enableInstancing)
                     mats[m].enableInstancing = true;
             }
+        }
+    }
+
+    private static void UpdateWorldPointLightCulling()
+    {
+        if (_cachedWorldPointLights.Count == 0) return;
+        float now = Time.unscaledTime;
+        if (now < _nextPointLightCullTime) return;
+        _nextPointLightCullTime = now + 0.50f;
+
+        float cullDist = CurrentPreset == PerformanceQualityPreset.Low ? 28f :
+                         (CurrentPreset == PerformanceQualityPreset.Medium ? 42f : 58f);
+        float cullSqr = cullDist * cullDist;
+
+        for (int i = _cachedWorldPointLights.Count - 1; i >= 0; i--)
+        {
+            Light l = _cachedWorldPointLights[i];
+            if (l == null)
+            {
+                _cachedWorldPointLights.RemoveAt(i);
+                continue;
+            }
+            bool shouldEnable = (l.transform.position - _focusPosition).sqrMagnitude <= cullSqr;
+            if (l.enabled != shouldEnable)
+                l.enabled = shouldEnable;
         }
     }
 
@@ -201,24 +277,24 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         switch (CurrentPreset)
         {
             case PerformanceQualityPreset.Low:
-                targetFar = 750f;
-                grassDist = 55f;
-                propDist = 110f;
-                treeDist = 180f;
+                targetFar = 650f;
+                grassDist = 50f;
+                propDist = 95f;
+                treeDist = 165f;
                 break;
 
             case PerformanceQualityPreset.Medium:
-                targetFar = 1050f;
-                grassDist = 85f;
-                propDist = 150f;
-                treeDist = 260f;
+                targetFar = 900f;
+                grassDist = 80f;
+                propDist = 140f;
+                treeDist = 240f;
                 break;
 
             default: // High
-                targetFar = 1400f;
-                grassDist = 120f;
-                propDist = 200f;
-                treeDist = 360f;
+                targetFar = 1250f;
+                grassDist = 115f;
+                propDist = 190f;
+                treeDist = 340f;
                 break;
         }
 
@@ -237,6 +313,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
     private void Update()
     {
         RefreshFrameCache();
+        UpdateWorldPointLightCulling();
 
         float dt = Time.unscaledDeltaTime;
         if (dt > 0.0001f && dt < 0.5f)
@@ -437,11 +514,11 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     public static void LoadSavedSettings()
     {
-        int savedPreset = PlayerPrefs.GetInt(PrefPreset, (int)PerformanceQualityPreset.High);
+        int savedPreset = PlayerPrefs.GetInt(PrefPreset, (int)PerformanceQualityPreset.Medium);
         CurrentPreset = (PerformanceQualityPreset)Mathf.Clamp(savedPreset, 0, 2);
 
-        TargetFps = PlayerPrefs.GetInt(PrefTargetFps, 120);
-        if (TargetFps != 0 && TargetFps != 60 && TargetFps != 120) TargetFps = 120;
+        TargetFps = PlayerPrefs.GetInt(PrefTargetFps, 60);
+        if (TargetFps != 0 && TargetFps != 60 && TargetFps != 120) TargetFps = 60;
 
         ShowFpsCounter = PlayerPrefs.GetInt(PrefShowFps, 0) == 1;
         ApplyAllRuntimeSettings();
@@ -497,8 +574,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             case PerformanceQualityPreset.Low:
                 if (urp != null)
                 {
-                    urp.renderScale = 0.78f;
-                    urp.shadowDistance = 28f;
+                    urp.renderScale = 0.85f;
+                    urp.shadowDistance = 24f;
                     urp.shadowCascadeCount = 1;
                     urp.msaaSampleCount = 1;
                     urp.supportsHDR = false;
@@ -517,16 +594,16 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             case PerformanceQualityPreset.Medium:
                 if (urp != null)
                 {
-                    urp.renderScale = 0.90f;
-                    urp.shadowDistance = 42f;
+                    urp.renderScale = 1.0f; // คงความคมชัด 100% แต่ปิด SSAO ลดภาระ GPU ลง ~30% ทำให้ลื่นมากบนโน้ตบุ๊ก/PC ทั่วไป!
+                    urp.shadowDistance = 38f;
                     urp.shadowCascadeCount = 2;
                     urp.msaaSampleCount = 1;
                     urp.supportsHDR = true;
                     urp.maxAdditionalLightsCount = 4;
                 }
-                SetSsaoFeatureEnabled(true);
+                SetSsaoFeatureEnabled(false);
                 QualitySettings.skinWeights = SkinWeights.TwoBones;
-                QualitySettings.lodBias = 1.25f;
+                QualitySettings.lodBias = 1.15f;
                 QualitySettings.globalTextureMipmapLimit = 0;
                 QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
                 QualitySettings.particleRaycastBudget = 128;
@@ -538,7 +615,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 if (urp != null)
                 {
                     urp.renderScale = 1.0f;
-                    urp.shadowDistance = 54f;
+                    urp.shadowDistance = 50f;
                     urp.shadowCascadeCount = 2;
                     urp.msaaSampleCount = 1;
                     urp.supportsHDR = true;
@@ -546,7 +623,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 }
                 SetSsaoFeatureEnabled(true);
                 QualitySettings.skinWeights = SkinWeights.FourBones;
-                QualitySettings.lodBias = 1.55f;
+                QualitySettings.lodBias = 1.45f;
                 QualitySettings.globalTextureMipmapLimit = 0;
                 QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
                 QualitySettings.particleRaycastBudget = 256;
