@@ -49,7 +49,9 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     private readonly HashSet<GameObject> _hiddenLegacyBlockDomes = new HashSet<GameObject>();
     private readonly Dictionary<PlayerCombat, Action> _guardBreakHandlers = new Dictionary<PlayerCombat, Action>();
     private readonly Dictionary<PlayerCombat, Action<PlayerAttackKind, int>> _mageAttackHandlers = new Dictionary<PlayerCombat, Action<PlayerAttackKind, int>>();
+    private readonly Dictionary<PlayerSkillController, Action<SkillSlotIndex, bool>> _mageSkillQHandlers = new Dictionary<PlayerSkillController, Action<SkillSlotIndex, bool>>();
     private readonly List<PlayerCombat> _playerCleanupBuffer = new List<PlayerCombat>(8);
+    private readonly List<PlayerSkillController> _skillCtrlCleanupBuffer = new List<PlayerSkillController>(8);
 
     private readonly HashSet<EnemyNPC> _trackedAliveEnemies = new HashSet<EnemyNPC>();
     private readonly HashSet<EnemyNPC> _configuredAttackVfxEnemies = new HashSet<EnemyNPC>();
@@ -176,9 +178,13 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         PollLootChests();
         PollRecentChestLootArcs();
 
-        // 7. เก็บตกกระสุนเวท (ArcaneProjectile.All — Zero-GC, ไม่เรียก FindObjectsByType ทุกเฟรมแล้ว!)
+        // 7. เก็บตกกระสุนเวท (ArcaneProjectile.All — Zero-GC) + ปิดภาพเอฟเฟกต์เก่าของ Elara เพื่อให้ใช้เฉพาะ yeen VFX
         if (ArcaneProjectile.All.Count > 0)
             PollMageArcaneProjectilesToFireballVFX();
+        SuppressLegacyElaraMageVFX();
+
+        // 8. ปิดเอฟเฟกต์บอสเก่าจาก BossVfxFactory เพื่อให้บอสใช้เฉพาะเอฟเฟกต์จาก yeen VFX
+        YeenBossLegacyVFXReplacer.TickReplaceLegacyBossVFX();
     }
 
     // ================================================================================================
@@ -267,6 +273,23 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
                 Action<PlayerAttackKind, int> atkHandler = (kind, comboStep) => HandleMageNormalAttackPerformed(capturedPlayer, kind, comboStep);
                 capturedPlayer.AttackPerformed += atkHandler;
                 _mageAttackHandlers.Add(capturedPlayer, atkHandler);
+            }
+
+            // F. เอฟเฟกต์จอมเวทย์สกิล Q (แท่นน้ำแข็ง) และสกิล X (อุกกาบาตหิน 1+4 ลูก) ผูก PlayerSkillController.SkillCastStarted ของ Elara
+            PlayerSkillController skillCtrl = player.GetComponent<PlayerSkillController>();
+            if (skillCtrl != null && !_mageSkillQHandlers.ContainsKey(skillCtrl))
+            {
+                MMOMageIceSpikesSkillVFX iceQ = player.GetComponent<MMOMageIceSpikesSkillVFX>() ?? player.gameObject.AddComponent<MMOMageIceSpikesSkillVFX>();
+                iceQ.ConfigureForLiveMageSkillQ(player.IsLocallyControlled);
+
+                MMOMageSkillXStoneMeteorVFX meteorX = player.GetComponent<MMOMageSkillXStoneMeteorVFX>() ?? player.gameObject.AddComponent<MMOMageSkillXStoneMeteorVFX>();
+                meteorX.ConfigureForLiveMageSkillX(player.IsLocallyControlled);
+
+                PlayerCombat capturedPlayer = player;
+                PlayerSkillController capturedSkill = skillCtrl;
+                Action<SkillSlotIndex, bool> skillHandler = (slot, empowered) => HandleMageSkillQCast(capturedPlayer, capturedSkill, slot, empowered);
+                capturedSkill.SkillCastStarted += skillHandler;
+                _mageSkillQHandlers.Add(capturedSkill, skillHandler);
             }
         }
         catch (Exception ex)
@@ -388,6 +411,89 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         {
             Debug.LogWarning($"[YeenVFXAutoIntegrator] Skinned ArcaneProjectile failed: {ex.Message}");
         }
+
+        // ปิดภาพเอฟเฟกต์เก่าทั้งหมดของ Elara (VFX_Elara_ArcaneBurst, VFX_Elara_AstralNova, VFX_Elara_ArcaneCometFall,
+        // VFX_Elara_CometImpact, VFX_Elara_CometAftershock) เพื่อให้เห็นเฉพาะเอฟเฟกต์จอมเวทย์จาก yeen VFX ล้วนๆ
+        SuppressLegacyElaraMageVFX();
+    }
+
+    private static void SuppressLegacyElaraMageVFX()
+    {
+        // 1) ปิด Comet Fall เดิม (ArcaneCometFallRunner) — สกิล X ใช้ MMOMageSkillXStoneMeteorVFX แทน
+        ArcaneCometFallRunner[] oldComets = FindObjectsByType<ArcaneCometFallRunner>(FindObjectsSortMode.None);
+        for (int i = 0; i < oldComets.Length; i++)
+        {
+            if (oldComets[i] != null) DisableAllRenderersOnHierarchy(oldComets[i].gameObject);
+        }
+
+        // 2) ปิด ParticleSystem / MeshRenderer / Trail ของเอฟเฟกต์เก่า VFX_Elara_* (ยกเว้นตัว ArcaneProjectile ที่สวมทับลูกไฟแล้ว)
+        ParticleSystem[] pss = FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None);
+        for (int i = 0; i < pss.Length; i++)
+        {
+            ParticleSystem ps = pss[i];
+            if (ps == null) continue;
+            Transform legacyRoot = FindLegacyElaraVfxRoot(ps.transform);
+            if (legacyRoot != null) DisableAllRenderersOnHierarchy(legacyRoot.gameObject);
+        }
+
+        MeshRenderer[] mrs = FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None);
+        for (int i = 0; i < mrs.Length; i++)
+        {
+            MeshRenderer mr = mrs[i];
+            if (mr == null || !mr.enabled) continue;
+            Transform legacyRoot = FindLegacyElaraVfxRoot(mr.transform);
+            if (legacyRoot != null) DisableAllRenderersOnHierarchy(legacyRoot.gameObject);
+        }
+    }
+
+    private static Transform FindLegacyElaraVfxRoot(Transform t)
+    {
+        Transform cur = t;
+        int depth = 0;
+        while (cur != null && depth < 4)
+        {
+            string n = cur.name;
+            if (n == "VFX_Elara_ArcaneBurst"
+                || n == "VFX_Elara_AstralNova"
+                || n == "VFX_Elara_ArcaneCometFall"
+                || n == "VFX_Elara_CometImpact"
+                || n == "VFX_Elara_CometAftershock")
+            {
+                return cur;
+            }
+            cur = cur.parent;
+            depth++;
+        }
+        return null;
+    }
+
+    private static void DisableAllRenderersOnHierarchy(GameObject root)
+    {
+        if (root == null) return;
+
+        ParticleSystem[] pss = root.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < pss.Length; i++)
+        {
+            if (pss[i] == null) continue;
+            pss[i].Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var ren = pss[i].GetComponent<ParticleSystemRenderer>();
+            if (ren != null) ren.enabled = false;
+        }
+
+        MeshRenderer[] mrs = root.GetComponentsInChildren<MeshRenderer>(true);
+        for (int i = 0; i < mrs.Length; i++)
+        {
+            if (mrs[i] != null) mrs[i].enabled = false;
+        }
+
+        TrailRenderer[] trs = root.GetComponentsInChildren<TrailRenderer>(true);
+        for (int i = 0; i < trs.Length; i++)
+        {
+            if (trs[i] == null) continue;
+            trs[i].emitting = false;
+            trs[i].Clear();
+            trs[i].enabled = false;
+        }
     }
 
     private static Transform FindNearestMageTransform(Vector3 worldPos)
@@ -441,6 +547,47 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         return lowerName.Contains("mage") || lowerName.Contains("wizard") || lowerName.Contains("sorcerer");
     }
 
+    private static void HandleMageSkillQCast(PlayerCombat player, PlayerSkillController skillCtrl, SkillSlotIndex slot, bool empowered)
+    {
+        if (player == null || !player.IsSpawned || skillCtrl == null) return;
+        if (skillCtrl.CharacterIdentity != CharacterIdentityId.Elara && player.ActiveClass != CombatClassType.Magic) return;
+        if (!CombatHud.IsWithinCombatVisualRange(player.transform.position, false)) return;
+
+        try
+        {
+            if (slot == SkillSlotIndex.Skill1)
+            {
+                MMOMageIceSpikesSkillVFX iceQ = player.GetComponent<MMOMageIceSpikesSkillVFX>() ?? player.gameObject.AddComponent<MMOMageIceSpikesSkillVFX>();
+                iceQ.ConfigureForLiveMageSkillQ(player.IsLocallyControlled);
+                iceQ.CastIceSpikesSkillQ(empowered ? 1.18f : 1.0f);
+            }
+            else if (slot == SkillSlotIndex.Skill2)
+            {
+                MMOMageSkillXStoneMeteorVFX meteorX = player.GetComponent<MMOMageSkillXStoneMeteorVFX>() ?? player.gameObject.AddComponent<MMOMageSkillXStoneMeteorVFX>();
+                meteorX.ConfigureForLiveMageSkillX(player.IsLocallyControlled);
+
+                Vector3 targetPos;
+                if (skillCtrl.LastAutoLockedTarget != null && skillCtrl.LastAutoLockedTarget.IsAlive)
+                {
+                    targetPos = skillCtrl.LastAutoLockedTarget.transform.position;
+                }
+                else
+                {
+                    Vector3 flatFwd = player.transform.forward;
+                    flatFwd.y = 0f;
+                    if (flatFwd.sqrMagnitude < 0.0001f) flatFwd = Vector3.forward;
+                    targetPos = player.transform.position + flatFwd.normalized * meteorX.forwardCastDistance;
+                }
+
+                meteorX.CastStoneMeteorSkillX(targetPos, empowered ? 1.18f : 1.0f);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[YeenVFXAutoIntegrator] Mage Skill Q/X VFX skipped: {ex.Message}");
+        }
+    }
+
     private void UnbindAllSharedGuardBreakHandlers()
     {
         foreach (var kv in _guardBreakHandlers)
@@ -460,6 +607,15 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             }
         }
         _mageAttackHandlers.Clear();
+
+        foreach (var kv in _mageSkillQHandlers)
+        {
+            if (kv.Key != null && kv.Value != null)
+            {
+                kv.Key.SkillCastStarted -= kv.Value;
+            }
+        }
+        _mageSkillQHandlers.Clear();
     }
 
     private void HideLegacyBlockDomeRenderers()
@@ -1150,6 +1306,16 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         for (int i = 0; i < _playerCleanupBuffer.Count; i++)
         {
             _mageAttackHandlers.Remove(_playerCleanupBuffer[i]);
+        }
+
+        _skillCtrlCleanupBuffer.Clear();
+        foreach (var kv in _mageSkillQHandlers)
+        {
+            if (kv.Key == null) _skillCtrlCleanupBuffer.Add(kv.Key);
+        }
+        for (int i = 0; i < _skillCtrlCleanupBuffer.Count; i++)
+        {
+            _mageSkillQHandlers.Remove(_skillCtrlCleanupBuffer[i]);
         }
 
         _enemyCleanupBuffer.Clear();
