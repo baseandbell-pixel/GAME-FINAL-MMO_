@@ -633,7 +633,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
         RestoreDashGravityIfNeeded();
         _bladeSweep?.EndSweep();
         _rangeIndicator?.Hide();
-        if (_capsule != null) _capsule.MovementLocked = false;
+        if (_capsule != null) _capsule.MovementLocked = _combat != null && _combat.IsDead;
         if (_combat != null) _combat.IsSkillCasting = false;
         if (_isSpawned && Object != null && Object.IsValid && Object.HasStateAuthority)
             NetworkIsCastingSkill = false;
@@ -1390,7 +1390,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
         RestoreDashGravityIfNeeded();
         _bladeSweep?.EndSweep();
         _rangeIndicator?.Hide();
-        if (_capsule != null) _capsule.MovementLocked = false;
+        if (_capsule != null) _capsule.MovementLocked = _combat != null && _combat.IsDead;
         if (_combat != null) _combat.IsSkillCasting = false;
         if (_isSpawned && Object != null && Object.IsValid && Object.HasStateAuthority)
             NetworkIsCastingSkill = false;

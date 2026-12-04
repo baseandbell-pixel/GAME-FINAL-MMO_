@@ -316,7 +316,7 @@ public class PlayerStatusHud : MonoBehaviour
         if (coinSp == null) coinDot.color = new Color(1f, 0.84f, 0.22f, 1f);
         PlaceTopLeft(coinDot.rectTransform, 5f, 2.5f, 14f, 14f);
         _goldText = MakeText(goldPill.transform, "GoldText", "0 G", 12, FontStyle.Bold, TextAnchor.MiddleRight,
-            new Color(1f, 0.88f, 0.35f, 1f), Vector2.zero, Vector2.one, new Vector2(20f, 0f), new Vector2(-8f, 0f));
+            new Color(1f, 0.88f, 0.35f, 1f), Vector2.zero, Vector2.one, new Vector2(20f, 2f), new Vector2(-8f, 0f));
         UITheme.AddOutline(_goldText.gameObject);
 
         // ข้อความแนะนำคีย์ลัดและแต้มอัปเกรดด้านล่างการ์ด
@@ -357,7 +357,7 @@ public class PlayerStatusHud : MonoBehaviour
 
             _safeZoneBannerText = MakeText(szrt, "SafeZoneText", GameLocalization.T("Safe Zone — Combat Disabled", "เขตปลอดภัย — งดการต่อสู้"), 12, FontStyle.Bold,
                 TextAnchor.MiddleCenter, new Color(0.06f, 0.30f, 0.17f, 1f),
-                Vector2.zero, Vector2.one, new Vector2(88f, 36f), new Vector2(-88f, -8f));
+                Vector2.zero, Vector2.one, new Vector2(88f, 28f), new Vector2(-88f, -14f));
             _safeZoneBannerText.horizontalOverflow = HorizontalWrapMode.Overflow;
             GameLocalization.EnsureThaiVerticalSafe(_safeZoneBannerText);
         }
@@ -1251,7 +1251,7 @@ public class PlayerStatusHud : MonoBehaviour
         frt.offsetMax = Vector2.zero;
 
         label = MakeText(bg.transform, "Label", "", fontSize, FontStyle.Bold, TextAnchor.MiddleLeft,
-            Color.white, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
+            Color.white, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, 0f));
         UITheme.AddOutline(label.gameObject);
     }
 
@@ -1273,7 +1273,7 @@ public class PlayerStatusHud : MonoBehaviour
         frt.offsetMax = Vector2.zero;
 
         label = MakeText(bg.transform, "Label", "", fontSize, FontStyle.Bold, TextAnchor.MiddleLeft,
-            Color.white, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
+            Color.white, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, 0f));
         UITheme.AddOutline(label.gameObject);
     }
 

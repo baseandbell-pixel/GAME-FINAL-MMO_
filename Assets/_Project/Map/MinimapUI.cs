@@ -271,7 +271,7 @@ public class MinimapUI : MonoBehaviour
         mfrt.sizeDelta = new Vector2(204f, 24f);
         _miniFooterText = MakeText(_miniFooter.transform, "MiniLabel", "[M] World Map", 11, FontStyle.Bold,
             TextAnchor.MiddleCenter, _hasCircleBezel ? GrimoireTheme.BrassGoldBright : UITheme.TextSecondary,
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(190f, 22f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 1.5f), new Vector2(190f, 22f));
         if (_hasCircleBezel) UITheme.AddOutline(_miniFooterText.gameObject);
 
         _footerBar = new GameObject("WorldFooter", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));

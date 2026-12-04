@@ -3752,6 +3752,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             if (_hitWindowRoutine != null) { StopCoroutine(_hitWindowRoutine); _hitWindowRoutine = null; }
             CloseHitWindow();
             _bufferedUntil = -1f;
+            GetComponent<PlayerSkillController>()?.ForceCancelActiveCast("Player Died");
         }
 
         // ในโหมด Co-op คงการมองเห็นตัวละครที่ล้มอยู่กับพื้นไว้เพื่อให้เพื่อนมองเห็นและเดินมากด [G] ค้างชุบชีวิตได้

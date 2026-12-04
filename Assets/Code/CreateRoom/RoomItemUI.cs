@@ -86,7 +86,7 @@ public class RoomItemUI : MonoBehaviour
         }
     }
 
-    public void Setup(string sessionName, string displayRoomName, int playerCount, int maxPlayers, bool isOpen, bool isPrivate, Action<string> onJoinClicked)
+    public void Setup(string sessionName, string displayRoomName, int playerCount, int maxPlayers, bool isOpen, bool isPrivate, Action<string> onJoinClicked, bool isInGame = false)
     {
         ApplyDarkFantasyStyle();
 
@@ -102,11 +102,13 @@ public class RoomItemUI : MonoBehaviour
         if (roomNameText)
         {
             string privBadge = GameLocalization.T("[Private]", "[ส่วนตัว]");
-            string statusBadge = canJoin
-                ? GameLocalization.T("<color=#5CE68A>[WAITING]</color>", "<color=#5CE68A>[เปิดรับ]</color>")
-                : (isFull
-                    ? GameLocalization.T("<color=#FF7868>[FULL]</color>", "<color=#FF7868>[เต็ม]</color>")
-                    : GameLocalization.T("<color=#F0A848>[IN GAME]</color>", "<color=#F0A848>[กำลังเล่น]</color>"));
+            string statusBadge = isFull
+                ? GameLocalization.T("<color=#FF7868>[FULL]</color>", "<color=#FF7868>[เต็ม]</color>")
+                : (!isOpen
+                    ? GameLocalization.T("<color=#FF7868>[CLOSED]</color>", "<color=#FF7868>[ปิด]</color>")
+                    : (isInGame
+                        ? GameLocalization.T("<color=#F0A848>[IN GAME]</color>", "<color=#F0A848>[กำลังเล่น]</color>")
+                        : GameLocalization.T("<color=#5CE68A>[WAITING]</color>", "<color=#5CE68A>[เปิดรับ]</color>")));
 
             string privPart = (isPrivate && lockIcon == null) ? $" <color=#F8D975>{privBadge}</color>" : "";
             roomNameText.text = $"{displayRoomName}{privPart}  {statusBadge}";
@@ -129,11 +131,13 @@ public class RoomItemUI : MonoBehaviour
         if (joinButtonLabel)
         {
             if (canJoin)
-                joinButtonLabel.text = GameLocalization.T("JOIN", "เข้าร่วม");
+                joinButtonLabel.text = isInGame
+                    ? GameLocalization.T("REJOIN", "เข้าร่วมต่อ")
+                    : GameLocalization.T("JOIN", "เข้าร่วม");
             else if (isFull)
                 joinButtonLabel.text = GameLocalization.T("FULL", "เต็ม");
             else
-                joinButtonLabel.text = GameLocalization.T("IN GAME", "กำลังเล่น");
+                joinButtonLabel.text = GameLocalization.T("CLOSED", "ปิด");
         }
     }
 }

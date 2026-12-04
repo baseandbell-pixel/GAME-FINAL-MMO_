@@ -80,8 +80,8 @@ public class PvpSystemHud : MonoBehaviour
         var trt = (RectTransform)txtGo.transform;
         trt.anchorMin = Vector2.zero;
         trt.anchorMax = Vector2.one;
-        trt.offsetMin = new Vector2(34f, 2f);
-        trt.offsetMax = new Vector2(-8f, -2f);
+        trt.offsetMin = new Vector2(32f, 4f);
+        trt.offsetMax = new Vector2(-8f, 0f);
         _toggleLabel = txtGo.GetComponent<Text>();
         _toggleLabel.font = font;
         _toggleLabel.fontSize = 13;

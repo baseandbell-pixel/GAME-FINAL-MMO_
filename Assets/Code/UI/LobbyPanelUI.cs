@@ -1853,7 +1853,10 @@ public class LobbyPanelUI : MonoBehaviour
             ribTxt.resizeTextForBestFit = true;
             ribTxt.resizeTextMinSize = 8;
             ribTxt.resizeTextMaxSize = 11;
-            Stretch(ribTxt.rectTransform, 4f);
+            ribTxt.rectTransform.anchorMin = Vector2.zero;
+            ribTxt.rectTransform.anchorMax = Vector2.one;
+            ribTxt.rectTransform.offsetMin = new Vector2(14f, 5f);
+            ribTxt.rectTransform.offsetMax = new Vector2(-14f, 1f);
             UITheme.AddOutline(ribTxt.gameObject);
 
             // --- Empty Group ---
@@ -1913,7 +1916,7 @@ public class LobbyPanelUI : MonoBehaviour
         _topGoldText.resizeTextForBestFit = true;
         _topGoldText.resizeTextMinSize = 10;
         _topGoldText.resizeTextMaxSize = 14;
-        PlaceTopLeft(_topGoldText.rectTransform, 42f, 9f, 92f, 26f);
+        PlaceTopLeft(_topGoldText.rectTransform, 42f, 7f, 92f, 26f);
         UITheme.AddOutline(_topGoldText.gameObject);
 
         PlaceTinyVerticalDivider(brt, 138f);
@@ -1929,7 +1932,7 @@ public class LobbyPanelUI : MonoBehaviour
         _topLevelText.resizeTextForBestFit = true;
         _topLevelText.resizeTextMinSize = 10;
         _topLevelText.resizeTextMaxSize = 14;
-        PlaceTopLeft(_topLevelText.rectTransform, 172f, 9f, 54f, 26f);
+        PlaceTopLeft(_topLevelText.rectTransform, 172f, 7f, 54f, 26f);
         UITheme.AddOutline(_topLevelText.gameObject);
 
         PlaceTinyVerticalDivider(brt, 230f);
@@ -1944,7 +1947,7 @@ public class LobbyPanelUI : MonoBehaviour
         _topHeroNameText.resizeTextForBestFit = true;
         _topHeroNameText.resizeTextMinSize = 11;
         _topHeroNameText.resizeTextMaxSize = 14;
-        PlaceTopLeft(_topHeroNameText.rectTransform, 268f, 9f, 88f, 26f);
+        PlaceTopLeft(_topHeroNameText.rectTransform, 268f, 7f, 88f, 26f);
         UITheme.AddOutline(_topHeroNameText.gameObject);
     }
 
@@ -1990,8 +1993,8 @@ public class LobbyPanelUI : MonoBehaviour
         _newLeaveLabel.resizeTextMaxSize = 14;
         _newLeaveLabel.rectTransform.anchorMin = Vector2.zero;
         _newLeaveLabel.rectTransform.anchorMax = Vector2.one;
-        _newLeaveLabel.rectTransform.offsetMin = new Vector2(36f, 4f);
-        _newLeaveLabel.rectTransform.offsetMax = new Vector2(-12f, -4f);
+        _newLeaveLabel.rectTransform.offsetMin = new Vector2(36f, 6f);
+        _newLeaveLabel.rectTransform.offsetMax = new Vector2(-12f, -2f);
         UITheme.AddOutline(_newLeaveLabel.gameObject);
 
         // แถบสถานะปาร์ตี้ในกรอบ TooltipDark กะทัดรัด (320x44 จัดกึ่งกลางแนวตั้งข้างปุ่ม Leave)
@@ -2008,7 +2011,10 @@ public class LobbyPanelUI : MonoBehaviour
         _newStatusText.resizeTextForBestFit = true;
         _newStatusText.resizeTextMinSize = 12;
         _newStatusText.resizeTextMaxSize = 15;
-        Stretch(_newStatusText.rectTransform, 12f);
+        _newStatusText.rectTransform.anchorMin = Vector2.zero;
+        _newStatusText.rectTransform.anchorMax = Vector2.one;
+        _newStatusText.rectTransform.offsetMin = new Vector2(12f, 6f);
+        _newStatusText.rectTransform.offsetMax = new Vector2(-12f, -2f);
         UITheme.AddOutline(_newStatusText.gameObject);
 
         // ปุ่มคัดลอกชื่อห้องสำหรับส่งชวนเพื่อน (วางข้างป้ายสถานะปาร์ตี้)
@@ -2028,7 +2034,10 @@ public class LobbyPanelUI : MonoBehaviour
         _copyRoomLabel.resizeTextForBestFit = true;
         _copyRoomLabel.resizeTextMinSize = 10;
         _copyRoomLabel.resizeTextMaxSize = 12;
-        Stretch(_copyRoomLabel.rectTransform, 8f);
+        _copyRoomLabel.rectTransform.anchorMin = Vector2.zero;
+        _copyRoomLabel.rectTransform.anchorMax = Vector2.one;
+        _copyRoomLabel.rectTransform.offsetMin = new Vector2(8f, 6f);
+        _copyRoomLabel.rectTransform.offsetMax = new Vector2(-8f, -2f);
         UITheme.AddOutline(_copyRoomLabel.gameObject);
     }
 
@@ -2119,7 +2128,10 @@ public class LobbyPanelUI : MonoBehaviour
         _lobbyChatSendLabel.resizeTextForBestFit = true;
         _lobbyChatSendLabel.resizeTextMinSize = 8;
         _lobbyChatSendLabel.resizeTextMaxSize = 11;
-        Stretch(_lobbyChatSendLabel.rectTransform, 4f);
+        _lobbyChatSendLabel.rectTransform.anchorMin = Vector2.zero;
+        _lobbyChatSendLabel.rectTransform.anchorMax = Vector2.one;
+        _lobbyChatSendLabel.rectTransform.offsetMin = new Vector2(4f, 5f);
+        _lobbyChatSendLabel.rectTransform.offsetMax = new Vector2(-4f, -1f);
         UITheme.AddOutline(_lobbyChatSendLabel.gameObject);
 
         RefreshLobbyChatLabels();
@@ -2153,7 +2165,10 @@ public class LobbyPanelUI : MonoBehaviour
         _newPlayLabel.resizeTextForBestFit = true;
         _newPlayLabel.resizeTextMinSize = 13;
         _newPlayLabel.resizeTextMaxSize = 18;
-        Stretch(_newPlayLabel.rectTransform, 14f);
+        _newPlayLabel.rectTransform.anchorMin = Vector2.zero;
+        _newPlayLabel.rectTransform.anchorMax = Vector2.one;
+        _newPlayLabel.rectTransform.offsetMin = new Vector2(14f, 6f);
+        _newPlayLabel.rectTransform.offsetMax = new Vector2(-14f, -2f);
         UITheme.AddOutline(_newPlayLabel.gameObject);
 
         // 2. ปุ่ม READY มุมขวาล่าง (252x54 เรืองแสงสีแดงเพลิง / เขียวมรกต พร้อม BestFit ฟอนต์คมกริบ!)
@@ -2182,7 +2197,10 @@ public class LobbyPanelUI : MonoBehaviour
         _newReadyLabel.resizeTextForBestFit = true;
         _newReadyLabel.resizeTextMinSize = 14;
         _newReadyLabel.resizeTextMaxSize = 19;
-        Stretch(_newReadyLabel.rectTransform, 14f);
+        _newReadyLabel.rectTransform.anchorMin = Vector2.zero;
+        _newReadyLabel.rectTransform.anchorMax = Vector2.one;
+        _newReadyLabel.rectTransform.offsetMin = new Vector2(14f, 6f);
+        _newReadyLabel.rectTransform.offsetMax = new Vector2(-14f, -2f);
         UITheme.AddOutline(_newReadyLabel.gameObject);
     }
 

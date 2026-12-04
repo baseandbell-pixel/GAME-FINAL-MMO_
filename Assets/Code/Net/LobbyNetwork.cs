@@ -231,7 +231,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             { "roomName", displayRoomName },
             { "hostName", hostName },
             { "isPrivate", isPrivate ? 1 : 0 },
-            { "password", cleanPassword }
+            { "password", cleanPassword },
+            { "inGame", 0 }
         };
 
         var result = await Runner.StartGame(new StartGameArgs
@@ -320,8 +321,17 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             targetScene = "Dev_Kulpat";
         }
 
+        // Keep the room open so disconnected friends or late-joiners can rejoin from the Lobby.
         if (Runner != null && Runner.SessionInfo.IsValid)
-            Runner.SessionInfo.IsOpen = false;
+        {
+            Runner.SessionInfo.IsOpen = true;
+            Runner.SessionInfo.IsVisible = true;
+            var updatedProps = Runner.SessionInfo.Properties != null
+                ? new Dictionary<string, SessionProperty>(Runner.SessionInfo.Properties)
+                : new Dictionary<string, SessionProperty>();
+            updatedProps["inGame"] = 1;
+            Runner.SessionInfo.UpdateCustomProperties(updatedProps);
+        }
 
         int chosenSlot = CharacterProfileManager.EnsureActiveOrDefaultProfileSlot();
         CharacterProfileManager.SetPendingLobbyProfileSlot(chosenSlot);
@@ -590,7 +600,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 { "roomName", roomName },
                 { "hostName", hostName },
                 { "isPrivate", LastRoomIsPrivate ? 1 : 0 },
-                { "password", LastRoomPassword ?? "" }
+                { "password", LastRoomPassword ?? "" },
+                { "inGame", 1 }
             };
 
             result = await Runner.StartGame(new StartGameArgs
@@ -599,8 +610,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 SessionName = sessionId,
                 SessionProperties = sessionProps,
                 PlayerCount = MaxPlayers,
-                IsVisible = false,
-                IsOpen = false,
+                IsVisible = true,
+                IsOpen = true,
                 EnableClientSessionCreation = true,
                 SceneManager = sceneMgr,
                 ObjectProvider = objProvider,
@@ -667,7 +678,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public void OnHostMigration(NetworkRunner runner, HostMigrationToken hostMigrationToken) { }
     public void OnSceneLoadDone(NetworkRunner runner)
     {
-        if (CurrentState == State.Starting) SetState(State.InGame, "In game.");
+        if (CurrentState == State.Starting || IsInGameplayScene())
+            SetState(State.InGame, "In game.");
         GrimoireLoadingScreenUI.Hide(0.45f);
     }
     public void OnSceneLoadStart(NetworkRunner runner)

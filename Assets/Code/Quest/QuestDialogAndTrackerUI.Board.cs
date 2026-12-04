@@ -392,7 +392,7 @@ public partial class QuestDialogAndTrackerUI
             GrimoireTheme.ApplySliced(tagImg, GrimoireTheme.GetParchmentInsetSprite(), catBg);
             tagImg.raycastTarget = false;
             PlaceTopLeft(tagImg.rectTransform, 10f, 9f, 54f, 20f);
-            MakeBoardInkText(tagImg.transform, "CatTxt", catLabel, 10, FontStyle.Bold, TextAnchor.MiddleCenter, catInk, 0f, 0f, 54f, 20f);
+            MakeBoardInkText(tagImg.transform, "CatTxt", catLabel, 10, FontStyle.Bold, TextAnchor.MiddleCenter, catInk, 0f, -1f, 54f, 20f);
 
             // ชื่อภารกิจ (ตัดแท็กซ้ำเช่น [Side]/[DAILY] ออกเพื่อความสะอาดอ่านง่าย)
             string cleanTitle = StripPrefixTag(cfg.questTitle);
@@ -758,11 +758,11 @@ public partial class QuestDialogAndTrackerUI
 
         _boardNpcNameText = MakeText(pRt, "BoardNpcName", "Village Elder", 21, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright);
         GameLocalization.EnsureThaiVerticalSafe(_boardNpcNameText);
-        PlaceTopLeft(_boardNpcNameText.rectTransform, 28f, 8f, 300f, 38f);
+        PlaceTopLeft(_boardNpcNameText.rectTransform, 28f, 6f, 300f, 38f);
 
         _boardSlotBadgeText = MakeText(pRt, "BoardSlotBadge", "ACTIVE QUESTS: 0 / 4", 13, FontStyle.Bold, TextAnchor.MiddleRight, GrimoireTheme.BrassGoldBright);
         GameLocalization.EnsureThaiVerticalSafe(_boardSlotBadgeText);
-        PlaceTopRight(_boardSlotBadgeText.rectTransform, 28f, 10f, 228f, 34f);
+        PlaceTopRight(_boardSlotBadgeText.rectTransform, 28f, 8f, 228f, 38f);
 
         // ปุ่มปิดวงกลมทอง/แดง มุมขวาบน (Grimoire_BtnCloseGold / Red)
         var closeIconGo = new GameObject("BoardCloseIconBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
@@ -811,7 +811,7 @@ public partial class QuestDialogAndTrackerUI
             chipBtn.onClick.AddListener(() => SetBoardFilter(capturedMode));
 
             var chipTxt = MakeBoardInkText(chipGo.transform, "Label", "", 11, FontStyle.Bold, TextAnchor.MiddleCenter,
-                GrimoireTheme.InkSecondary, 2f, 2f, chipW - 4f, 24f);
+                GrimoireTheme.InkSecondary, 2f, 0f, chipW - 4f, 24f);
 
             _filterButtons[i] = chipBtn;
             _filterButtonBgs[i] = chipImg;
@@ -941,7 +941,10 @@ public partial class QuestDialogAndTrackerUI
         _boardDetailProgText = MakeText(progBg.transform, "ProgTxt", "0 / 1", 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
         GameLocalization.EnsureThaiVerticalSafe(_boardDetailProgText);
         UITheme.AddOutline(_boardDetailProgText.gameObject);
-        Stretch(_boardDetailProgText.rectTransform, 0f);
+        _boardDetailProgText.rectTransform.anchorMin = Vector2.zero;
+        _boardDetailProgText.rectTransform.anchorMax = Vector2.one;
+        _boardDetailProgText.rectTransform.offsetMin = new Vector2(4f, 2f);
+        _boardDetailProgText.rectTransform.offsetMax = new Vector2(-4f, 0f);
 
         // การ์ด 3: รางวัลเมื่อทำสำเร็จ (490 x 110)
         var rewCard = MakeBoardParchmentCard(rightRoot.transform, "DetailRewardCard", 0f, 334f, 490f, 110f);
@@ -1102,7 +1105,10 @@ public partial class QuestDialogAndTrackerUI
 
         txtOut = MakeText(go.transform, "Label", label, 14, FontStyle.Bold, TextAnchor.MiddleCenter, textColor);
         GameLocalization.EnsureThaiVerticalSafe(txtOut);
-        Stretch(txtOut.rectTransform, 4f);
+        txtOut.rectTransform.anchorMin = Vector2.zero;
+        txtOut.rectTransform.anchorMax = Vector2.one;
+        txtOut.rectTransform.offsetMin = new Vector2(6f, 6f);
+        txtOut.rectTransform.offsetMax = new Vector2(-6f, -2f);
         return btn;
     }
 }

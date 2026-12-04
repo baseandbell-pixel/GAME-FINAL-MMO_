@@ -83,7 +83,7 @@ public class PlayerCapsule : NetworkBehaviour
 
     // ล็อกการเคลื่อนที่ชั่วคราว (เช่น ขณะตาย หรือขณะกำลังร่ายสกิล / ออกท่าโจมตีจนกว่าอนิเมชันจะจบ)
     public bool MovementLocked { get; set; }
-    public bool IsMovementFrozen => MovementLocked || (_combat != null && _combat.IsAttackLocked);
+    public bool IsMovementFrozen => MovementLocked || (_combat != null && (_combat.IsAttackLocked || _combat.IsDead));
 
     // แกนอ้างอิงทิศทางจากกล้อง (PlayerFollowCamera)
     public Transform MovementReference { get; set; }
@@ -411,12 +411,13 @@ public class PlayerCapsule : NetworkBehaviour
         if (!isOwner) return;
 
         if (Time.time < _overrideMoveUntil) return;
-        if (!Application.isFocused || GameplayInput.IsBlocked)
+        if (!Application.isFocused || GameplayInput.IsBlocked || (_combat != null && _combat.IsDead) || IsMovementFrozen)
         {
-            // รีเซ็ตอินพุตการเดินทันทีเมื่อหลุดโฟกัสหรือเปิดเมนู เพื่อไม่ให้ตัวละครเดินค้าง
+            // รีเซ็ตอินพุตการเดินทันทีเมื่อหลุดโฟกัส เปิดเมนู หรือเสียชีวิต เพื่อไม่ให้ตัวละครเดินค้าง
             moveInput = Vector2.zero;
             sprintHeld = false;
             _flyVerticalInput = 0f;
+            _jumpQueued = false;
             return;
         }
 
@@ -550,7 +551,7 @@ public class PlayerCapsule : NetworkBehaviour
         if (right.sqrMagnitude > 0.0001f) right.Normalize();
         else right = transform.right;
 
-        Vector3 moveDir = MovementLocked
+        Vector3 moveDir = IsMovementFrozen
             ? Vector3.zero
             : (forward * moveInput.y + right * moveInput.x + Vector3.up * _flyVerticalInput);
         if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
@@ -631,6 +632,11 @@ public class PlayerCapsule : NetworkBehaviour
             _ccVerticalVel += gravity * dt;
 
         bool frozen = IsMovementFrozen;
+        if (frozen && IsDashing)
+        {
+            _dashUntil = -100f;
+            _dashVelocity = Vector3.zero;
+        }
         var wanted = frozen ? Vector3.zero : DesiredMoveWorld();
         bool isMoving = !frozen && wanted.sqrMagnitude > 0.001f;
 
@@ -639,7 +645,7 @@ public class PlayerCapsule : NetworkBehaviour
         if (effectiveSprint && _combat != null)
             effectiveSprint = _combat.ConsumeSprintStamina(dt);
 
-        if (IsDashing)
+        if (IsDashing && !frozen)
         {
             Vector3 dashStep = (_dashVelocity + Vector3.up * _ccVerticalVel) * dt;
             _cc.Move(dashStep);
@@ -689,7 +695,13 @@ public class PlayerCapsule : NetworkBehaviour
 
         _localGrounded = CheckGrounded();
 
-        if (IsDashing)
+        bool frozen = IsMovementFrozen;
+        if (frozen && IsDashing)
+        {
+            _dashUntil = -100f;
+            _dashVelocity = Vector3.zero;
+        }
+        if (IsDashing && !frozen)
         {
             Vector3 v = rb.linearVelocity;
             rb.linearVelocity = new Vector3(_dashVelocity.x, v.y, _dashVelocity.z);
@@ -697,7 +709,6 @@ public class PlayerCapsule : NetworkBehaviour
             return;
         }
 
-        bool frozen = IsMovementFrozen;
         var wanted = frozen ? Vector3.zero : DesiredMoveWorld();
         bool isMoving = !frozen && wanted.sqrMagnitude > 0.001f;
 
@@ -784,12 +795,12 @@ public class PlayerCapsule : NetworkBehaviour
             targetRotation = Quaternion.Euler(0f, MovementReference.eulerAngles.y, 0f);
             rotateApplied = true;
         }
-        else if (MovementReference != null && strafeInActionCamera && !freeLookRotateToMove && wanted.sqrMagnitude > 0.0001f)
+        else if (MovementReference != null && strafeInActionCamera && !freeLookRotateToMove && !IsMovementFrozen && wanted.sqrMagnitude > 0.0001f)
         {
             targetRotation = Quaternion.Euler(0f, MovementReference.eulerAngles.y, 0f);
             rotateApplied = true;
         }
-        else if ((rotateTowardsMovement || freeLookRotateToMove) && wanted.sqrMagnitude > 0.0001f)
+        else if ((rotateTowardsMovement || freeLookRotateToMove) && !IsMovementFrozen && wanted.sqrMagnitude > 0.0001f)
         {
             // โหมดสำรวจอิสระสไตล์ Souls-Like: หันตัวละครไปตามทิศทางปุ่ม WASD จริง (กด S จะหมุนตัววิ่งกลับมาอย่างเป็นธรรมชาติ)
             targetRotation = Quaternion.LookRotation(wanted, Vector3.up);
@@ -861,7 +872,7 @@ public class PlayerCapsule : NetworkBehaviour
     /// </summary>
     public void StartDash(Vector3 worldDirection, float distance, float duration)
     {
-        if (!isOwner || duration <= 0f) return;
+        if (!isOwner || duration <= 0f || IsMovementFrozen) return;
         worldDirection.y = 0f;
         if (worldDirection.sqrMagnitude < 0.0001f) worldDirection = transform.forward;
         _dashVelocity = worldDirection.normalized * (distance / duration);

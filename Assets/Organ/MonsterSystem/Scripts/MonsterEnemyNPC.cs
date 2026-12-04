@@ -2419,28 +2419,86 @@ public partial class MonsterEnemyNPC : EnemyNPC
         _swingRoutine = StartCoroutine(RangedProjectileAuthorityRoutine(target));
     }
 
+    private const float RangedProjectileSpeed = 13.5f;
+    private const float RangedProjectileArcHeight = 0.75f;
+    private const float RangedProjectileHitRadius = 1.15f;
+
+    public static float ComputeRangedProjectileDuration(Vector3 origin, Vector3 aimPos)
+    {
+        float dist = Mathf.Max(0.5f, Vector3.Distance(origin, aimPos));
+        return Mathf.Clamp(dist / RangedProjectileSpeed, 0.18f, 1.45f);
+    }
+
+    public static Vector3 EvaluateRangedProjectilePosition(Vector3 origin, Vector3 aimPos, float u)
+    {
+        float clampedU = Mathf.Clamp01(u);
+        Vector3 pos = Vector3.Lerp(origin, aimPos, clampedU);
+        pos.y += Mathf.Sin(clampedU * Mathf.PI) * RangedProjectileArcHeight;
+        return pos;
+    }
+
+    public static bool DoesProjectileHitBody(Vector3 projPos, Vector3 playerPosition, float hitRadius = RangedProjectileHitRadius)
+    {
+        Vector3 bodyCenter = playerPosition + Vector3.up * 0.9f;
+        float dx = projPos.x - bodyCenter.x;
+        float dz = projPos.z - bodyCenter.z;
+        float planarSq = dx * dx + dz * dz;
+        float dy = Mathf.Abs(projPos.y - bodyCenter.y);
+        return planarSq <= hitRadius * hitRadius && dy <= 1.35f;
+    }
+
     private IEnumerator RangedProjectileAuthorityRoutine(PlayerCombat target)
     {
-        Vector3 origin = transform.position + Vector3.up * 0.85f;
-        Vector3 aimPos = target != null ? target.transform.position + Vector3.up * 0.75f : (origin + transform.forward * 7f);
+        Vector3 origin = _strikeBone != null
+            ? new Vector3(_strikeBone.position.x, Mathf.Max(transform.position.y + 0.7f, _strikeBone.position.y), _strikeBone.position.z)
+            : transform.position + Vector3.up * 1.1f;
+        Vector3 aimPos = target != null ? target.transform.position + Vector3.up * 0.9f : (origin + transform.forward * 7f);
         Color col = animatorBridge != null && animatorBridge.Config != null
             ? animatorBridge.Config.rangedProjectileColor
             : new Color(0.45f, 1.0f, 0.30f, 1f);
 
         RPC_MonsterRangedShot(origin, aimPos, col);
-        float dist = Mathf.Max(0.5f, Vector3.Distance(origin, aimPos));
-        float flightSec = Mathf.Clamp(dist / 13.5f, 0.18f, 1.25f);
-        yield return new WaitForSeconds(flightSec);
+        float flightSec = ComputeRangedProjectileDuration(origin, aimPos);
+        int dmg = Mathf.Max(3, Mathf.RoundToInt(AttackDamage * 0.88f));
+        bool hitLanded = false;
+        float elapsed = 0f;
 
-        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        while (elapsed < flightSec)
         {
-            int dmg = Mathf.Max(3, Mathf.RoundToInt(AttackDamage * 0.88f));
+            elapsed += Time.deltaTime;
+            float u = Mathf.Clamp01(elapsed / flightSec);
+            Vector3 projPos = EvaluateRangedProjectilePosition(origin, aimPos, u);
+
+            if (Object != null && Object.IsValid && Object.HasStateAuthority)
+            {
+                for (int i = 0; i < PlayerCombat.All.Count; i++)
+                {
+                    PlayerCombat p = PlayerCombat.All[i];
+                    if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
+                    if (DoesProjectileHitBody(projPos, p.transform.position))
+                    {
+                        p.RPC_ReceiveNpcDamage(Object.Id, dmg);
+                        hitLanded = true;
+                        break;
+                    }
+                }
+            }
+
+            if (hitLanded) break;
+            yield return null;
+        }
+
+        if (!hitLanded && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
             for (int i = 0; i < PlayerCombat.All.Count; i++)
             {
                 PlayerCombat p = PlayerCombat.All[i];
                 if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
-                if (PlanarDistance(aimPos, p.transform.position) <= 1.75f)
+                if (DoesProjectileHitBody(aimPos, p.transform.position, 1.45f))
+                {
                     p.RPC_ReceiveNpcDamage(Object.Id, dmg);
+                    break;
+                }
             }
         }
         _isSwinging = false;

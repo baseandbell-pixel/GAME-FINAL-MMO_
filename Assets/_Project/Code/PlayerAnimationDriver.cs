@@ -406,6 +406,24 @@ public class PlayerAnimationDriver : MonoBehaviour
         }
         if (isRemoteProxy && networkAnimator != null)
         {
+            if (isDead)
+            {
+                SetDeathLayerWeights(true);
+                animator.SetBool(HashDead, true);
+                var proxyState = animator.GetCurrentAnimatorStateInfo(0);
+                bool proxyInDeath = proxyState.IsName("Death") ||
+                                    (animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).IsName("Death"));
+                if (!proxyInDeath)
+                {
+                    int deathHash = Animator.StringToHash("Base Layer.Death");
+                    if (animator.HasState(0, deathHash))
+                        animator.CrossFadeInFixedTime(deathHash, 0.10f, 0, 0f);
+                }
+            }
+            else
+            {
+                SetDeathLayerWeights(false);
+            }
             return;
         }
 
@@ -426,8 +444,10 @@ public class PlayerAnimationDriver : MonoBehaviour
             animator.SetBool(HashIsCrouching, netCrouch && !isDead);
 
         var currentState = animator.GetCurrentAnimatorStateInfo(0);
+        SetDeathLayerWeights(isDead);
         if (isDead)
         {
+            ClearAllAttackTriggers();
             SetLocomotionImmediate(0f, 0f, false, false);
             bool inOrEnteringDeath = currentState.IsName("Death") ||
                                      (animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).IsName("Death"));
@@ -435,7 +455,7 @@ public class PlayerAnimationDriver : MonoBehaviour
             {
                 int deathHash = Animator.StringToHash("Base Layer.Death");
                 if (animator.HasState(0, deathHash))
-                    animator.CrossFadeInFixedTime(deathHash, 0.10f, 0, 0f);
+                    animator.CrossFadeInFixedTime(deathHash, 0.08f, 0, 0f);
             }
             return;
         }
@@ -1000,18 +1020,34 @@ public class PlayerAnimationDriver : MonoBehaviour
     public void SetDead(bool dead)
     {
         if (animator == null || animator.runtimeAnimatorController == null) return;
+        SetDeathLayerWeights(dead);
         animator.SetBool(HashDead, dead);
         if (dead)
         {
+            ClearAllAttackTriggers();
+            animator.SetBool(HashInCombat, false);
+            if (_hasIsBlockingParam) animator.SetBool(HashIsBlocking, false);
+            if (_hasIsCrouchingParam) animator.SetBool(HashIsCrouching, false);
             LastPlayedActionState = "Death";
             int deathHash = Animator.StringToHash("Base Layer.Death");
             if (animator.HasState(0, deathHash))
-                animator.CrossFadeInFixedTime(deathHash, 0.10f, 0, 0f);
+                animator.CrossFadeInFixedTime(deathHash, 0.08f, 0, 0f);
         }
         else
         {
             bool armed = _combat != null && _combat.IsSpawned && (_combat.IsWeaponDrawn || _combat.IsMageCaster);
             CrossFadeToAliveIdle(armed);
+        }
+    }
+
+    private void SetDeathLayerWeights(bool dead)
+    {
+        if (animator == null) return;
+        float targetWeight = dead ? 0f : 1f;
+        for (int i = 1; i < animator.layerCount; i++)
+        {
+            if (Mathf.Abs(animator.GetLayerWeight(i) - targetWeight) > 0.01f)
+                animator.SetLayerWeight(i, targetWeight);
         }
     }
 

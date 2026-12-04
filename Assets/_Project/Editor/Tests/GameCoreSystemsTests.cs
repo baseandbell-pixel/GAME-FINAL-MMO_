@@ -341,6 +341,74 @@ public class GameCoreSystemsTests
         Assert.AreEqual(660, EnemyNPC.ComputeBossRegenHealPerTick(25000, coopPeakPlayers: 3));
     }
 
+    [Test]
+    public void CampRangedProjectile_TracksMovingArc_AndHitsPlayerMidFlight()
+    {
+        Vector3 origin = new Vector3(0f, 1.1f, 0f);
+        Vector3 aimPos = new Vector3(0f, 0.9f, 10f);
+        float dur = MonsterEnemyNPC.ComputeRangedProjectileDuration(origin, aimPos);
+        Assert.GreaterOrEqual(dur, 0.18f);
+        Assert.LessOrEqual(dur, 1.45f);
+
+        // At midpoint u = 0.5, projectile is at z = 5 with arc height +0.75
+        Vector3 midPos = MonsterEnemyNPC.EvaluateRangedProjectilePosition(origin, aimPos, 0.5f);
+        Assert.AreEqual(5.0f, midPos.z, 0.01f);
+        Assert.AreEqual(1.75f, midPos.y, 0.01f);
+
+        // Player standing along the flight path at z = 5 must be hit mid-flight even though aimPos is at z = 10
+        Vector3 playerInPath = new Vector3(0.4f, 0f, 5.0f);
+        Assert.IsTrue(MonsterEnemyNPC.DoesProjectileHitBody(midPos, playerInPath),
+            "Moving projectile hitbox must hit player standing along the projectile flight path");
+
+        // Player far outside projectile radius must not be hit
+        Vector3 playerFarAway = new Vector3(5.0f, 0f, 5.0f);
+        Assert.IsFalse(MonsterEnemyNPC.DoesProjectileHitBody(midPos, playerFarAway),
+            "Projectile must not hit player outside its collision radius");
+    }
+
+    [Test]
+    public void PlayerAnimators_HaveAnyStateToDeath_AndDeathGuards()
+    {
+        string[] paths =
+        {
+            "Assets/_Project/Prefabs/GreatSwordPrefab/PlayerAnimator.controller",
+            "Assets/_Project/Prefabs/PlayerGreatSwordAnimator.controller",
+            "Assets/_Project/Prefabs/ElaraMageAnimator.controller"
+        };
+
+        foreach (string path in paths)
+        {
+            var ctrl = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(path);
+            Assert.IsNotNull(ctrl, $"Missing AnimatorController at {path}");
+            var sm = ctrl.layers[0].stateMachine;
+            UnityEditor.Animations.AnimatorState deathState = null;
+            foreach (var st in sm.states)
+            {
+                if (st.state.name == "Death") { deathState = st.state; break; }
+            }
+            Assert.IsNotNull(deathState, $"Controller {path} must have a Death state on Base Layer");
+
+            bool hasAnyToDeath = false;
+            foreach (var tr in sm.anyStateTransitions)
+            {
+                if (tr.destinationState == deathState)
+                {
+                    hasAnyToDeath = true;
+                }
+                else
+                {
+                    bool hasDeadGuard = false;
+                    foreach (var c in tr.conditions)
+                    {
+                        if (c.parameter == "Dead") { hasDeadGuard = true; break; }
+                    }
+                    Assert.IsTrue(hasDeadGuard, $"AnyState transition -> '{tr.destinationState?.name}' in {path} must guard on Dead == false");
+                }
+            }
+            Assert.IsTrue(hasAnyToDeath, $"Controller {path} must have AnyState -> Death transition");
+        }
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -359,6 +427,8 @@ public class GameCoreSystemsTests
             (nameof(MultiQuestSystem_AllowsUpTo4ConcurrentQuests_Blocks5th_AndAbandonFreesSlot), suite.MultiQuestSystem_AllowsUpTo4ConcurrentQuests_Blocks5th_AndAbandonFreesSlot),
             (nameof(PurifyAndDragonfireElixirs_HaveValidCleanseAndHealDefinitions), suite.PurifyAndDragonfireElixirs_HaveValidCleanseAndHealDefinitions),
             (nameof(BossOutOfCombatRegen_IsGentleAndCapped_NeverHealsThousandsPerTickSolo), suite.BossOutOfCombatRegen_IsGentleAndCapped_NeverHealsThousandsPerTickSolo),
+            (nameof(CampRangedProjectile_TracksMovingArc_AndHitsPlayerMidFlight), suite.CampRangedProjectile_TracksMovingArc_AndHitsPlayerMidFlight),
+            (nameof(PlayerAnimators_HaveAnyStateToDeath_AndDeathGuards), suite.PlayerAnimators_HaveAnyStateToDeath_AndDeathGuards),
         };
 
         int passed = 0, failed = 0;

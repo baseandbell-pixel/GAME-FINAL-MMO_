@@ -612,6 +612,7 @@ public class CreateRoomPanelUI : MonoBehaviour
 
                 _sessionLookup[session.Name] = session;
                 bool isPrivate = GetIsPrivate(session);
+                bool isInGame = GetIsInGame(session);
                 int effectiveMax = session.MaxPlayers > 0 ? session.MaxPlayers : LobbyNetwork.MaxPlayers;
                 bool isFullOrClosed = session.PlayerCount >= effectiveMax || !session.IsOpen;
 
@@ -626,7 +627,8 @@ public class CreateRoomPanelUI : MonoBehaviour
                     session.MaxPlayers,
                     session.IsOpen,
                     isPrivate,
-                    OnClickJoinRoom
+                    OnClickJoinRoom,
+                    isInGame
                 );
                 _spawnedItems.Add(row);
                 activeRoomCount++;
@@ -664,6 +666,17 @@ public class CreateRoomPanelUI : MonoBehaviour
             return (string)roomProp;
         }
         return session.Name;
+    }
+
+    bool GetIsInGame(SessionInfo session)
+    {
+        if (session.Properties != null &&
+            session.Properties.TryGetValue("inGame", out var inGameProp) &&
+            inGameProp.IsInt)
+        {
+            return (int)inGameProp == 1;
+        }
+        return false;
     }
 
     bool GetIsPrivate(SessionInfo session)

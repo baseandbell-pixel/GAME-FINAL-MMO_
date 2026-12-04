@@ -132,7 +132,7 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
 
         _deathTitleText = MakeText(ribbon.transform, "DefeatedTitle", GameLocalization.T("YOU WERE DEFEATED", "คุณพ่ายแพ้ในการต่อสู้"), 24, FontStyle.Bold,
             TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright,
-            Vector2.zero, Vector2.one, new Vector2(112f, 80f), new Vector2(-112f, -8f));
+            Vector2.zero, Vector2.one, new Vector2(108f, 56f), new Vector2(-108f, -24f));
         _deathTitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
         GameLocalization.EnsureThaiVerticalSafe(_deathTitleText);
         UITheme.AddOutline(_deathTitleText.gameObject, new Color(0.05f, 0.01f, 0.01f, 0.96f), 1.5f);
@@ -190,7 +190,7 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
 
         _fanfareTitleText = MakeText(_fanfareBannerImg.transform, "FanfareTitle", "LEVEL UP!", 20, FontStyle.Bold,
             TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson,
-            Vector2.zero, Vector2.one, new Vector2(112f, 46f), new Vector2(-112f, -14f));
+            Vector2.zero, Vector2.one, new Vector2(108f, 38f), new Vector2(-108f, -18f));
         _fanfareTitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
 
         // ข้อความรองใต้ริบบิ้น (ป้ายสีเข้มขอบทองพร้อมช่องไอคอนรางวัลสำหรับหน้าแสดงความยินดีตอนส่งเควสต์)
