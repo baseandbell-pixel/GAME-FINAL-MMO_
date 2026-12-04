@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
@@ -28,8 +29,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         GraphicsQuality = 2,
         DisplayOverlay = 3,
         CameraControls = 4,
-        CombatHud = 5,
-        Keybinds = 6
+        CombatHud = 5
     }
 
     private static readonly Color IvoryBright = new Color(0.96f, 0.94f, 0.89f, 1f);
@@ -67,17 +67,17 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     private Text _topFpsBadge;
     private Text _topLangPillLabel;
 
-    // Left Category Rail (7 brush-stroke rows)
+    // Left Category Rail (6 enlarged brush-stroke rows)
     private Text _railCaptionText;
-    private readonly RailCategoryUI[] _railRows = new RailCategoryUI[7];
+    private readonly RailCategoryUI[] _railRows = new RailCategoryUI[6];
 
     // Right Stage Header (Heraldic Crest + Big Title + Subtitle)
     private Image _stageCrestIcon;
     private Text _stageTitleText;
     private Text _stageSubtitleText;
 
-    // 7 Sub-Category Content Containers
-    private readonly GameObject[] _catPages = new GameObject[7];
+    // 6 Sub-Category Content Containers (Keybinds merged into CameraControls)
+    private readonly GameObject[] _catPages = new GameObject[6];
 
     // Footer
     private Text _feedbackText;
@@ -131,6 +131,11 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     private Text _btnDispBorderlessText;
     private Button _btnDispWindowed;
     private Text _btnDispWindowedText;
+    private Text _resLblText;
+    private Button _btnRes1080;
+    private Button _btnRes900;
+    private Button _btnRes768;
+    private Button _btnRes720;
     private Text _syncOverlayLblText;
     private Button _btnVSync;
     private Text _btnVSyncLabel;
@@ -466,7 +471,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         SettingsTab activeTab = cat switch
         {
             SettingsCategory.GraphicsQuality or SettingsCategory.DisplayOverlay => SettingsTab.Graphics,
-            SettingsCategory.CameraControls or SettingsCategory.CombatHud or SettingsCategory.Keybinds => SettingsTab.Gameplay,
+            SettingsCategory.CameraControls or SettingsCategory.CombatHud => SettingsTab.Gameplay,
             _ => SettingsTab.General
         };
 
@@ -490,7 +495,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                 _railRows[c].label.fontStyle = sel ? FontStyle.Bold : FontStyle.Normal;
             }
             if (_railRows[c].icon != null)
-                _railRows[c].icon.color = sel ? InkDark : GoldAntique;
+                _railRows[c].icon.color = Color.white;
             if (_catPages[c] != null)
                 _catPages[c].SetActive(sel);
         }
@@ -608,16 +613,16 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             BuildFloatingDustMotes(canvasRoot.transform, circlePos.x);
         }
 
-        // 3. เส้นคั่นแนวตั้งสีทองบางคั่นแถบซ้ายกับพื้นที่รายละเอียดฝั่งขวา
-        var vDiv = MakeImage(canvasRoot.transform, "RailStageDivider", new Color(0.84f, 0.70f, 0.42f, 0.18f));
+        // 3. เส้นคั่นแนวตั้งสีทองบางคั่นแถบซ้ายกับพื้นที่รายละเอียดฝั่งขวา (ขยายเต็มพื้นที่มากขึ้น)
+        var vDiv = MakeImage(canvasRoot.transform, "RailStageDivider", new Color(0.84f, 0.70f, 0.42f, 0.22f));
         vDiv.raycastTarget = false;
         var vdrt = vDiv.rectTransform;
         vdrt.anchorMin = new Vector2(0f, 0f);
         vdrt.anchorMax = new Vector2(0f, 1f);
         vdrt.pivot = new Vector2(0.5f, 0.5f);
-        vdrt.anchoredPosition = new Vector2(394f, 0f);
-        vdrt.offsetMin = new Vector2(393.5f, 84f);
-        vdrt.offsetMax = new Vector2(394.5f, -96f);
+        vdrt.anchoredPosition = new Vector2(468f, 0f);
+        vdrt.offsetMin = new Vector2(467.5f, 88f);
+        vdrt.offsetMax = new Vector2(468.5f, -104f);
 
         BuildTopNavigationBar(canvasRoot.transform);
         BuildLeftCategoryRail(canvasRoot.transform);
@@ -672,13 +677,13 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         brt.anchorMax = new Vector2(1f, 1f);
         brt.pivot = new Vector2(0.5f, 1f);
         brt.anchoredPosition = Vector2.zero;
-        brt.sizeDelta = new Vector2(0f, 68f);
+        brt.sizeDelta = new Vector2(0f, 78f);
 
         var barBg = bar.AddComponent<Image>();
-        barBg.color = new Color(0.03f, 0.025f, 0.02f, 0.72f);
+        barBg.color = new Color(0.03f, 0.025f, 0.02f, 0.76f);
         barBg.raycastTarget = false;
 
-        var hairline = MakeImage(brt, "TopBarHairline", new Color(0.86f, 0.76f, 0.54f, 0.22f));
+        var hairline = MakeImage(brt, "TopBarHairline", new Color(0.86f, 0.76f, 0.54f, 0.24f));
         hairline.raycastTarget = false;
         var hrt = hairline.rectTransform;
         hrt.anchorMin = new Vector2(0.03f, 0f);
@@ -686,9 +691,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         hrt.pivot = new Vector2(0.5f, 0f);
         hrt.sizeDelta = new Vector2(0f, 1f);
 
-        // แท็บด้านบน 3 หมวดใหญ่ (GENERAL | GRAPHICS | GAMEPLAY) เหมือนแถบ QUEST ในเรฟ
         string[] tabNames = { "GENERAL", "GRAPHICS", "GAMEPLAY" };
-        float[] tabOffsets = { -164f, 0f, 164f };
+        float[] tabOffsets = { -204f, 0f, 204f };
         for (int i = 0; i < 3; i++)
         {
             int capturedTab = i;
@@ -697,14 +701,18 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             var trt = (RectTransform)tGo.transform;
             trt.anchorMin = trt.anchorMax = trt.pivot = new Vector2(0.5f, 0.5f);
             trt.anchoredPosition = new Vector2(tabOffsets[i], 0f);
-            trt.sizeDelta = new Vector2(150f, 52f);
+            trt.sizeDelta = new Vector2(186f, 58f);
             tGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.004f);
             var btn = tGo.GetComponent<Button>();
             btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => SelectTab((SettingsTab)capturedTab));
+            AttachHoverSfx(btn);
 
-            var lbl = MakeLabel(trt, "Label", tabNames[i], 14, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryBright, 0f, 0f, 150f, 52f);
-            FillWithPadding(lbl.rectTransform, 0f);
+            var lbl = MakeLabel(trt, "Label", tabNames[i], 18, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryBright, 0f, 0f, 186f, 58f);
+            lbl.resizeTextForBestFit = true;
+            lbl.resizeTextMinSize = 13;
+            lbl.resizeTextMaxSize = 18;
+            FillWithPadding(lbl.rectTransform, 6f);
 
             var decor = new GameObject("ActiveDecor", typeof(RectTransform));
             decor.transform.SetParent(trt, false);
@@ -739,37 +747,41 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         }
 
         // มุมขวาบน: แสดง Resolution • FPS Cap และปุ่มสลับภาษาด่วน (เหมือนตัวเลขมุมขวาบนในเรฟ)
-        _topResBadge = MakeLabel(brt, "ResBadge", "1920×1080", 12, FontStyle.Bold, TextAnchor.MiddleRight, MutedIvory, 0f, 0f, 120f, 26f);
+        _topResBadge = MakeLabel(brt, "ResBadge", "1920×1080", 15, FontStyle.Bold, TextAnchor.MiddleRight, MutedIvory, 0f, 0f, 140f, 30f);
         var rrt = _topResBadge.rectTransform;
         rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(1f, 0.5f);
-        rrt.anchoredPosition = new Vector2(-286f, 0f);
-        rrt.sizeDelta = new Vector2(120f, 26f);
+        rrt.anchoredPosition = new Vector2(-334f, 0f);
+        rrt.sizeDelta = new Vector2(140f, 30f);
 
-        _topFpsBadge = MakeLabel(brt, "FpsBadge", "120 FPS", 12, FontStyle.Bold, TextAnchor.MiddleRight, GoldBright, 0f, 0f, 96f, 26f);
+        _topFpsBadge = MakeLabel(brt, "FpsBadge", "120 FPS", 15, FontStyle.Bold, TextAnchor.MiddleRight, GoldBright, 0f, 0f, 110f, 30f);
         var frt = _topFpsBadge.rectTransform;
         frt.anchorMin = frt.anchorMax = frt.pivot = new Vector2(1f, 0.5f);
-        frt.anchoredPosition = new Vector2(-178f, 0f);
-        frt.sizeDelta = new Vector2(96f, 26f);
+        frt.anchoredPosition = new Vector2(-210f, 0f);
+        frt.sizeDelta = new Vector2(110f, 30f);
 
         var langGo = new GameObject("TopLangBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         langGo.transform.SetParent(brt, false);
         var lrt = (RectTransform)langGo.transform;
         lrt.anchorMin = lrt.anchorMax = lrt.pivot = new Vector2(1f, 0.5f);
-        lrt.anchoredPosition = new Vector2(-38f, 0f);
-        lrt.sizeDelta = new Vector2(124f, 32f);
+        lrt.anchoredPosition = new Vector2(-42f, 0f);
+        lrt.sizeDelta = new Vector2(150f, 38f);
         var lImg = langGo.GetComponent<Image>();
         lImg.color = new Color(0.11f, 0.09f, 0.075f, 0.88f);
         var lOut = langGo.AddComponent<Outline>();
         lOut.effectColor = new Color(0.78f, 0.64f, 0.36f, 0.62f);
         lOut.effectDistance = new Vector2(1f, -1f);
         var lBtn = langGo.GetComponent<Button>();
+        AttachHoverSfx(lBtn);
         lBtn.onClick.AddListener(() =>
         {
             PlayUiClick();
             GameLocalization.SetLanguage(GameLocalization.IsThai ? GameLanguage.English : GameLanguage.Thai);
         });
-        _topLangPillLabel = MakeLabel(lrt, "Label", "EN ⇄ ไทย", 12, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright, 0f, 0f, 124f, 32f);
-        FillWithPadding(_topLangPillLabel.rectTransform, 2f);
+        _topLangPillLabel = MakeLabel(lrt, "Label", "EN ⇄ ไทย", 15, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright, 0f, 0f, 150f, 38f);
+        _topLangPillLabel.resizeTextForBestFit = true;
+        _topLangPillLabel.resizeTextMinSize = 11;
+        _topLangPillLabel.resizeTextMaxSize = 15;
+        FillWithPadding(_topLangPillLabel.rectTransform, 4f);
     }
 
     private void BuildLeftCategoryRail(Transform parent)
@@ -778,49 +790,60 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         rail.transform.SetParent(parent, false);
         var rrt = (RectTransform)rail.transform;
         rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(0f, 1f);
-        rrt.anchoredPosition = new Vector2(64f, -110f);
-        rrt.sizeDelta = new Vector2(310f, 560f);
+        rrt.anchoredPosition = new Vector2(56f, -116f);
+        rrt.sizeDelta = new Vector2(384f, 620f);
 
-        _railCaptionText = MakeLabel(rrt, "RailCaption", "▸  SETTINGS", 12, FontStyle.Bold, TextAnchor.MiddleLeft, SoftSubtle, 12f, 0f, 280f, 24f);
+        _railCaptionText = MakeLabel(rrt, "RailCaption", "▸  SETTINGS", 15, FontStyle.Bold, TextAnchor.MiddleLeft, SoftSubtle, 12f, 0f, 360f, 28f);
 
-        string[] iconNames = { "Icon_Scroll", "Icon_Lantern", "Icon_Crystal", "Icon_TreasureMap", "Icon_Quiver", "Icon_RoyalShield", "Icon_Battleaxe" };
-        for (int i = 0; i < 7; i++)
+        string[] iconNames = { "Icon_Scroll", "Icon_Lantern", "Icon_Crystal", "Icon_TreasureMap", "Icon_Quiver", "Icon_RoyalShield" };
+        for (int i = 0; i < 6; i++)
         {
             int capturedCat = i;
-            float y = 36f + i * 54f;
+            float y = 44f + i * 78f;
 
             var rowGo = new GameObject($"RailRow_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             rowGo.transform.SetParent(rrt, false);
-            Place((RectTransform)rowGo.transform, 0f, y, 296f, 44f);
+            Place((RectTransform)rowGo.transform, 0f, y, 368f, 62f);
             rowGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.004f);
             var btn = rowGo.GetComponent<Button>();
             btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => SelectCategory((SettingsCategory)capturedCat));
+            AttachHoverSfx(btn);
 
-            // พื้นแถวตอนไม่ได้เลือก (แถบมืดโปร่งเรียบหรูเหมือนเรฟ)
-            var idleBg = MakeImage(rowGo.transform, "IdleBg", new Color(0.06f, 0.05f, 0.042f, 0.42f));
+            var idleBg = MakeImage(rowGo.transform, "IdleBg", new Color(0.06f, 0.05f, 0.042f, 0.48f));
             idleBg.raycastTarget = false;
             FillWithPadding(idleBg.rectTransform, 2f);
 
-            // แถบแปรงพู่กันสีงาช้างขอบขรุขระ (Signature Brush-Stroke Highlight ของเรฟ!)
             var brushBg = MakeImage(rowGo.transform, "BrushActiveBg", Color.white);
             brushBg.sprite = _brushActiveSprite;
             brushBg.raycastTarget = false;
             var brt = brushBg.rectTransform;
             brt.anchorMin = Vector2.zero;
             brt.anchorMax = Vector2.one;
-            brt.offsetMin = new Vector2(-10f, -3f);
-            brt.offsetMax = new Vector2(18f, 3f);
+            brt.offsetMin = new Vector2(-10f, -4f);
+            brt.offsetMax = new Vector2(20f, 4f);
             brushBg.gameObject.SetActive(false);
 
-            var icImg = MakeImage(rowGo.transform, "Icon", GoldAntique);
+            // เหรียญสีเข้มล้อมรอบไอคอน เพื่อไม่ให้ไอคอนสีเข้มกลายเป็นก้อนดำเมื่ออยู่บนแถบสีงาช้าง
+            var badgeBg = MakeImage(rowGo.transform, "IconBadge", new Color(0.08f, 0.065f, 0.052f, 0.94f));
+            badgeBg.sprite = _circleMaskSprite;
+            badgeBg.raycastTarget = false;
+            Place(badgeBg.rectTransform, 14f, 10f, 42f, 42f);
+            var bRim = badgeBg.gameObject.AddComponent<Outline>();
+            bRim.effectColor = new Color(0.84f, 0.68f, 0.36f, 0.72f);
+            bRim.effectDistance = new Vector2(1.2f, -1.2f);
+
+            var icImg = MakeImage(badgeBg.transform, "Icon", Color.white);
             Sprite sp = GrimoireTheme.GetRpgIcon(iconNames[i]);
             icImg.sprite = sp != null ? sp : HudIcons.GetSprite("diamond");
             icImg.preserveAspect = true;
             icImg.raycastTarget = false;
-            Place(icImg.rectTransform, 14f, 11f, 22f, 22f);
+            FillWithPadding(icImg.rectTransform, 6f);
 
-            var lbl = MakeLabel(rowGo.transform, "Label", "", 14, FontStyle.Normal, TextAnchor.MiddleLeft, MutedIvory, 48f, 4f, 236f, 36f);
+            var lbl = MakeLabel(rowGo.transform, "Label", "", 18, FontStyle.Normal, TextAnchor.MiddleLeft, MutedIvory, 68f, 4f, 286f, 54f);
+            lbl.resizeTextForBestFit = true;
+            lbl.resizeTextMinSize = 13;
+            lbl.resizeTextMaxSize = 18;
 
             _railRows[i] = new RailCategoryUI
             {
@@ -838,13 +861,12 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         stage.transform.SetParent(parent, false);
         var srt = (RectTransform)stage.transform;
         srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0f, 1f);
-        srt.anchoredPosition = new Vector2(430f, -112f);
-        srt.sizeDelta = new Vector2(760f, 640f);
+        srt.anchoredPosition = new Vector2(512f, -108f);
+        srt.sizeDelta = new Vector2(1320f, 840f);
 
-        // ---- 1. Stage Header: ตราประจำหมวด Grimoire_AvatarRing + หัวข้อใหญ่ + คำอธิบาย (แบบ TALONS OF THE SKY TYRANT) ----
         var crestHolder = new GameObject("StageCrest", typeof(RectTransform));
         crestHolder.transform.SetParent(srt, false);
-        Place((RectTransform)crestHolder.transform, 0f, 0f, 76f, 90f);
+        Place((RectTransform)crestHolder.transform, 0f, 0f, 86f, 100f);
 
         var maskCircleGo = new GameObject("CrestMask", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Mask));
         maskCircleGo.transform.SetParent(crestHolder.transform, false);
@@ -856,7 +878,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         var mcRt = (RectTransform)maskCircleGo.transform;
         mcRt.anchorMin = mcRt.anchorMax = mcRt.pivot = new Vector2(0.5f, 0.5f);
         mcRt.anchoredPosition = new Vector2(0f, 10f);
-        mcRt.sizeDelta = new Vector2(54f, 54f);
+        mcRt.sizeDelta = new Vector2(62f, 62f);
 
         _stageCrestIcon = MakeImage(mcRt, "CrestIcon", Color.white);
         _stageCrestIcon.preserveAspect = true;
@@ -864,7 +886,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         var ciRt = _stageCrestIcon.rectTransform;
         ciRt.anchorMin = ciRt.anchorMax = ciRt.pivot = new Vector2(0.5f, 0.5f);
         ciRt.anchoredPosition = Vector2.zero;
-        ciRt.sizeDelta = new Vector2(34f, 34f);
+        ciRt.sizeDelta = new Vector2(40f, 40f);
 
         Sprite avatarRing = GrimoireTheme.GetAvatarRingSprite();
         if (avatarRing != null)
@@ -876,90 +898,89 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             FillWithPadding(ringImg.rectTransform, 0f);
         }
 
-        _stageTitleText = MakeLabel(srt, "StageTitle", "LANGUAGE", 26, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryBright, 94f, 4f, 650f, 36f);
+        _stageTitleText = MakeLabel(srt, "StageTitle", "LANGUAGE", 30, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryBright, 108f, 4f, 1180f, 42f);
+        _stageTitleText.resizeTextForBestFit = true;
+        _stageTitleText.resizeTextMinSize = 22;
+        _stageTitleText.resizeTextMaxSize = 30;
         UITheme.AddOutline(_stageTitleText.gameObject);
 
-        _stageSubtitleText = MakeLabel(srt, "StageSubtitle", "", 13, FontStyle.Normal, TextAnchor.UpperLeft, MutedIvory, 94f, 44f, 650f, 46f);
-        _stageSubtitleText.lineSpacing = 1.18f;
+        _stageSubtitleText = MakeLabel(srt, "StageSubtitle", "", 16, FontStyle.Normal, TextAnchor.UpperLeft, MutedIvory, 108f, 50f, 1180f, 52f);
+        _stageSubtitleText.lineSpacing = 1.20f;
 
-        // เส้นคั่นบางเฉียบ (ไม่เทอะทะเหมือนกล่องเก่า)
-        var sep = MakeImage(srt, "StageDivider", new Color(0.84f, 0.72f, 0.46f, 0.26f));
+        var sep = MakeImage(srt, "StageDivider", new Color(0.84f, 0.72f, 0.46f, 0.30f));
         sep.raycastTarget = false;
-        Place(sep.rectTransform, 0f, 104f, 740f, 1.5f);
+        Place(sep.rectTransform, 0f, 114f, 1280f, 2f);
 
-        // ---- 2. พื้นที่เนื้อหาของทั้ง 6 หมวด (y = 126..610) ----
+        // พื้นที่เนื้อหาขนาดใหญ่ (6 หมวดหลัก พร้อม ScrollBar สำหรับ Camera + Keybinds)
         var contentHost = new GameObject("CategoryPagesHost", typeof(RectTransform));
         contentHost.transform.SetParent(srt, false);
-        Place((RectTransform)contentHost.transform, 0f, 126f, 740f, 480f);
+        Place((RectTransform)contentHost.transform, 0f, 136f, 1290f, 700f);
 
         BuildCategoryLanguage(contentHost.transform);
         BuildCategoryAudio(contentHost.transform);
         BuildCategoryGraphics(contentHost.transform);
         BuildCategoryDisplay(contentHost.transform);
-        BuildCategoryCamera(contentHost.transform);
+        BuildCategoryCameraAndKeybinds(contentHost.transform);
         BuildCategoryCombatHud(contentHost.transform);
-        BuildCategoryKeybinds(contentHost.transform);
     }
-
-    // ------------------------------------------------------------------ 6 Category Pages
 
     private void BuildCategoryLanguage(Transform parent)
     {
         var page = CreatePageRoot(parent, "Cat_Language", 0);
 
-        _btnLangEn = MakeDarkOptionButton(page.transform, "BtnLangEn", "ENGLISH  (EN)", 0f, 8f, 340f, 52f, () =>
+        _btnLangEn = MakeDarkOptionButton(page.transform, "BtnLangEn", "ENGLISH  (EN)", 0f, 10f, 560f, 66f, () =>
         {
             PlayUiClick();
             GameLocalization.SetLanguage(GameLanguage.English);
             SetFeedback("Language switched to English.", EmeraldGlow);
         }, out Text enTxt);
-        enTxt.fontSize = 15;
+        enTxt.fontSize = 18;
 
-        _btnLangTh = MakeDarkOptionButton(page.transform, "BtnLangTh", "ภาษาไทย  (TH)", 364f, 8f, 340f, 52f, () =>
+        _btnLangTh = MakeDarkOptionButton(page.transform, "BtnLangTh", "ภาษาไทย  (TH)", 600f, 10f, 560f, 66f, () =>
         {
             PlayUiClick();
             GameLocalization.SetLanguage(GameLanguage.Thai);
             SetFeedback("เปลี่ยนภาษาของเกมเป็นภาษาไทยเรียบร้อยแล้ว", EmeraldGlow);
         }, out Text thTxt);
-        thTxt.fontSize = 15;
+        thTxt.fontSize = 18;
 
-        _langNoteText = MakeLabel(page.transform, "LangNote", "", 12, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 4f, 80f, 700f, 48f);
+        _langNoteText = MakeLabel(page.transform, "LangNote", "", 15, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 4f, 98f, 1160f, 60f);
     }
 
     private void BuildCategoryAudio(Transform parent)
     {
         var page = CreatePageRoot(parent, "Cat_Audio", 1);
 
-        BuildDarkSliderRow(page.transform, "Master", 6f, 0f, 1f, v =>
+        BuildDarkSliderRow(page.transform, "Master", 8f, 0f, 1f, v =>
         {
             if (_suppressSliderEvents) return;
             GameAudioManager.SetMasterVolume(v);
             UpdateVolumeLabels();
         }, out _masterLbl, out _masterSlider, out _masterPct);
 
-        BuildDarkSliderRow(page.transform, "SFX", 62f, 0f, 1f, v =>
+        BuildDarkSliderRow(page.transform, "SFX", 82f, 0f, 1f, v =>
         {
             if (_suppressSliderEvents) return;
             GameAudioManager.SetSfxVolume(v);
             UpdateVolumeLabels();
         }, out _sfxLbl, out _sfxSlider, out _sfxPct);
 
-        BuildDarkSliderRow(page.transform, "UI", 118f, 0f, 1f, v =>
+        BuildDarkSliderRow(page.transform, "UI", 156f, 0f, 1f, v =>
         {
             if (_suppressSliderEvents) return;
             GameAudioManager.SetUiVolume(v);
             UpdateVolumeLabels();
         }, out _uiLbl, out _uiSlider, out _uiPct);
 
-        BuildDarkSliderRow(page.transform, "BGM", 174f, 0f, 1f, v =>
+        BuildDarkSliderRow(page.transform, "BGM", 230f, 0f, 1f, v =>
         {
             if (_suppressSliderEvents) return;
             GameAudioManager.SetBgmVolume(v);
             UpdateVolumeLabels();
         }, out _bgmLbl, out _bgmSlider, out _bgmPct);
 
-        MakeDarkActionButton(page.transform, "BtnMuteAll", "Mute All", 0f, 246f, 186f, 42f, OnToggleMuteAll, out _muteBtnText);
-        MakeDarkActionButton(page.transform, "BtnResetAudio", "Reset Audio", 204f, 246f, 186f, 42f, () =>
+        MakeDarkActionButton(page.transform, "BtnMuteAll", "Mute All", 0f, 326f, 270f, 54f, OnToggleMuteAll, out _muteBtnText);
+        MakeDarkActionButton(page.transform, "BtnResetAudio", "Reset Audio", 296f, 326f, 270f, 54f, () =>
         {
             PlayUiClick();
             GameAudioManager.SetMasterVolume(0.85f);
@@ -970,55 +991,55 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             SetFeedback(GameLocalization.T("Audio volumes restored to default.", "คืนค่าระดับเสียงทั้งหมดเป็นค่าเริ่มต้นแล้ว"), EmeraldGlow);
         }, out _resetAudioBtnText);
 
-        _audioNoteText = MakeLabel(page.transform, "AudioNote", "", 12, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 4f, 306f, 700f, 42f);
+        _audioNoteText = MakeLabel(page.transform, "AudioNote", "", 15, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 4f, 404f, 1160f, 56f);
     }
 
     private void BuildCategoryGraphics(Transform parent)
     {
         var page = CreatePageRoot(parent, "Cat_Graphics", 2);
 
-        _qualityLblText = MakeLabel(page.transform, "QualityLbl", "GRAPHICS QUALITY PRESET", 12, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 0f, 520f, 24f);
+        _qualityLblText = MakeLabel(page.transform, "QualityLbl", "GRAPHICS QUALITY PRESET", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 0f, 700f, 30f);
 
-        _btnLow = MakeDarkOptionButton(page.transform, "BtnLow", "LOW", 0f, 32f, 224f, 46f, () =>
+        _btnLow = MakeDarkOptionButton(page.transform, "BtnLow", "LOW", 0f, 40f, 376f, 60f, () =>
         {
             PlayUiClick();
             MultiplayerPerformanceManager.SetQualityPreset(PerformanceQualityPreset.Low);
             SetFeedback(GameLocalization.T("Graphics quality set to Low (Max FPS).", "ตั้งค่ากราฟิกระดับต่ำเพื่อเฟรมเรตสูงสุด"), EmeraldGlow);
         }, out _btnLowText);
 
-        _btnMed = MakeDarkOptionButton(page.transform, "BtnMed", "MEDIUM", 242f, 32f, 224f, 46f, () =>
+        _btnMed = MakeDarkOptionButton(page.transform, "BtnMed", "MEDIUM", 404f, 40f, 376f, 60f, () =>
         {
             PlayUiClick();
             MultiplayerPerformanceManager.SetQualityPreset(PerformanceQualityPreset.Medium);
             SetFeedback(GameLocalization.T("Graphics quality set to Medium (Balanced).", "ตั้งค่ากราฟิกระดับปานกลาง (สมดุล)"), EmeraldGlow);
         }, out _btnMedText);
 
-        _btnHigh = MakeDarkOptionButton(page.transform, "BtnHigh", "HIGH", 484f, 32f, 224f, 46f, () =>
+        _btnHigh = MakeDarkOptionButton(page.transform, "BtnHigh", "HIGH", 808f, 40f, 376f, 60f, () =>
         {
             PlayUiClick();
             MultiplayerPerformanceManager.SetQualityPreset(PerformanceQualityPreset.High);
             SetFeedback(GameLocalization.T("Graphics quality set to High Fidelity.", "ตั้งค่ากราฟิกระดับสูงเรียบร้อยแล้ว"), EmeraldGlow);
         }, out _btnHighText);
 
-        _presetDetailText = MakeLabel(page.transform, "PresetDetail", "", 12, FontStyle.Italic, TextAnchor.UpperLeft, MutedIvory, 2f, 90f, 706f, 34f);
+        _presetDetailText = MakeLabel(page.transform, "PresetDetail", "", 15, FontStyle.Italic, TextAnchor.UpperLeft, MutedIvory, 2f, 116f, 1180f, 44f);
 
-        _fpsCapLblText = MakeLabel(page.transform, "FpsCapLbl", "FRAME RATE CAP", 12, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 146f, 520f, 24f);
+        _fpsCapLblText = MakeLabel(page.transform, "FpsCapLbl", "FRAME RATE CAP", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 184f, 700f, 30f);
 
-        _btnFps60 = MakeDarkOptionButton(page.transform, "BtnFps60", "60 FPS", 0f, 178f, 224f, 46f, () =>
+        _btnFps60 = MakeDarkOptionButton(page.transform, "BtnFps60", "60 FPS", 0f, 224f, 376f, 60f, () =>
         {
             PlayUiClick();
             MultiplayerPerformanceManager.SetTargetFps(60);
             SetFeedback(GameLocalization.T("Frame rate capped at 60 FPS.", "จำกัดเฟรมเรตสูงสุดที่ 60 FPS"), EmeraldGlow);
         }, out _btnFps60Text);
 
-        _btnFps120 = MakeDarkOptionButton(page.transform, "BtnFps120", "120 FPS", 242f, 178f, 224f, 46f, () =>
+        _btnFps120 = MakeDarkOptionButton(page.transform, "BtnFps120", "120 FPS", 404f, 224f, 376f, 60f, () =>
         {
             PlayUiClick();
             MultiplayerPerformanceManager.SetTargetFps(120);
             SetFeedback(GameLocalization.T("Frame rate capped at 120 FPS.", "จำกัดเฟรมเรตสูงสุดที่ 120 FPS"), EmeraldGlow);
         }, out _btnFps120Text);
 
-        _btnFpsUnlim = MakeDarkOptionButton(page.transform, "BtnFpsUnlim", "UNLIMITED", 484f, 178f, 224f, 46f, () =>
+        _btnFpsUnlim = MakeDarkOptionButton(page.transform, "BtnFpsUnlim", "UNLIMITED", 808f, 224f, 376f, 60f, () =>
         {
             PlayUiClick();
             MultiplayerPerformanceManager.SetTargetFps(0);
@@ -1030,32 +1051,62 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     {
         var page = CreatePageRoot(parent, "Cat_Display", 3);
 
-        _dispModeLblText = MakeLabel(page.transform, "DispModeLbl", "DISPLAY MODE", 12, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 0f, 520f, 24f);
+        _dispModeLblText = MakeLabel(page.transform, "DispModeLbl", "DISPLAY MODE", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 0f, 700f, 30f);
 
-        _btnDispFullscreen = MakeDarkOptionButton(page.transform, "BtnDispFull", "FULLSCREEN", 0f, 32f, 224f, 46f, () =>
+        _btnDispFullscreen = MakeDarkOptionButton(page.transform, "BtnDispFull", "FULLSCREEN", 0f, 40f, 376f, 60f, () =>
         {
             PlayUiClick();
             GameUserSettings.SetDisplayMode(FullScreenMode.ExclusiveFullScreen);
             SetFeedback(GameLocalization.T("Display mode set to Exclusive Fullscreen.", "สลับหน้าจอเป็นโหมดเต็มจอแล้ว"), EmeraldGlow);
         }, out _btnDispFullText);
 
-        _btnDispBorderless = MakeDarkOptionButton(page.transform, "BtnDispBorderless", "BORDERLESS", 242f, 32f, 224f, 46f, () =>
+        _btnDispBorderless = MakeDarkOptionButton(page.transform, "BtnDispBorderless", "BORDERLESS", 404f, 40f, 376f, 60f, () =>
         {
             PlayUiClick();
             GameUserSettings.SetDisplayMode(FullScreenMode.FullScreenWindow);
             SetFeedback(GameLocalization.T("Display mode set to Borderless Window.", "สลับหน้าจอเป็นโหมดเต็มจอไร้ขอบแล้ว"), EmeraldGlow);
         }, out _btnDispBorderlessText);
 
-        _btnDispWindowed = MakeDarkOptionButton(page.transform, "BtnDispWindowed", "WINDOWED", 484f, 32f, 224f, 46f, () =>
+        _btnDispWindowed = MakeDarkOptionButton(page.transform, "BtnDispWindowed", "WINDOWED", 808f, 40f, 376f, 60f, () =>
         {
             PlayUiClick();
             GameUserSettings.SetDisplayMode(FullScreenMode.Windowed);
             SetFeedback(GameLocalization.T("Display mode set to Windowed.", "สลับหน้าจอเป็นโหมดหน้าต่างแล้ว"), EmeraldGlow);
         }, out _btnDispWindowedText);
 
-        _syncOverlayLblText = MakeLabel(page.transform, "SyncOverlayLbl", "VSYNC & IN-GAME FPS COUNTER", 12, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 110f, 560f, 24f);
+        _resLblText = MakeLabel(page.transform, "ResLbl", "RESOLUTION", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 126f, 700f, 30f);
 
-        _btnVSync = MakeDarkOptionButton(page.transform, "BtnVSync", "VSync: OFF", 0f, 142f, 344f, 46f, () =>
+        _btnRes1080 = MakeDarkOptionButton(page.transform, "BtnRes1080", "1920 × 1080", 0f, 166f, 278f, 54f, () =>
+        {
+            PlayUiClick();
+            GameUserSettings.SetResolution(1920, 1080);
+            SetFeedback(GameLocalization.T("Resolution set to 1920×1080.", "ตั้งความละเอียดหน้าจอเป็น 1920×1080 แล้ว"), EmeraldGlow);
+        }, out _);
+
+        _btnRes900 = MakeDarkOptionButton(page.transform, "BtnRes900", "1600 × 900", 300f, 166f, 278f, 54f, () =>
+        {
+            PlayUiClick();
+            GameUserSettings.SetResolution(1600, 900);
+            SetFeedback(GameLocalization.T("Resolution set to 1600×900.", "ตั้งความละเอียดหน้าจอเป็น 1600×900 แล้ว"), EmeraldGlow);
+        }, out _);
+
+        _btnRes768 = MakeDarkOptionButton(page.transform, "BtnRes768", "1366 × 768", 600f, 166f, 278f, 54f, () =>
+        {
+            PlayUiClick();
+            GameUserSettings.SetResolution(1366, 768);
+            SetFeedback(GameLocalization.T("Resolution set to 1366×768.", "ตั้งความละเอียดหน้าจอเป็น 1366×768 แล้ว"), EmeraldGlow);
+        }, out _);
+
+        _btnRes720 = MakeDarkOptionButton(page.transform, "BtnRes720", "1280 × 720", 900f, 166f, 278f, 54f, () =>
+        {
+            PlayUiClick();
+            GameUserSettings.SetResolution(1280, 720);
+            SetFeedback(GameLocalization.T("Resolution set to 1280×720.", "ตั้งความละเอียดหน้าจอเป็น 1280×720 แล้ว"), EmeraldGlow);
+        }, out _);
+
+        _syncOverlayLblText = MakeLabel(page.transform, "SyncOverlayLbl", "VSYNC & IN-GAME FPS COUNTER", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 250f, 800f, 30f);
+
+        _btnVSync = MakeDarkOptionButton(page.transform, "BtnVSync", "VSync: OFF", 0f, 290f, 578f, 60f, () =>
         {
             PlayUiClick();
             bool next = !GameUserSettings.VSyncEnabled;
@@ -1065,7 +1116,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                 : GameLocalization.T("VSync disabled (lowest input latency).", "ปิด VSync แล้ว (ตอบสนองไวสุด)"), EmeraldGlow);
         }, out _btnVSyncLabel);
 
-        _btnToggleFps = MakeDarkOptionButton(page.transform, "BtnToggleFps", "In-Game FPS: OFF", 364f, 142f, 344f, 46f, () =>
+        _btnToggleFps = MakeDarkOptionButton(page.transform, "BtnToggleFps", "In-Game FPS: OFF", 606f, 290f, 578f, 60f, () =>
         {
             PlayUiClick();
             bool next = !MultiplayerPerformanceManager.ShowFpsCounter;
@@ -1075,35 +1126,55 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                 : GameLocalization.T("In-game corner FPS counter hidden.", "ซ่อนแถบแสดงเฟรมเรตในเกมแล้ว"), MutedIvory);
         }, out _btnToggleFpsLabel);
 
-        _dispNoteText = MakeLabel(page.transform, "DispNote", "", 12, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 2f, 206f, 706f, 42f);
+        _dispNoteText = MakeLabel(page.transform, "DispNote", "", 15, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 2f, 372f, 1180f, 56f);
     }
 
-    private void BuildCategoryCamera(Transform parent)
+    private void BuildCategoryCameraAndKeybinds(Transform parent)
     {
         var page = CreatePageRoot(parent, "Cat_Camera", 4);
 
-        BuildDarkSliderRow(page.transform, "MouseSens", 6f, 0.35f, 2.50f, v =>
+        var scrollGo = new GameObject("CamScroll", typeof(RectTransform), typeof(ScrollRect), typeof(RectMask2D));
+        scrollGo.transform.SetParent(page.transform, false);
+        FillWithPadding((RectTransform)scrollGo.transform, 0f);
+
+        var content = new GameObject("ScrollContent", typeof(RectTransform));
+        content.transform.SetParent(scrollGo.transform, false);
+        var crt = (RectTransform)content.transform;
+        crt.anchorMin = new Vector2(0f, 1f);
+        crt.anchorMax = new Vector2(1f, 1f);
+        crt.pivot = new Vector2(0.5f, 1f);
+        crt.anchoredPosition = Vector2.zero;
+        crt.sizeDelta = new Vector2(0f, 760f);
+
+        var sr = scrollGo.GetComponent<ScrollRect>();
+        sr.viewport = (RectTransform)scrollGo.transform;
+        sr.content = crt;
+        sr.horizontal = false;
+        sr.vertical = true;
+        sr.scrollSensitivity = 40f;
+
+        BuildDarkSliderRow(crt, "MouseSens", 6f, 0.35f, 2.50f, v =>
         {
             if (_suppressSliderEvents) return;
             GameUserSettings.SetMouseSensitivityMultiplier(v);
             UpdateGameplayLabels();
         }, out _mouseSensTitle, out _mouseSensSlider, out _mouseSensLabel);
 
-        BuildDarkSliderRow(page.transform, "CameraFov", 64f, 55f, 80f, v =>
+        BuildDarkSliderRow(crt, "CameraFov", 74f, 55f, 80f, v =>
         {
             if (_suppressSliderEvents) return;
             GameUserSettings.SetCameraFov(v);
             UpdateGameplayLabels();
         }, out _fovTitle, out _fovSlider, out _fovLabel);
 
-        BuildDarkSliderRow(page.transform, "CameraShake", 122f, 0f, 1f, v =>
+        BuildDarkSliderRow(crt, "CameraShake", 142f, 0f, 1f, v =>
         {
             if (_suppressSliderEvents) return;
             GameUserSettings.SetCameraShakeStrength(v);
             UpdateGameplayLabels();
         }, out _shakeTitle, out _shakeSlider, out _shakeLabel);
 
-        _btnInvertY = MakeDarkOptionButton(page.transform, "BtnInvertY", "Invert Y: OFF", 0f, 190f, 344f, 46f, () =>
+        _btnInvertY = MakeDarkOptionButton(crt, "BtnInvertY", "Invert Y: OFF", 0f, 218f, 578f, 56f, () =>
         {
             PlayUiClick();
             bool next = !GameUserSettings.InvertCameraY;
@@ -1113,7 +1184,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                 : GameLocalization.T("Camera Y-Axis normal.", "ตั้งแกนตั้งกล้องเป็นปกติแล้ว"), EmeraldGlow);
         }, out _btnInvertYLabel);
 
-        _btnHoldRmb = MakeDarkOptionButton(page.transform, "BtnHoldRmb", "Hold RMB: OFF", 364f, 190f, 344f, 46f, () =>
+        _btnHoldRmb = MakeDarkOptionButton(crt, "BtnHoldRmb", "Hold RMB: OFF", 606f, 218f, 578f, 56f, () =>
         {
             PlayUiClick();
             bool next = !GameUserSettings.HoldRightMouseToLook;
@@ -1123,125 +1194,41 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                 : GameLocalization.T("Free-look camera enabled.", "หมุนกล้องอิสระด้วยเมาส์แล้ว"), EmeraldGlow);
         }, out _btnHoldRmbLabel);
 
-        MakeDarkActionButton(page.transform, "BtnResetCam", "Reset Defaults", 0f, 256f, 210f, 42f, () =>
+        MakeDarkActionButton(crt, "BtnResetCam", "Reset Defaults", 0f, 288f, 280f, 50f, () =>
         {
             PlayUiClick();
             GameUserSettings.ResetCameraAndGameplayDefaults();
             SetFeedback(GameLocalization.T("Camera & HUD settings reset to defaults.", "คืนค่ากล้องและการแสดงผลเป็นค่าเริ่มต้นแล้ว"), EmeraldGlow);
         }, out _resetCamBtnText);
-    }
 
-    private void BuildCategoryCombatHud(Transform parent)
-    {
-        var page = CreatePageRoot(parent, "Cat_CombatHud", 5);
+        // ---- KEYBIND REMAPPING รวมอยู่ในหน้าเดียวกันตามผู้ใช้ร้องขอ ----
+        var kbSep = MakeImage(crt, "KeybindDivider", new Color(0.84f, 0.72f, 0.46f, 0.24f));
+        kbSep.raycastTarget = false;
+        Place(kbSep.rectTransform, 0f, 356f, 1220f, 1.5f);
 
-        _btnDamageNumbers = MakeDarkOptionButton(page.transform, "BtnDmgNums", "Damage Numbers: ON", 0f, 8f, 344f, 46f, () =>
-        {
-            PlayUiClick();
-            bool next = !GameUserSettings.ShowDamageNumbers;
-            GameUserSettings.SetShowDamageNumbers(next);
-            SetFeedback(next
-                ? GameLocalization.T("Damage numbers enabled.", "เปิดแสดงตัวเลขความเสียหายแล้ว")
-                : GameLocalization.T("Damage numbers hidden.", "ซ่อนตัวเลขความเสียหายแล้ว"), MutedIvory);
-        }, out _btnDamageNumbersLabel);
-
-        _btnLowHpVignette = MakeDarkOptionButton(page.transform, "BtnLowHp", "Low-HP Flash: ON", 364f, 8f, 344f, 46f, () =>
-        {
-            PlayUiClick();
-            bool next = !GameUserSettings.ShowLowHpVignette;
-            GameUserSettings.SetShowLowHpVignette(next);
-            SetFeedback(next
-                ? GameLocalization.T("Low-HP vignette & hit flash enabled.", "เปิดขอบจอแดงเตือนเลือดต่ำแล้ว")
-                : GameLocalization.T("Low-HP vignette & hit flash hidden.", "ปิดขอบจอแดงเตือนเลือดต่ำแล้ว"), MutedIvory);
-        }, out _btnLowHpVignetteLabel);
-
-        _btnControlsHint = MakeDarkOptionButton(page.transform, "BtnControlsHint", "Controls Hint: OFF", 0f, 68f, 344f, 46f, () =>
-        {
-            PlayUiClick();
-            bool next = !GameUserSettings.ShowControlsHint;
-            GameUserSettings.SetShowControlsHint(next);
-            SetFeedback(next
-                ? GameLocalization.T("Corner controls hint enabled.", "เปิดป้ายแนะนำปุ่มมุมจอแล้ว")
-                : GameLocalization.T("Corner controls hint folded to compact pill.", "พับป้ายแนะนำปุ่มเป็นปุ่มกะทัดรัดแล้ว"), MutedIvory);
-        }, out _btnControlsHintLabel);
-
-        _btnDirMarkers = MakeDarkOptionButton(page.transform, "BtnDirMarkers", "Compass Pins: ON", 364f, 68f, 344f, 46f, () =>
-        {
-            PlayUiClick();
-            bool next = !GameUserSettings.ShowDirectionalMarkers;
-            GameUserSettings.SetShowDirectionalMarkers(next);
-            SetFeedback(next
-                ? GameLocalization.T("Directional edge markers enabled.", "เปิดหมุดชี้ทิศขอบจอแล้ว")
-                : GameLocalization.T("Directional edge markers hidden.", "ซ่อนหมุดชี้ทิศขอบจอแล้ว"), MutedIvory);
-        }, out _btnDirMarkersLabel);
-
-        _btnLootLabels = MakeDarkOptionButton(page.transform, "BtnLootLabels", "Loot Labels: ON", 0f, 128f, 344f, 46f, () =>
-        {
-            PlayUiClick();
-            bool next = !GameUserSettings.ShowWorldLootLabels;
-            GameUserSettings.SetShowWorldLootLabels(next);
-            SetFeedback(next
-                ? GameLocalization.T("World loot nameplates enabled.", "เปิดป้ายชื่อไอเทมตกพื้นแล้ว")
-                : GameLocalization.T("World loot nameplates hidden.", "ซ่อนป้ายชื่อไอเทมตกพื้นแล้ว"), MutedIvory);
-        }, out _btnLootLabelsLabel);
-
-        _btnNetworkPing = MakeDarkOptionButton(page.transform, "BtnNetworkPing", "Network Ping: ON", 364f, 128f, 344f, 46f, () =>
-        {
-            PlayUiClick();
-            bool next = !GameUserSettings.ShowNetworkPing;
-            GameUserSettings.SetShowNetworkPing(next);
-            SetFeedback(next
-                ? GameLocalization.T("Live network ping badge enabled.", "เปิดแสดงค่า Ping อินเทอร์เน็ตแล้ว")
-                : GameLocalization.T("Live network ping badge hidden.", "ซ่อนป้ายค่า Ping แล้ว"), MutedIvory);
-        }, out _btnNetworkPingLabel);
-
-        BuildDarkSliderRow(page.transform, "HudScale", 198f, GameUserSettings.MinHudScale, GameUserSettings.MaxHudScale,
-            v => { if (!_suppressSliderEvents) { GameUserSettings.SetHudScale(v); UpdateGameplayLabels(); } },
-            out _hudScaleTitle, out _hudScaleSlider, out _hudScaleValueLabel);
-
-        MakeDarkActionButton(page.transform, "BtnReplayTutorial", "Replay Onboarding Guide", 0f, 256f, 344f, 46f, () =>
-        {
-            PlayUiClick();
-            GameUserSettings.ResetOnboardingTutorial();
-            SetFeedback(GameLocalization.T("Beginner onboarding checklist will show again in-game.", "รีเซ็ตคู่มือแนะนำผู้เล่นใหม่แล้ว (จะแสดงอีกครั้งเมื่อเข้าเกม)"), EmeraldGlow);
-        }, out _replayTutBtnText);
-
-        _btnQuestTracker = MakeDarkOptionButton(page.transform, "BtnQuestTracker", "Quest Tracker: ON", 364f, 256f, 344f, 46f, () =>
-        {
-            PlayUiClick();
-            bool next = !GameUserSettings.ShowQuestTracker;
-            GameUserSettings.SetShowQuestTracker(next);
-            SetFeedback(next
-                ? GameLocalization.T("On-screen Mini Quest Tracker enabled.", "เปิดแผงติดตามภารกิจบนหน้าจอแล้ว")
-                : GameLocalization.T("On-screen Mini Quest Tracker hidden.", "ซ่อนแผงติดตามภารกิจบนหน้าจอแล้ว"), MutedIvory);
-        }, out _btnQuestTrackerLabel);
-
-        _hudTipText = MakeLabel(page.transform, "HudTip", "", 12, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 2f, 316f, 706f, 44f);
-    }
-
-    private void BuildCategoryKeybinds(Transform parent)
-    {
-        var page = CreatePageRoot(parent, "Cat_Keybinds", 6);
+        var kbHeader = MakeLabel(crt, "KeybindHeader",
+            GameLocalization.T("KEYBIND REMAPPING  (Click any keycap to rebind)", "ตั้งค่าปุ่มควบคุม  (คลิกช่องปุ่มเพื่อเปลี่ยนคีย์ลัด)"),
+            16, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright, 0f, 368f, 900f, 30f);
 
         for (int i = 0; i < 8; i++)
         {
             int capturedIdx = i;
             int col = i % 2;
             int row = i / 2;
-            float x = col == 0 ? 0f : 364f;
-            float y = 8f + row * 56f;
+            float x = col == 0 ? 0f : 606f;
+            float y = 408f + row * 66f;
 
-            var rowBg = MakeImage(page.transform, $"KeyRow_{i}", new Color(0.08f, 0.068f, 0.056f, 0.78f));
+            var rowBg = MakeImage(crt, $"KeyRow_{i}", new Color(0.08f, 0.068f, 0.056f, 0.82f));
             rowBg.raycastTarget = false;
-            Place(rowBg.rectTransform, x, y, 344f, 46f);
+            Place(rowBg.rectTransform, x, y, 578f, 56f);
             var rowOut = rowBg.gameObject.AddComponent<Outline>();
-            rowOut.effectColor = new Color(0.78f, 0.64f, 0.36f, 0.24f);
+            rowOut.effectColor = new Color(0.78f, 0.64f, 0.36f, 0.28f);
             rowOut.effectDistance = new Vector2(1f, -1f);
 
-            _keybindActionLabels[i] = MakeLabel(rowBg.transform, "ActionLbl", "", 13, FontStyle.Bold,
-                TextAnchor.MiddleLeft, IvoryBright, 14f, 4f, 206f, 38f);
+            _keybindActionLabels[i] = MakeLabel(rowBg.transform, "ActionLbl", "", 16, FontStyle.Bold,
+                TextAnchor.MiddleLeft, IvoryBright, 18f, 4f, 366f, 48f);
 
-            _keybindBtns[i] = MakeDarkOptionButton(rowBg.transform, $"KeyCapBtn_{i}", "", 224f, 6f, 110f, 34f, () =>
+            _keybindBtns[i] = MakeDarkOptionButton(rowBg.transform, $"KeyCapBtn_{i}", "", 392f, 7f, 170f, 42f, () =>
             {
                 PlayUiClick();
                 _rebindingActionIndex = capturedIdx;
@@ -1251,10 +1238,10 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                     "กดปุ่มที่ต้องการสำหรับ {0}... (กด [Esc] เพื่อยกเลิก)",
                     GetKeyActionName((GameKeyAction)capturedIdx)), GoldBright);
             }, out _keybindKeyLabels[i]);
-            _keybindKeyLabels[i].fontSize = 12;
+            _keybindKeyLabels[i].fontSize = 15;
         }
 
-        MakeDarkActionButton(page.transform, "BtnResetKeybinds", "Reset Default Keybinds", 0f, 248f, 260f, 42f, () =>
+        MakeDarkActionButton(crt, "BtnResetKeybinds", "Reset Default Keybinds", 0f, 678f, 340f, 50f, () =>
         {
             PlayUiClick();
             _rebindingActionIndex = -1;
@@ -1263,7 +1250,95 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             SetFeedback(GameLocalization.T("All keybinds restored to default.", "คืนค่าปุ่มควบคุมทั้งหมดเป็นค่าเริ่มต้นแล้ว"), EmeraldGlow);
         }, out _resetKeybindsBtnText);
 
-        _keybindsTipText = MakeLabel(page.transform, "KeybindsTip", "", 12, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 2f, 304f, 706f, 48f);
+        _keybindsTipText = MakeLabel(crt, "KeybindsTip", "", 14, FontStyle.Italic, TextAnchor.MiddleLeft, SoftSubtle, 360f, 678f, 840f, 50f);
+    }
+
+    private void BuildCategoryCombatHud(Transform parent)
+    {
+        var page = CreatePageRoot(parent, "Cat_CombatHud", 5);
+
+        _btnDamageNumbers = MakeDarkOptionButton(page.transform, "BtnDmgNums", "Damage Numbers: ON", 0f, 8f, 578f, 60f, () =>
+        {
+            PlayUiClick();
+            bool next = !GameUserSettings.ShowDamageNumbers;
+            GameUserSettings.SetShowDamageNumbers(next);
+            SetFeedback(next
+                ? GameLocalization.T("Damage numbers enabled.", "เปิดแสดงตัวเลขความเสียหายแล้ว")
+                : GameLocalization.T("Damage numbers hidden.", "ซ่อนตัวเลขความเสียหายแล้ว"), MutedIvory);
+        }, out _btnDamageNumbersLabel);
+
+        _btnLowHpVignette = MakeDarkOptionButton(page.transform, "BtnLowHp", "Low-HP Flash: ON", 606f, 8f, 578f, 60f, () =>
+        {
+            PlayUiClick();
+            bool next = !GameUserSettings.ShowLowHpVignette;
+            GameUserSettings.SetShowLowHpVignette(next);
+            SetFeedback(next
+                ? GameLocalization.T("Low-HP vignette & hit flash enabled.", "เปิดขอบจอแดงเตือนเลือดต่ำแล้ว")
+                : GameLocalization.T("Low-HP vignette & hit flash hidden.", "ปิดขอบจอแดงเตือนเลือดต่ำแล้ว"), MutedIvory);
+        }, out _btnLowHpVignetteLabel);
+
+        _btnControlsHint = MakeDarkOptionButton(page.transform, "BtnControlsHint", "Controls Hint: OFF", 0f, 84f, 578f, 60f, () =>
+        {
+            PlayUiClick();
+            bool next = !GameUserSettings.ShowControlsHint;
+            GameUserSettings.SetShowControlsHint(next);
+            SetFeedback(next
+                ? GameLocalization.T("Corner controls hint enabled.", "เปิดป้ายแนะนำปุ่มมุมจอแล้ว")
+                : GameLocalization.T("Corner controls hint folded to compact pill.", "พับป้ายแนะนำปุ่มเป็นปุ่มกะทัดรัดแล้ว"), MutedIvory);
+        }, out _btnControlsHintLabel);
+
+        _btnDirMarkers = MakeDarkOptionButton(page.transform, "BtnDirMarkers", "Compass Pins: ON", 606f, 84f, 578f, 60f, () =>
+        {
+            PlayUiClick();
+            bool next = !GameUserSettings.ShowDirectionalMarkers;
+            GameUserSettings.SetShowDirectionalMarkers(next);
+            SetFeedback(next
+                ? GameLocalization.T("Directional edge markers enabled.", "เปิดหมุดชี้ทิศขอบจอแล้ว")
+                : GameLocalization.T("Directional edge markers hidden.", "ซ่อนหมุดชี้ทิศขอบจอแล้ว"), MutedIvory);
+        }, out _btnDirMarkersLabel);
+
+        _btnLootLabels = MakeDarkOptionButton(page.transform, "BtnLootLabels", "Loot Labels: ON", 0f, 160f, 578f, 60f, () =>
+        {
+            PlayUiClick();
+            bool next = !GameUserSettings.ShowWorldLootLabels;
+            GameUserSettings.SetShowWorldLootLabels(next);
+            SetFeedback(next
+                ? GameLocalization.T("World loot nameplates enabled.", "เปิดป้ายชื่อไอเทมตกพื้นแล้ว")
+                : GameLocalization.T("World loot nameplates hidden.", "ซ่อนป้ายชื่อไอเทมตกพื้นแล้ว"), MutedIvory);
+        }, out _btnLootLabelsLabel);
+
+        _btnNetworkPing = MakeDarkOptionButton(page.transform, "BtnNetworkPing", "Network Ping: ON", 606f, 160f, 578f, 60f, () =>
+        {
+            PlayUiClick();
+            bool next = !GameUserSettings.ShowNetworkPing;
+            GameUserSettings.SetShowNetworkPing(next);
+            SetFeedback(next
+                ? GameLocalization.T("Live network ping badge enabled.", "เปิดแสดงค่า Ping อินเทอร์เน็ตแล้ว")
+                : GameLocalization.T("Live network ping badge hidden.", "ซ่อนป้ายค่า Ping แล้ว"), MutedIvory);
+        }, out _btnNetworkPingLabel);
+
+        BuildDarkSliderRow(page.transform, "HudScale", 242f, GameUserSettings.MinHudScale, GameUserSettings.MaxHudScale,
+            v => { if (!_suppressSliderEvents) { GameUserSettings.SetHudScale(v); UpdateGameplayLabels(); } },
+            out _hudScaleTitle, out _hudScaleSlider, out _hudScaleValueLabel);
+
+        MakeDarkActionButton(page.transform, "BtnReplayTutorial", "Replay Onboarding Guide", 0f, 322f, 578f, 56f, () =>
+        {
+            PlayUiClick();
+            GameUserSettings.ResetOnboardingTutorial();
+            SetFeedback(GameLocalization.T("Beginner onboarding checklist will show again in-game.", "รีเซ็ตคู่มือแนะนำผู้เล่นใหม่แล้ว (จะแสดงอีกครั้งเมื่อเข้าเกม)"), EmeraldGlow);
+        }, out _replayTutBtnText);
+
+        _btnQuestTracker = MakeDarkOptionButton(page.transform, "BtnQuestTracker", "Quest Tracker: ON", 606f, 322f, 578f, 56f, () =>
+        {
+            PlayUiClick();
+            bool next = !GameUserSettings.ShowQuestTracker;
+            GameUserSettings.SetShowQuestTracker(next);
+            SetFeedback(next
+                ? GameLocalization.T("On-screen Mini Quest Tracker enabled.", "เปิดแผงติดตามภารกิจบนหน้าจอแล้ว")
+                : GameLocalization.T("On-screen Mini Quest Tracker hidden.", "ซ่อนแผงติดตามภารกิจบนหน้าจอแล้ว"), MutedIvory);
+        }, out _btnQuestTrackerLabel);
+
+        _hudTipText = MakeLabel(page.transform, "HudTip", "", 15, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 2f, 398f, 1180f, 56f);
     }
 
     private void RefreshKeybindVisuals()
@@ -1338,21 +1413,25 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         var bkrt = (RectTransform)backGo.transform;
         bkrt.anchorMin = bkrt.anchorMax = bkrt.pivot = new Vector2(1f, 0.5f);
         bkrt.anchoredPosition = new Vector2(-56f, 0f);
-        bkrt.sizeDelta = new Vector2(146f, 34f);
+        bkrt.sizeDelta = new Vector2(204f, 42f);
         var bkImg = backGo.GetComponent<Image>();
         bkImg.color = new Color(0.11f, 0.09f, 0.075f, 0.85f);
         var bkOut = backGo.AddComponent<Outline>();
         bkOut.effectColor = new Color(0.78f, 0.64f, 0.36f, 0.65f);
         bkOut.effectDistance = new Vector2(1f, -1f);
         var bkBtn = backGo.GetComponent<Button>();
+        AttachHoverSfx(bkBtn);
         bkBtn.onClick.AddListener(() =>
         {
             PlayUiClick();
             _onClose?.Invoke();
         });
 
-        _backPromptText = MakeLabel(bkrt, "BackLbl", "[Esc]  BACK", 12, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryBright, 0f, 0f, 146f, 34f);
-        FillWithPadding(_backPromptText.rectTransform, 2f);
+        _backPromptText = MakeLabel(bkrt, "BackLbl", "[Esc]  BACK", 15, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryBright, 0f, 0f, 204f, 42f);
+        _backPromptText.resizeTextForBestFit = true;
+        _backPromptText.resizeTextMinSize = 12;
+        _backPromptText.resizeTextMaxSize = 15;
+        FillWithPadding(_backPromptText.rectTransform, 6f);
     }
 
     // ------------------------------------------------------------------ Localization & Visual Refresh
@@ -1382,8 +1461,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                 iconName = "Icon_Crystal";
                 title = GameLocalization.T("GRAPHICS QUALITY", "คุณภาพกราฟิกและเฟรมเรต");
                 sub = GameLocalization.T(
-                    "Optimize shadows, render scale, and frame rate cap for smooth 5–10 player co-op boss raids.",
-                    "ปรับระดับเงา ความละเอียด และเพดานเฟรมเรตให้ลื่นไหลแม้ลงบอสโลกพร้อมเพื่อนหลายคน");
+                    "Optimize shadows, render scale, and frame rate cap for smooth 4-player co-op boss raids.",
+                    "ปรับระดับเงา ความละเอียด และเพดานเฟรมเรตให้ลื่นไหลแม้ลงบอสโลกพร้อมเพื่อนเต็มห้อง 4 คน");
                 break;
             case SettingsCategory.DisplayOverlay:
                 iconName = "Icon_TreasureMap";
@@ -1394,17 +1473,10 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                 break;
             case SettingsCategory.CameraControls:
                 iconName = "Icon_Quiver";
-                title = GameLocalization.T("CAMERA & CONTROLS", "กล้องและการควบคุม");
+                title = GameLocalization.T("CAMERA, CONTROLS & KEYBINDS", "กล้อง การควบคุม และคีย์ลัด");
                 sub = GameLocalization.T(
-                    "Tune mouse look sensitivity, field of view, impact camera shake, and free-look camera behavior.",
-                    "ปรับความไวเมาส์ มุมมองกล้อง แรงสั่นเมื่อฟาดฟัน และรูปแบบการหมุนกล้องตามสไตล์ที่คุณถนัด");
-                break;
-            case SettingsCategory.Keybinds:
-                iconName = "Icon_Battleaxe";
-                title = GameLocalization.T("KEYBIND REMAPPING", "ตั้งค่าปุ่มควบคุม");
-                sub = GameLocalization.T(
-                    "Click any keycap to rebind combat skills and HUD shortcuts. Collisions auto-swap safely.",
-                    "คลิกที่ช่องปุ่มเพื่อเปลี่ยนปุ่มสกิลและทางลัด HUD หากซ้ำกับปุ่มอื่นระบบจะสลับให้อัตโนมัติ");
+                    "Tune mouse sensitivity, FOV, camera shake, and customize combat skill or HUD keybinds in one place.",
+                    "ปรับความไวเมาส์ มุมมองกล้อง แรงสั่น และตั้งค่าปุ่มลัดสกิล/หน้าต่างต่างๆ ครบในหน้าเดียว");
                 break;
             default:
                 iconName = "Icon_RoyalShield";
@@ -1439,9 +1511,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             GameLocalization.T("AUDIO MIXER", "ระบบเสียง"),
             GameLocalization.T("GRAPHICS QUALITY", "คุณภาพกราฟิก"),
             GameLocalization.T("DISPLAY & FPS", "หน้าจอและเฟรมเรต"),
-            GameLocalization.T("CAMERA & CONTROLS", "กล้องและการควบคุม"),
-            GameLocalization.T("COMBAT & HUD", "การแสดงผลต่อสู้"),
-            GameLocalization.T("KEYBINDS", "ตั้งค่าปุ่มควบคุม")
+            GameLocalization.T("CAMERA & KEYBINDS", "กล้องและคีย์ลัด"),
+            GameLocalization.T("COMBAT & HUD", "การแสดงผลต่อสู้")
         };
         for (int i = 0; i < _railRows.Length; i++)
         {
@@ -1484,6 +1555,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         if (_btnFpsUnlimText != null) _btnFpsUnlimText.text = GameLocalization.T("UNLIMITED", "ไม่จำกัด");
 
         if (_dispModeLblText != null) _dispModeLblText.text = GameLocalization.T("DISPLAY MODE", "โหมดหน้าจอ");
+        if (_resLblText != null) _resLblText.text = GameLocalization.T("SCREEN RESOLUTION", "ความละเอียดหน้าจอ");
         if (_btnDispFullText != null) _btnDispFullText.text = GameLocalization.T("FULLSCREEN", "เต็มจอ");
         if (_btnDispBorderlessText != null) _btnDispBorderlessText.text = GameLocalization.T("BORDERLESS", "เต็มจอไร้ขอบ");
         if (_btnDispWindowedText != null) _btnDispWindowedText.text = GameLocalization.T("WINDOWED", "หน้าต่าง");
@@ -1578,14 +1650,14 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             _presetDetailText.text = p switch
             {
                 PerformanceQualityPreset.Low => GameLocalization.T(
-                    "Max FPS (Co-op 5–10P): Render 85% • Shadows 45m • Simplified remote effects",
-                    "ลื่นสูงสุด (5–10 คน): ความละเอียด 85% • เงา 45 ม. • ลดเอฟเฟกต์ผู้เล่นอื่น"),
+                    "Max FPS (Co-op 4P): Render 75% • Shadows 20m • Remote Cloth OFF",
+                    "ลื่นสูงสุด (Co-op 4 คน): ความละเอียด 75% • เงา 20 ม. • ปิดผ้าคลุมผู้เล่นอื่น"),
                 PerformanceQualityPreset.Medium => GameLocalization.T(
-                    "Balanced: Render 95% • Shadows 85m • Smooth team fights",
-                    "สมดุล: ความละเอียด 95% • เงา 85 ม. • เหมาะสำหรับลงบอสเป็นทีม"),
+                    "Balanced: Render 90% • Shadows 36m • Smooth team fights",
+                    "สมดุล: ความละเอียด 90% • เงา 36 ม. • เหมาะสำหรับลงบอสเป็นทีม"),
                 _ => GameLocalization.T(
-                    "High Fidelity: Render 100% • Shadows 120m • Full detail & draw distance",
-                    "ภาพคมชัดสูงสุด: ความละเอียด 100% • เงา 120 ม. • รายละเอียดครบทุกมิติ")
+                    "High Fidelity: Render 100% • Shadows 50m • Full detail & draw distance",
+                    "ภาพคมชัดสูงสุด: ความละเอียด 100% • เงา 50 ม. • รายละเอียดครบทุกมิติ")
             };
         }
 
@@ -1593,6 +1665,13 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         SetDarkOptionHighlight(_btnDispFullscreen, dm == FullScreenMode.ExclusiveFullScreen);
         SetDarkOptionHighlight(_btnDispBorderless, dm == FullScreenMode.FullScreenWindow);
         SetDarkOptionHighlight(_btnDispWindowed, dm == FullScreenMode.Windowed);
+
+        int resW = GameUserSettings.ResolutionWidth;
+        int resH = GameUserSettings.ResolutionHeight;
+        SetDarkOptionHighlight(_btnRes1080, resW == 1920 && resH == 1080);
+        SetDarkOptionHighlight(_btnRes900, resW == 1600 && resH == 900);
+        SetDarkOptionHighlight(_btnRes768, resW == 1366 && resH == 768);
+        SetDarkOptionHighlight(_btnRes720, resW == 1280 && resH == 720);
 
         bool vsync = GameUserSettings.VSyncEnabled;
         SetDarkOptionHighlight(_btnVSync, vsync);
@@ -1693,6 +1772,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         var btn = go.GetComponent<Button>();
         btn.targetGraphic = img;
         btn.onClick.AddListener(onClick);
+        AttachHoverSfx(btn);
 
         // เพชรทองเล็กๆ ด้านซ้าย (ติดเมื่อเลือกอยู่)
         var pip = MakeImage(go.transform, "ActivePip", GoldBright);
@@ -1701,7 +1781,10 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         Place(pip.rectTransform, 14f, (h - 10f) * 0.5f, 10f, 10f);
         pip.gameObject.SetActive(false);
 
-        labelText = MakeLabel(go.transform, "Label", label, 13, FontStyle.Bold, TextAnchor.MiddleCenter, MutedIvory, 28f, 2f, w - 40f, h - 4f);
+        labelText = MakeLabel(go.transform, "Label", label, 17, FontStyle.Bold, TextAnchor.MiddleCenter, MutedIvory, 30f, 2f, w - 42f, h - 4f);
+        labelText.resizeTextForBestFit = true;
+        labelText.resizeTextMinSize = 13;
+        labelText.resizeTextMaxSize = 17;
         return btn;
     }
 
@@ -1716,10 +1799,35 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         var btn = go.GetComponent<Button>();
         GrimoireTheme.ApplySpriteSwapWoodButton(btn, img);
         btn.onClick.AddListener(onClick);
+        AttachHoverSfx(btn);
 
-        labelText = MakeLabel(go.transform, "Label", label, 13, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright, 10f, 2f, w - 20f, h - 4f);
+        labelText = MakeLabel(go.transform, "Label", label, 17, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright, 12f, 2f, w - 24f, h - 4f);
+        labelText.resizeTextForBestFit = true;
+        labelText.resizeTextMinSize = 13;
+        labelText.resizeTextMaxSize = 17;
         UITheme.AddOutline(labelText.gameObject);
         return btn;
+    }
+
+    private sealed class OptionsButtonHoverSfx : MonoBehaviour, IPointerEnterHandler
+    {
+        public Button target;
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            if (target != null && target.interactable)
+            {
+                if (GUIControl.Instance != null) GUIControl.Instance.PlayButtonHoverSound();
+                else GameAudioManager.PlayUiHover();
+            }
+        }
+    }
+
+    private static void AttachHoverSfx(Button btn)
+    {
+        if (btn == null) return;
+        var h = btn.gameObject.GetComponent<OptionsButtonHoverSfx>();
+        if (h == null) h = btn.gameObject.AddComponent<OptionsButtonHoverSfx>();
+        h.target = btn;
     }
 
     private static void SetDarkOptionHighlight(Button btn, bool active)
@@ -1747,18 +1855,18 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     private void BuildDarkSliderRow(Transform parent, string title, float y, float minVal, float maxVal,
         UnityEngine.Events.UnityAction<float> onChanged, out Text titleLabel, out Slider slider, out Text valueLabel)
     {
-        titleLabel = MakeLabel(parent, $"Lbl_{title}", title, 14, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryBright, 0f, y, 210f, 34f);
+        titleLabel = MakeLabel(parent, $"Lbl_{title}", title, 18, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryBright, 0f, y, 296f, 44f);
 
         var sliderGo = new GameObject($"Slider_{title}", typeof(RectTransform));
         sliderGo.transform.SetParent(parent, false);
-        Place((RectTransform)sliderGo.transform, 224f, y + 11f, 396f, 12f);
+        Place((RectTransform)sliderGo.transform, 312f, y + 14f, 740f, 16f);
 
         var trackBg = MakeImage(sliderGo.transform, "TrackBg", new Color(0.16f, 0.13f, 0.10f, 0.92f));
         trackBg.raycastTarget = false;
         FillWithPadding(trackBg.rectTransform, 0f);
         var trOut = trackBg.gameObject.AddComponent<Outline>();
-        trOut.effectColor = new Color(0.78f, 0.64f, 0.36f, 0.32f);
-        trOut.effectDistance = new Vector2(1f, -1f);
+        trOut.effectColor = new Color(0.78f, 0.64f, 0.36f, 0.36f);
+        trOut.effectDistance = new Vector2(1.2f, -1.2f);
 
         var fillArea = new GameObject("FillArea", typeof(RectTransform));
         fillArea.transform.SetParent(sliderGo.transform, false);
@@ -1774,13 +1882,13 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         var haRt = (RectTransform)handleArea.transform;
         haRt.anchorMin = Vector2.zero;
         haRt.anchorMax = Vector2.one;
-        haRt.offsetMin = new Vector2(9f, 0f);
-        haRt.offsetMax = new Vector2(-9f, 0f);
+        haRt.offsetMin = new Vector2(11f, 0f);
+        haRt.offsetMax = new Vector2(-11f, 0f);
 
         var handle = MakeImage(handleArea.transform, "Handle", IvoryBright);
         handle.sprite = HudIcons.GetSprite("diamond");
         UITheme.AddShadow(handle.gameObject, 2f);
-        handle.rectTransform.sizeDelta = new Vector2(18f, 18f);
+        handle.rectTransform.sizeDelta = new Vector2(24f, 24f);
 
         slider = sliderGo.AddComponent<Slider>();
         slider.minValue = minVal;
@@ -1790,7 +1898,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         slider.targetGraphic = handle;
         slider.onValueChanged.AddListener(onChanged);
 
-        valueLabel = MakeLabel(parent, $"Val_{title}", "100%", 15, FontStyle.Bold, TextAnchor.MiddleRight, GoldBright, 632f, y, 76f, 34f);
+        valueLabel = MakeLabel(parent, $"Val_{title}", "100%", 18, FontStyle.Bold, TextAnchor.MiddleRight, GoldBright, 1072f, y, 108f, 44f);
     }
 
     // ------------------------------------------------------------------ Procedural Atmospheric Art

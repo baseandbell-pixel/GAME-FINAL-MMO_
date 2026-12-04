@@ -83,12 +83,14 @@ public sealed class CoopChatUI : MonoBehaviour
         _font = UITheme.GetFont();
         BuildUi();
         GameLocalization.LanguageChanged += RefreshLocalizedLabels;
+        GameUserSettings.SettingsChanged += RefreshLocalizedLabels;
         RefreshLocalizedLabels();
     }
 
     private void OnDestroy()
     {
         GameLocalization.LanguageChanged -= RefreshLocalizedLabels;
+        GameUserSettings.SettingsChanged -= RefreshLocalizedLabels;
         SetTyping(false);
         if (Instance == this) Instance = null;
     }
@@ -352,7 +354,10 @@ public sealed class CoopChatUI : MonoBehaviour
     private void RefreshLocalizedLabels()
     {
         if (_chatToggleBtnText != null)
-            _chatToggleBtnText.text = GameLocalization.T("[Enter] Chat  •  [T] Ping", "[Enter] แชท  •  [T] เรียก");
+        {
+            string pingKey = GameUserSettings.GetKeyLabel(GameKeyAction.QuickPing);
+            _chatToggleBtnText.text = GameLocalization.Tf("[Enter] Chat  •  [{0}] Ping", "[Enter] แชท  •  [{0}] เรียก", pingKey);
+        }
         RefreshChannelButton();
         if (_inputPlaceholder != null)
             _inputPlaceholder.text = GameLocalization.T("Type message... [Enter Send, Esc Cancel]", "พิมพ์ข้อความ... [Enter ส่ง, Esc ยกเลิก]");
@@ -378,7 +383,7 @@ public sealed class CoopChatUI : MonoBehaviour
         _root.transform.SetParent(canvasGo.transform, false);
         var rrt = (RectTransform)_root.transform;
         rrt.anchorMin = rrt.anchorMax = rrt.pivot = Vector2.zero;
-        rrt.anchoredPosition = new Vector2(18f, 84f); // เหนือ FPS Pill (y=18..44) และ Save Badge (y=52..72)
+        rrt.anchoredPosition = new Vector2(18f, 88f); // เหนือแถบ FPS+Ping (y=18..44) และ Save Badge (y=52..82) ไม่ให้ซ้อนทับกัน
         rrt.sizeDelta = new Vector2(404f, 224f);
 
         // 0. ปุ่มเปิดแชทขนาดกะทัดรัดด้านซ้ายล่าง (กดคลิกเปิดช่องพิมพ์ได้ทันทีโดยไม่ต้องเดาปุ่ม)

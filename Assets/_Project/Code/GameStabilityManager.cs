@@ -232,6 +232,41 @@ public sealed class GameStabilityManager : MonoBehaviour
         OnUnexpectedGameDisconnect(reason);
     }
 
+    public async Task<(bool ok, string statusMessage)> TryReconnectAfterDisconnectAsync()
+    {
+        if (PlayerSaveManager.Instance != null)
+            PlayerSaveManager.Instance.SaveNow("PreReconnect");
+
+        if (LobbyNetwork.Instance != null)
+            return await LobbyNetwork.Instance.TryReconnectInGameAsync(SceneManager.GetActiveScene().name);
+
+        if (Application.internetReachability == NetworkReachability.NotReachable)
+        {
+            return (false, GameLocalization.T(
+                "No internet connection detected yet. Please check your connection and try again.",
+                "ยังไม่พบสัญญาณอินเทอร์เน็ต กรุณาตรวจสอบการเชื่อมต่อแล้วกดลองใหม่"));
+        }
+
+        var runners = FindObjectsByType<NetworkRunner>();
+        for (int i = 0; i < runners.Length; i++)
+        {
+            if (runners[i] != null && runners[i].IsRunning)
+                await runners[i].Shutdown();
+        }
+
+        if (GameSystemMenuUI.Instance != null)
+            GameSystemMenuUI.Instance.HideDisconnectModal();
+        GameplayInput.ClearAllBlockers("ReconnectFallback");
+        string activeScene = SceneManager.GetActiveScene().name;
+        if (string.IsNullOrEmpty(activeScene) || activeScene.StartsWith("Lobby", StringComparison.OrdinalIgnoreCase))
+            activeScene = "Dev_Kulpat";
+        GrimoireLoadingScreenUI.Show(
+            GameLocalization.T("RECONNECTING TO REALM", "กำลังเชื่อมต่อกลับเข้าสู่เกม"),
+            GameLocalization.T("Reloading world...", "กำลังโหลดโลกเกม..."));
+        SceneManager.LoadScene(activeScene, LoadSceneMode.Single);
+        return (true, GameLocalization.T("Reconnected!", "เชื่อมต่อสำเร็จ!"));
+    }
+
     public void SaveAndReturnToLobby()
     {
         if (_returningToLobby) return;

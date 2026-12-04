@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Audio;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// ศูนย์กลางระบบเสียงของเกม (AudioSystem_Hub.prefab — DontDestroyOnLoad):
@@ -25,6 +26,8 @@ public sealed class GameAudioManager : MonoBehaviour
     public static float SfxVolume { get; private set; } = 0.90f;
     public static float UiVolume { get; private set; } = 0.85f;
     public static float BgmVolume { get; private set; } = 0.65f;
+
+    private static bool _volumesLoaded;
 
     public static event Action VolumeChanged;
 
@@ -55,10 +58,21 @@ public sealed class GameAudioManager : MonoBehaviour
     public AudioSource UiSource => _uiSource;
     public AudioMixerGroup SfxMixerGroup => sfxMixerGroup;
 
-    public static float GetEffectiveSfxVolume() => Mathf.Clamp01(MasterVolume * SfxVolume);
-    public static float GetEffectiveUiVolume() => Mathf.Clamp01(MasterVolume * UiVolume);
+    public static float GetEffectiveSfxVolume()
+    {
+        EnsureLoaded();
+        return Mathf.Clamp01(MasterVolume * SfxVolume);
+    }
+
+    public static float GetEffectiveUiVolume()
+    {
+        EnsureLoaded();
+        return Mathf.Clamp01(MasterVolume * UiVolume);
+    }
+
     public static float GetEffectiveBgmVolume()
     {
+        EnsureLoaded();
         float baseBgm = (Instance != null && Instance.library != null) ? Instance.library.bgmDefaultVolume : 0.45f;
         return Mathf.Clamp01(BgmVolume * baseBgm);
     }
@@ -67,7 +81,20 @@ public sealed class GameAudioManager : MonoBehaviour
     private static void ResetStatics()
     {
         Instance = null;
+        _volumesLoaded = false;
         VolumeChanged = null;
+        s_critHitClip = null;
+        s_uiHoverClip = null;
+        s_sharedMenuBgmClip = null;
+        Array.Clear(s_proceduralClips, 0, s_proceduralClips.Length);
+    }
+
+    public static void EnsureLoaded()
+    {
+        if (_volumesLoaded) return;
+        _volumesLoaded = true;
+        LoadSavedVolumes();
+        AudioListener.volume = MasterVolume;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -78,11 +105,13 @@ public sealed class GameAudioManager : MonoBehaviour
 
     public static GameAudioManager EnsureExists()
     {
+        EnsureLoaded();
         if (Instance != null) return Instance;
         var existing = FindAnyObjectByType<GameAudioManager>();
         if (existing != null)
         {
             Instance = existing;
+            existing.ApplyVolumesInternal();
             return existing;
         }
 
@@ -100,10 +129,11 @@ public sealed class GameAudioManager : MonoBehaviour
             return;
         }
         Instance = this;
-        if (transform.parent == null)
-            DontDestroyOnLoad(gameObject);
+        if (transform.parent != null)
+            transform.SetParent(null, true);
+        DontDestroyOnLoad(gameObject);
 
-        LoadSavedVolumes();
+        EnsureLoaded();
         if (library == null)
         {
             library = Resources.Load<GameAudioLibrary>(DefaultLibraryResourcePath);
@@ -112,11 +142,33 @@ public sealed class GameAudioManager : MonoBehaviour
         EnsureInspectorAudioChannels();
         ApplyMixerRouting();
         ApplyVolumesInternal();
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        VolumeChanged?.Invoke();
     }
 
     private void OnDestroy()
     {
-        if (Instance == this) Instance = null;
+        if (Instance == this)
+        {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            Instance = null;
+        }
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        EnsureLoaded();
+        EnsureInspectorAudioChannels();
+        ApplyVolumesInternal();
+        VolumeChanged?.Invoke();
+    }
+
+    public void SyncVolumesNow()
+    {
+        EnsureLoaded();
+        ApplyVolumesInternal();
+        VolumeChanged?.Invoke();
     }
 
     private void Update()
@@ -215,6 +267,7 @@ public sealed class GameAudioManager : MonoBehaviour
 
     public static void SetMasterVolume(float value)
     {
+        EnsureLoaded();
         MasterVolume = Mathf.Clamp01(value);
         PlayerPrefs.SetFloat(PrefMaster, MasterVolume);
         PlayerPrefs.Save();
@@ -224,6 +277,7 @@ public sealed class GameAudioManager : MonoBehaviour
 
     public static void SetSfxVolume(float value)
     {
+        EnsureLoaded();
         SfxVolume = Mathf.Clamp01(value);
         PlayerPrefs.SetFloat(PrefSfx, SfxVolume);
         PlayerPrefs.Save();
@@ -233,6 +287,7 @@ public sealed class GameAudioManager : MonoBehaviour
 
     public static void SetUiVolume(float value)
     {
+        EnsureLoaded();
         UiVolume = Mathf.Clamp01(value);
         PlayerPrefs.SetFloat(PrefUi, UiVolume);
         PlayerPrefs.Save();
@@ -242,6 +297,7 @@ public sealed class GameAudioManager : MonoBehaviour
 
     public static void SetBgmVolume(float value)
     {
+        EnsureLoaded();
         BgmVolume = Mathf.Clamp01(value);
         PlayerPrefs.SetFloat(PrefBgm, BgmVolume);
         PlayerPrefs.Save();
@@ -276,6 +332,7 @@ public sealed class GameAudioManager : MonoBehaviour
     /// </summary>
     public static void Play(GameSfxCue cue)
     {
+        EnsureLoaded();
         var mgr = Instance ?? EnsureExists();
         if (mgr == null || mgr.library == null) return;
 
@@ -293,7 +350,7 @@ public sealed class GameAudioManager : MonoBehaviour
 
         bool isUi = GameAudioLibrary.IsUiChannel(cue);
         float channelVol = isUi ? UiVolume : SfxVolume;
-        float fallbackScale = entry.clip != null ? 1f : 0.42f;
+        float fallbackScale = entry.clip != null ? 1f : 0.72f;
         float finalVol = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * channelVol * fallbackScale);
         if (finalVol <= 0.001f) return;
 
@@ -306,11 +363,75 @@ public sealed class GameAudioManager : MonoBehaviour
         src.PlayOneShot(clipToPlay, finalVol);
     }
 
+    /// <summary>เล่นเสียงโจมตีมอนสเตอร์แบบหนักแน่นสไตล์ MMORPG (แยกเสียงตีธรรมดา vs คริติคอลหนัก)</summary>
+    public static void PlayCombatHit(bool isCrit)
+    {
+        EnsureLoaded();
+        var mgr = Instance ?? EnsureExists();
+        if (mgr == null || mgr.library == null) return;
+
+        GameSfxEntry entry = mgr.library.GetEntry(GameSfxCue.SwordHit);
+        if (entry.clip != null)
+        {
+            AudioSource s = mgr.NextSfxSource();
+            if (s == null) return;
+            float v = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * SfxVolume);
+            if (v <= 0.001f) return;
+            s.pitch = isCrit ? UnityEngine.Random.Range(0.84f, 0.92f) : UnityEngine.Random.Range(0.95f, 1.05f);
+            s.PlayOneShot(entry.clip, v);
+            return;
+        }
+
+        float now = Time.unscaledTime;
+        if (now - mgr._lastCuePlayTime[(int)GameSfxCue.SwordHit] < CueSpamCooldown) return;
+        mgr._lastCuePlayTime[(int)GameSfxCue.SwordHit] = now;
+
+        if (isCrit && s_critHitClip == null)
+            s_critHitClip = BuildFleshSlashHitClip("Proc_CritHit", ProcSampleRate, 0.25f, 118f, 34f, 0.92f, true);
+
+        AudioClip clip = isCrit ? s_critHitClip : GetOrCreateProceduralClip(GameSfxCue.SwordHit);
+        if (clip == null) return;
+        float finalVol = Mathf.Clamp01(SfxVolume * (isCrit ? 0.85f : 0.78f));
+        if (finalVol <= 0.001f) return;
+
+        AudioSource src = mgr.NextSfxSource();
+        if (src == null) return;
+        src.pitch = isCrit ? UnityEngine.Random.Range(0.92f, 1.00f) : UnityEngine.Random.Range(0.94f, 1.06f);
+        src.PlayOneShot(clip, finalVol);
+    }
+
+    /// <summary>เล่นเสียง Hover เมนูเบาๆ แบบนุ่มนวล</summary>
+    public static void PlayUiHover()
+    {
+        EnsureLoaded();
+        var mgr = Instance ?? EnsureExists();
+        if (mgr == null || mgr._uiSource == null) return;
+        float finalVol = Mathf.Clamp01(UiVolume * 0.22f);
+        if (finalVol <= 0.001f) return;
+
+        if (s_uiHoverClip == null)
+            s_uiHoverClip = BuildWarmUiTone("Proc_UiHover", ProcSampleRate, 0.042f, 390f, 440f, 0.35f);
+
+        mgr._uiSource.pitch = UnityEngine.Random.Range(0.98f, 1.03f);
+        mgr._uiSource.PlayOneShot(s_uiHoverClip, finalVol);
+    }
+
+    private const int ProcSampleRate = 44100;
     private static readonly AudioClip[] s_proceduralClips = new AudioClip[32];
+    private static AudioClip s_critHitClip;
+    private static AudioClip s_uiHoverClip;
+    private static AudioClip s_sharedMenuBgmClip;
+
+    public static void SetSharedMenuBgm(AudioClip clip)
+    {
+        if (clip != null) s_sharedMenuBgmClip = clip;
+    }
+
+    public static AudioClip GetSharedMenuBgm() => s_sharedMenuBgmClip;
 
     /// <summary>
-    /// สร้างเสียงสังเคราะห์ PCM ชั่วคราวอัตโนมัติเมื่อ Sound Designer ยังไม่ได้ใส่ไฟล์จริงใน GameAudioLibrary.asset
-    /// (เมื่อลากไฟล์ .wav/.ogg จริงใส่ใน Asset ระบบจะสลับไปใช้ไฟล์จริงแทนโดยอัตโนมัติ)
+    /// สร้างเสียงสังเคราะห์ PCM 44.1kHz สไตล์ MMORPG ผจญภัยที่ผ่าน Low-Pass / Band-Pass Filter และ Soft Saturation
+    /// เพื่อให้โทนเสียงหนักแน่น อบอุ่น สมจริง ไม่มีเสียงแหลมแสบหูหรือเสียงซ่าเหมือน AI แบบเดิม
     /// </summary>
     private static AudioClip GetOrCreateProceduralClip(GameSfxCue cue)
     {
@@ -318,80 +439,333 @@ public sealed class GameAudioManager : MonoBehaviour
         if (idx < 0 || idx >= s_proceduralClips.Length) return null;
         if (s_proceduralClips[idx] != null) return s_proceduralClips[idx];
 
-        const int sr = 22050;
+        const int sr = ProcSampleRate;
         AudioClip clip = cue switch
         {
-            GameSfxCue.UiClick => BuildToneClip("Proc_UiClick", sr, 0.06f, 780f, 960f, 0.05f, 0.45f),
-            GameSfxCue.UiOpen => BuildToneClip("Proc_UiOpen", sr, 0.11f, 520f, 780f, 0.04f, 0.45f),
-            GameSfxCue.UiClose => BuildToneClip("Proc_UiClose", sr, 0.10f, 640f, 410f, 0.04f, 0.45f),
-            GameSfxCue.ItemLock => BuildToneClip("Proc_ItemLock", sr, 0.08f, 920f, 1180f, 0.05f, 0.40f),
-            GameSfxCue.Warning => BuildToneClip("Proc_Warning", sr, 0.18f, 320f, 240f, 0.10f, 0.55f),
-            GameSfxCue.ShopBuy => BuildChordClip("Proc_ShopBuy", sr, 0.22f, new[] { 659f, 880f, 1318f }, 0.45f),
-            GameSfxCue.ShopSell => BuildChordClip("Proc_ShopSell", sr, 0.18f, new[] { 587f, 880f }, 0.42f),
-            GameSfxCue.ShopBuyback => BuildChordClip("Proc_ShopBuyback", sr, 0.18f, new[] { 523f, 784f }, 0.42f),
-            GameSfxCue.ForgeAttempt => BuildToneClip("Proc_ForgeAttempt", sr, 0.14f, 1100f, 760f, 0.25f, 0.55f),
-            GameSfxCue.ForgeSuccess => BuildChordClip("Proc_ForgeSuccess", sr, 0.34f, new[] { 523f, 659f, 784f, 1046f }, 0.55f),
-            GameSfxCue.ForgeFail => BuildToneClip("Proc_ForgeFail", sr, 0.24f, 260f, 140f, 0.22f, 0.50f),
-            GameSfxCue.SafeZoneWarp => BuildChordClip("Proc_Warp", sr, 0.36f, new[] { 440f, 659f, 880f }, 0.48f),
-            GameSfxCue.SwordSwing => BuildToneClip("Proc_Swing", sr, 0.14f, 340f, 160f, 0.55f, 0.50f),
-            GameSfxCue.SwordHit => BuildToneClip("Proc_Hit", sr, 0.12f, 210f, 85f, 0.48f, 0.65f),
-            GameSfxCue.BlockHit => BuildToneClip("Proc_Block", sr, 0.13f, 680f, 320f, 0.30f, 0.58f),
-            GameSfxCue.PerfectParry => BuildChordClip("Proc_Parry", sr, 0.28f, new[] { 987f, 1480f, 1975f }, 0.60f),
-            GameSfxCue.DodgeRoll => BuildToneClip("Proc_Dodge", sr, 0.16f, 240f, 150f, 0.60f, 0.40f),
-            GameSfxCue.LevelUp => BuildChordClip("Proc_LevelUp", sr, 0.48f, new[] { 523f, 659f, 784f, 1046f, 1318f }, 0.60f),
-            GameSfxCue.PlayerDeath => BuildToneClip("Proc_Death", sr, 0.45f, 220f, 75f, 0.20f, 0.60f),
-            GameSfxCue.Skill1Swing => BuildToneClip("Proc_Skill1", sr, 0.22f, 520f, 240f, 0.45f, 0.60f),
-            GameSfxCue.Skill2Slam => BuildToneClip("Proc_Skill2", sr, 0.30f, 180f, 58f, 0.55f, 0.72f),
-            GameSfxCue.SkillEmpoweredCast => BuildChordClip("Proc_Empowered", sr, 0.26f, new[] { 587f, 880f, 1174f }, 0.58f),
-            GameSfxCue.ValorFullReady => BuildChordClip("Proc_ValorReady", sr, 0.30f, new[] { 659f, 987f, 1318f }, 0.55f),
-            GameSfxCue.SunderApply => BuildToneClip("Proc_Sunder", sr, 0.18f, 440f, 180f, 0.35f, 0.55f),
-            _ => BuildToneClip("Proc_Default", sr, 0.08f, 600f, 480f, 0.1f, 0.4f)
+            GameSfxCue.UiClick => BuildWarmUiTone("Proc_UiClick", sr, 0.055f, 420f, 310f, 0.45f),
+            GameSfxCue.UiOpen => BuildWarmLuteChord("Proc_UiOpen", sr, 0.14f, new[] { 330f, 440f }, 0.42f),
+            GameSfxCue.UiClose => BuildWarmUiTone("Proc_UiClose", sr, 0.09f, 390f, 245f, 0.42f),
+            GameSfxCue.ItemLock => BuildWarmUiTone("Proc_ItemLock", sr, 0.08f, 360f, 280f, 0.42f),
+            GameSfxCue.Warning => BuildWarmUiTone("Proc_Warning", sr, 0.20f, 220f, 165f, 0.52f),
+            GameSfxCue.ShopBuy => BuildWarmLuteChord("Proc_ShopBuy", sr, 0.24f, new[] { 392f, 493.88f, 587.33f }, 0.48f),
+            GameSfxCue.ShopSell => BuildWarmLuteChord("Proc_ShopSell", sr, 0.20f, new[] { 349.23f, 440f }, 0.45f),
+            GameSfxCue.ShopBuyback => BuildWarmLuteChord("Proc_ShopBuyback", sr, 0.20f, new[] { 329.63f, 440f }, 0.45f),
+            GameSfxCue.ForgeAttempt => BuildForgedMetalClip("Proc_ForgeAttempt", sr, 0.22f, 240f, new[] { 1.0f, 1.48f, 2.12f }, 0.56f),
+            GameSfxCue.ForgeSuccess => BuildWarmLuteChord("Proc_ForgeSuccess", sr, 0.38f, new[] { 329.63f, 392f, 493.88f, 659.25f }, 0.55f),
+            GameSfxCue.ForgeFail => BuildHeavySlamClip("Proc_ForgeFail", sr, 0.26f, 145f, 68f, 0.52f),
+            GameSfxCue.SafeZoneWarp => BuildWarmLuteChord("Proc_Warp", sr, 0.36f, new[] { 293.66f, 440f, 587.33f }, 0.48f),
+            GameSfxCue.SwordSwing => BuildBladeSlashClip("Proc_Swing", sr, 0.18f, 980f, 240f, 0.76f),
+            GameSfxCue.SwordHit => BuildFleshSlashHitClip("Proc_Hit", sr, 0.19f, 148f, 42f, 0.88f, false),
+            GameSfxCue.BlockHit => BuildForgedMetalClip("Proc_Block", sr, 0.18f, 185f, new[] { 1.0f, 1.52f, 2.05f }, 0.65f),
+            GameSfxCue.PerfectParry => BuildForgedMetalClip("Proc_Parry", sr, 0.34f, 293.66f, new[] { 1.0f, 1.50f, 2.02f, 2.98f }, 0.68f),
+            GameSfxCue.DodgeRoll => BuildAirWhooshClip("Proc_Dodge", sr, 0.19f, 460f, 175f, 92f, 48f, 0.52f),
+            GameSfxCue.LevelUp => BuildWarmLuteChord("Proc_LevelUp", sr, 0.54f, new[] { 329.63f, 440f, 523.25f, 659.25f }, 0.58f),
+            GameSfxCue.PlayerDeath => BuildHeavySlamClip("Proc_Death", sr, 0.48f, 125f, 42f, 0.62f),
+            GameSfxCue.Skill1Swing => BuildBladeSlashClip("Proc_Skill1", sr, 0.25f, 1140f, 220f, 0.86f),
+            GameSfxCue.Skill2Slam => BuildHeavySlamClip("Proc_Skill2", sr, 0.34f, 115f, 34f, 0.88f),
+            GameSfxCue.SkillEmpoweredCast => BuildForgedMetalClip("Proc_Empowered", sr, 0.28f, 261.63f, new[] { 1.0f, 1.50f, 2.00f }, 0.60f),
+            GameSfxCue.ValorFullReady => BuildWarmLuteChord("Proc_ValorReady", sr, 0.32f, new[] { 349.23f, 440f, 587.33f }, 0.55f),
+            GameSfxCue.SunderApply => BuildFleshSlashHitClip("Proc_Sunder", sr, 0.23f, 132f, 38f, 0.88f, true),
+            _ => BuildWarmUiTone("Proc_Default", sr, 0.08f, 380f, 290f, 0.4f)
         };
 
         s_proceduralClips[idx] = clip;
         return clip;
     }
 
-    private static AudioClip BuildToneClip(string clipName, int sr, float duration, float freqStart, float freqEnd, float noiseMix, float amp)
+    private static float NextPinkishNoise(ref uint rng, ref float b0, ref float b1, ref float b2)
+    {
+        rng = rng * 1664525u + 1013904223u;
+        float white = ((rng >> 16) / 32768f) - 1f;
+        b0 = 0.99765f * b0 + white * 0.0990460f;
+        b1 = 0.96300f * b1 + white * 0.2965164f;
+        b2 = 0.57000f * b2 + white * 1.0526913f;
+        return Mathf.Clamp((b0 + b1 + b2 + white * 0.1848f) * 0.22f, -1f, 1f);
+    }
+
+    private static float ApplyDynamicLowPass(float input, ref float prevOut, float cutoffHz, int sr)
+    {
+        float rc = 1f / (2f * Mathf.PI * Mathf.Max(40f, cutoffHz));
+        float dt = 1f / sr;
+        float alpha = dt / (rc + dt);
+        prevOut += alpha * (input - prevOut);
+        return prevOut;
+    }
+
+    /// <summary>เสียงฟันดาบเฉือนเนื้อมอนสเตอร์แบบสมจริง: รวมแรงเฉือนคมดาบ + เสียงฉับของเนื้อ + แรงกระแทกอก/กระดูก</summary>
+    private static AudioClip BuildFleshSlashHitClip(string clipName, int sr, float duration, float bodyStartHz, float bodyEndHz, float amp, bool heavyCrit)
+    {
+        int samples = Mathf.Max(512, Mathf.RoundToInt(sr * duration));
+        var data = new float[samples];
+        float bodyPhase = 0f;
+        float steelPhase = 0f;
+        float lpSlice = 0f;
+        float hpSlice = 0f;
+        float lastLpSlice = 0f;
+        float lpWet = 0f;
+        float lpMaster = 0f;
+        float b0 = 0f, b1 = 0f, b2 = 0f;
+        float w0 = 0f, w1 = 0f, w2 = 0f;
+        uint rng = (uint)clipName.GetHashCode() | 9187u;
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = i / (float)samples;
+            float timeSec = i / (float)sr;
+
+            // 1. คมดาบเฉือนอากาศและผ่าผิวเนื้อช่วงแรก (0..35ms): Shhk-Slice Sweep 2100Hz -> 580Hz
+            float sliceEnv = Mathf.Sin(Mathf.Min(1f, t * 90f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * (heavyCrit ? 11.5f : 15f));
+            float pink1 = NextPinkishNoise(ref rng, ref b0, ref b1, ref b2);
+            float sliceCutoff = Mathf.Lerp(2150f, 520f, Mathf.Clamp01(t * 3.4f));
+            float slp = ApplyDynamicLowPass(pink1, ref lpSlice, sliceCutoff, sr);
+            hpSlice = 0.88f * (hpSlice + slp - lastLpSlice);
+            lastLpSlice = slp;
+            float bladeSlice = hpSlice * 2.25f * sliceEnv;
+
+            // 2. เนื้อ/เส้นใยฉีกขาด ("ฉับ!" แบบหนึบและมีน้ำหนัก) ด้วย Band-limited squelch noise + micro-pulses
+            float pink2 = NextPinkishNoise(ref rng, ref w0, ref w1, ref w2);
+            float squelchEnv = Mathf.Sin(Mathf.Min(1f, t * 42f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * (heavyCrit ? 9.5f : 13.5f));
+            float wetRipples = 0.72f + 0.28f * Mathf.Sin(2f * Mathf.PI * 195f * timeSec * (1f - t * 0.4f));
+            float fleshRip = ApplyDynamicLowPass(pink2, ref lpWet, Mathf.Lerp(1180f, 340f, t), sr) * squelchEnv * wetRipples * 1.45f;
+
+            // 3. แรงกระแทกตัวมอนสเตอร์ทึบหนัก (Sub + Chest Thud)
+            float pitchDrop = Mathf.Pow(1f - t, 3.1f);
+            float freq = Mathf.Lerp(bodyEndHz, bodyStartHz, pitchDrop);
+            bodyPhase += 2f * Mathf.PI * freq / sr;
+            float bodyEnv = Mathf.Sin(Mathf.Min(1f, t * 55f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, heavyCrit ? 1.85f : 2.3f);
+            float meatThud = (Mathf.Sin(bodyPhase) * 0.78f + Mathf.Sin(bodyPhase * 1.52f) * 0.28f) * bodyEnv * (heavyCrit ? 0.92f : 0.72f);
+
+            // 4. เสียงคมเหล็กขบสั้นมากๆ (<28ms) ไม่แหลมบาดหู
+            steelPhase += 2f * Mathf.PI * Mathf.Lerp(740f, 490f, t) / sr;
+            float steelBite = (Mathf.Sin(steelPhase) + 0.4f * Mathf.Sin(steelPhase * 1.61f)) * Mathf.Exp(-t * 36f) * 0.22f;
+
+            float mixed = (bladeSlice + fleshRip + meatThud + steelBite) * amp * (heavyCrit ? 1.55f : 1.42f);
+            float warmed = ApplyDynamicLowPass(mixed, ref lpMaster, Mathf.Lerp(2600f, 650f, t), sr);
+            data[i] = Mathf.Clamp((float)Math.Tanh(warmed), -0.95f, 0.95f);
+        }
+
+        var clip = AudioClip.Create(clipName, samples, 1, sr, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    /// <summary>เสียงตวัดดาบแหวกอากาศพร้อมประกายเหล็ก (น้ำหนักพอดี ไม่แหลมหรือทื่อเกินไป)</summary>
+    private static AudioClip BuildBladeSlashClip(string clipName, int sr, float duration, float airHighHz, float airLowHz, float amp)
+    {
+        int samples = Mathf.Max(512, Mathf.RoundToInt(sr * duration));
+        var data = new float[samples];
+        float bodyPhase = 0f;
+        float lpState = 0f;
+        float hpState = 0f;
+        float lastLp = 0f;
+        float lpMaster = 0f;
+        float b0 = 0f, b1 = 0f, b2 = 0f;
+        uint rng = (uint)clipName.GetHashCode() | 5150u;
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = i / (float)samples;
+            float arcEnv = Mathf.Sin(Mathf.Pow(t, 0.75f) * Mathf.PI) * Mathf.Pow(1f - t * 0.45f, 1.25f);
+            float pink = NextPinkishNoise(ref rng, ref b0, ref b1, ref b2);
+
+            float centerHz = Mathf.Lerp(airHighHz, airLowHz, Mathf.Pow(t, 0.65f));
+            float lp = ApplyDynamicLowPass(pink, ref lpState, centerHz * 1.65f, sr);
+            hpState = 0.92f * (hpState + lp - lastLp);
+            lastLp = lp;
+
+            float armHz = Mathf.Lerp(135f, 58f, t);
+            bodyPhase += 2f * Mathf.PI * armHz / sr;
+            float armWeight = Mathf.Sin(bodyPhase) * 0.30f * Mathf.Pow(1f - t, 1.5f);
+
+            float raw = (hpState * 1.95f * arcEnv + armWeight) * amp;
+            float warm = ApplyDynamicLowPass(raw, ref lpMaster, 2400f, sr);
+            data[i] = Mathf.Clamp((float)Math.Tanh(warm), -0.92f, 0.92f);
+        }
+
+        var clip = AudioClip.Create(clipName, samples, 1, sr, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip BuildWeightyHitClip(string clipName, int sr, float duration, float freqStart, float freqEnd, float bodyMix, float transientCutoffHz, float transientMix, float amp)
+    {
+        int samples = Mathf.Max(512, Mathf.RoundToInt(sr * duration));
+        var data = new float[samples];
+        float phase = 0f;
+        float lpNoise = 0f;
+        float lpMaster = 0f;
+        float b0 = 0f, b1 = 0f, b2 = 0f;
+        uint rng = (uint)clipName.GetHashCode() | 1337u;
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = i / (float)samples;
+            float pitchCurve = Mathf.Pow(1f - t, 2.8f);
+            float freq = Mathf.Lerp(freqEnd, freqStart, pitchCurve);
+            phase += 2f * Mathf.PI * freq / sr;
+
+            float bodyEnv = Mathf.Sin(Mathf.Min(1f, t * 45f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, 2.1f);
+            float subBody = (Mathf.Sin(phase) + 0.32f * Mathf.Sin(phase * 1.5f)) * bodyEnv * bodyMix;
+
+            // Short meaty/leather transient impact (fades cleanly by t=0.22, no endless white hiss)
+            float crackEnv = Mathf.Sin(Mathf.Min(1f, t * 80f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * 18f);
+            float pink = NextPinkishNoise(ref rng, ref b0, ref b1, ref b2);
+            float filteredCrack = ApplyDynamicLowPass(pink, ref lpNoise, transientCutoffHz, sr) * crackEnv * transientMix;
+
+            float mixed = (subBody + filteredCrack) * amp * 1.45f;
+            float warmed = ApplyDynamicLowPass(mixed, ref lpMaster, Mathf.Lerp(1600f, 380f, t), sr);
+            data[i] = Mathf.Clamp((float)Math.Tanh(warmed), -0.94f, 0.94f);
+        }
+
+        var clip = AudioClip.Create(clipName, samples, 1, sr, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip BuildAirWhooshClip(string clipName, int sr, float duration, float airFreqStart, float airFreqEnd, float bodyStart, float bodyEnd, float amp)
+    {
+        int samples = Mathf.Max(512, Mathf.RoundToInt(sr * duration));
+        var data = new float[samples];
+        float phase = 0f;
+        float lpState = 0f;
+        float hpState = 0f;
+        float lastLp = 0f;
+        float b0 = 0f, b1 = 0f, b2 = 0f;
+        uint rng = (uint)clipName.GetHashCode() | 4242u;
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = i / (float)samples;
+            float whooshEnv = Mathf.Sin(t * Mathf.PI) * Mathf.Pow(1f - t * 0.65f, 1.3f);
+            float sweep = Mathf.Sin(Mathf.Min(1f, t * 1.15f) * Mathf.PI * 0.5f);
+
+            float centerHz = Mathf.Lerp(airFreqStart, airFreqEnd, sweep);
+            float pink = NextPinkishNoise(ref rng, ref b0, ref b1, ref b2);
+            float lp = ApplyDynamicLowPass(pink, ref lpState, centerHz * 1.55f, sr);
+            hpState = 0.94f * (hpState + lp - lastLp);
+            lastLp = lp;
+
+            float bodyFreq = Mathf.Lerp(bodyStart, bodyEnd, t);
+            phase += 2f * Mathf.PI * bodyFreq / sr;
+            float chest = Mathf.Sin(phase) * 0.35f * Mathf.Pow(1f - t, 1.7f);
+
+            float s = (hpState * 1.6f * whooshEnv + chest) * amp;
+            data[i] = Mathf.Clamp((float)Math.Tanh(s), -0.90f, 0.90f);
+        }
+
+        var clip = AudioClip.Create(clipName, samples, 1, sr, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip BuildHeavySlamClip(string clipName, int sr, float duration, float bassStart, float bassEnd, float amp)
+    {
+        int samples = Mathf.Max(512, Mathf.RoundToInt(sr * duration));
+        var data = new float[samples];
+        float phase = 0f;
+        float rumblePhase = 0f;
+        float lpNoise = 0f;
+        float b0 = 0f, b1 = 0f, b2 = 0f;
+        uint rng = (uint)clipName.GetHashCode() | 777u;
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = i / (float)samples;
+            float env = Mathf.Sin(Mathf.Min(1f, t * 35f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, 1.65f);
+            float freq = Mathf.Lerp(bassEnd, bassStart, Mathf.Pow(1f - t, 2.2f));
+            phase += 2f * Mathf.PI * freq / sr;
+            rumblePhase += 2f * Mathf.PI * (freq * 1.48f) / sr;
+
+            float sub = (Mathf.Sin(phase) * 0.85f + Mathf.Sin(rumblePhase) * 0.30f) * env;
+            float pink = NextPinkishNoise(ref rng, ref b0, ref b1, ref b2);
+            float earth = ApplyDynamicLowPass(pink, ref lpNoise, Mathf.Lerp(620f, 160f, t), sr) * Mathf.Exp(-t * 9.5f) * 0.65f;
+
+            float s = (sub + earth) * amp * 1.4f;
+            data[i] = Mathf.Clamp((float)Math.Tanh(s), -0.94f, 0.94f);
+        }
+
+        var clip = AudioClip.Create(clipName, samples, 1, sr, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip BuildForgedMetalClip(string clipName, int sr, float duration, float baseFreq, float[] ratios, float amp)
+    {
+        int samples = Mathf.Max(512, Mathf.RoundToInt(sr * duration));
+        var data = new float[samples];
+        float impactPhase = 0f;
+        float lpMaster = 0f;
+        float invCount = 1f / Mathf.Max(1, ratios.Length);
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = i / (float)samples;
+            float timeSec = i / (float)sr;
+
+            // Low shield/anvil thump for immediate physical weight
+            float thumpFreq = Mathf.Lerp(55f, 130f, Mathf.Pow(1f - t, 3.0f));
+            impactPhase += 2f * Mathf.PI * thumpFreq / sr;
+            float thump = Mathf.Sin(impactPhase) * Mathf.Exp(-t * 14f) * 0.55f;
+
+            // Damped bronze/steel ring (kept warm below 900Hz, never screeching)
+            float ringSum = 0f;
+            for (int r = 0; r < ratios.Length; r++)
+            {
+                float decay = Mathf.Exp(-t * (4.2f + r * 2.2f));
+                ringSum += Mathf.Sin(2f * Mathf.PI * (baseFreq * ratios[r]) * timeSec) * decay;
+            }
+            float raw = (thump + ringSum * invCount * 0.75f) * Mathf.Sin(Mathf.Min(1f, t * 50f) * Mathf.PI * 0.5f) * amp * 1.35f;
+            float warm = ApplyDynamicLowPass(raw, ref lpMaster, Mathf.Lerp(1500f, 550f, t), sr);
+            data[i] = Mathf.Clamp((float)Math.Tanh(warm), -0.92f, 0.92f);
+        }
+
+        var clip = AudioClip.Create(clipName, samples, 1, sr, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    private static AudioClip BuildWarmUiTone(string clipName, int sr, float duration, float freqStart, float freqEnd, float amp)
     {
         int samples = Mathf.Max(256, Mathf.RoundToInt(sr * duration));
         var data = new float[samples];
         float phase = 0f;
-        uint rng = (uint)clipName.GetHashCode() | 1u;
+        float lpState = 0f;
         for (int i = 0; i < samples; i++)
         {
             float t = i / (float)samples;
-            float env = Mathf.Sin(Mathf.Min(1f, t * 12f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, 1.8f);
+            float env = Mathf.Sin(Mathf.Min(1f, t * 28f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, 1.9f);
             float freq = Mathf.Lerp(freqStart, freqEnd, t);
             phase += 2f * Mathf.PI * freq / sr;
-            rng = rng * 1664525u + 1013904223u;
-            float noise = ((rng & 0xFFFF) / 32768f) - 1f;
-            float tone = Mathf.Sin(phase);
-            data[i] = Mathf.Clamp((tone * (1f - noiseMix) + noise * noiseMix) * env * amp, -0.95f, 0.95f);
+            float tone = (Mathf.Sin(phase) + 0.25f * Mathf.Sin(phase * 2f)) * 0.8f;
+            float filtered = ApplyDynamicLowPass(tone * env * amp, ref lpState, 1100f, sr);
+            data[i] = Mathf.Clamp(filtered, -0.90f, 0.90f);
         }
         var clip = AudioClip.Create(clipName, samples, 1, sr, false);
         clip.SetData(data, 0);
         return clip;
     }
 
-    private static AudioClip BuildChordClip(string clipName, int sr, float duration, float[] freqs, float amp)
+    private static AudioClip BuildWarmLuteChord(string clipName, int sr, float duration, float[] freqs, float amp)
     {
         int samples = Mathf.Max(512, Mathf.RoundToInt(sr * duration));
         var data = new float[samples];
+        float lpState = 0f;
         float invCount = 1f / Mathf.Max(1, freqs.Length);
         for (int i = 0; i < samples; i++)
         {
             float t = i / (float)samples;
-            float env = Mathf.Sin(Mathf.Min(1f, t * 14f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, 1.5f);
+            float env = Mathf.Sin(Mathf.Min(1f, t * 20f) * Mathf.PI * 0.5f) * Mathf.Pow(1f - t, 1.6f);
             float sum = 0f;
             for (int f = 0; f < freqs.Length; f++)
             {
                 float noteDelay = f * 0.045f;
                 if (t < noteDelay) continue;
                 float lt = (i / (float)sr) - noteDelay * duration;
-                sum += Mathf.Sin(2f * Mathf.PI * freqs[f] * lt);
+                float w = 2f * Mathf.PI * freqs[f] * lt;
+                sum += Mathf.Sin(w) + 0.22f * Mathf.Sin(w * 2f) * Mathf.Exp(-lt * 8f);
             }
-            data[i] = Mathf.Clamp(sum * invCount * env * amp, -0.95f, 0.95f);
+            float filtered = ApplyDynamicLowPass(sum * invCount * env * amp, ref lpState, 1400f, sr);
+            data[i] = Mathf.Clamp(filtered, -0.90f, 0.90f);
         }
         var clip = AudioClip.Create(clipName, samples, 1, sr, false);
         clip.SetData(data, 0);

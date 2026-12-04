@@ -149,6 +149,11 @@ public static class BossVfxFactory
 
     public static event Action<GameObject> LegacyBossVfxCreated;
 
+    public static void NotifyLegacyBossVfxCreated(GameObject go)
+    {
+        if (go != null) LegacyBossVfxCreated?.Invoke(go);
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetVfxEvents()
     {

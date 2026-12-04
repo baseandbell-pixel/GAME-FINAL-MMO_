@@ -107,8 +107,8 @@ MonoBehaviour:
     volume: 1
     pitchMin: 0.96
     pitchMax: 1.04
-  bgmLobby: {fileID: 0}
-  bgmTown: {fileID: 0}
-  bgmField: {fileID: 0}
-  bgmBoss: {fileID: 0}
+  bgmLobby: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
+  bgmTown: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
+  bgmField: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
+  bgmBoss: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
   bgmDefaultVolume: 0.45

@@ -32,35 +32,57 @@ public class RoomItemUI : MonoBehaviour
         {
             GameLocalization.EnsureTmpThaiSupport(roomNameText);
             roomNameText.color = LobbyGrimoireStyler.IvoryText;
-            roomNameText.fontSize = 22f;
+            roomNameText.enableAutoSizing = true;
+            roomNameText.fontSizeMin = 12f;
+            roomNameText.fontSizeMax = 18f;
+            roomNameText.textWrappingMode = TextWrappingModes.NoWrap;
+            roomNameText.overflowMode = TextOverflowModes.Ellipsis;
+            roomNameText.alignment = TextAlignmentOptions.MidlineLeft;
             var nrt = roomNameText.rectTransform;
             nrt.anchorMin = new Vector2(0f, 0.5f);
             nrt.anchorMax = new Vector2(1f, 0.5f);
             nrt.pivot = new Vector2(0f, 0.5f);
-            nrt.offsetMin = new Vector2(22f, -28f);
-            nrt.offsetMax = new Vector2(-340f, 28f);
+            nrt.offsetMin = new Vector2(18f, -24f);
+            nrt.offsetMax = new Vector2(-286f, 24f);
         }
         if (playerCountText != null)
         {
             GameLocalization.EnsureTmpThaiSupport(playerCountText);
             playerCountText.color = LobbyGrimoireStyler.GoldBright;
-            playerCountText.fontSize = 22f;
-            playerCountText.alignment = TextAlignmentOptions.Right;
+            playerCountText.enableAutoSizing = true;
+            playerCountText.fontSizeMin = 13f;
+            playerCountText.fontSizeMax = 18f;
+            playerCountText.textWrappingMode = TextWrappingModes.NoWrap;
+            playerCountText.overflowMode = TextOverflowModes.Overflow;
+            playerCountText.alignment = TextAlignmentOptions.Center;
             var prt = playerCountText.rectTransform;
             prt.anchorMin = new Vector2(1f, 0.5f);
             prt.anchorMax = new Vector2(1f, 0.5f);
             prt.pivot = new Vector2(1f, 0.5f);
-            prt.anchoredPosition = new Vector2(-265f, 0f);
-            prt.sizeDelta = new Vector2(68f, 34f);
+            prt.anchoredPosition = new Vector2(-190f, 0f);
+            prt.sizeDelta = new Vector2(88f, 36f);
         }
         if (joinButton != null)
         {
+            var jrt = joinButton.GetComponent<RectTransform>();
+            if (jrt != null)
+            {
+                jrt.anchorMin = new Vector2(1f, 0.5f);
+                jrt.anchorMax = new Vector2(1f, 0.5f);
+                jrt.pivot = new Vector2(1f, 0.5f);
+                jrt.anchoredPosition = new Vector2(-14f, 0f);
+                jrt.sizeDelta = new Vector2(164f, 44f);
+            }
             LobbyGrimoireStyler.StyleWoodButton(joinButton, LobbyGrimoireStyler.GoldBright);
         }
         if (joinButtonLabel != null)
         {
             GameLocalization.EnsureTmpThaiSupport(joinButtonLabel);
             joinButtonLabel.color = LobbyGrimoireStyler.GoldBright;
+            joinButtonLabel.enableAutoSizing = true;
+            joinButtonLabel.fontSizeMin = 11f;
+            joinButtonLabel.fontSizeMax = 18f;
+            joinButtonLabel.margin = new Vector4(8f, 2f, 8f, 2f);
         }
     }
 
@@ -90,7 +112,12 @@ public class RoomItemUI : MonoBehaviour
             roomNameText.text = $"{displayRoomName}{privPart}  {statusBadge}";
         }
 
-        if (playerCountText) playerCountText.text = $"{playerCount}/{effectiveMax}";
+        var le = GetComponent<LayoutElement>();
+        if (le == null) le = gameObject.AddComponent<LayoutElement>();
+        le.minHeight = 68f;
+        le.preferredHeight = 72f;
+
+        if (playerCountText) playerCountText.text = $"{playerCount} / {effectiveMax}";
 
         if (joinButton)
         {

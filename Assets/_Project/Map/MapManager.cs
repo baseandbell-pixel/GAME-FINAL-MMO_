@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 public enum MarkerKind
@@ -80,6 +81,13 @@ public class MapManager : MonoBehaviour
     private float _lastRenderedRadius = -1f;
     private bool _lastRenderedWorldMode;
     private GameObject _worldWaypointBeacon;
+    private bool _fogWasEnabledBeforeRender;
+    private bool _renderHooked;
+    private float _groundLevelY;
+    private float _worldMaxY = 120f;
+    private float _worldMinY = -40f;
+    private bool _terrainScanned;
+    private GameObject _mapGroundUnderlay;
 
     private void Awake()
     {
@@ -91,26 +99,26 @@ public class MapManager : MonoBehaviour
         }
         Instance = this;
 
-        _texture = new RenderTexture(textureSize, textureSize, 16, RenderTextureFormat.ARGB32) { name = "MinimapRT" };
+        _texture = new RenderTexture(textureSize, textureSize, 24, RenderTextureFormat.ARGB32) { name = "MinimapRT" };
         _texture.Create();
 
         var camGo = new GameObject("MinimapCamera");
         camGo.transform.SetParent(transform, false);
         _cam = camGo.AddComponent<Camera>();
+        // ใช้กล้อง Orthographic จากมุมสูงจริง (คมชัดตรงสเกล 1:1 และหลีกเลี่ยงระยะ Perspective 17km ที่ทำให้วัตถุหายทั้งแมป)
         _cam.orthographic = true;
         _cam.orthographicSize = minimapRadius;
         _cam.clearFlags = CameraClearFlags.SolidColor;
-        _cam.backgroundColor = backgroundColor;
-        _cam.nearClipPlane = 1f;
-        // ขยายระยะ farClipPlane ให้มองเห็นภูมิประเทศที่มีความสูงต่ำทั่วแผนที่ FinalTestv1 โดยไม่ถูกตัดขาด
-        _cam.farClipPlane = cameraHeight + 600f;
+        _cam.backgroundColor = new Color(0.11f, 0.25f, 0.29f, 1f);
+        _cam.nearClipPlane = 0.5f;
+        _cam.farClipPlane = 1400f;
         _cam.depth = -50f;
         _cam.targetTexture = _texture;
         _cam.allowHDR = false;
         _cam.allowMSAA = false;
-        _cam.useOcclusionCulling = true;
-        // ตัด Layer UI (5), TransparentFX (1) และกอหญ้าเล็ก (28) ออกจากกล้อง Minimap เพื่อลดภาระเรนเดอร์ซ้ำ
-        _cam.cullingMask = ~((1 << 5) | (1 << 1) | (1 << 28));
+        _cam.useOcclusionCulling = false;
+        // รวมทุก Layer ของฉาก ยกเว้น UI (5) และ Character Preview (31)
+        _cam.cullingMask = ~((1 << 5) | (1 << 31));
         _cam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
 
         var urp = _cam.GetUniversalAdditionalCameraData();
@@ -121,6 +129,14 @@ public class MapManager : MonoBehaviour
             urp.requiresColorOption = CameraOverrideOption.Off;
             urp.requiresDepthOption = CameraOverrideOption.Off;
         }
+
+        if (!_renderHooked)
+        {
+            _renderHooked = true;
+            RenderPipelineManager.beginCameraRendering += OnBeginMapCameraRender;
+            RenderPipelineManager.endCameraRendering += OnEndMapCameraRender;
+        }
+        EnsureWorldTerrainVisibleForMap();
 
         _cam.enabled = false;
 
@@ -145,12 +161,19 @@ public class MapManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (_renderHooked)
+        {
+            _renderHooked = false;
+            RenderPipelineManager.beginCameraRendering -= OnBeginMapCameraRender;
+            RenderPipelineManager.endCameraRendering -= OnEndMapCameraRender;
+        }
         if (Instance == this) Instance = null;
         if (_pushedMapBlocker)
         {
             _pushedMapBlocker = false;
             GameplayInput.PopBlocker("MapManager");
         }
+        if (_mapGroundUnderlay != null) Destroy(_mapGroundUnderlay);
         if (_texture != null) { _texture.Release(); Destroy(_texture); }
     }
 
@@ -375,12 +398,103 @@ public class MapManager : MonoBehaviour
     private void ApplyMapCameraModeImmediate()
     {
         UpdateFocus();
-        if (_cam != null)
-        {
-            _cam.orthographicSize = CurrentRadius;
-            _cam.transform.position = new Vector3(_focus.x, cameraHeight, _focus.z);
-        }
+        PositionMapCameraForRadius(CurrentRadius);
         _nextRender = 0f;
+    }
+
+    private void PositionMapCameraForRadius(float targetRadius)
+    {
+        if (_cam == null) return;
+        if (!_terrainScanned) EnsureWorldTerrainVisibleForMap();
+
+        float safeTopY = Mathf.Max(_groundLevelY + Mathf.Max(220f, cameraHeight), _worldMaxY + 120f);
+        float depthSpan = Mathf.Max(1200f, safeTopY - _worldMinY + 350f);
+
+        _cam.orthographic = true;
+        _cam.orthographicSize = Mathf.Max(5f, targetRadius);
+        _cam.nearClipPlane = 0.5f;
+        _cam.farClipPlane = depthSpan;
+        _cam.transform.position = new Vector3(_focus.x, safeTopY, _focus.z);
+    }
+
+    private void EnsureWorldTerrainVisibleForMap()
+    {
+        _groundLevelY = 0f;
+        GameObject terrainRoot = GameObject.Find("FinalTestv1");
+        if (terrainRoot == null) return;
+
+        _terrainScanned = true;
+        float minY = float.MaxValue;
+        float maxY = float.MinValue;
+        Bounds combinedTerrainBounds = new Bounds(worldMapCenter, new Vector3(worldMapRadius * 2f, 20f, worldMapRadius * 2f));
+        bool hasTerrainBounds = false;
+
+        var mrs = terrainRoot.GetComponentsInChildren<MeshRenderer>(true);
+        for (int i = 0; i < mrs.Length; i++)
+        {
+            var mr = mrs[i];
+            if (mr == null) continue;
+            if (!hasTerrainBounds) { combinedTerrainBounds = mr.bounds; hasTerrainBounds = true; }
+            else combinedTerrainBounds.Encapsulate(mr.bounds);
+
+            if (mr.bounds.min.y < minY) minY = mr.bounds.min.y;
+            if (mr.bounds.max.y > maxY) maxY = mr.bounds.max.y;
+
+            string n = mr.gameObject.name;
+            if (n.IndexOf("Terrain", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Hunting", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Ground", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                if (!mr.enabled) mr.enabled = true;
+                mr.forceRenderingOff = false;
+                if (mr.gameObject.layer == 1 || mr.gameObject.layer == 2 || mr.gameObject.layer == 5 || mr.gameObject.layer == 31)
+                    mr.gameObject.layer = 0;
+                UrpMaterialHelper.EnsureValidUrpMaterial(mr);
+                if (n.IndexOf("1_Terrain_Base", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    _groundLevelY = SandboxWorldSpawner.SampleGroundY(Vector3.zero, mr.bounds.center.y);
+                }
+            }
+        }
+
+        if (minY < float.MaxValue) _worldMinY = minY;
+        if (maxY > float.MinValue) _worldMaxY = maxY;
+
+        // สร้างแผ่นรองพื้นสีเขียวหญ้าเฉพาะตอนกล้อง Minimap/World Map เรนเดอร์ เพื่อป้องกันช่องว่างสีดำหากพื้น 1_Terrain_Base ถูกคัดทิ้งในบางมุม
+        if (_mapGroundUnderlay == null && hasTerrainBounds)
+        {
+            _mapGroundUnderlay = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            _mapGroundUnderlay.name = "MinimapTerrainGroundUnderlay";
+            var col = _mapGroundUnderlay.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            _mapGroundUnderlay.transform.SetParent(transform, false);
+            _mapGroundUnderlay.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            _mapGroundUnderlay.transform.position = new Vector3(
+                combinedTerrainBounds.center.x,
+                _groundLevelY - 1.25f,
+                combinedTerrainBounds.center.z);
+            float span = Mathf.Clamp(Mathf.Max(combinedTerrainBounds.size.x, combinedTerrainBounds.size.z), 600f, 4200f);
+            _mapGroundUnderlay.transform.localScale = new Vector3(span, span, 1f);
+            UrpMaterialHelper.ApplyUnlitColor(_mapGroundUnderlay.GetComponent<Renderer>(), new Color(0.24f, 0.45f, 0.23f, 1f), disableShadows: true);
+            _mapGroundUnderlay.SetActive(false);
+        }
+    }
+
+    private void OnBeginMapCameraRender(ScriptableRenderContext ctx, Camera cam)
+    {
+        if (cam != _cam) return;
+        _fogWasEnabledBeforeRender = RenderSettings.fog;
+        if (_fogWasEnabledBeforeRender) RenderSettings.fog = false;
+        if (_mapGroundUnderlay != null && !_mapGroundUnderlay.activeSelf)
+            _mapGroundUnderlay.SetActive(true);
+    }
+
+    private void OnEndMapCameraRender(ScriptableRenderContext ctx, Camera cam)
+    {
+        if (cam != _cam) return;
+        if (_mapGroundUnderlay != null && _mapGroundUnderlay.activeSelf)
+            _mapGroundUnderlay.SetActive(false);
+        if (_fogWasEnabledBeforeRender) RenderSettings.fog = true;
     }
 
     /// <summary>Switches from World Map to the Character &amp; Bag page inside the same Grimoire.</summary>
@@ -467,20 +581,24 @@ public class MapManager : MonoBehaviour
             ((_focus.x - _lastRenderedFocus.x) * (_focus.x - _lastRenderedFocus.x) +
              (_focus.z - _lastRenderedFocus.z) * (_focus.z - _lastRenderedFocus.z)) >= (minMoveDistanceToRerender * minMoveDistanceToRerender);
 
+        float interval = IsWorldMapOpen
+            ? Mathf.Max(0.35f, MultiplayerPerformanceManager.MinimapRefreshInterval)
+            : Mathf.Max(refreshInterval, MultiplayerPerformanceManager.MinimapRefreshInterval);
+
         if (!modeOrZoomChanged && !movedEnough)
         {
-            _nextRender = Time.unscaledTime + refreshInterval;
+            _nextRender = Time.unscaledTime + interval;
             return;
         }
 
-        _nextRender = Time.unscaledTime + (IsWorldMapOpen ? 0.35f : refreshInterval);
+        _nextRender = Time.unscaledTime + interval;
         _lastRenderedFocus = _focus;
         _lastRenderedRadius = targetRadius;
         _lastRenderedWorldMode = IsWorldMapOpen;
 
-        _cam.orthographicSize = targetRadius;
-        _cam.transform.position = new Vector3(_focus.x, cameraHeight, _focus.z);
-        _cam.enabled = true;
+        PositionMapCameraForRadius(targetRadius);
+        if (_texture != null) _texture.DiscardContents(true, true);
+        _cam.Render();
     }
 
     public Vector3 Focus => _focus;

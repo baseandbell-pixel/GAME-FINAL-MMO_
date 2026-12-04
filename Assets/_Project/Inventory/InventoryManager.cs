@@ -1491,6 +1491,8 @@ public class InventoryManager : MonoBehaviour
                 if (!_equipped.TryGetValue(slotType, out var eqRef)) continue;
                 var item = ItemRegistry.Get(savedEq.itemId);
                 if (item == null || !item.IsEquippable || item.GetEquipmentSlot() != slotType) continue;
+                // ป้องกันการสวมใส่อาวุธผิดคลาสที่ค้างมาจากเซฟเก่า (#5/#6)
+                if (!CanLocalPlayerEquip(item, out _)) continue;
 
                 int clampedEnh = Mathf.Clamp(savedEq.enhancementLevel, 0, EnhancementSystem.MaxEnhancementLevel);
                 int matchingIdx = !string.IsNullOrEmpty(savedEq.instanceId) ? FindSlotIndexByInstanceId(savedEq.instanceId) : -1;

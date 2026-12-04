@@ -116,6 +116,10 @@ public class CreateRoomPanelUI : MonoBehaviour
             if (lbl != null)
             {
                 GameLocalization.EnsureTmpThaiSupport(lbl);
+                lbl.enableAutoSizing = true;
+                lbl.fontSizeMin = 12f;
+                lbl.fontSizeMax = 18f;
+                lbl.margin = new Vector4(10f, 3f, 10f, 3f);
                 lbl.text = GameLocalization.T("CREATE ROOM", "สร้างห้อง");
             }
         }
@@ -125,7 +129,11 @@ public class CreateRoomPanelUI : MonoBehaviour
             if (lbl != null)
             {
                 GameLocalization.EnsureTmpThaiSupport(lbl);
-                lbl.text = GameLocalization.T("BACK", "ย้อนกลับ");
+                lbl.enableAutoSizing = true;
+                lbl.fontSizeMin = 12f;
+                lbl.fontSizeMax = 17f;
+                lbl.margin = new Vector4(12f, 4f, 12f, 4f);
+                lbl.text = GameLocalization.T("← BACK", "← ย้อนกลับ");
             }
         }
         if (emptyListPlaceholder != null)
@@ -287,6 +295,7 @@ public class CreateRoomPanelUI : MonoBehaviour
         rbt.sizeDelta = new Vector2(104f, 40f);
         var refBtn = refGo.GetComponent<Button>();
         GrimoireTheme.ApplySpriteSwapWoodButton(refBtn, refGo.GetComponent<Image>());
+        LobbyGrimoireStyler.AttachHoverSound(refBtn);
         refBtn.onClick.AddListener(OnClickRefreshRooms);
 
         var refLblGo = new GameObject("Lbl", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
@@ -296,6 +305,9 @@ public class CreateRoomPanelUI : MonoBehaviour
         _refreshBtnLabel.fontSize = 12;
         _refreshBtnLabel.fontStyle = FontStyle.Bold;
         _refreshBtnLabel.alignment = TextAnchor.MiddleCenter;
+        _refreshBtnLabel.resizeTextForBestFit = true;
+        _refreshBtnLabel.resizeTextMinSize = 9;
+        _refreshBtnLabel.resizeTextMaxSize = 12;
         _refreshBtnLabel.color = new Color(0.98f, 0.85f, 0.46f, 1f);
         _refreshBtnLabel.raycastTarget = false;
         GameLocalization.EnsureThaiVerticalSafe(_refreshBtnLabel);
@@ -422,6 +434,9 @@ public class CreateRoomPanelUI : MonoBehaviour
         label.fontSize = 12;
         label.fontStyle = FontStyle.Bold;
         label.alignment = TextAnchor.MiddleCenter;
+        label.resizeTextForBestFit = true;
+        label.resizeTextMinSize = 9;
+        label.resizeTextMaxSize = 12;
         label.raycastTarget = false;
         GameLocalization.EnsureThaiVerticalSafe(label);
         var lrt = label.rectTransform;

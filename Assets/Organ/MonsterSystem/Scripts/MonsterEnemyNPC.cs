@@ -3046,11 +3046,18 @@ public partial class MonsterEnemyNPC : EnemyNPC
             StartCoroutine(SlimeAcidPoolDamageAuthorityRoutine(poolPos, 2.8f, 3.5f));
         }
 
-        // Bestiary & First-Clear Boss Bonus (+500G) if local player participated or was nearby!
+        // Bestiary & First-Clear Boss Bonus (+500G) ONLY if local player dealt damage or is in killer's party (fixes #10 non-party gold leak)
         if (CombatHud.IsWithinCombatVisualRange(transform.position, IsBoss))
         {
-            float clearDur = (_bossFightStartStamp > 0.1f) ? (Time.time - _bossFightStartStamp) : 0f;
-            BossBestiaryTracker.NotifyLocalKill(deadSpecies, IsBoss, clearDur);
+            PlayerRef localRef = Runner != null ? Runner.LocalPlayer : PlayerRef.None;
+            PlayerRef killerRef = ResolveKillerPlayerRefStrict();
+            bool localDealtDamage = localRef != PlayerRef.None && GetPlayerDamageShare(localRef) > 0f;
+            bool inKillerParty = PartyManager.IsSelfOrPartyMember(killerRef, localRef);
+            if (localDealtDamage || inKillerParty)
+            {
+                float clearDur = (_bossFightStartStamp > 0.1f) ? (Time.time - _bossFightStartStamp) : 0f;
+                BossBestiaryTracker.NotifyLocalKill(deadSpecies, IsBoss, clearDur);
+            }
         }
 
         MonsterSystemManager.NotifyMonsterKilled(this, killer);
@@ -3169,7 +3176,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
                         int bTier = IsBoss ? Mathf.Max(BossDifficultyTierNet, IsHeroicNet ? 1 : 0) : 0;
                         float goldBonusMult = (!IsBoss && IsChampionNet) ? 3.0f : (bTier >= 2 ? 2.20f : (bTier == 1 ? 1.5f : 1.0f));
                         int award = Mathf.Max(1, Mathf.RoundToInt(baseGoldAmount * goldBonusMult * Mathf.Lerp(0.65f, 1.0f, share)));
-                        RPC_GrantMonsterGold(targetRef, award, cleanSource);
+                        RPC_GrantMonsterGold(targetRef, award, cleanSource, fallbackKillerRef, IsBoss);
                         if (verboseLogs) Debug.Log($"[MonsterEnemyNPC] {name} sent Targeted Gold RPC ({award}G) to {targetRef} (share={share * 100f:0}%).");
                     }
                 }
@@ -3677,6 +3684,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
         GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "Inner", root.transform, innerCol);
         inner.transform.localPosition = new Vector3(0f, 0.02f, 0f);
         inner.transform.localScale = new Vector3(0.3f, 0.02f, 0.3f);
+        BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         float start = Time.time;
         float safeDur = Mathf.Max(0.1f, duration);
@@ -3717,6 +3725,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             inner.transform.localScale = new Vector3(0.3f, 0.02f, 0.3f);
             inners[i] = inner.transform;
         }
+        BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         float start = Time.time;
         float safeDur = Mathf.Max(0.1f, duration);
@@ -3769,6 +3778,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             wave.transform.localScale = new Vector3(0.4f, 0.06f, 0.4f);
             waves[i] = wave.transform;
         }
+        BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         const float animDur = 0.42f;
         float elapsed = 0f;
@@ -3824,6 +3834,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
         GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "LaneInner", root.transform, new Color(Mathf.Min(1f, accent.r + 0.22f), Mathf.Min(1f, accent.g + 0.22f), Mathf.Min(1f, accent.b + 0.22f), 0.60f));
         inner.transform.localPosition = new Vector3(0f, 0.02f, 0.2f);
         inner.transform.localScale = new Vector3(width * 0.90f, 0.03f, 0.4f);
+        BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         float start = Time.time;
         float safeDur = Mathf.Max(0.1f, duration);
@@ -3872,6 +3883,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             inner.transform.localScale = new Vector3(1.9f, 0.03f, 0.5f);
             fills[i] = inner.transform;
         }
+        BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         float start = Time.time;
         float safeDur = Mathf.Max(0.1f, duration);
@@ -3912,6 +3924,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             f.transform.localScale = Vector3.one * 0.95f;
             flames[i] = f.transform;
         }
+        BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         const float burstDur = 0.85f;
         float elapsed = 0f;
@@ -4085,43 +4098,9 @@ public partial class MonsterEnemyNPC : EnemyNPC
 
     private void RefreshRoleSignifierVisual()
     {
-        if (IsBoss) return;
-        MonsterCombatRole role = GetEffectiveCombatRole();
-        if (role == MonsterCombatRole.Melee)
-        {
-            if (_roleSignifierRoot != null) _roleSignifierRoot.SetActive(false);
-            return;
-        }
-
-        // Append clear role tag to name so players instantly identify Shamans & Ranged Casters!
-        string roleTag = role == MonsterCombatRole.SupportShaman ? " [Shaman]" : " [Caster]";
-        if (!gameObject.name.Contains("[Shaman]") && !gameObject.name.Contains("[Caster]"))
-            gameObject.name += roleTag;
-
-        if (_roleSignifierRoot == null)
-        {
-            _roleSignifierRoot = new GameObject("RoleSignifierVFX");
-            _roleSignifierRoot.transform.SetParent(transform, false);
-
-            if (role == MonsterCombatRole.SupportShaman)
-            {
-                // Glowing emerald healing ring around feet -> instantly readable "KILL HEALER FIRST!"
-                float footLocalY = -GetGroundPivotHeight() / Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.y)) + 0.08f;
-                _roleSignifierRoot.transform.localPosition = new Vector3(0f, footLocalY, 0f);
-                var ring = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "ShamanHalo", _roleSignifierRoot.transform, new Color(0.20f, 1.0f, 0.52f, 0.45f));
-                ring.transform.localScale = new Vector3(2.1f, 0.025f, 2.1f);
-            }
-            else
-            {
-                // Orbiting arcane caster orb above shoulder
-                _roleSignifierRoot.transform.localPosition = new Vector3(0f, 1.35f, 0f);
-                Color col = animatorBridge?.Config != null ? animatorBridge.Config.rangedProjectileColor : new Color(0.55f, 0.35f, 1.0f, 0.9f);
-                var orb = SpawnUrpColoredPrimitive(PrimitiveType.Sphere, "CasterOrb", _roleSignifierRoot.transform, new Color(col.r, col.g, col.b, 0.90f));
-                orb.transform.localPosition = new Vector3(0.75f, 0f, 0f);
-                orb.transform.localScale = Vector3.one * 0.26f;
-            }
-        }
-        _roleSignifierRoot.SetActive(true);
+        // ปิดลูกกลมสีเขียว/วงแหวนลอยรอบมอนสเตอร์ออกทั้งหมดตามฟีดแบ็ก (#14)
+        if (_roleSignifierRoot != null && _roleSignifierRoot.activeSelf)
+            _roleSignifierRoot.SetActive(false);
     }
 
     private IEnumerator SlimeAcidPoolDamageAuthorityRoutine(Vector3 poolPos, float radius, float duration)
@@ -4210,7 +4189,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     public void RPC_MonsterSpeciesCallout(NetworkString<_16> label, Color color)
     {
-        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.45f, label.ToString(), color, isBoss: IsBoss);
+        // ปิดป๊อปอัปแจ้งเตือนสถานะมอนสเตอร์ที่รกสายตา (BOSS RESET, GUARD, FLEEING, AGGRO SHIFT ฯลฯ) ตามฟีดแบ็ก (#14)
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
@@ -4242,13 +4221,20 @@ public partial class MonsterEnemyNPC : EnemyNPC
     }
 
     /// <summary>
-    /// Targeted RPC ส่ง Gold รายตัวของมอนสเตอร์ตรงไปยังผู้เล่นที่มีส่วนร่วมทำดาเมจ (ทำงานได้ถูกต้องทั้ง Host และ Remote Client ใน Shared Mode)
+    /// Targeted RPC ส่ง Gold รายตัวของมอนสเตอร์ตรงไปยังผู้เล่นที่มีส่วนร่วมทำดาเมจ และกันคนนอกปาร์ตี้ได้เงินจากมอนธรรมดา (#10)
     /// </summary>
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_GrantMonsterGold([RpcTarget] PlayerRef targetPlayer, int amount, NetworkString<_32> source)
+    public void RPC_GrantMonsterGold([RpcTarget] PlayerRef targetPlayer, int amount, NetworkString<_32> source, PlayerRef killerRef, NetworkBool isBossMonster)
     {
         if (amount <= 0 || Runner == null) return;
-        if (targetPlayer != PlayerRef.None && Runner.LocalPlayer != targetPlayer) return;
+        if (targetPlayer == PlayerRef.None || Runner.LocalPlayer != targetPlayer) return;
+
+        // สำหรับมอนสเตอร์ทั่วไป: ให้เงินเฉพาะผู้สังหารหรือเพื่อนที่อยู่ในปาร์ตี้เดียวกันเท่านั้น!
+        if (!isBossMonster && killerRef != PlayerRef.None &&
+            !PartyManager.IsSelfOrPartyMember(killerRef, Runner.LocalPlayer))
+        {
+            return;
+        }
 
         var local = PlayerCombat.Local;
         if (local != null && local.IsSpawned)
@@ -4409,6 +4395,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             ir.receiveShadows = false;
             if (s_slamInnerFillMat != null) ir.sharedMaterial = s_slamInnerFillMat;
         }
+        BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         float start = Time.time;
         float safeDur = Mathf.Max(0.1f, duration);
@@ -4481,47 +4468,15 @@ public partial class MonsterEnemyNPC : EnemyNPC
             }
             else
             {
+                // ปิดลูกกลมสีส้ม GuardBarrier ตามฟีดแบ็ก (#14) — คงโครง _guardVfxRoot เปล่าไว้ไม่ให้ NullRef
                 _guardVfxRoot = new GameObject("MonsterGuardVFX");
                 _guardVfxRoot.transform.SetParent(transform, false);
                 _guardVfxRoot.transform.localPosition = Vector3.zero;
-
-                GameObject barrier = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                barrier.name = "GuardBarrier";
-                var col = barrier.GetComponent<Collider>();
-                if (col != null) Destroy(col);
-                barrier.transform.SetParent(_guardVfxRoot.transform, false);
-                barrier.transform.localPosition = new Vector3(0f, chestLocalY, 0.55f * heightScale);
-                barrier.transform.localScale = new Vector3(1.10f * heightScale, 1.25f * heightScale, 0.35f * heightScale);
-                var br = barrier.GetComponent<Renderer>();
-                if (br != null)
-                {
-                    br.shadowCastingMode = ShadowCastingMode.Off;
-                    br.receiveShadows = false;
-                    if (s_guardBarrierMat != null) br.sharedMaterial = s_guardBarrierMat;
-                }
-                _guardShieldMesh = barrier.transform;
-
-                GameObject ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                ring.name = "GuardRing";
-                var rcol = ring.GetComponent<Collider>();
-                if (rcol != null) Destroy(rcol);
-                ring.transform.SetParent(_guardVfxRoot.transform, false);
-                ring.transform.localPosition = new Vector3(0f, groundLocalY + 0.04f, 0f);
-                ring.transform.localScale = new Vector3(1.60f * heightScale, 0.02f, 1.60f * heightScale);
-                var rr = ring.GetComponent<Renderer>();
-                if (rr != null)
-                {
-                    rr.shadowCastingMode = ShadowCastingMode.Off;
-                    rr.receiveShadows = false;
-                    if (s_guardRingMat != null) rr.sharedMaterial = s_guardRingMat;
-                }
-                _guardRingMesh = ring.transform;
-
                 _guardVfxRoot.SetActive(false);
             }
         }
 
-        // 2. Orbiting Stun Halo VFX (auto-positioned right above the monster's real head height!)
+        // 2. Orbiting Stun Halo VFX (ปิดลูกกลมสีเหลือง StunStar_0..2 บนหัวมอนตามฟีดแบ็ก #14)
         if (_stunVfxRoot == null)
         {
             Transform existingStun = transform.Find("MonsterStunVFX");
@@ -4529,7 +4484,6 @@ public partial class MonsterEnemyNPC : EnemyNPC
             {
                 _stunVfxRoot = existingStun.gameObject;
                 _stunOrbitPivot = existingStun.Find("OrbitPivot") ?? existingStun;
-                _stunVfxRoot.transform.localPosition = new Vector3(0f, headLocalY, 0f);
                 _stunVfxRoot.SetActive(false);
             }
             else
@@ -4537,32 +4491,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
                 _stunVfxRoot = new GameObject("MonsterStunVFX");
                 _stunVfxRoot.transform.SetParent(transform, false);
                 _stunVfxRoot.transform.localPosition = new Vector3(0f, headLocalY, 0f);
-
-                var pivotGo = new GameObject("OrbitPivot");
-                pivotGo.transform.SetParent(_stunVfxRoot.transform, false);
-                _stunOrbitPivot = pivotGo.transform;
-
-                const int orbCount = 3;
-                float orbitRadius = 0.42f * Mathf.Clamp(heightScale, 0.75f, 1.35f);
-                for (int i = 0; i < orbCount; i++)
-                {
-                    float ang = (i / (float)orbCount) * Mathf.PI * 2f;
-                    GameObject orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    orb.name = $"StunStar_{i}";
-                    var ocol = orb.GetComponent<Collider>();
-                    if (ocol != null) Destroy(ocol);
-                    orb.transform.SetParent(_stunOrbitPivot, false);
-                    orb.transform.localPosition = new Vector3(Mathf.Cos(ang) * orbitRadius, 0f, Mathf.Sin(ang) * orbitRadius);
-                    orb.transform.localScale = Vector3.one * 0.14f;
-                    var or = orb.GetComponent<Renderer>();
-                    if (or != null)
-                    {
-                        or.shadowCastingMode = ShadowCastingMode.Off;
-                        or.receiveShadows = false;
-                        if (s_stunOrbMat != null) or.sharedMaterial = s_stunOrbMat;
-                    }
-                }
-
+                _stunOrbitPivot = _stunVfxRoot.transform;
                 _stunVfxRoot.SetActive(false);
             }
         }

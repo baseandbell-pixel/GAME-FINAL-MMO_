@@ -165,8 +165,100 @@ public static class GrimoireTheme
     public static Sprite GetQuestScrollSprite() => LoadSliced("Grimoire_QuestScroll", new Vector4(28, 34, 28, 34));
     public static Sprite GetRadialWheelSprite() => LoadSimple("Grimoire_RadialWheel");
 
-    /// <summary>โหลดไอคอน RPG จากชุด 24 ชิ้นใน Resources/UI/Grimoire/Icons/ (เช่น "Icon_Anvil", "Icon_TreasureMap")</summary>
-    public static Sprite GetRpgIcon(string iconName) => LoadSimple("Icons/" + iconName);
+    private static Sprite s_cycloneSwordIcon;
+
+    /// <summary>โหลดไอคอน RPG จากชุด 24 ชิ้นใน Resources/UI/Grimoire/Icons/ (และรองรับไอคอนสกิลเฉพาะสาย "Icon_CycloneSword")</summary>
+    public static Sprite GetRpgIcon(string iconName)
+    {
+        if (iconName == "Icon_CycloneSword")
+            return GetCycloneSwordSkillIcon();
+        return LoadSimple("Icons/" + iconName);
+    }
+
+    /// <summary>สร้างไอคอนสกิลพายุคมดาบ 360° (Aurelia Crimson Cyclone [Q]) แบบ 128x128 คมชัดเข้าชุด Dark Fantasy</summary>
+    public static Sprite GetCycloneSwordSkillIcon()
+    {
+        if (s_cycloneSwordIcon != null) return s_cycloneSwordIcon;
+
+        const int sz = 128;
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false)
+        {
+            name = "Icon_CycloneSword_Proc",
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var px = new Color[sz * sz];
+        float half = (sz - 1) * 0.5f;
+        float cosS = Mathf.Cos(38f * Mathf.Deg2Rad);
+        float sinS = Mathf.Sin(38f * Mathf.Deg2Rad);
+
+        for (int y = 0; y < sz; y++)
+        {
+            float ny = (y - half) / half;
+            for (int x = 0; x < sz; x++)
+            {
+                float nx = (x - half) / half;
+                float r = Mathf.Sqrt(nx * nx + ny * ny);
+                float ang = Mathf.Atan2(ny, nx);
+
+                // พื้นหลังเหรียญออบซิเดียนอมแดงเข้ม
+                float bgMask = Mathf.Clamp01(1f - Mathf.Max(0f, r - 0.94f) / 0.06f);
+                Color col = Color.Lerp(new Color(0.24f, 0.07f, 0.07f, 1f), new Color(0.05f, 0.035f, 0.045f, 1f), Mathf.Clamp01(r));
+                col.a = bgMask;
+
+                // วงคลื่นดาบหมุน 360 องศาซ้อนกัน 2 ชั้น (Crimson & Solar Gold)
+                float outerBand = Mathf.Exp(-Mathf.Pow((r - 0.72f) / 0.085f, 2f));
+                float outerSweep = 0.35f + 0.65f * Mathf.Clamp01(0.55f + 0.50f * Mathf.Sin(ang * 2f + 0.45f));
+                float outerIntensity = outerBand * outerSweep;
+                Color crimsonArc = Color.Lerp(new Color(0.88f, 0.16f, 0.14f, 1f), new Color(1.00f, 0.68f, 0.28f, 1f), outerSweep * 0.72f);
+
+                float innerBand = Mathf.Exp(-Mathf.Pow((r - 0.47f) / 0.065f, 2f));
+                float innerSweep = 0.25f + 0.75f * Mathf.Clamp01(0.5f + 0.5f * Mathf.Sin(ang * 2f - 1.35f));
+                Color goldArc = new Color(1.00f, 0.84f, 0.42f, 1f);
+
+                col = Color.Lerp(col, crimsonArc, Mathf.Clamp01(outerIntensity * 0.95f) * bgMask);
+                col = Color.Lerp(col, goldArc, Mathf.Clamp01(innerBand * innerSweep * 0.85f) * bgMask);
+
+                // ดาบใหญ่ตรงกลาง (เอียง 38 องศา — ใบดาบเงินขอบทอง + กั่นดาบ + ด้ามจับ)
+                float sx = nx * cosS + ny * sinS;
+                float sy = -nx * sinS + ny * cosS;
+
+                bool inBlade = Mathf.Abs(sx) <= (sy > 0.44f ? Mathf.Lerp(0.075f, 0.005f, Mathf.Clamp01((sy - 0.44f) / 0.34f)) : 0.075f)
+                               && sy >= -0.22f && sy <= 0.78f;
+                bool inFullGuard = Mathf.Abs(sy + 0.22f) <= 0.045f && Mathf.Abs(sx) <= 0.24f;
+                bool inGrip = Mathf.Abs(sx) <= 0.038f && sy < -0.22f && sy >= -0.58f;
+                bool inPommel = ((sx * sx) + ((sy + 0.61f) * (sy + 0.61f))) <= (0.065f * 0.065f);
+
+                if (inBlade)
+                {
+                    float ridge = 1f - Mathf.Clamp01(Mathf.Abs(sx) / 0.075f);
+                    Color steel = Color.Lerp(new Color(0.62f, 0.68f, 0.76f, 1f), new Color(1.0f, 0.98f, 0.92f, 1f), ridge);
+                    if (sx < 0f) steel *= 0.84f;
+                    steel.a = 1f;
+                    col = steel;
+                }
+                else if (inFullGuard || inPommel)
+                {
+                    col = new Color(0.92f, 0.74f, 0.30f, 1f);
+                }
+                else if (inGrip)
+                {
+                    col = new Color(0.32f, 0.12f, 0.10f, 1f);
+                }
+
+                // ขอบวงแหวนทองสลักบางรอบไอคอน
+                float borderRing = Mathf.Exp(-Mathf.Pow((r - 0.91f) / 0.032f, 2f));
+                col = Color.Lerp(col, new Color(0.95f, 0.78f, 0.36f, 1f), borderRing * 0.85f * bgMask);
+                col.a = bgMask;
+
+                px[y * sz + x] = col;
+            }
+        }
+        tex.SetPixels(px);
+        tex.Apply(false, true);
+        s_cycloneSwordIcon = Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f), 100f);
+        return s_cycloneSwordIcon;
+    }
 
     /// <summary>คืนกรอบ Rarity วาดมือตามระดับไอเทม (Normal / Rare / Epic / Legendary ทองประกาย)</summary>
     public static Sprite GetRarityFrameSprite(ItemTier tier)

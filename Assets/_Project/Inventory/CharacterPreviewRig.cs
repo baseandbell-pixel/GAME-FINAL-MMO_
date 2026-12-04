@@ -1,17 +1,16 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 /// <summary>
 /// ระบบกล้องพรีวิวตัวละคร 3D แบบเรียลไทม์ (Live 3D Character Preview RenderTexture) สำหรับหน้าซ้ายของสมุด [I]:
-///   - ส่องโมเดลตัวละคร Local Player จริง + ดาบ GreatSword ที่ถือ/สะพายอยู่จริง โดยไม่แตะต้อง Photon Fusion NetworkTransform
-///   - ใช้ Layer แยกเฉพาะช่วงเปิดสมุด (PreviewLayer = 30) และคืน Layer เดิมให้ทุก Renderer ทันทีเมื่อปิดหน้าต่าง/OnDisable/OnDestroy
-///   - พื้นหลังโปร่งใส (RGBA32 Alpha = 0) เพื่อซ้อนทับลงบนหน้ากระดาษพาร์ชเมนต์ได้อย่างกลมกลืน พร้อมไฟสตูดิโออุ่นและรองรับการลากเมาส์หมุนตัวละคร 360°
-///   - กินทรัพยากรเป็น 0 เมื่อปิดหน้าต่างสมุด (ปิด Camera + Light อัตโนมัติ)
+///   - ใช้ Layer 31 แยกอิสระ (ไม่ชนกับต้นไม้ Layer 30 ในฉาก) และปิด Fog ชั่วคราวตอนเรนเดอร์
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class CharacterPreviewRig : MonoBehaviour
 {
-    private const int PreviewLayer = 30;
+    private const int PreviewLayer = 31;
     private const int TextureWidth = 512;
     private const int TextureHeight = 640;
 
@@ -25,8 +24,11 @@ public sealed class CharacterPreviewRig : MonoBehaviour
     private bool _active;
     private float _orbitYaw;
     private float _nextLayerSyncAt;
+    private bool _fogWasEnabledBeforeRender;
+    private bool _renderHooked;
 
     private readonly Dictionary<GameObject, int> _savedLayers = new Dictionary<GameObject, int>(48);
+    private readonly Dictionary<SkinnedMeshRenderer, bool> _savedOffscreenFlags = new Dictionary<SkinnedMeshRenderer, bool>(16);
     private readonly List<Renderer> _rendererBuffer = new List<Renderer>(48);
 
     public static CharacterPreviewRig Create(Transform parent)
@@ -49,6 +51,12 @@ public sealed class CharacterPreviewRig : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (_renderHooked)
+        {
+            _renderHooked = false;
+            RenderPipelineManager.beginCameraRendering -= OnBeginPreviewCameraRender;
+            RenderPipelineManager.endCameraRendering -= OnEndPreviewCameraRender;
+        }
         RestorePlayerLayers();
         if (_cam != null) _cam.targetTexture = null;
         if (_rt != null)
@@ -68,7 +76,7 @@ public sealed class CharacterPreviewRig : MonoBehaviour
         }
 
         _active = active;
-        if (_cam != null) _cam.enabled = active;
+        if (_cam != null) _cam.enabled = false;
         if (_keyLight != null) _keyLight.enabled = active;
         if (_rimLight != null) _rimLight.enabled = active;
 
@@ -77,6 +85,11 @@ public sealed class CharacterPreviewRig : MonoBehaviour
             _orbitYaw = 0f;
             SyncPlayerVisualLayers();
             UpdateCameraFraming();
+            if (_cam != null)
+            {
+                if (_rt != null) _rt.DiscardContents(true, true);
+                _cam.Render();
+            }
         }
         else
         {
@@ -107,6 +120,9 @@ public sealed class CharacterPreviewRig : MonoBehaviour
         }
 
         UpdateCameraFraming();
+        if (_cam.enabled) _cam.enabled = false;
+        if (_rt != null) _rt.DiscardContents(true, true);
+        _cam.Render();
     }
 
     private void BuildRig()
@@ -129,48 +145,78 @@ public sealed class CharacterPreviewRig : MonoBehaviour
         _cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
         _cam.cullingMask = 1 << PreviewLayer;
         _cam.fieldOfView = 30f;
-        _cam.nearClipPlane = 0.1f;
-        _cam.farClipPlane = 12f;
+        _cam.nearClipPlane = 0.20f;
+        _cam.farClipPlane = 18f;
         _cam.depth = -50f;
         _cam.allowHDR = false;
         _cam.allowMSAA = false;
+        _cam.useOcclusionCulling = false;
         _cam.enabled = false;
 
-        // ไฟหลักโทนอุ่นหน้าตัวละคร (เฉพาะ Layer พรีวิว ไม่กระทบแสงในฉากหลัก)
+        var urpCam = camGo.GetComponent<UniversalAdditionalCameraData>();
+        if (urpCam == null) urpCam = camGo.AddComponent<UniversalAdditionalCameraData>();
+        urpCam.renderPostProcessing = false;
+        urpCam.renderShadows = false;
+        urpCam.requiresColorOption = CameraOverrideOption.Off;
+        urpCam.requiresDepthOption = CameraOverrideOption.Off;
+
+        if (!_renderHooked)
+        {
+            _renderHooked = true;
+            RenderPipelineManager.beginCameraRendering += OnBeginPreviewCameraRender;
+            RenderPipelineManager.endCameraRendering += OnEndPreviewCameraRender;
+        }
+
+        // ไฟหลักโทนอุ่นหน้าตัวละคร (เฉพาะ Layer พรีวิว 31)
         var keyGo = new GameObject("PreviewKeyLight");
+        keyGo.layer = PreviewLayer;
         keyGo.transform.SetParent(camGo.transform, false);
-        keyGo.transform.localPosition = new Vector3(0.85f, 0.95f, 0.35f);
+        keyGo.transform.localPosition = new Vector3(0.85f, 0.95f, 0.45f);
         _keyLight = keyGo.AddComponent<Light>();
         _keyLight.type = LightType.Point;
-        _keyLight.color = new Color(1.0f, 0.92f, 0.78f, 1f);
-        _keyLight.intensity = 2.6f;
-        _keyLight.range = 8f;
+        _keyLight.color = new Color(1.0f, 0.93f, 0.80f, 1f);
+        _keyLight.intensity = 4.2f;
+        _keyLight.range = 12f;
         _keyLight.cullingMask = 1 << PreviewLayer;
         _keyLight.shadows = LightShadows.None;
         _keyLight.enabled = false;
 
         // ไฟริมไลต์สีทองอุ่นด้านข้างช่วยตัดขอบเกราะและดาบให้คมชัด
         var rimGo = new GameObject("PreviewRimLight");
+        rimGo.layer = PreviewLayer;
         rimGo.transform.SetParent(camGo.transform, false);
         rimGo.transform.localPosition = new Vector3(-1.15f, 0.65f, 1.4f);
         _rimLight = rimGo.AddComponent<Light>();
         _rimLight.type = LightType.Point;
         _rimLight.color = new Color(0.95f, 0.78f, 0.45f, 1f);
-        _rimLight.intensity = 1.8f;
-        _rimLight.range = 8f;
+        _rimLight.intensity = 2.8f;
+        _rimLight.range = 12f;
         _rimLight.cullingMask = 1 << PreviewLayer;
         _rimLight.shadows = LightShadows.None;
         _rimLight.enabled = false;
     }
 
+    private void OnBeginPreviewCameraRender(ScriptableRenderContext ctx, Camera cam)
+    {
+        if (cam != _cam) return;
+        _fogWasEnabledBeforeRender = RenderSettings.fog;
+        if (_fogWasEnabledBeforeRender) RenderSettings.fog = false;
+    }
+
+    private void OnEndPreviewCameraRender(ScriptableRenderContext ctx, Camera cam)
+    {
+        if (cam != _cam) return;
+        if (_fogWasEnabledBeforeRender) RenderSettings.fog = true;
+    }
+
     private Transform ResolvePlayerVisualRoot()
     {
+        var combat = PlayerCombat.Local;
+        if (combat != null) return combat.transform;
         var capsule = PlayerCapsule.Local;
         if (capsule != null)
             return capsule.CharacterVisual != null ? capsule.CharacterVisual : capsule.transform;
-
-        var combat = PlayerCombat.Local;
-        return combat != null ? combat.transform : null;
+        return null;
     }
 
     private void SyncPlayerVisualLayers()
@@ -184,13 +230,19 @@ public sealed class CharacterPreviewRig : MonoBehaviour
         {
             Renderer r = _rendererBuffer[i];
             if (r == null) continue;
-            // ข้ามข้อความลอยบนหัว (TMP) และ VFX อนุภาค
             if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
             if (r.GetComponent<TMPro.TMP_Text>() != null || r.GetComponentInParent<Canvas>() != null) continue;
 
             GameObject go = r.gameObject;
-            // ไม่เปลี่ยน Layer ของ Root ที่มี CharacterController/Collider หลักเพื่อไม่กระทบ Physics
             if (go.GetComponent<CharacterController>() != null) continue;
+            if (go.name == "WeaponHitbox" || go.name == "WeaponHitboxVisual") continue;
+
+            if (r is SkinnedMeshRenderer smr && !smr.updateWhenOffscreen)
+            {
+                if (!_savedOffscreenFlags.ContainsKey(smr))
+                    _savedOffscreenFlags[smr] = false;
+                smr.updateWhenOffscreen = true;
+            }
 
             if (go.layer != PreviewLayer)
             {
@@ -203,13 +255,24 @@ public sealed class CharacterPreviewRig : MonoBehaviour
 
     private void RestorePlayerLayers()
     {
-        if (_savedLayers.Count == 0) return;
-        foreach (var kv in _savedLayers)
+        if (_savedLayers.Count > 0)
         {
-            if (kv.Key != null)
-                kv.Key.layer = kv.Value;
+            foreach (var kv in _savedLayers)
+            {
+                if (kv.Key != null)
+                    kv.Key.layer = kv.Value;
+            }
+            _savedLayers.Clear();
         }
-        _savedLayers.Clear();
+        if (_savedOffscreenFlags.Count > 0)
+        {
+            foreach (var kv in _savedOffscreenFlags)
+            {
+                if (kv.Key != null)
+                    kv.Key.updateWhenOffscreen = kv.Value;
+            }
+            _savedOffscreenFlags.Clear();
+        }
     }
 
     private void UpdateCameraFraming()

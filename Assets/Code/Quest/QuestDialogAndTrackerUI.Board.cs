@@ -552,13 +552,14 @@ public partial class QuestDialogAndTrackerUI
                         : $"{prog.currentKills} / {cfg.requiredKillCount}   ({Mathf.RoundToInt(frac * 100f)}%)"));
         }
 
-        // กล่องของรางวัล (ไอเทม + EXP + Gold)
+        // กล่องของรางวัล (ไอเทมตรงคลาส + EXP + Gold #5)
+        ItemData displayReward = ItemRegistry.ResolveClassMatchedReward(cfg.rewardItem);
         if (_boardDetailRewardIcon != null)
         {
-            if (cfg.rewardItem != null)
+            if (displayReward != null)
             {
-                _boardDetailRewardIcon.sprite = HudIcons.GetForItem(cfg.rewardItem);
-                _boardDetailRewardIcon.color = HudIcons.GetIconTintColor(cfg.rewardItem);
+                _boardDetailRewardIcon.sprite = HudIcons.GetForItem(displayReward);
+                _boardDetailRewardIcon.color = HudIcons.GetIconTintColor(displayReward);
                 _boardDetailRewardIcon.gameObject.SetActive(true);
             }
             else
@@ -569,11 +570,11 @@ public partial class QuestDialogAndTrackerUI
 
         if (_boardDetailRewardName != null)
         {
-            _boardDetailRewardName.text = cfg.rewardItem != null
-                ? $"{cfg.rewardItem.displayName}  x{cfg.rewardItemAmount}  [{GameLocalization.TierName(cfg.rewardItem.tier)}]"
+            _boardDetailRewardName.text = displayReward != null
+                ? $"{displayReward.displayName}  x{cfg.rewardItemAmount}  [{GameLocalization.TierName(displayReward.tier)}]"
                 : GameLocalization.T("Gold & Experience Bounty", "รางวัลเงินทองและค่าประสบการณ์");
-            _boardDetailRewardName.color = cfg.rewardItem != null
-                ? GrimoireTheme.GetInkTierColor(cfg.rewardItem.tier)
+            _boardDetailRewardName.color = displayReward != null
+                ? GrimoireTheme.GetInkTierColor(displayReward.tier)
                 : GrimoireTheme.InkPrimary;
         }
 

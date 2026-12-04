@@ -31,6 +31,29 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
     public static int TargetFps { get; private set; } = 60; // 0 = Unlimited, 60, 120
     public static bool ShowFpsCounter { get; private set; } = false;
 
+    public static float MinimapRefreshInterval => CurrentPreset switch
+    {
+        PerformanceQualityPreset.Low => 0.65f,
+        PerformanceQualityPreset.Medium => 0.38f,
+        _ => 0.25f
+    };
+
+    private static bool _loaded;
+    private static PerformanceQualityPreset _lastBudgetPreset = (PerformanceQualityPreset)(-1);
+    private static int _lastBudgetPlayerCount = -1;
+
+    private static UniversalRenderPipelineAsset _cachedUrpAsset;
+    private static bool _urpSnapshotTaken;
+    private static float _origUrpRenderScale = 1f;
+    private static float _origUrpShadowDist = 38f;
+    private static int _origUrpCascadeCount = 2;
+    private static int _origUrpShadowRes = 2048;
+    private static bool _origUrpDepthTex = true;
+    private static bool _origUrpOpaqueTex = true;
+    private static int _origUrpMsaa = 1;
+    private static bool _origUrpHdr = true;
+    private static int _origUrpAddLights = 4;
+
     public static event Action SettingsChanged;
 
     // ---- Per-frame cached state (Zero-GC) ----
@@ -72,6 +95,9 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
     private static void ResetStatics()
     {
         Instance = null;
+        _loaded = false;
+        _lastBudgetPreset = (PerformanceQualityPreset)(-1);
+        _lastBudgetPlayerCount = -1;
         _cachedFrame = -1;
         _cachedMainCamera = null;
         _hasCamera = false;
@@ -81,14 +107,23 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         _cachedSsaoFeature = null;
         _ssaoFeatureResolved = false;
         _ssaoModifiedInSession = false;
+        _cachedUrpAsset = null;
+        _urpSnapshotTaken = false;
         _cachedWorldPointLights.Clear();
         _nextPointLightCullTime = 0f;
         SettingsChanged = null;
     }
 
+    public static void EnsureLoaded()
+    {
+        if (_loaded) return;
+        LoadSavedSettings();
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()
     {
+        EnsureLoaded();
         if (Instance != null) return;
         var go = new GameObject("[MultiplayerPerformanceManager]");
         DontDestroyOnLoad(go);
@@ -103,6 +138,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             return;
         }
         Instance = this;
+        DontDestroyOnLoad(gameObject);
         LoadSavedSettings();
         SceneManager.sceneLoaded += OnSceneLoaded;
         OptimizeLoadedWorldScene();
@@ -113,22 +149,36 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         if (Instance == this)
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
-            RestoreSsaoFeatureOnExit();
+            RestorePipelineOverridesOnExit();
             Instance = null;
         }
     }
 
     private void OnApplicationQuit()
     {
-        RestoreSsaoFeatureOnExit();
+        RestorePipelineOverridesOnExit();
     }
 
-    private static void RestoreSsaoFeatureOnExit()
+    private static void RestorePipelineOverridesOnExit()
     {
         if (_ssaoModifiedInSession && _cachedSsaoFeature != null)
         {
             _cachedSsaoFeature.SetActive(_ssaoOriginalActive);
             _ssaoModifiedInSession = false;
+        }
+
+        if (_urpSnapshotTaken && _cachedUrpAsset != null)
+        {
+            _cachedUrpAsset.renderScale = _origUrpRenderScale;
+            _cachedUrpAsset.shadowDistance = _origUrpShadowDist;
+            _cachedUrpAsset.shadowCascadeCount = _origUrpCascadeCount;
+            _cachedUrpAsset.mainLightShadowmapResolution = _origUrpShadowRes;
+            _cachedUrpAsset.supportsCameraDepthTexture = _origUrpDepthTex;
+            _cachedUrpAsset.supportsCameraOpaqueTexture = _origUrpOpaqueTex;
+            _cachedUrpAsset.msaaSampleCount = _origUrpMsaa;
+            _cachedUrpAsset.supportsHDR = _origUrpHdr;
+            _cachedUrpAsset.maxAdditionalLightsCount = _origUrpAddLights;
+            _urpSnapshotTaken = false;
         }
     }
 
@@ -136,8 +186,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
     {
         _cachedMainCamera = null;
         OptimizeLoadedWorldScene();
-        ApplyCameraClipForPreset();
-        ApplyTerrainQualityForPreset();
+        ApplyAllRuntimeSettings();
     }
 
     // Unused physics-compatible layers (28..30) for spherical per-layer view-distance culling on massive open-world maps
@@ -184,36 +233,51 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
             string n = mr.gameObject.name;
             float sizeMag = mr.bounds.size.magnitude;
+            float horizExtent = Mathf.Max(mr.bounds.size.x, mr.bounds.size.z);
+            bool isTerrainOrGround =
+                horizExtent >= 9.0f ||
+                n.IndexOf("Ground", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Terrain", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Floor", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Land", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Plane", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Road", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Path", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Meadow", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Field", StringComparison.OrdinalIgnoreCase) >= 0;
 
             if (disableAllShadows)
             {
                 mr.shadowCastingMode = ShadowCastingMode.Off;
             }
-            else if (n.IndexOf("Grass", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Flower", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Fern", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Bush", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Shrub", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Plant", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Weed", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (!isTerrainOrGround &&
+                     sizeMag < 10.0f &&
+                     (n.IndexOf("Grass", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Flower", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Fern", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Bush", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Shrub", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Plant", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Weed", StringComparison.OrdinalIgnoreCase) >= 0))
             {
                 mr.shadowCastingMode = ShadowCastingMode.Off;
                 mr.receiveShadows = false;
                 mr.gameObject.layer = LayerGrassFoliage;
             }
-            else if (n.IndexOf("4_Tree_", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (!isTerrainOrGround && sizeMag < 40.0f && n.IndexOf("4_Tree_", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 mr.gameObject.layer = LayerScatteredTrees;
             }
-            else if (n.IndexOf("Crates", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("AFrame", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Barrel", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Fence", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Stone", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Rock", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Pebble", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Sign", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     n.IndexOf("Lantern", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (!isTerrainOrGround && sizeMag < 8.5f &&
+                     (n.IndexOf("Crates", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("AFrame", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Barrel", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Fence", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Stone", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Rock", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Pebble", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Sign", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Lantern", StringComparison.OrdinalIgnoreCase) >= 0))
             {
                 mr.gameObject.layer = LayerSmallProps;
                 if (forceNoShadowsSmallOrFar && sizeMag < 5.0f)
@@ -229,13 +293,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                 }
             }
-
-            var mats = mr.sharedMaterials;
-            for (int m = 0; m < mats.Length; m++)
-            {
-                if (mats[m] != null && !mats[m].enableInstancing)
-                    mats[m].enableInstancing = true;
-            }
+            // Note: Do NOT force enableInstancing = true at runtime because GraphicsSettings strips unused instancing variants in Standalone Builds (caused black terrain).
         }
     }
 
@@ -277,17 +335,17 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         switch (CurrentPreset)
         {
             case PerformanceQualityPreset.Low:
-                targetFar = 650f;
-                grassDist = 50f;
-                propDist = 95f;
-                treeDist = 165f;
+                targetFar = 380f;
+                grassDist = 40f;
+                propDist = 75f;
+                treeDist = 135f;
                 break;
 
             case PerformanceQualityPreset.Medium:
-                targetFar = 900f;
-                grassDist = 80f;
-                propDist = 140f;
-                treeDist = 240f;
+                targetFar = 850f;
+                grassDist = 75f;
+                propDist = 135f;
+                treeDist = 230f;
                 break;
 
             default: // High
@@ -298,7 +356,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 break;
         }
 
-        if (cam.farClipPlane > 500f)
+        if (cam.farClipPlane >= 180f)
             cam.farClipPlane = targetFar;
 
         Array.Clear(_layerCullDistances, 0, _layerCullDistances.Length);
@@ -354,7 +412,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         }
 
         _activePlayerCount = Mathf.Max(1, PlayerCombat.All.Count);
-        RecalculateDynamicBudgets();
+        if (_lastBudgetPreset != CurrentPreset || _lastBudgetPlayerCount != _activePlayerCount)
+            RecalculateDynamicBudgets();
     }
 
     /// <summary>
@@ -475,6 +534,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     private static void RecalculateDynamicBudgets()
     {
+        _lastBudgetPreset = CurrentPreset;
+        _lastBudgetPlayerCount = _activePlayerCount;
         // ปรับงบประมาณระยะ LOD ของ Remote Player อัตโนมัติตามทั้ง Preset และจำนวนผู้เล่นในห้อง (4-10+ คน)
         float crowdScale = _activePlayerCount >= 7 ? 0.72f : (_activePlayerCount >= 4 ? 0.85f : 1.0f);
 
@@ -514,6 +575,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     public static void LoadSavedSettings()
     {
+        _loaded = true;
         int savedPreset = PlayerPrefs.GetInt(PrefPreset, (int)PerformanceQualityPreset.Medium);
         CurrentPreset = (PerformanceQualityPreset)Mathf.Clamp(savedPreset, 0, 2);
 
@@ -522,10 +584,12 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
         ShowFpsCounter = PlayerPrefs.GetInt(PrefShowFps, 0) == 1;
         ApplyAllRuntimeSettings();
+        SettingsChanged?.Invoke();
     }
 
     public static void SetQualityPreset(PerformanceQualityPreset preset)
     {
+        EnsureLoaded();
         CurrentPreset = preset;
         PlayerPrefs.SetInt(PrefPreset, (int)preset);
         PlayerPrefs.Save();
@@ -535,6 +599,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     public static void SetTargetFps(int fps)
     {
+        EnsureLoaded();
         TargetFps = fps;
         PlayerPrefs.SetInt(PrefTargetFps, fps);
         PlayerPrefs.Save();
@@ -544,6 +609,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     public static void SetShowFpsCounter(bool show)
     {
+        EnsureLoaded();
         ShowFpsCounter = show;
         PlayerPrefs.SetInt(PrefShowFps, show ? 1 : 0);
         PlayerPrefs.Save();
@@ -569,21 +635,39 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         QualitySettings.asyncUploadPersistentBuffer = true;
 
         var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+        if (urp != null && !_urpSnapshotTaken)
+        {
+            _cachedUrpAsset = urp;
+            _urpSnapshotTaken = true;
+            _origUrpRenderScale = urp.renderScale;
+            _origUrpShadowDist = urp.shadowDistance;
+            _origUrpCascadeCount = urp.shadowCascadeCount;
+            _origUrpShadowRes = urp.mainLightShadowmapResolution;
+            _origUrpDepthTex = urp.supportsCameraDepthTexture;
+            _origUrpOpaqueTex = urp.supportsCameraOpaqueTexture;
+            _origUrpMsaa = urp.msaaSampleCount;
+            _origUrpHdr = urp.supportsHDR;
+            _origUrpAddLights = urp.maxAdditionalLightsCount;
+        }
+
         switch (CurrentPreset)
         {
             case PerformanceQualityPreset.Low:
                 if (urp != null)
                 {
-                    urp.renderScale = 0.85f;
-                    urp.shadowDistance = 24f;
+                    urp.renderScale = 0.75f;
+                    urp.shadowDistance = 20f;
                     urp.shadowCascadeCount = 1;
+                    urp.mainLightShadowmapResolution = 512;
+                    urp.supportsCameraDepthTexture = false;
+                    urp.supportsCameraOpaqueTexture = false;
                     urp.msaaSampleCount = 1;
                     urp.supportsHDR = false;
-                    urp.maxAdditionalLightsCount = 2;
+                    urp.maxAdditionalLightsCount = 1;
                 }
                 SetSsaoFeatureEnabled(false);
                 QualitySettings.skinWeights = SkinWeights.TwoBones;
-                QualitySettings.lodBias = 0.85f;
+                QualitySettings.lodBias = 0.75f;
                 QualitySettings.globalTextureMipmapLimit = 1; // ลดความละเอียดเท็กซ์เจอร์ลงครึ่งหนึ่ง ลด VRAM ~75%
                 QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
                 QualitySettings.particleRaycastBudget = 64;
@@ -594,9 +678,12 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             case PerformanceQualityPreset.Medium:
                 if (urp != null)
                 {
-                    urp.renderScale = 1.0f; // คงความคมชัด 100% แต่ปิด SSAO ลดภาระ GPU ลง ~30% ทำให้ลื่นมากบนโน้ตบุ๊ก/PC ทั่วไป!
-                    urp.shadowDistance = 38f;
+                    urp.renderScale = 0.90f; // คงความคมชัดและลดภาระ GPU + ปิด SSAO สำหรับโน้ตบุ๊ก/PC ทั่วไป
+                    urp.shadowDistance = 36f;
                     urp.shadowCascadeCount = 2;
+                    urp.mainLightShadowmapResolution = 1024;
+                    urp.supportsCameraDepthTexture = true;
+                    urp.supportsCameraOpaqueTexture = false;
                     urp.msaaSampleCount = 1;
                     urp.supportsHDR = true;
                     urp.maxAdditionalLightsCount = 4;
@@ -617,6 +704,9 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                     urp.renderScale = 1.0f;
                     urp.shadowDistance = 50f;
                     urp.shadowCascadeCount = 2;
+                    urp.mainLightShadowmapResolution = 2048;
+                    urp.supportsCameraDepthTexture = true;
+                    urp.supportsCameraOpaqueTexture = true;
                     urp.msaaSampleCount = 1;
                     urp.supportsHDR = true;
                     urp.maxAdditionalLightsCount = 4;

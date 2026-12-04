@@ -98,11 +98,25 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
                 pillRt.anchorMax = Vector2.zero;
                 pillRt.pivot = Vector2.zero;
                 pillRt.anchoredPosition = new Vector2(18f, 18f);
+                pillRt.sizeDelta = new Vector2(268f, 26f);
             }
             var pillBg = _fpsPill.GetComponent<Image>();
-            Sprite wood = GrimoireTheme.GetBtnWoodNormal();
-            if (pillBg != null && wood != null)
-                GrimoireTheme.ApplySliced(pillBg, wood, new Color(0.88f, 0.84f, 0.80f, 0.92f));
+            if (pillBg != null)
+            {
+                pillBg.color = Color.clear;
+                pillBg.enabled = false;
+            }
+            if (_fpsText != null)
+            {
+                _fpsText.fontSize = 15;
+                _fpsText.fontStyle = FontStyle.Bold;
+                _fpsText.alignment = TextAnchor.MiddleLeft;
+                _fpsText.resizeTextForBestFit = false;
+                var frt = _fpsText.rectTransform;
+                frt.offsetMin = Vector2.zero;
+                frt.offsetMax = Vector2.zero;
+                EnsureTextOutlineAndShadow(_fpsText.gameObject);
+            }
         }
 
         if (_modalRoot != null)
@@ -121,6 +135,20 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         StyleGrimoireBtn(_btnFpsUnlim);
         StyleGrimoireBtn(_btnToggleFps);
         StyleGrimoireBtn(_btnClose);
+    }
+
+    private static void EnsureTextOutlineAndShadow(GameObject go)
+    {
+        if (go == null) return;
+        var outl = go.GetComponent<Outline>();
+        if (outl == null) outl = go.AddComponent<Outline>();
+        outl.effectColor = new Color(0.02f, 0.02f, 0.02f, 0.96f);
+        outl.effectDistance = new Vector2(1.25f, -1.25f);
+
+        var sh = go.GetComponent<Shadow>();
+        if (sh == null) sh = go.AddComponent<Shadow>();
+        sh.effectColor = new Color(0f, 0f, 0f, 0.88f);
+        sh.effectDistance = new Vector2(1.6f, -1.6f);
     }
 
     private static void StyleGrimoireBtn(Button btn)
@@ -305,18 +333,15 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
 
         Font font = UITheme.GetFont();
 
-        // 1. Compact FPS Pill (Top-Center-Right, out of the way of Minimap & Status HUD)
+        // 1. Floating FPS Font Only (No background UI card/panel)
         _fpsPill = new GameObject("FpsCounterPill");
         _fpsPill.transform.SetParent(canvasGo.transform, false);
         var pillRt = _fpsPill.AddComponent<RectTransform>();
-        pillRt.anchorMin = new Vector2(0.5f, 1f);
-        pillRt.anchorMax = new Vector2(0.5f, 1f);
-        pillRt.pivot = new Vector2(0.5f, 1f);
-        pillRt.anchoredPosition = new Vector2(0f, -8f);
-        pillRt.sizeDelta = new Vector2(280f, 26f);
-        var pillBg = _fpsPill.AddComponent<Image>();
-        pillBg.color = new Color(0.05f, 0.06f, 0.09f, 0.78f);
-        pillBg.raycastTarget = false;
+        pillRt.anchorMin = Vector2.zero;
+        pillRt.anchorMax = Vector2.zero;
+        pillRt.pivot = Vector2.zero;
+        pillRt.anchoredPosition = new Vector2(18f, 18f);
+        pillRt.sizeDelta = new Vector2(260f, 24f);
 
         var fpsTextGo = new GameObject("FpsText");
         fpsTextGo.transform.SetParent(_fpsPill.transform, false);
@@ -327,10 +352,11 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         fpsRt.offsetMax = Vector2.zero;
         _fpsText = fpsTextGo.AddComponent<Text>();
         _fpsText.font = font;
-        _fpsText.fontSize = 14;
+        _fpsText.fontSize = 15;
         _fpsText.fontStyle = FontStyle.Bold;
-        _fpsText.alignment = TextAnchor.MiddleCenter;
+        _fpsText.alignment = TextAnchor.MiddleLeft;
         _fpsText.raycastTarget = false;
+        EnsureTextOutlineAndShadow(fpsTextGo);
         _fpsPill.SetActive(MultiplayerPerformanceManager.ShowFpsCounter);
 
         // 2. Settings Modal ([F8])

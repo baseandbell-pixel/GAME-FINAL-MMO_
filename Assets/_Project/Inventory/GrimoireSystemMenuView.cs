@@ -180,6 +180,7 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         MultiplayerPerformanceManager.SettingsChanged += RefreshGraphicsVisuals;
         GameUserSettings.SettingsChanged += OnUserSettingsChanged;
         GameLocalization.LanguageChanged += OnLanguageChanged;
+        GameAudioManager.VolumeChanged += OnAudioVolumeChanged;
 
         ApplyLocalizedStaticLabels();
         SelectSubPage(SettingsSubPage.Audio, silent: true);
@@ -192,6 +193,13 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         MultiplayerPerformanceManager.SettingsChanged -= RefreshGraphicsVisuals;
         GameUserSettings.SettingsChanged -= OnUserSettingsChanged;
         GameLocalization.LanguageChanged -= OnLanguageChanged;
+        GameAudioManager.VolumeChanged -= OnAudioVolumeChanged;
+    }
+
+    private void OnAudioVolumeChanged()
+    {
+        if (_leftContent != null && _leftContent.activeInHierarchy)
+            SyncAudioSliders();
     }
 
     public void SetVisible(bool visible)
@@ -348,7 +356,7 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
             GameAudioManager.SetMasterVolume(0.85f);
             GameAudioManager.SetSfxVolume(0.90f);
             GameAudioManager.SetUiVolume(0.85f);
-            GameAudioManager.SetBgmVolume(0.55f);
+            GameAudioManager.SetBgmVolume(0.65f);
             SyncAudioSliders();
             SetFeedback(GameLocalization.T("Audio channels restored to default levels.", "คืนค่าระดับเสียงเป็นค่าเริ่มต้นแล้ว"), GrimoireTheme.InkEmerald);
         }, out _resetAudioBtnText);
@@ -957,11 +965,11 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
             _presetDetailText.text = preset switch
             {
                 PerformanceQualityPreset.Low => GameLocalization.T(
-                    "80% Render Scale  •  1 Shadow Cascade  •  Remote Cloth OFF (Best for 8–10 Players)",
-                    "ความละเอียดเรนเดอร์ 80%  •  เงา 1 ชั้น  •  ปิดผ้าคลุมผู้เล่นอื่น (ลื่นสุดสำหรับ 8–10 คน)"),
+                    "75% Render Scale  •  1 Shadow Cascade  •  Remote Cloth OFF (Max FPS for 4P Co-op)",
+                    "ความละเอียดเรนเดอร์ 75%  •  เงา 1 ชั้น  •  ปิดผ้าคลุมผู้เล่นอื่น (ลื่นสุดสำหรับปาร์ตี้ 4 คน)"),
                 PerformanceQualityPreset.Medium => GameLocalization.T(
-                    "90% Render Scale  •  2 Shadow Cascades  •  Balanced 5–10 Co-op Players",
-                    "ความละเอียดเรนเดอร์ 90%  •  เงา 2 ชั้น  •  สมดุลสำหรับเล่นร่วมกัน 5–10 คน"),
+                    "90% Render Scale  •  2 Shadow Cascades  •  Balanced 4-Player Co-op Raids",
+                    "ความละเอียดเรนเดอร์ 90%  •  เงา 2 ชั้น  •  สมดุลสำหรับเล่น Co-op 4 คน"),
                 _ => GameLocalization.T(
                     "100% Render Scale  •  2 Shadow Cascades  •  Full Local Detail + Smart Remote LOD",
                     "ความละเอียดเรนเดอร์ 100%  •  เงา 2 ชั้น  •  รายละเอียดเต็มรูปแบบพร้อมลดโหลดระยะไกล")

@@ -56,7 +56,9 @@ public sealed class GameSystemMenuUI : MonoBehaviour
     [Header("Editable Disconnect Recovery Modal (Linked to LobbyNetwork)")]
     [SerializeField] private GameObject _disconnectOverlay;
     [SerializeField] private Text _disconnectReasonText;
+    [SerializeField] private Button _disconnectReconnectBtn;
     [SerializeField] private Button _disconnectReturnBtn;
+    private bool _isReconnecting;
 
     [Header("Editable Save Status Badge (Linked to PlayerSaveManager)")]
     [SerializeField] private CanvasGroup _saveBadgeGroup;
@@ -136,6 +138,11 @@ public sealed class GameSystemMenuUI : MonoBehaviour
             {
                 var btnImg = _disconnectReturnBtn.GetComponent<Image>();
                 if (btnImg != null) GrimoireTheme.ApplySpriteSwapWoodButton(_disconnectReturnBtn, btnImg);
+            }
+            if (_disconnectReconnectBtn != null)
+            {
+                var btnImg = _disconnectReconnectBtn.GetComponent<Image>();
+                if (btnImg != null) GrimoireTheme.ApplySpriteSwapWoodButton(_disconnectReconnectBtn, btnImg);
             }
         }
     }
@@ -227,11 +234,17 @@ public sealed class GameSystemMenuUI : MonoBehaviour
                     isDanger: true);
             });
         }
+        if (_disconnectReconnectBtn != null)
+        {
+            _disconnectReconnectBtn.onClick.RemoveAllListeners();
+            _disconnectReconnectBtn.onClick.AddListener(OnClickReconnectRetry);
+        }
         if (_disconnectReturnBtn != null)
         {
             _disconnectReturnBtn.onClick.RemoveAllListeners();
             _disconnectReturnBtn.onClick.AddListener(() =>
             {
+                if (_isReconnecting) return;
                 HideDisconnectModal();
                 GameStabilityManager.EnsureExists().SaveAndReturnToLobby();
             });
@@ -372,28 +385,62 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         SetMenuOpen(false, silent: true);
         EnsureEventSystem();
         _disconnectOpen = true;
+        _isReconnecting = false;
+        EnsureDisconnectButtonsReady();
+
         if (_disconnectOverlay != null)
         {
             var titleTr = _disconnectOverlay.transform.Find("DisconnectFrame/Inner/Title");
             if (titleTr != null)
             {
                 var titleTxt = titleTr.GetComponent<Text>();
-                if (titleTxt != null) titleTxt.text = GameLocalization.T("CONNECTION LOST", "การเชื่อมต่อขาดหาย");
+                if (titleTxt != null)
+                {
+                    titleTxt.text = GameLocalization.T("CONNECTION LOST", "การเชื่อมต่อขาดหาย");
+                    titleTxt.resizeTextForBestFit = true;
+                    titleTxt.resizeTextMinSize = 14;
+                    titleTxt.resizeTextMaxSize = 20;
+                }
+            }
+        }
+        if (_disconnectReconnectBtn != null)
+        {
+            _disconnectReconnectBtn.interactable = true;
+            var recTxt = _disconnectReconnectBtn.GetComponentInChildren<Text>();
+            if (recTxt != null)
+            {
+                recTxt.text = GameLocalization.T("Retry / Reconnect", "ลองเชื่อมต่อใหม่");
+                recTxt.resizeTextForBestFit = true;
+                recTxt.resizeTextMinSize = 10;
+                recTxt.resizeTextMaxSize = 14;
+                GameLocalization.EnsureThaiVerticalSafe(recTxt);
             }
         }
         if (_disconnectReturnBtn != null)
         {
+            _disconnectReturnBtn.interactable = true;
             var retTxt = _disconnectReturnBtn.GetComponentInChildren<Text>();
-            if (retTxt != null) retTxt.text = GameLocalization.T("Return to Lobby", "กลับสู่หน้าห้องรวม");
+            if (retTxt != null)
+            {
+                retTxt.text = GameLocalization.T("Return to Lobby", "กลับสู่หน้าห้องรวม");
+                retTxt.resizeTextForBestFit = true;
+                retTxt.resizeTextMinSize = 10;
+                retTxt.resizeTextMaxSize = 14;
+                GameLocalization.EnsureThaiVerticalSafe(retTxt);
+            }
         }
         if (_disconnectReasonText != null)
         {
+            _disconnectReasonText.resizeTextForBestFit = true;
+            _disconnectReasonText.resizeTextMinSize = 10;
+            _disconnectReasonText.resizeTextMaxSize = 14;
+            GameLocalization.EnsureThaiVerticalSafe(_disconnectReasonText);
             string fallbackReason = GameLocalization.T("Connection to multiplayer room was lost.", "การเชื่อมต่อกับห้องมัลติเพลเยอร์ขาดหาย");
             _disconnectReasonText.text =
                 $"{(string.IsNullOrEmpty(reason) ? fallbackReason : reason)}\n\n" +
                 GameLocalization.T(
-                    "Your inventory, Gold, and enhancements have been saved safely.\nClick below to return cleanly to the Lobby.",
-                    "กระเป๋า เงินทอง และระดับตีบวกของคุณถูกบันทึกไว้อย่างปลอดภัยแล้ว\nคลิกด้านล่างเพื่อกลับสู่หน้าห้องรวม");
+                    "Your inventory, Gold, and enhancements have been saved safely.\nWhen your internet returns, click Retry to resume playing or Return to Lobby.",
+                    "กระเป๋า เงินทอง และระดับตีบวกของคุณถูกบันทึกไว้อย่างปลอดภัยแล้ว\nเมื่ออินเทอร์เน็ตกลับมาแล้ว กด 'ลองเชื่อมต่อใหม่' เพื่อเล่นต่อ หรือกลับหน้าห้องรวมได้ทันที");
         }
         if (_disconnectOverlay != null) _disconnectOverlay.SetActive(true);
         if (!_pushedDisconnectBlocker)
@@ -403,6 +450,75 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         }
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
+    }
+
+    private void EnsureDisconnectButtonsReady()
+    {
+        if (_disconnectOverlay == null) return;
+        Transform inner = _disconnectOverlay.transform.Find("DisconnectFrame/Inner");
+        if (inner == null) return;
+
+        if (_disconnectReconnectBtn == null)
+        {
+            Transform existing = inner.Find("ReconnectBtn");
+            if (existing != null)
+                _disconnectReconnectBtn = existing.GetComponent<Button>();
+        }
+
+        if (_disconnectReconnectBtn == null)
+        {
+            _disconnectReconnectBtn = MakeButton(inner, "ReconnectBtn", GameLocalization.T("Retry / Reconnect", "ลองเชื่อมต่อใหม่"), 22f, 206f, 232f, 44f,
+                UITheme.JadeButton, OnClickReconnectRetry);
+            _disconnectReconnectBtn.onClick.RemoveAllListeners();
+            _disconnectReconnectBtn.onClick.AddListener(OnClickReconnectRetry);
+        }
+
+        if (_disconnectReturnBtn != null)
+        {
+            var rrt = _disconnectReturnBtn.GetComponent<RectTransform>();
+            if (rrt != null)
+                Place(rrt, 272f, 206f, 232f, 44f);
+        }
+    }
+
+    private async void OnClickReconnectRetry()
+    {
+        if (_isReconnecting) return;
+        _isReconnecting = true;
+        GameAudioManager.Play(GameSfxCue.UiClick);
+
+        if (_disconnectReconnectBtn != null) _disconnectReconnectBtn.interactable = false;
+        if (_disconnectReturnBtn != null) _disconnectReturnBtn.interactable = false;
+
+        var recTxt = _disconnectReconnectBtn != null ? _disconnectReconnectBtn.GetComponentInChildren<Text>() : null;
+        if (recTxt != null) recTxt.text = GameLocalization.T("Connecting...", "กำลังเชื่อมต่อ...");
+
+        if (_disconnectReasonText != null)
+        {
+            _disconnectReasonText.text = GameLocalization.T(
+                "Checking internet connection and rejoining realm...\nYour progress is safe.",
+                "กำลังตรวจสอบอินเทอร์เน็ตและเชื่อมต่อกลับเข้าสู่เกม...\nข้อมูลตัวละครของคุณถูกบันทึกไว้ครบถ้วน");
+        }
+
+        var (ok, statusMsg) = await GameStabilityManager.EnsureExists().TryReconnectAfterDisconnectAsync();
+        if (this == null) return;
+
+        if (!ok)
+        {
+            _isReconnecting = false;
+            GameAudioManager.Play(GameSfxCue.Warning);
+            if (_disconnectReconnectBtn != null) _disconnectReconnectBtn.interactable = true;
+            if (_disconnectReturnBtn != null) _disconnectReturnBtn.interactable = true;
+            if (recTxt != null) recTxt.text = GameLocalization.T("Retry / Reconnect", "ลองเชื่อมต่อใหม่");
+            if (_disconnectReasonText != null)
+            {
+                _disconnectReasonText.text =
+                    $"{statusMsg}\n\n" +
+                    GameLocalization.T(
+                        "Your inventory, Gold, and enhancements remain saved safely.",
+                        "กระเป๋า เงินทอง และระดับตีบวกของคุณยังคงถูกบันทึกไว้อย่างปลอดภัย");
+            }
+        }
     }
 
     public void HideDisconnectModal()
@@ -657,7 +773,7 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         UITheme.AddShadow(frame.gameObject, 5f);
         var fr = frame.rectTransform;
         fr.anchorMin = fr.anchorMax = fr.pivot = new Vector2(0.5f, 0.5f);
-        fr.sizeDelta = new Vector2(548f, 286f);
+        fr.sizeDelta = new Vector2(560f, 304f);
         fr.anchoredPosition = Vector2.zero;
 
         var inner = MakeImage(frame.transform, "Inner", Color.white);
@@ -665,12 +781,15 @@ public sealed class GameSystemMenuUI : MonoBehaviour
         FillWithPadding(inner.rectTransform, 16f);
 
         MakeLabel(inner.transform, "Title", GameLocalization.T("CONNECTION LOST", "การเชื่อมต่อขาดหาย"), 20, FontStyle.Bold,
-            TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 18f, 14f, 480f, 34f);
+            TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 18f, 14f, 492f, 36f);
 
         _disconnectReasonText = MakeLabel(inner.transform, "Body", "", 14, FontStyle.Bold,
-            TextAnchor.MiddleCenter, GrimoireTheme.InkPrimary, 22f, 54f, 472f, 126f);
+            TextAnchor.MiddleCenter, GrimoireTheme.InkPrimary, 22f, 56f, 484f, 138f);
 
-        _disconnectReturnBtn = MakeButton(inner.transform, "ReturnLobbyBtn", GameLocalization.T("Return to Lobby", "กลับสู่หน้าห้องรวม"), 128f, 194f, 260f, 44f,
+        _disconnectReconnectBtn = MakeButton(inner.transform, "ReconnectBtn", GameLocalization.T("Retry / Reconnect", "ลองเชื่อมต่อใหม่"), 22f, 206f, 232f, 44f,
+            UITheme.JadeButton, () => { });
+
+        _disconnectReturnBtn = MakeButton(inner.transform, "ReturnLobbyBtn", GameLocalization.T("Return to Lobby", "กลับสู่หน้าห้องรวม"), 272f, 206f, 232f, 44f,
             UITheme.JadeButton, () => { });
 
         BindSerializedListeners();

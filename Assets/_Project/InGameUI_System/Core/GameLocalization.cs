@@ -20,7 +20,14 @@ public static class GameLocalization
     private const string PrefLanguage = "GameOpt_Language";
 
     public static GameLanguage Current { get; private set; } = GameLanguage.English;
-    public static bool IsThai => Current == GameLanguage.Thai;
+    public static bool IsThai
+    {
+        get
+        {
+            EnsureLoaded();
+            return Current == GameLanguage.Thai;
+        }
+    }
 
     public static event Action LanguageChanged;
 

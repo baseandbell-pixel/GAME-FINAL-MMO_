@@ -75,9 +75,12 @@ public sealed class NetworkPingHudUI : MonoBehaviour
         }
         if (!shouldShow) return;
 
-        // ปรับตำแหน่งไม่ให้ทับ Left Rail (96px) ในห้อง Lobby และไม่ทับแชทในฉากเกม
+        // ปรับตำแหน่งไม่ให้ทับ Left Rail (96px) ในห้อง Lobby และไม่ทับแถบ FPS (x=18..286, y=18..44) ในฉากเกม
         var prt = (RectTransform)_pillRoot.transform;
-        Vector2 desiredPos = inGameplay ? new Vector2(18f, 14f) : new Vector2(114f, 96f);
+        bool fpsVisible = inGameplay && MultiplayerPerformanceManager.ShowFpsCounter;
+        Vector2 desiredPos = inGameplay
+            ? (fpsVisible ? new Vector2(294f, 18f) : new Vector2(18f, 18f))
+            : new Vector2(114f, 96f);
         if ((prt.anchoredPosition - desiredPos).sqrMagnitude > 1f)
             prt.anchoredPosition = desiredPos;
 
@@ -124,20 +127,20 @@ public sealed class NetworkPingHudUI : MonoBehaviour
 
         if (!connected)
         {
-            if (_dotImg != null) _dotImg.color = OfflineCol;
+            if (_dotImg != null) _dotImg.enabled = false;
             if (_pingText != null)
             {
-                _pingText.text = "LOCAL";
+                _pingText.text = "● LOCAL";
                 _pingText.color = OfflineCol;
             }
             return;
         }
 
         Color col = ms <= 60 ? GoodCol : (ms <= 140 ? WarnCol : BadCol);
-        if (_dotImg != null) _dotImg.color = col;
+        if (_dotImg != null) _dotImg.enabled = false;
         if (_pingText != null)
         {
-            _pingText.text = ms > 0 ? $"{ms} ms" : "<1 ms";
+            _pingText.text = ms > 0 ? $"● {ms} ms" : "● <1 ms";
             _pingText.color = col;
         }
     }
@@ -148,53 +151,35 @@ public sealed class NetworkPingHudUI : MonoBehaviour
         canvasGo.transform.SetParent(transform, false);
         UITheme.ConfigureCanvas(canvasGo, UISortOrder.Minimap + 2, addRaycaster: false);
 
-        var pill = new GameObject("PingPill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        var pill = new GameObject("PingFontContainer", typeof(RectTransform));
         pill.transform.SetParent(canvasGo.transform, false);
         _pillRoot = pill;
 
         var prt = (RectTransform)pill.transform;
-        // วางมุมขวาล่างเหนือขอบจอนิดเดียวด้านซ้ายของ Skill Diamond (หรือมุมขวาบนใต้ Status — เลือกมุมบนกลาง-ขวาไม่ชนใครเลย: top-right x = -444, y = -16)
-        // เช็คตำแหน่งทุกแผง: PlayerStatusHud อยู่มุมขวาบนกว้าง 416px (x = -18..-434), Lobby TopRightBar อยู่ (-196..-564) -> มุมซ้ายบนใต้ขอบ Minimap/Bestiary ไม่ดี
-        // ตำแหน่งที่ว่าง 100% ทั้งใน Lobby และในเกม: มุมล่างซ้ายถัดจากขอบ x = 18, y = 92 (เหนือแถบ Footer 86px ใน Lobby และไม่ทับ CoopChatUI ที่อยู่สูงขึ้นไป!)
         prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(0f, 0f);
         prt.anchoredPosition = new Vector2(18f, 92f);
-        prt.sizeDelta = new Vector2(96f, 26f);
+        prt.sizeDelta = new Vector2(116f, 24f);
 
-        var bg = pill.GetComponent<Image>();
-        Sprite plaque = GrimoireTheme.GetWoodPlaqueSprite();
-        if (plaque != null)
-            GrimoireTheme.ApplySliced(bg, plaque, new Color(0.86f, 0.80f, 0.72f, 0.88f));
-        else
-            bg.color = new Color(0.055f, 0.045f, 0.038f, 0.84f);
-        bg.raycastTarget = false;
-
-        var dotGo = new GameObject("SignalDot", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        dotGo.transform.SetParent(prt, false);
-        _dotImg = dotGo.GetComponent<Image>();
-        _dotImg.sprite = HudIcons.GetSprite("diamond");
-        _dotImg.color = GoodCol;
-        _dotImg.raycastTarget = false;
-        var drt = _dotImg.rectTransform;
-        drt.anchorMin = drt.anchorMax = drt.pivot = new Vector2(0f, 0.5f);
-        drt.anchoredPosition = new Vector2(10f, 0f);
-        drt.sizeDelta = new Vector2(10f, 10f);
-
+        // แสดงเฉพาะฟอนต์ Ping แบบคมชัด ไม่มีกรอบพื้นหลัง UI
         var txtGo = new GameObject("PingValue", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         txtGo.transform.SetParent(prt, false);
         _pingText = txtGo.GetComponent<Text>();
         _pingText.font = UITheme.GetFont();
-        _pingText.fontSize = 12;
+        _pingText.fontSize = 14;
         _pingText.fontStyle = FontStyle.Bold;
         _pingText.alignment = TextAnchor.MiddleLeft;
         _pingText.color = GoodCol;
-        _pingText.text = "-- ms";
+        _pingText.text = "● -- ms";
         _pingText.raycastTarget = false;
         UITheme.AddOutline(txtGo);
+        var sh = txtGo.AddComponent<Shadow>();
+        sh.effectColor = new Color(0f, 0f, 0f, 0.90f);
+        sh.effectDistance = new Vector2(1.5f, -1.5f);
         var trt = _pingText.rectTransform;
         trt.anchorMin = Vector2.zero;
         trt.anchorMax = Vector2.one;
-        trt.offsetMin = new Vector2(26f, 1f);
-        trt.offsetMax = new Vector2(-6f, -1f);
+        trt.offsetMin = Vector2.zero;
+        trt.offsetMax = Vector2.zero;
 
         pill.SetActive(false);
     }

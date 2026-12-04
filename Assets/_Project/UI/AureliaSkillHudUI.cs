@@ -741,7 +741,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             _topPassiveIcon.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_Crystal" : "Icon_RoyalShield");
 
         if (_leftNode.iconImg != null)
-            _leftNode.iconImg.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_IceShard" : "Icon_Fireball");
+            _leftNode.iconImg.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_IceShard" : "Icon_CycloneSword");
 
         if (_rightNode.iconImg != null)
             _rightNode.iconImg.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_Lightning" : "Icon_Battleaxe");

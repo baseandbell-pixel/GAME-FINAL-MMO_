@@ -162,7 +162,15 @@ public sealed class PlayerAudioHooks : MonoBehaviour
 
     private void OnHitLanded(EnemyNPC target, int damage, bool isCrit)
     {
-        PlayActionClip(overrideSwordHit, GameSfxCue.SwordHit);
+        if (overrideSwordHit != null && playerSfxSource != null)
+        {
+            if (GameAudioManager.SfxVolume <= 0.001f) return;
+            playerSfxSource.volume = GameAudioManager.SfxVolume;
+            playerSfxSource.pitch = isCrit ? Random.Range(0.84f, 0.92f) : Random.Range(0.95f, 1.05f);
+            playerSfxSource.PlayOneShot(overrideSwordHit, 1f);
+            return;
+        }
+        GameAudioManager.PlayCombatHit(isCrit);
     }
 
     private void OnBlockImpacted(int reducedDamage)

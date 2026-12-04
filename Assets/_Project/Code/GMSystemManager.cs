@@ -828,6 +828,34 @@ public sealed class GMSystemManager : MonoBehaviour
         SetFooterStatus($"สังหารศัตรู{scope}สำเร็จ {killed} ตัว");
     }
 
+    private void DoForceRespawnAllZones()
+    {
+        int count = 0;
+        for (int i = 0; i < MonsterSpawnZone.All.Count; i++)
+        {
+            var z = MonsterSpawnZone.All[i];
+            if (z != null && z.TryForceInstantRespawn())
+                count++;
+        }
+        ShowToast($"[GM] สั่งเกิดใหม่ทุกแคมป์และบอสทันที ({count} โซน)", UITheme.StaminaCyan);
+        SetFooterStatus($"รีเซ็ตเวลาเกิดใหม่ทุกแคมป์เรียบร้อย ({count} โซน)");
+    }
+
+    private void DoFillValorAndResetCooldowns()
+    {
+        var skillCtrl = PlayerSkillController.Local;
+        if (skillCtrl == null)
+        {
+            SetFooterStatus("ไม่พบ PlayerSkillController ของตัวละคร");
+            return;
+        }
+        skillCtrl.ResetCooldownsForTest();
+        skillCtrl.SetValorForTest(AureliaSkillCatalog.MaxValor);
+        ShowToast("[GM] เติม Valor/Resonance เต็ม 100% + รีเซ็ตคูลดาวน์แล้ว!", UITheme.BrushedGoldBright);
+        SetFooterStatus("เติมพลัง Valor เต็มพิกัดและรีเซ็ตคูลดาวน์ [Q]/[X] แล้ว");
+        RefreshLiveStatsReadout();
+    }
+
     private void ResetAllGmCheats()
     {
         _speedMultiplier = 1f;
@@ -957,7 +985,7 @@ public sealed class GMSystemManager : MonoBehaviour
         panel.transform.SetParent(_panelOverlay.transform, false);
         var prt = (RectTransform)panel.transform;
         prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(0.5f, 0.5f);
-        prt.sizeDelta = new Vector2(900f, 650f);
+        prt.sizeDelta = new Vector2(960f, 690f);
         UITheme.ApplySlicedStyle(panel.GetComponent<Image>(), UITheme.ObsidianDeep);
 
         var border = CreateChildImage(panel.transform, "GoldBorder", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
@@ -1037,14 +1065,8 @@ public sealed class GMSystemManager : MonoBehaviour
 
     private GameObject BuildTab1_MovementAndCheats(Transform parent)
     {
-        var page = CreateTabPage(parent, "Page_Movement");
-        var vlg = page.AddComponent<VerticalLayoutGroup>();
-        vlg.padding = new RectOffset(18, 18, 14, 14);
-        vlg.spacing = 12f;
-        vlg.childControlWidth = true;
-        vlg.childControlHeight = false;
-        vlg.childForceExpandWidth = true;
-        vlg.childForceExpandHeight = false;
+        var pageRoot = CreateTabPage(parent, "Page_Movement");
+        var page = CreateTabScrollContainer(pageRoot.transform, "Tab1Scroll", 16f, 12f);
 
         // Section: Move Speed
         AddSectionTitle(page.transform, "ความเร็วการเคลื่อนที่ (Move Speed Multiplier)");
@@ -1113,21 +1135,15 @@ public sealed class GMSystemManager : MonoBehaviour
             SetFixedWidth(tb.gameObject, 62f);
         }
 
-        return page;
+        return pageRoot;
     }
 
     // ------------------------------------------------------------------ Tab 2: Character, Level & Economy
 
     private GameObject BuildTab2_CharacterAndEconomy(Transform parent)
     {
-        var page = CreateTabPage(parent, "Page_Economy");
-        var vlg = page.AddComponent<VerticalLayoutGroup>();
-        vlg.padding = new RectOffset(18, 18, 14, 14);
-        vlg.spacing = 12f;
-        vlg.childControlWidth = true;
-        vlg.childControlHeight = false;
-        vlg.childForceExpandWidth = true;
-        vlg.childForceExpandHeight = false;
+        var pageRoot = CreateTabPage(parent, "Page_Economy");
+        var page = CreateTabScrollContainer(pageRoot.transform, "Tab2Scroll", 16f, 12f);
 
         // Live Stats Card
         var statsCard = new GameObject("StatsCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
@@ -1164,12 +1180,15 @@ public sealed class GMSystemManager : MonoBehaviour
         SetFlexWidth(CreateStyledButton(statRow.transform, "Stat10", "+10 Stat Points", 170f, 40f, isJade: true, onClick: () => DoAddStatPoints(10)).gameObject, 1f);
 
         // Utilities
-        AddSectionTitle(page.transform, "ระบบอำนวยความสะดวก (Utilities)");
+        AddSectionTitle(page.transform, "ระบบอำนวยความสะดวก (Utilities & Combat Power)");
         var utilRow = CreateHorizontalRow(page.transform, 42f, 10f);
-        SetFlexWidth(CreateStyledButton(utilRow.transform, "UnlockWS", "ปลดล็อกหินวาร์ปทั้งหมด (Unlock Waystones)", 260f, 40f, isJade: true, onClick: DoUnlockAllWaystones).gameObject, 1.3f);
-        SetFlexWidth(CreateStyledButton(utilRow.transform, "SaveNow", "บังคับเซฟเกมทันที (Save Now)", 200f, 40f, isJade: false, onClick: DoForceSave).gameObject, 1f);
+        SetFlexWidth(CreateStyledButton(utilRow.transform, "UnlockWS", "ปลดล็อกหินวาร์ปทั้งหมด (Waystones)", 240f, 40f, isJade: true, onClick: DoUnlockAllWaystones).gameObject, 1.15f);
+        var valorBtn = CreateStyledButton(utilRow.transform, "MaxValor", "Valor เต็ม + รีเซ็ต CD", 190f, 40f, isJade: false, onClick: DoFillValorAndResetCooldowns);
+        UITheme.ApplyGoldButtonStyle(valorBtn);
+        SetFlexWidth(valorBtn.gameObject, 1f);
+        SetFlexWidth(CreateStyledButton(utilRow.transform, "SaveNow", "บังคับเซฟทันที (Save)", 180f, 40f, isJade: false, onClick: DoForceSave).gameObject, 0.9f);
 
-        return page;
+        return pageRoot;
     }
 
     // ------------------------------------------------------------------ Tab 3: Item Spawner
@@ -1379,18 +1398,21 @@ public sealed class GMSystemManager : MonoBehaviour
 
         // Enemy & Session Controls
         AddSectionTitle(page.transform, "จัดการมอนสเตอร์และเซสชัน GM");
-        var worldBtnRow = CreateHorizontalRow(page.transform, 40f, 10f);
-        var killNearBtn = CreateStyledButton(worldBtnRow.transform, "KillNear", "สังหารมอนรอบตัว (25m)", 180f, 38f, isJade: false, onClick: () => DoKillEnemies(25f));
+        var worldBtnRow = CreateHorizontalRow(page.transform, 40f, 8f);
+        var killNearBtn = CreateStyledButton(worldBtnRow.transform, "KillNear", "สังหารมอนรอบตัว (25m)", 160f, 38f, isJade: false, onClick: () => DoKillEnemies(25f));
         UITheme.ApplyButtonColors(killNearBtn, new Color(0.55f, 0.14f, 0.14f, 1f), UITheme.CrimsonDanger, new Color(0.38f, 0.08f, 0.08f, 1f), UITheme.ObsidianSlot);
         SetFlexWidth(killNearBtn.gameObject, 1f);
 
-        var killAllBtn = CreateStyledButton(worldBtnRow.transform, "KillAll", "สังหารมอน & บอสทั้งแมพ", 180f, 38f, isJade: false, onClick: () => DoKillEnemies(-1f));
+        var killAllBtn = CreateStyledButton(worldBtnRow.transform, "KillAll", "สังหารมอน & บอสทั้งแมพ", 160f, 38f, isJade: false, onClick: () => DoKillEnemies(-1f));
         UITheme.ApplyButtonColors(killAllBtn, new Color(0.62f, 0.12f, 0.16f, 1f), UITheme.CrimsonDanger, new Color(0.40f, 0.06f, 0.10f, 1f), UITheme.ObsidianSlot);
         SetFlexWidth(killAllBtn.gameObject, 1f);
 
-        var lockBtn = CreateStyledButton(worldBtnRow.transform, "LockGm", "ล็อก GM (ใส่รหัส 2005 ใหม่)", 200f, 38f, isJade: false, onClick: LockGmSession);
+        var respawnBtn = CreateStyledButton(worldBtnRow.transform, "RespawnAll", "เกิดใหม่ทุกแคมป์/บอส", 165f, 38f, isJade: true, onClick: DoForceRespawnAllZones);
+        SetFlexWidth(respawnBtn.gameObject, 1f);
+
+        var lockBtn = CreateStyledButton(worldBtnRow.transform, "LockGm", "ล็อก GM (2005)", 140f, 38f, isJade: false, onClick: LockGmSession);
         UITheme.ApplyGoldButtonStyle(lockBtn);
-        SetFlexWidth(lockBtn.gameObject, 1.1f);
+        SetFlexWidth(lockBtn.gameObject, 0.85f);
 
         return page;
     }
@@ -1648,19 +1670,68 @@ public sealed class GMSystemManager : MonoBehaviour
         return btn;
     }
 
+    private GameObject CreateTabScrollContainer(Transform parent, string name, float padX, float padY)
+    {
+        var scrollGo = new GameObject(name, typeof(RectTransform), typeof(ScrollRect), typeof(RectMask2D));
+        scrollGo.transform.SetParent(parent, false);
+        StretchFill((RectTransform)scrollGo.transform, 2f, 2f);
+
+        var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+        content.transform.SetParent(scrollGo.transform, false);
+        var crt = (RectTransform)content.transform;
+        crt.anchorMin = new Vector2(0f, 1f);
+        crt.anchorMax = new Vector2(1f, 1f);
+        crt.pivot = new Vector2(0.5f, 1f);
+        crt.offsetMin = Vector2.zero;
+        crt.offsetMax = Vector2.zero;
+
+        var vlg = content.GetComponent<VerticalLayoutGroup>();
+        vlg.padding = new RectOffset((int)padX, (int)padX, (int)padY, (int)padY);
+        vlg.spacing = 10f;
+        vlg.childControlWidth = true;
+        vlg.childControlHeight = false;
+        vlg.childForceExpandWidth = true;
+        vlg.childForceExpandHeight = false;
+
+        var fitter = content.GetComponent<ContentSizeFitter>();
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        var sr = scrollGo.GetComponent<ScrollRect>();
+        sr.viewport = (RectTransform)scrollGo.transform;
+        sr.content = crt;
+        sr.horizontal = false;
+        sr.vertical = true;
+        sr.movementType = ScrollRect.MovementType.Clamped;
+        sr.scrollSensitivity = 36f;
+        return content;
+    }
+
     private Slider CreateSlider(Transform parent, float min, float max, float initial, Action<float> onValueChanged)
     {
         var go = new GameObject("Slider", typeof(RectTransform), typeof(Slider));
         go.transform.SetParent(parent, false);
 
-        var bg = CreateChildImage(go.transform, "Background", new Vector2(0f, 0.35f), new Vector2(1f, 0.65f), Vector2.zero, Vector2.zero);
+        // ครอบแทร็กด้วยความสูง 10px คงที่ เพื่อป้องกัน Unity Slider ยืดแถบเขียวจนสูงเท่าแถว
+        var track = new GameObject("Track", typeof(RectTransform));
+        track.transform.SetParent(go.transform, false);
+        var trt = (RectTransform)track.transform;
+        trt.anchorMin = new Vector2(0f, 0.5f);
+        trt.anchorMax = new Vector2(1f, 0.5f);
+        trt.pivot = new Vector2(0.5f, 0.5f);
+        trt.anchoredPosition = Vector2.zero;
+        trt.sizeDelta = new Vector2(-12f, 10f);
+
+        var bg = CreateChildImage(track.transform, "Background", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
         bg.color = UITheme.ObsidianSlotEmpty;
+        var bgOut = bg.gameObject.AddComponent<Outline>();
+        bgOut.effectColor = new Color(0.78f, 0.64f, 0.36f, 0.42f);
+        bgOut.effectDistance = new Vector2(1f, -1f);
 
         var fillArea = new GameObject("Fill Area", typeof(RectTransform));
-        fillArea.transform.SetParent(go.transform, false);
-        StretchFill((RectTransform)fillArea.transform, 4f, 0f);
+        fillArea.transform.SetParent(track.transform, false);
+        StretchFill((RectTransform)fillArea.transform, 1f, 1f);
 
-        var fill = CreateChildImage(fillArea.transform, "Fill", new Vector2(0f, 0.35f), new Vector2(0f, 0.65f), Vector2.zero, Vector2.zero);
+        var fill = CreateChildImage(fillArea.transform, "Fill", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
         fill.sprite = UITheme.GetFillSprite();
         fill.color = UITheme.JadeAccent;
 
@@ -1668,7 +1739,7 @@ public sealed class GMSystemManager : MonoBehaviour
         handleArea.transform.SetParent(go.transform, false);
         StretchFill((RectTransform)handleArea.transform, 8f, 0f);
 
-        var handle = CreateChildImage(handleArea.transform, "Handle", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(-8f, -12f), new Vector2(8f, 12f));
+        var handle = CreateChildImage(handleArea.transform, "Handle", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(-9f, -11f), new Vector2(9f, 11f));
         UITheme.ApplySlicedStyle(handle, UITheme.BrushedGoldBright);
 
         var slider = go.GetComponent<Slider>();

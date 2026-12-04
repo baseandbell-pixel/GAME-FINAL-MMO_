@@ -317,6 +317,14 @@ public class PlayerAnimationDriver : MonoBehaviour
             if (animator != null) animator.speed = NormalAnimatorSpeed;
             IsInHitStop = false;
         }
+        else if (!IsInHitStop && animator != null)
+        {
+            float targetSpeed = (_combat != null && _combat.IsSpawned && _combat.IsAttackLocked)
+                ? NormalAnimatorSpeed * _combat.TotalAttackSpeedMultiplier
+                : NormalAnimatorSpeed;
+            if (Mathf.Abs(animator.speed - targetSpeed) > 0.01f)
+                animator.speed = targetSpeed;
+        }
 
         if (animator == null || animator.runtimeAnimatorController == null) return;
         if (!_parametersChecked) CacheParameterAvailability();
@@ -417,14 +425,28 @@ public class PlayerAnimationDriver : MonoBehaviour
         if (_hasIsCrouchingParam)
             animator.SetBool(HashIsCrouching, netCrouch && !isDead);
 
+        var currentState = animator.GetCurrentAnimatorStateInfo(0);
         if (isDead)
         {
             SetLocomotionImmediate(0f, 0f, false, false);
+            bool inOrEnteringDeath = currentState.IsName("Death") ||
+                                     (animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).IsName("Death"));
+            if (!inOrEnteringDeath)
+            {
+                int deathHash = Animator.StringToHash("Base Layer.Death");
+                if (animator.HasState(0, deathHash))
+                    animator.CrossFadeInFixedTime(deathHash, 0.10f, 0, 0f);
+            }
             return;
         }
 
+        // หากเพิ่งฟื้นคืนชีพแต่ Animator ยังค้างอยู่ในท่า Death (เช่น ElaraMageAnimator ที่ไม่มี Exit Transition จาก Death) ให้ดีดกลับท่ายืนทันที (#9)
+        if (currentState.IsName("Death") && !animator.IsInTransition(0))
+        {
+            CrossFadeToAliveIdle(armedStance);
+        }
+
         // ขณะอยู่ในท่าโจมตี (Tag = "Attack") หรือระบบล็อกเท้าโจมตี/สกิลทำงานอยู่ ให้หยุดค่า Moving ชั่วคราวเพื่อให้แอนิเมชันฟัน/ร่ายจบครบวงสวิง
-        var currentState = animator.GetCurrentAnimatorStateInfo(0);
         bool inAttackState = currentState.IsTag("Attack") ||
                              (animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).IsTag("Attack"));
         bool combatActionLocked = combatSpawned && (_combat.IsAttackLocked || _combat.IsSkillCasting);
@@ -973,12 +995,53 @@ public class PlayerAnimationDriver : MonoBehaviour
     }
 
     /// <summary>
-    /// ตั้งค่าสถานะตาย (Death)
+    /// ตั้งค่าสถานะตาย / ฟื้นคืนชีพ (Death / Respawn — บังคับ CrossFade ทั้ง Aurelia ที่ไม่มี AnyState->Death และ Elara ที่ไม่มี Exit จาก Death #9)
     /// </summary>
     public void SetDead(bool dead)
     {
         if (animator == null || animator.runtimeAnimatorController == null) return;
         animator.SetBool(HashDead, dead);
-        if (dead) LastPlayedActionState = "Death";
+        if (dead)
+        {
+            LastPlayedActionState = "Death";
+            int deathHash = Animator.StringToHash("Base Layer.Death");
+            if (animator.HasState(0, deathHash))
+                animator.CrossFadeInFixedTime(deathHash, 0.10f, 0, 0f);
+        }
+        else
+        {
+            bool armed = _combat != null && _combat.IsSpawned && (_combat.IsWeaponDrawn || _combat.IsMageCaster);
+            CrossFadeToAliveIdle(armed);
+        }
+    }
+
+    private void CrossFadeToAliveIdle(bool armedStance)
+    {
+        if (animator == null || animator.runtimeAnimatorController == null) return;
+        int[] candidates = armedStance
+            ? new[]
+            {
+                Animator.StringToHash("Base Layer.Cast Idle"),
+                Animator.StringToHash("Base Layer.Great Sword Idle"),
+                Animator.StringToHash("Base Layer.Unarmed Idle"),
+                Animator.StringToHash("Base Layer.Idle")
+            }
+            : new[]
+            {
+                Animator.StringToHash("Base Layer.Unarmed Idle"),
+                Animator.StringToHash("Base Layer.Cast Idle"),
+                Animator.StringToHash("Base Layer.Great Sword Idle"),
+                Animator.StringToHash("Base Layer.Idle")
+            };
+
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            if (animator.HasState(0, candidates[i]))
+            {
+                animator.CrossFadeInFixedTime(candidates[i], 0.12f, 0, 0f);
+                LastPlayedActionState = "Idle";
+                return;
+            }
+        }
     }
 }

@@ -37,6 +37,12 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     List<SessionInfo> _cachedSessions = new List<SessionInfo>();
     bool _isLeaving;
 
+    public string LastSessionName { get; private set; }
+    public string LastRoomDisplayName { get; private set; }
+    public bool LastRoomIsPrivate { get; private set; }
+    public string LastRoomPassword { get; private set; }
+    public string LastGameSceneName { get; private set; } = "Dev_Kulpat";
+
     void Awake()
     {
         if (Instance != null && Instance != this)
@@ -48,6 +54,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             return;
         }
         Instance = this;
+        if (transform.parent == null)
+            DontDestroyOnLoad(gameObject);
 
         Application.runInBackground = true;
     }
@@ -183,6 +191,12 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             return false;
         }
 
+        RecordCurrentSessionForReconnect(
+            Runner.SessionInfo.IsValid ? Runner.SessionInfo.Name : null,
+            displayRoomName: null,
+            isPrivate: false,
+            password: "");
+
         SpawnLocalPlayer();
         SetState(State.InLobby, $"Joined room {Runner.SessionInfo.Name}");
         return true;
@@ -240,6 +254,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             return false;
         }
 
+        RecordCurrentSessionForReconnect(uniqueSessionId, displayRoomName, isPrivate, cleanPassword);
+
         SpawnLocalPlayer();
         SetState(State.InLobby, $"Created room: {displayRoomName}");
         return true;
@@ -274,6 +290,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             return false;
         }
 
+        RecordCurrentSessionForReconnect(sessionName, displayRoomName: null, isPrivate: false, password: "");
+
         SpawnLocalPlayer();
         SetState(State.InLobby, $"Joined room {Runner.SessionInfo.Name}");
         return true;
@@ -305,9 +323,13 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         if (Runner != null && Runner.SessionInfo.IsValid)
             Runner.SessionInfo.IsOpen = false;
 
+        int chosenSlot = CharacterProfileManager.EnsureActiveOrDefaultProfileSlot();
+        CharacterProfileManager.SetPendingLobbyProfileSlot(chosenSlot);
+        LastGameSceneName = targetScene;
+
         GrimoireLoadingScreenUI.Show(
             GameLocalization.T("ENTERING THE REALM", "กำลังเข้าสู่โลกแห่งการผจญภัย"),
-            GameLocalization.T("Summoning party & loading world...", "กำลังอัญเชิญปาร์ตี้และโหลดแผนที่..."));
+            GameLocalization.T("Summoning party & loading world resources...", "กำลังอัญเชิญปาร์ตี้และโหลดทรัพยากรแผนที่..."));
 
         SetState(State.Starting, "Loading the map...");
         Runner.LoadScene(targetScene, LoadSceneMode.Single);
@@ -437,6 +459,180 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         }
 
         await ConnectToPhotonAsync();
+    }
+
+    private void RecordCurrentSessionForReconnect(string sessionName, string displayRoomName, bool isPrivate, string password)
+    {
+        if (!string.IsNullOrEmpty(sessionName))
+            LastSessionName = sessionName;
+        if (!string.IsNullOrEmpty(displayRoomName))
+            LastRoomDisplayName = displayRoomName;
+        LastRoomIsPrivate = isPrivate;
+        LastRoomPassword = password ?? "";
+    }
+
+    private static string ResolveNormalizedGameScene(string rawScene)
+    {
+        string targetScene = string.IsNullOrWhiteSpace(rawScene) ? "Dev_Kulpat" : rawScene.Trim();
+        if (targetScene.Equals("Dev_Kulphat", StringComparison.OrdinalIgnoreCase) ||
+            targetScene.Equals("TestScene", StringComparison.OrdinalIgnoreCase) ||
+            targetScene.Equals("Map1", StringComparison.OrdinalIgnoreCase) ||
+            targetScene.Equals("SimpleScene", StringComparison.OrdinalIgnoreCase))
+        {
+            targetScene = "Dev_Kulpat";
+        }
+        return targetScene;
+    }
+
+    /// <summary>
+    /// เชื่อมต่ออินเทอร์เน็ตและห้องเล่นเกมใหม่อัตโนมัติหลังเน็ตหลุด โดยคืนค่าสถานะและข้อความแจ้งเตือนให้ UI ทราบ
+    /// </summary>
+    public async Task<(bool ok, string statusMessage)> TryReconnectInGameAsync(string fallbackSceneName = "Dev_Kulpat")
+    {
+        if (_isLeaving)
+        {
+            return (false, GameLocalization.T(
+                "Connection cleanup in progress, please wait a moment...",
+                "กำลังเคลียร์การเชื่อมต่อเดิม กรุณารอสักครู่แล้วกดใหม่"));
+        }
+
+        if (Application.internetReachability == NetworkReachability.NotReachable)
+        {
+            return (false, GameLocalization.T(
+                "No internet connection detected yet. Please check your Wi-Fi / LAN and press Retry.",
+                "ยังไม่พบสัญญาณอินเทอร์เน็ต กรุณาตรวจสอบเน็ตแล้วกด 'ลองเชื่อมต่อใหม่'"));
+        }
+
+        _isLeaving = true;
+        try
+        {
+            var prevRunner = Runner;
+            if (prevRunner != null)
+                await DestroyRunnerSafelyAsync(prevRunner);
+            ResetLocalLobbyCache();
+            SetState(State.Idle, "Preparing reconnect...");
+        }
+        finally
+        {
+            _isLeaving = false;
+        }
+
+        bool photonOk = await ConnectToPhotonAsync();
+        if (!photonOk || Runner == null)
+        {
+            return (false, GameLocalization.T(
+                "Server is still unreachable. Check your internet and press Retry again.",
+                "ยังไม่สามารถติดต่อเซิร์ฟเวอร์เกมได้ กรุณาตรวจสอบเน็ตแล้วกดลองใหม่อีกครั้ง"));
+        }
+
+        string targetScene = ResolveNormalizedGameScene(!string.IsNullOrEmpty(LastGameSceneName) ? LastGameSceneName : fallbackSceneName);
+        int chosenSlot = CharacterProfileManager.EnsureActiveOrDefaultProfileSlot();
+        CharacterProfileManager.SetPendingLobbyProfileSlot(chosenSlot);
+
+        if (GameSystemMenuUI.Instance != null)
+            GameSystemMenuUI.Instance.HideDisconnectModal();
+        GrimoireLoadingScreenUI.Show(
+            GameLocalization.T("RECONNECTING TO REALM", "กำลังเชื่อมต่อกลับเข้าสู่เกม"),
+            GameLocalization.T("Restoring world & character progress...", "กำลังซิงก์ข้อมูลตัวละครและโหลดโลกเกม..."),
+            autoHideOnSceneLoad: true,
+            maxTimeoutSec: 20f);
+
+        AsyncOperation op = SceneManager.LoadSceneAsync(targetScene, LoadSceneMode.Single);
+        if (op != null)
+        {
+            while (!op.isDone)
+                await Task.Yield();
+        }
+
+        if (Runner == null) EnsureRunnerExists();
+
+        INetworkSceneManager sceneMgr = Runner.GetComponent<INetworkSceneManager>();
+        if (sceneMgr == null) sceneMgr = Runner.gameObject.AddComponent<NetworkSceneManagerDefault>();
+        INetworkObjectProvider objProvider = Runner.GetComponent<INetworkObjectProvider>();
+        if (objProvider == null) objProvider = Runner.gameObject.AddComponent<NetworkObjectProviderDefault>();
+
+        StartGameResult result = default;
+        bool joined = false;
+
+        // 1) พยายามกลับเข้าห้องเดิมก่อน (กรณีเพื่อนยังเล่นอยู่ในห้อง)
+        if (!string.IsNullOrEmpty(LastSessionName))
+        {
+            SetState(State.Joining, "Rejoining previous session...");
+            result = await Runner.StartGame(new StartGameArgs
+            {
+                GameMode = GameMode.Shared,
+                SessionName = LastSessionName,
+                EnableClientSessionCreation = false,
+                SceneManager = sceneMgr,
+                ObjectProvider = objProvider,
+            });
+            joined = result.Ok;
+        }
+
+        // 2) หากห้องเดิมปิดไปแล้ว ให้เปิดห้องใหม่ด้วยชื่อเดิมให้กลับมาเล่นต่อได้ทันทีพร้อมเซฟตัวละครเดิม
+        if (!joined)
+        {
+            if (Runner != null && !Runner.IsShutdown)
+                await DestroyRunnerSafelyAsync(Runner);
+            EnsureRunnerExists();
+            sceneMgr = Runner.GetComponent<INetworkSceneManager>();
+            if (sceneMgr == null) sceneMgr = Runner.gameObject.AddComponent<NetworkSceneManagerDefault>();
+            objProvider = Runner.GetComponent<INetworkObjectProvider>();
+            if (objProvider == null) objProvider = Runner.gameObject.AddComponent<NetworkObjectProviderDefault>();
+
+            string hostName = GoogleAPI.instance != null && !string.IsNullOrEmpty(GoogleAPI.instance.username)
+                ? GoogleAPI.instance.username
+                : "Player";
+            string roomName = !string.IsNullOrEmpty(LastRoomDisplayName) ? LastRoomDisplayName : $"{hostName}'s Room";
+            string sessionId = $"Room_{Guid.NewGuid().ToString("N").Substring(0, 6)}";
+            var sessionProps = new Dictionary<string, SessionProperty>
+            {
+                { "roomName", roomName },
+                { "hostName", hostName },
+                { "isPrivate", LastRoomIsPrivate ? 1 : 0 },
+                { "password", LastRoomPassword ?? "" }
+            };
+
+            result = await Runner.StartGame(new StartGameArgs
+            {
+                GameMode = GameMode.Shared,
+                SessionName = sessionId,
+                SessionProperties = sessionProps,
+                PlayerCount = MaxPlayers,
+                IsVisible = false,
+                IsOpen = false,
+                EnableClientSessionCreation = true,
+                SceneManager = sceneMgr,
+                ObjectProvider = objProvider,
+            });
+            joined = result.Ok;
+            if (joined) LastSessionName = sessionId;
+        }
+
+        if (!joined)
+        {
+            GrimoireLoadingScreenUI.Hide(0f);
+            await DestroyRunnerSafelyAsync(Runner);
+            SetState(State.Failed, $"Reconnect failed: {result.ShutdownReason}");
+            string failMsg = GameLocalization.Tf(
+                "Could not rejoin room ({0}). Press Retry or Return to Lobby.",
+                "ไม่สามารถกลับเข้าห้องได้ ({0}) กรุณากดลองใหม่หรือกลับหน้าล็อบบี้",
+                result.ShutdownReason);
+            GameSystemMenuUI.EnsureExists().ShowDisconnectModal(failMsg);
+            return (false, failMsg);
+        }
+
+        if (IsFirstPlayer)
+        {
+            SetState(State.Starting, "Loading realm...");
+            Runner.LoadScene(targetScene, LoadSceneMode.Single);
+        }
+        else
+        {
+            SetState(State.InGame, "Reconnected.");
+        }
+
+        return (true, GameLocalization.T("Reconnected!", "เชื่อมต่อสำเร็จ!"));
     }
 
     public void OnDisconnectedFromServer(NetworkRunner runner, NetDisconnectReason reason)

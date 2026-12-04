@@ -95,11 +95,11 @@ public static class YeenBossLegacyVFXReplacer
 
     public static void TickReplaceLegacyBossVFX()
     {
-        // จำกัด Fallback Scan เฉพาะตอนมีบอสกำลังสู้อยู่ใกล้กล้องจริง และรันทุก 0.45 วิ (ลดภาระ FindObjectsByType ลง >96%!)
+        // Event-driven interception handles 100% of newly created legacy boss VFX via BossVfxFactory.LegacyBossVfxCreated.
+        // Lightweight fallback: only check active nearby combat bosses' own hierarchies every 1.0s (NEVER scan full-world MeshRenderers!).
         if (Time.unscaledTime < _nextFallbackScanUnscaledTime) return;
-        _nextFallbackScanUnscaledTime = Time.unscaledTime + 0.45f;
+        _nextFallbackScanUnscaledTime = Time.unscaledTime + 1.0f;
 
-        bool hasNearbyCombatBoss = false;
         Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
         Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
         var enemies = EnemyNPC.All;
@@ -108,69 +108,20 @@ public static class YeenBossLegacyVFXReplacer
             var e = enemies[i];
             if (e == null || !e.IsSpawned || !e.IsBoss || !e.IsAlive) continue;
             if (e.State == NpcState.Idle || e.State == NpcState.Patrol) continue;
-            if (cam == null || (e.transform.position - camPos).sqrMagnitude <= 65f * 65f)
+            if (cam != null && (e.transform.position - camPos).sqrMagnitude > 65f * 65f) continue;
+
+            var childTransforms = e.GetComponentsInChildren<Transform>(false);
+            for (int c = 0; c < childTransforms.Length; c++)
             {
-                hasNearbyCombatBoss = true;
-                break;
+                Transform ct = childTransforms[c];
+                if (ct == null || !IsLegacyBossVfxObject(ct.gameObject)) continue;
+                int id = ct.gameObject.GetHashCode();
+                if (!ProcessedIds.Contains(id))
+                {
+                    ProcessedIds.Add(id);
+                    SuppressHierarchyVisuals(ct.gameObject);
+                }
             }
-        }
-        if (!hasNearbyCombatBoss) return;
-
-        // 1. ซ่อน ParticleSystem เก่าของบอสทั้งหมด
-        ParticleSystem[] allPs = UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None);
-        for (int i = 0; i < allPs.Length; i++)
-        {
-            ParticleSystem ps = allPs[i];
-            if (ps == null) continue;
-            GameObject go = ps.gameObject;
-            int id = go.GetHashCode();
-            if (ProcessedIds.Contains(id)) continue;
-
-            if (!IsLegacyBossVfxObject(go)) continue;
-            ProcessedIds.Add(id);
-
-            Vector3 pos = go.transform.position;
-            Vector3 fwd = go.transform.forward;
-            string n = go.name;
-            BossVfxTheme theme = DetectNearestBossTheme(pos, out _);
-
-            SuppressHierarchyVisuals(go);
-
-            // บอสทั้ง 5 ตัวใช้เอฟเฟกต์เฉพาะจาก yeen VFX อยู่แล้ว (ไม่เสกซ้ำ)
-            // ส่วน BossOgre / บอสทั่วไปให้ใช้เอฟเฟกต์ AAA จาก yeen VFX แทนที่
-            if (theme == BossVfxTheme.GenericOgre)
-            {
-                if (n == "Vfx_BossSlashArc") SpawnAAABossSlashArc(pos, fwd);
-                else if (n == "Vfx_BossImpactBurst") SpawnAAABossImpactBurst(pos);
-            }
-        }
-
-        // 2. ซ่อน MeshRenderer / Disc / Cone / Lane / FlameCone / MultiPoint เก่าของบอสทั้งหมด
-        MeshRenderer[] allMeshes = UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None);
-        for (int i = 0; i < allMeshes.Length; i++)
-        {
-            MeshRenderer mr = allMeshes[i];
-            if (mr == null || !mr.enabled) continue;
-            Transform root = FindLegacyBossVfxRoot(mr.transform);
-            if (root == null) continue;
-
-            int id = root.gameObject.GetHashCode();
-            if (!ProcessedIds.Contains(id)) ProcessedIds.Add(id);
-            SuppressHierarchyVisuals(root.gameObject);
-        }
-
-        // 3. ซ่อน TrailRenderer เก่าของบอส (BossVfx_WeaponTrail / Projectile Trail)
-        TrailRenderer[] allTrails = UnityEngine.Object.FindObjectsByType<TrailRenderer>(FindObjectsSortMode.None);
-        for (int i = 0; i < allTrails.Length; i++)
-        {
-            TrailRenderer tr = allTrails[i];
-            if (tr == null || !tr.enabled) continue;
-            Transform root = FindLegacyBossVfxRoot(tr.transform);
-            if (root == null) continue;
-
-            int id = root.gameObject.GetHashCode();
-            if (!ProcessedIds.Contains(id)) ProcessedIds.Add(id);
-            SuppressHierarchyVisuals(root.gameObject);
         }
     }
 

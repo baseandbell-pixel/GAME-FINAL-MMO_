@@ -75,6 +75,22 @@ public class GameSceneController : MonoBehaviour
 
     void EnsurePreSpawnPopupOpen()
     {
+        if (LobbyNetwork.Instance != null || CharacterProfileManager.HasAnyCreatedProfile())
+        {
+            int chosenSlot = CharacterProfileManager.PendingLobbyProfileSlot >= 0
+                ? CharacterProfileManager.PendingLobbyProfileSlot
+                : CharacterProfileManager.EnsureActiveOrDefaultProfileSlot();
+
+            if (CharacterProfileManager.TryConfirmProfileForSession(chosenSlot, out _))
+            {
+                GrimoireLoadingScreenUI.Show(
+                    GameLocalization.T("ENTERING THE REALM", "กำลังเข้าสู่โลกแห่งการผจญภัย"),
+                    GameLocalization.T("Preparing character & world resources...", "กำลังเตรียมตัวละครและโหลดทรัพยากรแผนที่..."),
+                    autoHideOnSceneLoad: false, maxTimeoutSec: 12f);
+                return;
+            }
+        }
+
         if (characterSelectPopup == null)
             characterSelectPopup = CharacterSelectPopupUI.Instance ?? FindAnyObjectByType<CharacterSelectPopupUI>(FindObjectsInactive.Include);
 
@@ -133,6 +149,7 @@ public class GameSceneController : MonoBehaviour
             {
                 var spawnedObj = _runner.Spawn(prefabToSpawn, spawnPos, spawnRot, _runner.LocalPlayer);
                 _spawnRequested = true;
+                GrimoireLoadingScreenUI.Hide(0.30f);
                 Debug.Log($"[GameSceneController] Spawned '{prefabToSpawn.name}' (Profile Slot {CharacterProfileManager.ActiveProfileSlot + 1}, Hero={CharacterProfileManager.ActiveCharacterId}).");
 
                 if (soulsCamera != null && spawnedObj != null)
@@ -148,6 +165,7 @@ public class GameSceneController : MonoBehaviour
             {
                 var capsule = _runner.Spawn(playerCapsulePrefab, spawnPos, spawnRot, _runner.LocalPlayer);
                 _spawnRequested = true;
+                GrimoireLoadingScreenUI.Hide(0.30f);
 
                 if (followCamera != null && capsule != null)
                 {

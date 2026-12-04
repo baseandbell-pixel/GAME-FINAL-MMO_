@@ -60,17 +60,20 @@ public sealed class ZoneBgmController : MonoBehaviour
     private void ApplyZoneBgm(BgmZoneKind zone)
     {
         var mgr = GameAudioManager.Instance;
-        if (mgr == null || mgr.Library == null) return;
+        if (mgr == null) return;
 
-        AudioClip target = zone switch
-        {
-            BgmZoneKind.Lobby => mgr.Library.bgmLobby,
-            BgmZoneKind.TownSafeZone => mgr.Library.bgmTown,
-            BgmZoneKind.BossArena => mgr.Library.bgmBoss,
-            BgmZoneKind.OpenField => mgr.Library.bgmField,
-            _ => null
-        };
+        AudioClip libClip = mgr.Library != null
+            ? zone switch
+            {
+                BgmZoneKind.Lobby => mgr.Library.bgmLobby,
+                BgmZoneKind.TownSafeZone => mgr.Library.bgmTown,
+                BgmZoneKind.BossArena => mgr.Library.bgmBoss,
+                BgmZoneKind.OpenField => mgr.Library.bgmField,
+                _ => null
+            }
+            : null;
 
+        AudioClip target = libClip != null ? libClip : GameAudioManager.GetSharedMenuBgm();
         if (target != null)
         {
             GameAudioManager.CrossfadeBgm(target, crossfadeSeconds);

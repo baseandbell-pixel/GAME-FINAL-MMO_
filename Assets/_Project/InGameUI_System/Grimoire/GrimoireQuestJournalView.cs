@@ -482,12 +482,13 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
             _detailStoryText.text = (lines != null && lines.Length > 0) ? $"\"{string.Join(" ", lines)}\"" : "";
         }
 
+        ItemData displayReward = ItemRegistry.ResolveClassMatchedReward(q.rewardItem);
         if (_rewardIcon != null)
         {
-            if (q.rewardItem != null)
+            if (displayReward != null)
             {
-                _rewardIcon.sprite = HudIcons.GetForItem(q.rewardItem);
-                _rewardIcon.color = HudIcons.GetIconTintColor(q.rewardItem);
+                _rewardIcon.sprite = HudIcons.GetForItem(displayReward);
+                _rewardIcon.color = HudIcons.GetIconTintColor(displayReward);
                 _rewardIcon.gameObject.SetActive(true);
             }
             else
@@ -497,10 +498,10 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
         }
         if (_rewardNameText != null)
         {
-            _rewardNameText.text = q.rewardItem != null
-                ? $"{q.rewardItem.displayName}  x{q.rewardItemAmount}  [{GameLocalization.TierName(q.rewardItem.tier)}]"
+            _rewardNameText.text = displayReward != null
+                ? $"{displayReward.displayName}  x{q.rewardItemAmount}  [{GameLocalization.TierName(displayReward.tier)}]"
                 : GameLocalization.T("Gold & Experience Reward", "รางวัลเงินทองและค่าประสบการณ์");
-            _rewardNameText.color = q.rewardItem != null ? GrimoireTheme.GetInkTierColor(q.rewardItem.tier) : GrimoireTheme.InkPrimary;
+            _rewardNameText.color = displayReward != null ? GrimoireTheme.GetInkTierColor(displayReward.tier) : GrimoireTheme.InkPrimary;
         }
         if (_rewardSubText != null)
         {

@@ -631,6 +631,10 @@ public class ShopPanelUI : MonoBehaviour
     private string BuildShopCompareSummary(ItemData candidate, int candEnh = 0)
     {
         if (candidate == null || !candidate.IsEquippable || _inv == null) return string.Empty;
+        if (!_inv.CanLocalPlayerEquip(candidate, out _))
+            return GameLocalization.T(
+                "  |  <color=#8C3828>[Wrong Class — Cannot Equip / Sellable]</color>",
+                "  |  <color=#8C3828>[ต่างคลาส — ใส่ไม่ได้ / ขายได้]</color>");
         EquipmentSlotType eqSlot = candidate.GetEquipmentSlot();
         var eqRef = _inv.GetEquippedRef(eqSlot);
         ItemData equipped = eqRef != null && !eqRef.IsEmpty ? eqRef.ResolveItem() : null;

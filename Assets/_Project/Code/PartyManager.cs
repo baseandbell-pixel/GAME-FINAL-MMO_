@@ -18,15 +18,15 @@ public enum PartySignalAction
 }
 
 /// <summary>
-/// ระบบปาร์ตี้ Co-op สำหรับ Photon Fusion Shared Mode (ไม่ต้องเพิ่ม [Networked] Property ใหม่บน Player Prefab):
-///   - เชิญเพื่อนในห้องเข้าปาร์ตี้ได้สูงสุด 5 คนผ่าน RPC_PartySignal บน PlayerCombat
+/// ระบบปาร์ตี้ Co-op สำหรับ Photon Fusion Shared Mode:
+///   - เชิญเพื่อนในห้องเข้าปาร์ตี้ได้สูงสุด 4 คน (ตรงกับขนาดห้อง MaxPlayers = 4) ผ่าน RPC_PartySignal + [Networked] PartyId Sync
 ///   - ซิงก์รายชื่อสมาชิกเข้า PartyHudUI (แสดงชื่อ, เลเวล, หลอด HP สด, สถานะ Downed, และระยะห่างแบบเรียลไทม์)
-///   - รองรับระบบชุบชีวิตเพื่อนกลางไฟต์ ([Hold G] 2.5 วินาที) ร่วมกับ PlayerCombat
+///   - รองรับระบบชุบชีวิตเพื่อนกลางไฟต์ ([Hold G] 2.5 วินาที) ร่วมกับ PlayerCombat และฟื้นรายชื่ออัตโนมัติเมื่อ Reconnect
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class PartyManager : MonoBehaviour
 {
-    public const int MaxPartySize = 5;
+    public const int MaxPartySize = 4;
     public const float InviteTimeoutSeconds = 25f;
 
     public static PartyManager Instance { get; private set; }
@@ -36,6 +36,23 @@ public sealed class PartyManager : MonoBehaviour
     public PlayerRef PartyLeader { get; private set; }
     public bool IsInParty => LocalPartyId != 0 && _members.Count > 0;
     public IReadOnlyList<PlayerRef> Members => _members;
+
+    public bool IsMember(PlayerRef playerRef)
+    {
+        if (playerRef == PlayerRef.None || !IsInParty) return false;
+        for (int i = 0; i < _members.Count; i++)
+        {
+            if (_members[i] == playerRef) return true;
+        }
+        return false;
+    }
+
+    public static bool IsSelfOrPartyMember(PlayerRef candidateRef, PlayerRef localRef)
+    {
+        if (candidateRef == PlayerRef.None || localRef == PlayerRef.None) return false;
+        if (candidateRef == localRef) return true;
+        return Instance != null && Instance.IsMember(candidateRef);
+    }
 
     // สถานะคำเชิญเข้าปาร์ตี้ที่กำลังรอการตอบรับ
     public bool HasPendingInvite => PendingInvitePartyId != 0 && Time.unscaledTime < _pendingInviteExpiresAt;
@@ -100,7 +117,16 @@ public sealed class PartyManager : MonoBehaviour
         {
             _nextCleanupAt = Time.unscaledTime + 1.5f;
             PruneDisconnectedMembers();
+            SyncLocalPlayerNetworkParty();
         }
+    }
+
+    private void SyncLocalPlayerNetworkParty()
+    {
+        var local = PlayerCombat.Local;
+        if (local == null || !local.IsSpawned) return;
+        int leaderRaw = (LocalPartyId != 0 && PartyLeader != PlayerRef.None) ? PartyLeader.RawEncoded : 0;
+        local.SetLocalPartyState(LocalPartyId, leaderRaw);
     }
 
     public static PlayerRef GetPlayerRef(PlayerCombat pc)
@@ -216,6 +242,7 @@ public sealed class PartyManager : MonoBehaviour
             senderCombat.RPC_PartySignal((int)PartySignalAction.Accept, partyId, localRef, GetDisplayName(local));
 
         PlayerStatusHud.Instance?.ShowToast($"Joined {senderName}'s Party!", new Color(0.30f, 0.96f, 0.72f), 2.4f);
+        SyncLocalPlayerNetworkParty();
         PartyChanged?.Invoke();
         return true;
     }
@@ -398,6 +425,7 @@ public sealed class PartyManager : MonoBehaviour
         LocalPartyId = 0;
         PartyLeader = PlayerRef.None;
         _members.Clear();
+        SyncLocalPlayerNetworkParty();
         PlayerStatusHud.Instance?.ShowToast(GameLocalization.T("Left the party.", "ออกจากปาร์ตี้แล้ว"), new Color(0.95f, 0.78f, 0.35f), 2.0f);
         PartyChanged?.Invoke();
     }
@@ -607,7 +635,26 @@ public sealed class PartyManager : MonoBehaviour
                 string newLeaderName = newLeaderCombat != null ? GetDisplayName(newLeaderCombat) : $"Player {nextLeader.PlayerId}";
                 PlayerStatusHud.Instance?.ShowToast($"Party Leader transferred to {newLeaderName}.", new Color(0.95f, 0.82f, 0.32f), 2.5f);
             }
+            SyncLocalPlayerNetworkParty();
             PartyChanged?.Invoke();
+        }
+
+        // ฟื้นฟูรายชื่อสมาชิกอัตโนมัติจาก [Networked] NetworkPartyId เมื่อเพื่อน Late-Join หรือ Reconnect กลับเข้าห้อง
+        if (LocalPartyId != 0 && _members.Count < MaxPartySize)
+        {
+            bool recovered = false;
+            for (int i = 0; i < PlayerCombat.All.Count; i++)
+            {
+                var pc = PlayerCombat.All[i];
+                if (pc == null || !pc.IsSpawned) continue;
+                if (pc.NetworkPartyId != LocalPartyId) continue;
+                PlayerRef pRef = GetPlayerRef(pc);
+                if (pRef == PlayerRef.None || _members.Contains(pRef)) continue;
+                _members.Add(pRef);
+                recovered = true;
+                if (_members.Count >= MaxPartySize) break;
+            }
+            if (recovered) PartyChanged?.Invoke();
         }
     }
 }

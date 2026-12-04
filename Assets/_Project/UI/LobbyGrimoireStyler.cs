@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 /// <summary>
@@ -501,6 +503,10 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
                 tmps[t].color = IvoryText;
                 tmps[t].outlineColor = new Color(0.05f, 0.04f, 0.03f, 0.88f);
                 tmps[t].outlineWidth = 0.18f;
+                tmps[t].enableAutoSizing = true;
+                tmps[t].fontSizeMin = 14f;
+                tmps[t].fontSizeMax = Mathf.Clamp(tmps[t].fontSize, 16f, 28f);
+                tmps[t].margin = new Vector4(8f, 2f, 8f, 2f);
             }
         }
 
@@ -549,7 +555,7 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
             t.color = isHeading ? GrimoireTheme.InkCrimson : GrimoireTheme.InkPrimary;
         }
 
-        // ปรับปุ่ม BackButton เดิม (กล่องแดงใหญ่ 360x75) ให้เป็นปุ่มไม้วาดมือขนาดกะทัดรัด (158x44) เข้าธีมหนังสือ 100%
+        // ปรับปุ่ม BackButton เดิมให้เป็นปุ่มไม้วาดมือขนาดพอดีและ AutoFit ไม่ให้ภาษาไทยล้นกรอบ (#2)
         Transform backTr = _gui.createRoomPanel.transform.Find("BackButton");
         Button backBtn = backTr != null ? backTr.GetComponent<Button>() : cr.backButton;
         if (backBtn != null)
@@ -558,15 +564,19 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
             if (brt != null)
             {
                 brt.anchorMin = brt.anchorMax = brt.pivot = new Vector2(0f, 1f);
-                brt.anchoredPosition = new Vector2(88f, -54f);
-                brt.sizeDelta = new Vector2(158f, 44f);
+                brt.anchoredPosition = new Vector2(84f, -52f);
+                brt.sizeDelta = new Vector2(186f, 46f);
             }
             StyleWoodButton(backBtn, GoldBright);
             var bLbl = backBtn.GetComponentInChildren<TMP_Text>(true);
             if (bLbl != null)
             {
                 GameLocalization.EnsureTmpThaiSupport(bLbl);
-                bLbl.fontSize = 18f;
+                bLbl.enableAutoSizing = true;
+                bLbl.fontSizeMin = 12f;
+                bLbl.fontSizeMax = 17f;
+                bLbl.margin = new Vector4(12f, 4f, 12f, 4f);
+                bLbl.alignment = TextAlignmentOptions.Center;
                 bLbl.color = GoldBright;
                 bLbl.text = GameLocalization.T("← BACK", "← ย้อนกลับ");
             }
@@ -638,22 +648,13 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
     {
         if (input == null) return;
         var bg = input.GetComponent<Image>();
-        Sprite insetSp = GrimoireTheme.GetParchmentInsetSprite();
-        if (bg != null && insetSp != null)
-            GrimoireTheme.ApplySliced(bg, insetSp, new Color(0.95f, 0.89f, 0.77f, 0.94f));
+        Sprite slotBr = GrimoireTheme.GetParchmentInsetSprite();
+        if (bg != null && slotBr != null)
+            GrimoireTheme.ApplySliced(bg, slotBr, new Color(0.95f, 0.89f, 0.77f, 0.94f));
         else if (bg != null)
             bg.color = new Color(0.86f, 0.78f, 0.64f, 0.88f);
 
-        if (input.textComponent != null)
-        {
-            GameLocalization.EnsureTmpThaiSupport(input.textComponent);
-            input.textComponent.color = GrimoireTheme.InkPrimary;
-        }
-        if (input.placeholder is TMP_Text ph)
-        {
-            GameLocalization.EnsureTmpThaiSupport(ph);
-            ph.color = GrimoireTheme.InkMuted;
-        }
+        NormalizeTmpInputLayout(input, GrimoireTheme.InkPrimary, GrimoireTheme.InkMuted, 14f, 20f);
     }
 
     private static void EnsureRoomListScrollable(Transform roomListContainer)
@@ -744,6 +745,50 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
 
     // ------------------------------------------------------------------ 5. Credit Panel & Status Text
 
+    public void EnsureCreditPanelReady()
+    {
+        if (_gui == null) return;
+        if (_gui.creditPanel == null)
+        {
+            Canvas canvas = _gui.GetComponentInParent<Canvas>();
+            Transform host = canvas != null ? canvas.transform : _gui.transform;
+            Transform existing = host.Find("CreditPanel");
+            if (existing != null)
+            {
+                _gui.creditPanel = existing.gameObject;
+            }
+            else
+            {
+                var panelGo = new GameObject("CreditPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                panelGo.transform.SetParent(host, false);
+                var rt = (RectTransform)panelGo.transform;
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = Vector2.zero;
+                rt.sizeDelta = new Vector2(680f, 520f);
+                panelGo.SetActive(false);
+                _gui.creditPanel = panelGo;
+            }
+        }
+        StyleCreditPanel();
+    }
+
+    private Text _creditTitleText;
+    private Text _creditBodyText;
+    private Text _creditCloseText;
+
+    private sealed class CreditPanelEscCloser : MonoBehaviour
+    {
+        public GUIControl gui;
+        private void Update()
+        {
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && gui != null)
+            {
+                if (GUIControl.Instance != null) GUIControl.Instance.PlayButtonClickSound();
+                gui.CloseSubPanels();
+            }
+        }
+    }
+
     private void StyleCreditPanel()
     {
         if (_gui.creditPanel == null) return;
@@ -755,6 +800,103 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
         var btns = _gui.creditPanel.GetComponentsInChildren<Button>(true);
         for (int i = 0; i < btns.Length; i++)
             StyleWoodButton(btns[i], GoldBright);
+
+        if (_gui.creditPanel.GetComponent<CreditPanelEscCloser>() == null)
+            _gui.creditPanel.AddComponent<CreditPanelEscCloser>().gui = _gui;
+
+        if (_gui.creditPanel.transform.Find("GrimoireCreditsBody") == null && btns.Length == 0)
+        {
+            Font font = UITheme.GetFont();
+            var cRt = _gui.creditPanel.transform;
+
+            var titleGo = new GameObject("GrimoireCreditsTitle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            titleGo.transform.SetParent(cRt, false);
+            var trt = (RectTransform)titleGo.transform;
+            trt.anchorMin = trt.anchorMax = trt.pivot = new Vector2(0.5f, 1f);
+            trt.anchoredPosition = new Vector2(0f, -24f);
+            trt.sizeDelta = new Vector2(580f, 34f);
+            _creditTitleText = titleGo.GetComponent<Text>();
+            _creditTitleText.font = font;
+            _creditTitleText.fontSize = 22;
+            _creditTitleText.fontStyle = FontStyle.Bold;
+            _creditTitleText.alignment = TextAnchor.MiddleCenter;
+            _creditTitleText.color = GoldBright;
+            _creditTitleText.raycastTarget = false;
+            GameLocalization.EnsureThaiVerticalSafe(_creditTitleText);
+            UITheme.AddOutline(titleGo);
+
+            var bodyGo = new GameObject("GrimoireCreditsBody", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            bodyGo.transform.SetParent(cRt, false);
+            var brt = (RectTransform)bodyGo.transform;
+            brt.anchorMin = Vector2.zero;
+            brt.anchorMax = Vector2.one;
+            brt.offsetMin = new Vector2(40f, 88f);
+            brt.offsetMax = new Vector2(-40f, -84f);
+            _creditBodyText = bodyGo.GetComponent<Text>();
+            _creditBodyText.font = font;
+            _creditBodyText.fontSize = 15;
+            _creditBodyText.fontStyle = FontStyle.Normal;
+            _creditBodyText.alignment = TextAnchor.UpperCenter;
+            _creditBodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _creditBodyText.lineSpacing = 1.32f;
+            _creditBodyText.color = IvoryText;
+            _creditBodyText.raycastTarget = false;
+            GameLocalization.EnsureThaiVerticalSafe(_creditBodyText);
+            UITheme.AddOutline(bodyGo);
+
+            var closeGo = new GameObject("CreditsCloseBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            closeGo.transform.SetParent(cRt, false);
+            var clrt = (RectTransform)closeGo.transform;
+            clrt.anchorMin = clrt.anchorMax = clrt.pivot = new Vector2(0.5f, 0f);
+            clrt.anchoredPosition = new Vector2(0f, 26f);
+            clrt.sizeDelta = new Vector2(210f, 44f);
+            var closeBtn = closeGo.GetComponent<Button>();
+            StyleWoodButton(closeBtn, GoldBright);
+            closeBtn.onClick.AddListener(() =>
+            {
+                if (_gui != null)
+                {
+                    _gui.PlayButtonClickSound();
+                    _gui.CloseSubPanels();
+                }
+            });
+
+            var clTxtGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            clTxtGo.transform.SetParent(clrt, false);
+            _creditCloseText = clTxtGo.GetComponent<Text>();
+            _creditCloseText.font = font;
+            _creditCloseText.fontSize = 14;
+            _creditCloseText.fontStyle = FontStyle.Bold;
+            _creditCloseText.alignment = TextAnchor.MiddleCenter;
+            _creditCloseText.color = GoldBright;
+            _creditCloseText.resizeTextForBestFit = true;
+            _creditCloseText.resizeTextMinSize = 11;
+            _creditCloseText.resizeTextMaxSize = 15;
+            _creditCloseText.raycastTarget = false;
+            GameLocalization.EnsureThaiVerticalSafe(_creditCloseText);
+            UITheme.AddOutline(clTxtGo);
+            Stretch(_creditCloseText.rectTransform, 8f);
+        }
+
+        RefreshCreditTexts();
+    }
+
+    private void RefreshCreditTexts()
+    {
+        if (_creditTitleText != null)
+            _creditTitleText.text = GameLocalization.T("CREDITS  •  TMRKKxOG", "ผู้พัฒนาเกม  •  TMRKKxOG");
+        if (_creditBodyText != null)
+            _creditBodyText.text = GameLocalization.T(
+                "TMRKKxOG: REALM OF THE SUNBLADE\n3D Co-op Dark-Fantasy Action MMORPG\n\n" +
+                "• Game Design, Gameplay, Boss AI & Networking •\nTMRKKxOG Development Team\n\n" +
+                "• Heroes & World Systems •\nAurelia (Sunblade Vanguard) & Elara (Astral Mage)\nGrimoire UI, Blacksmith Forge & Quest Chronicle\n\n" +
+                "• Powered By •\nUnity 6 (URP Forward+)  •  Photon Fusion 2  •  Firebase\n\nThank you for adventuring with us!",
+                "TMRKKxOG: REALM OF THE SUNBLADE\nเกม 3D Co-op Action MMORPG แนว Dark Fantasy\n\n" +
+                "• ออกแบบเกม ระบบต่อสู้ บอส AI และระบบเครือข่าย •\nทีมพัฒนา TMRKKxOG\n\n" +
+                "• ตัวละครและระบบโลก •\nAurelia (นักรบดาบสุริยัน) และ Elara (จอมเวทอาร์เคน)\nสมุด Grimoire  •  ระบบตีบวกโรงตีเหล็ก  •  สมุดภารกิจ\n\n" +
+                "• ขับเคลื่อนด้วย •\nUnity 6 (URP Forward+)  •  Photon Fusion 2  •  Firebase\n\nขอบคุณที่ร่วมออกผจญภัยไปกับเรา!");
+        if (_creditCloseText != null)
+            _creditCloseText.text = GameLocalization.T("← BACK  [Esc]", "← ย้อนกลับ  [Esc]");
     }
 
     private void StyleDebugStatusText()
@@ -778,11 +920,12 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
         var rt = (RectTransform)go.transform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1f, 1f);
         rt.anchoredPosition = new Vector2(-24f, -20f);
-        rt.sizeDelta = new Vector2(158f, 44f);
+        rt.sizeDelta = new Vector2(174f, 44f);
 
         var img = go.GetComponent<Image>();
         var btn = go.GetComponent<Button>();
         GrimoireTheme.ApplySpriteSwapWoodButton(btn, img);
+        AttachHoverSound(btn);
         btn.onClick.AddListener(() =>
         {
             if (GUIControl.Instance != null) GUIControl.Instance.PlayButtonClickSound();
@@ -797,6 +940,9 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
         txt.fontSize = 14;
         txt.fontStyle = FontStyle.Bold;
         txt.alignment = TextAnchor.MiddleCenter;
+        txt.resizeTextForBestFit = true;
+        txt.resizeTextMinSize = 10;
+        txt.resizeTextMaxSize = 14;
         txt.color = GoldBright;
         txt.raycastTarget = false;
         GameLocalization.EnsureThaiVerticalSafe(txt);
@@ -828,6 +974,7 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
             if (backTr != null)
                 SetButtonLabel(backTr.GetComponent<Button>(), GameLocalization.T("← BACK", "← ย้อนกลับ"));
         }
+        RefreshCreditTexts();
     }
 
     private static void SetButtonLabel(Button btn, string label)
@@ -892,16 +1039,93 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
         else if (bg != null)
             bg.color = new Color(0.05f, 0.042f, 0.036f, 0.96f);
 
+        NormalizeTmpInputLayout(input, IvoryText, new Color(0.68f, 0.62f, 0.52f, 0.72f), 14f, 20f);
+    }
+
+    private static void NormalizeTmpInputLayout(TMP_InputField input, Color textCol, Color placeholderCol, float minFont, float maxFont)
+    {
+        if (input == null) return;
+        input.lineType = TMP_InputField.LineType.SingleLine;
+        input.pointSize = maxFont;
+
+        var rt = input.GetComponent<RectTransform>();
+        if (rt != null && rt.rect.height > 1f && rt.rect.height < 48f)
+            rt.sizeDelta = new Vector2(rt.sizeDelta.x, 50f);
+
+        RectTransform vp = input.textViewport;
+        if (vp == null && input.textComponent != null)
+            vp = input.textComponent.rectTransform.parent as RectTransform;
+
+        if (vp != null && vp != rt)
+        {
+            vp.anchorMin = Vector2.zero;
+            vp.anchorMax = Vector2.one;
+            vp.pivot = new Vector2(0.5f, 0.5f);
+            vp.offsetMin = new Vector2(14f, 6f);
+            vp.offsetMax = new Vector2(-14f, -6f);
+            vp.localScale = Vector3.one;
+            if (vp.GetComponent<RectMask2D>() == null)
+                vp.gameObject.AddComponent<RectMask2D>();
+            input.textViewport = vp;
+        }
+
         if (input.textComponent != null)
         {
             GameLocalization.EnsureTmpThaiSupport(input.textComponent);
-            input.textComponent.color = IvoryText;
+            input.textComponent.color = textCol;
+            input.textComponent.alignment = TextAlignmentOptions.MidlineLeft;
+            input.textComponent.enableAutoSizing = true;
+            input.textComponent.fontSizeMin = minFont;
+            input.textComponent.fontSizeMax = maxFont;
+            input.textComponent.textWrappingMode = TextWrappingModes.NoWrap;
+            input.textComponent.overflowMode = TextOverflowModes.Masking;
+            input.textComponent.extraPadding = true;
+            var trt = input.textComponent.rectTransform;
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.pivot = new Vector2(0.5f, 0.5f);
+            trt.offsetMin = Vector2.zero;
+            trt.offsetMax = Vector2.zero;
         }
         if (input.placeholder is TMP_Text ph)
         {
             GameLocalization.EnsureTmpThaiSupport(ph);
-            ph.color = new Color(0.68f, 0.62f, 0.52f, 0.72f);
+            ph.color = placeholderCol;
+            ph.alignment = TextAlignmentOptions.MidlineLeft;
+            ph.enableAutoSizing = true;
+            ph.fontSizeMin = minFont;
+            ph.fontSizeMax = maxFont;
+            ph.textWrappingMode = TextWrappingModes.NoWrap;
+            ph.overflowMode = TextOverflowModes.Ellipsis;
+            ph.extraPadding = true;
+            var prt = ph.rectTransform;
+            prt.anchorMin = Vector2.zero;
+            prt.anchorMax = Vector2.one;
+            prt.pivot = new Vector2(0.5f, 0.5f);
+            prt.offsetMin = Vector2.zero;
+            prt.offsetMax = Vector2.zero;
         }
+    }
+
+    private sealed class DynamicWoodButtonHoverSfx : MonoBehaviour, IPointerEnterHandler
+    {
+        public Button target;
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            if (target != null && target.interactable)
+            {
+                if (GUIControl.Instance != null) GUIControl.Instance.PlayButtonHoverSound();
+                else GameAudioManager.PlayUiHover();
+            }
+        }
+    }
+
+    public static void AttachHoverSound(Button btn)
+    {
+        if (btn == null) return;
+        var h = btn.gameObject.GetComponent<DynamicWoodButtonHoverSfx>();
+        if (h == null) h = btn.gameObject.AddComponent<DynamicWoodButtonHoverSfx>();
+        h.target = btn;
     }
 
     public static void StyleWoodButton(Button btn, Color labelColor)
@@ -910,6 +1134,7 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
         var img = btn.GetComponent<Image>();
         if (img != null)
             GrimoireTheme.ApplySpriteSwapWoodButton(btn, img);
+        AttachHoverSound(btn);
 
         var tmps = btn.GetComponentsInChildren<TMP_Text>(true);
         for (int i = 0; i < tmps.Length; i++)
@@ -920,6 +1145,11 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
             GameLocalization.EnsureTmpThaiSupport(tmps[i]);
             tmps[i].color = labelColor;
             tmps[i].raycastTarget = false;
+            tmps[i].enableAutoSizing = true;
+            tmps[i].fontSizeMin = 11f;
+            tmps[i].fontSizeMax = Mathf.Clamp(tmps[i].fontSize, 13f, 20f);
+            tmps[i].margin = new Vector4(10f, 3f, 10f, 3f);
+            tmps[i].alignment = TextAlignmentOptions.Center;
         }
 
         var legs = btn.GetComponentsInChildren<Text>(true);
@@ -929,6 +1159,9 @@ public sealed class LobbyGrimoireStyler : MonoBehaviour
             if (legs[i].GetComponentInParent<InputField>(true) != null) continue;
             legs[i].color = labelColor;
             legs[i].raycastTarget = false;
+            legs[i].resizeTextForBestFit = true;
+            legs[i].resizeTextMinSize = 10;
+            legs[i].resizeTextMaxSize = Mathf.Clamp(legs[i].fontSize > 0 ? legs[i].fontSize : 14, 12, 18);
             GameLocalization.EnsureThaiVerticalSafe(legs[i]);
         }
     }

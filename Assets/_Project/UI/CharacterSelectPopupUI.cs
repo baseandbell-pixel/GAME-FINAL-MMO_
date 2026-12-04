@@ -170,7 +170,11 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
     // สถานะการเลือกปัจจุบัน
     private bool _lobbyEditMode;
+    private bool _mandatoryCreateMode;
+    private bool _mandatoryAllowCancel = true;
+    private bool _mandatoryCreatedSuccess;
     private Action _onLobbyEditClosed;
+    private Action _onMandatoryCancelled;
     private Button _lobbyBackBtn;
     private Text _lobbyBackLabel;
     private bool _inCreateMode;
@@ -301,16 +305,24 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         Instance = this;
         _font = UITheme.GetFont();
         GameLocalization.LanguageChanged += OnLanguageChanged;
+        GameUserSettings.SettingsChanged += OnUserSettingsChanged;
         if (popupRoot != null) popupRoot.SetActive(false);
     }
 
     private void OnDestroy()
     {
         GameLocalization.LanguageChanged -= OnLanguageChanged;
+        GameUserSettings.SettingsChanged -= OnUserSettingsChanged;
         DisposePreviewStudio();
         CleanupGeneratedAssets();
         GameplayInput.PopBlocker(BlockerName);
         if (Instance == this) Instance = null;
+    }
+
+    private void OnUserSettingsChanged()
+    {
+        if (IsOpen && _showcaseRoot != null)
+            RefreshShowcase();
     }
 
     private void Update()
@@ -391,6 +403,15 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen && !GameplayInput.WasEscapeConsumedThisFrame)
         {
             GameplayInput.MarkEscapeConsumed();
+            if (_mandatoryCreateMode)
+            {
+                if (_mandatoryAllowCancel)
+                {
+                    GameAudioManager.Play(GameSfxCue.UiClose);
+                    ClosePopup();
+                }
+                return;
+            }
             if (_inAccountProfileEditMode)
             {
                 if (!_isSavingAccountProfile)
@@ -433,7 +454,11 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         if (popupRoot == null) return false;
 
         _lobbyEditMode = false;
+        _mandatoryCreateMode = false;
+        _mandatoryAllowCancel = true;
+        _mandatoryCreatedSuccess = false;
         _onLobbyEditClosed = null;
+        _onMandatoryCancelled = null;
 
         EnsureShowcaseBuilt();
         if (_lobbyBackBtn != null) _lobbyBackBtn.gameObject.SetActive(false);
@@ -472,7 +497,11 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         if (popupRoot == null) return false;
 
         _lobbyEditMode = true;
+        _mandatoryCreateMode = false;
+        _mandatoryAllowCancel = true;
+        _mandatoryCreatedSuccess = false;
         _onLobbyEditClosed = onClosed;
+        _onMandatoryCancelled = null;
 
         EnsureShowcaseBuilt();
         if (_lobbyBackBtn != null) _lobbyBackBtn.gameObject.SetActive(true);
@@ -508,6 +537,38 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         return true;
     }
 
+    /// <summary>บังคับผู้เล่นใหม่ที่ยังไม่มีตัวละครสร้างตัวละครอย่างน้อย 1 ตัวก่อนเข้า Lobby หรือเล่นกับเพื่อน</summary>
+    public bool OpenForMandatoryCreation(Action onCreated, Action onCancelled = null, bool allowCancel = true)
+    {
+        if (popupRoot == null) return false;
+
+        _lobbyEditMode = true;
+        _mandatoryCreateMode = true;
+        _mandatoryAllowCancel = allowCancel;
+        _mandatoryCreatedSuccess = false;
+        _onLobbyEditClosed = onCreated;
+        _onMandatoryCancelled = onCancelled;
+
+        EnsureShowcaseBuilt();
+        if (_lobbyBackBtn != null) _lobbyBackBtn.gameObject.SetActive(allowCancel);
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+
+        popupRoot.SetActive(true);
+        EnsurePreviewStudioReady();
+        _pendingDeleteConfirmSlot = -1;
+        _hasManualHeroPreview = false;
+        _inAccountProfileEditMode = false;
+        _selectedProfileSlot = 0;
+
+        ShowCreateProfileView(0);
+        SetErrorText(GameLocalization.T(
+            "New Adventurer: Please create 1 hero first before entering the party lobby.",
+            "ผู้เล่นใหม่: กรุณาสร้างตัวละครอย่างน้อย 1 ตัวก่อนเข้าห้องปาร์ตี้และเล่นกับเพื่อน"));
+        return true;
+    }
+
     public void ClosePopup()
     {
         if (_isSavingAccountProfile) return;
@@ -517,10 +578,26 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         DisposePreviewStudio();
         GameplayInput.PopBlocker(BlockerName);
 
+        bool wasMandatory = _mandatoryCreateMode;
+        bool createdOk = _mandatoryCreatedSuccess;
         var cb = _onLobbyEditClosed;
+        var cancelCb = _onMandatoryCancelled;
         _onLobbyEditClosed = null;
+        _onMandatoryCancelled = null;
         _lobbyEditMode = false;
-        cb?.Invoke();
+        _mandatoryCreateMode = false;
+        _mandatoryAllowCancel = true;
+        _mandatoryCreatedSuccess = false;
+
+        if (wasMandatory)
+        {
+            if (createdOk) cb?.Invoke();
+            else cancelCb?.Invoke();
+        }
+        else
+        {
+            cb?.Invoke();
+        }
     }
 
     private void SyncSelectedProfileToLobbyCard(int slotIndex)
@@ -568,9 +645,9 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
                 SetErrorText(GameLocalization.T("Please create a hero in this slot first.", "กรุณาสร้างตัวละครในช่องนี้ก่อน"));
                 return false;
             }
-            CharacterProfileManager.SetPendingLobbyProfileSlot(slotIndex);
-            CharacterProfileManager.TryConfirmProfileForSession(slotIndex, out _);
+            CharacterProfileManager.SelectLobbySlotWithoutWorldLock(slotIndex);
             SyncSelectedProfileToLobbyCard(slotIndex);
+            _mandatoryCreatedSuccess = true;
             GameAudioManager.Play(GameSfxCue.UiClick);
             ClosePopup();
             return true;
@@ -596,9 +673,9 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
         if (_lobbyEditMode)
         {
-            CharacterProfileManager.SetPendingLobbyProfileSlot(slotIndex);
-            CharacterProfileManager.TryConfirmProfileForSession(slotIndex, out _);
+            CharacterProfileManager.SelectLobbySlotWithoutWorldLock(slotIndex);
             SyncSelectedProfileToLobbyCard(slotIndex);
+            _mandatoryCreatedSuccess = true;
             GameAudioManager.Play(GameSfxCue.UiOpen);
             ClosePopup();
             return true;
@@ -1042,13 +1119,17 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         {
             var chosen = CharacterRosterCatalog.Get(_selectedNewCharacter);
             if (_primaryActionLabel != null)
-                _primaryActionLabel.text = _lobbyEditMode
-                    ? GameLocalization.Tf("CREATE & SELECT  {0}", "สร้างและเลือก  {0}", chosen.DisplayName.ToUpperInvariant())
-                    : GameLocalization.Tf("CREATE & PLAY  {0}", "สร้างและเข้าเล่น  {0}", chosen.DisplayName.ToUpperInvariant());
-            if (_secondaryActionBtn != null) _secondaryActionBtn.gameObject.SetActive(true);
+                _primaryActionLabel.text = _mandatoryCreateMode
+                    ? GameLocalization.Tf("CREATE HERO & CONTINUE  ({0})", "สร้าง {0} แล้วเข้าห้องปาร์ตี้", chosen.DisplayName.ToUpperInvariant())
+                    : (_lobbyEditMode
+                        ? GameLocalization.Tf("CREATE & SELECT  {0}", "สร้างและเลือก  {0}", chosen.DisplayName.ToUpperInvariant())
+                        : GameLocalization.Tf("CREATE & PLAY  {0}", "สร้างและเข้าเล่น  {0}", chosen.DisplayName.ToUpperInvariant()));
+            if (_secondaryActionBtn != null) _secondaryActionBtn.gameObject.SetActive(!_mandatoryCreateMode || _mandatoryAllowCancel);
             if (_secondaryActionLabel != null)
             {
-                _secondaryActionLabel.text = GameLocalization.T("← Back", "← ย้อนกลับ");
+                _secondaryActionLabel.text = _mandatoryCreateMode
+                    ? GameLocalization.T("← Cancel", "← ยกเลิก")
+                    : GameLocalization.T("← Back", "← ย้อนกลับ");
                 _secondaryActionLabel.color = IvoryText;
             }
         }
@@ -1389,7 +1470,7 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
         int estAtk = (isElara ? 16 : 20) + (lvl - 1) * 4 + str * 3;
         int estHp = (isElara ? 110 : 140) + (lvl - 1) * 18 + vit * 15;
-        int estSta = Mathf.Min(150, 100 + end * 5);
+        int estSta = Mathf.Min(Mathf.RoundToInt(PlayerCombat.HardMaxStaminaCap), 100 + Mathf.Min(30, Mathf.RoundToInt((lvl - 1) * 1.5f)) + end * 4);
 
         Sprite weaponIcon = isElara ? GrimoireTheme.GetRpgIcon("Icon_Staff") : GrimoireTheme.GetIconArmor();
         Sprite[] rowIcons =
@@ -1443,8 +1524,13 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
         string[] iconNames = isElara
             ? new[] { "Icon_Crystal", "Icon_IceShard", "Icon_Lightning" }
-            : new[] { "Icon_RoyalShield", "Icon_Fireball", "Icon_Battleaxe" };
-        string[] keyLabels = { "PASSIVE", "Q", "X" };
+            : new[] { "Icon_RoyalShield", "Icon_CycloneSword", "Icon_Battleaxe" };
+        string[] keyLabels =
+        {
+            GameLocalization.T("PASSIVE", "ติดตัว"),
+            GameUserSettings.GetKeyLabel(GameKeyAction.Skill1),
+            GameUserSettings.GetKeyLabel(GameKeyAction.Skill2)
+        };
 
         Sprite elaraOverlay = GrimoireTheme.GetRarityEpicSprite();
         Color accentCol = isElara ? new Color(0.72f, 0.50f, 0.96f, 0.92f) : GoldAntique;
@@ -1596,6 +1682,15 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
         if (_inCreateMode || _hasManualHeroPreview)
         {
+            if (_mandatoryCreateMode && !CharacterProfileManager.HasAnyCreatedProfile())
+            {
+                if (_mandatoryAllowCancel)
+                {
+                    GameAudioManager.Play(GameSfxCue.UiClose);
+                    ClosePopup();
+                }
+                return;
+            }
             GameAudioManager.Play(GameSfxCue.UiClick);
             SwitchToProfileMode();
             return;
@@ -2039,7 +2134,7 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         var lgRt = (RectTransform)langGo.transform;
         lgRt.anchorMin = lgRt.anchorMax = lgRt.pivot = new Vector2(1f, 0.5f);
         lgRt.anchoredPosition = new Vector2(-52f, 0f);
-        lgRt.sizeDelta = new Vector2(158f, 38f);
+        lgRt.sizeDelta = new Vector2(168f, 40f);
 
         var lgImg = langGo.GetComponent<Image>();
         var lgBtn = langGo.GetComponent<Button>();
@@ -2051,7 +2146,10 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         });
 
         _langToggleLabel = MakeText(lgRt, "Label", "Lang: EN ⇄ ไทย", 12, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
-        Stretch(_langToggleLabel.rectTransform, 4f);
+        _langToggleLabel.resizeTextForBestFit = true;
+        _langToggleLabel.resizeTextMinSize = 10;
+        _langToggleLabel.resizeTextMaxSize = 13;
+        Stretch(_langToggleLabel.rectTransform, 8f);
         UITheme.AddOutline(_langToggleLabel.gameObject);
 
         // ปุ่มกลับหน้า Lobby มุมซ้ายบน (แสดงเฉพาะตอนเปิดจากปุ่ม EDIT ในฉาก Lobby)
@@ -2060,7 +2158,7 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         var bkRt = (RectTransform)backGo.transform;
         bkRt.anchorMin = bkRt.anchorMax = bkRt.pivot = new Vector2(0f, 0.5f);
         bkRt.anchoredPosition = new Vector2(52f, 0f);
-        bkRt.sizeDelta = new Vector2(188f, 38f);
+        bkRt.sizeDelta = new Vector2(204f, 40f);
 
         var bkImg = backGo.GetComponent<Image>();
         _lobbyBackBtn = backGo.GetComponent<Button>();
@@ -2072,8 +2170,11 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             ClosePopup();
         });
 
-        _lobbyBackLabel = MakeText(bkRt, "Label", "← Back to Lobby", 12, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
-        Stretch(_lobbyBackLabel.rectTransform, 4f);
+        _lobbyBackLabel = MakeText(bkRt, "Label", "← Back to Lobby", 13, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        _lobbyBackLabel.resizeTextForBestFit = true;
+        _lobbyBackLabel.resizeTextMinSize = 10;
+        _lobbyBackLabel.resizeTextMaxSize = 14;
+        Stretch(_lobbyBackLabel.rectTransform, 10f);
         UITheme.AddOutline(_lobbyBackLabel.gameObject);
         backGo.SetActive(_lobbyEditMode);
     }
@@ -2086,14 +2187,17 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         var trt = (RectTransform)tabGo.transform;
         trt.anchorMin = trt.anchorMax = trt.pivot = new Vector2(0.5f, 0.5f);
         trt.anchoredPosition = new Vector2(offsetX, 0f);
-        trt.sizeDelta = new Vector2(216f, 54f);
+        trt.sizeDelta = new Vector2(224f, 54f);
         tabGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.004f);
         var btn = tabGo.GetComponent<Button>();
         btn.transition = Selectable.Transition.None;
         btn.onClick.AddListener(onClick);
 
         labelText = MakeText(trt, "Label", "", 16, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
-        Stretch(labelText.rectTransform, 4f);
+        labelText.resizeTextForBestFit = true;
+        labelText.resizeTextMinSize = 11;
+        labelText.resizeTextMaxSize = 16;
+        Stretch(labelText.rectTransform, 8f);
         UITheme.AddOutline(labelText.gameObject);
 
         // ชุดตกแต่งแท็บที่ถูกเลือก: เส้นคั่นลายทอง Grimoire_DividerGold กึ่งกลางเป๊ะ + ตราดาว Grimoire_IconLevelStar
@@ -2589,7 +2693,10 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         GrimoireTheme.ApplySpriteSwapWoodButton(_secondaryActionBtn, secImg);
         _secondaryActionBtn.onClick.AddListener(OnClickSecondaryAction);
         _secondaryActionLabel = MakeText(srt, "Label", "Back", 14, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
-        Stretch(_secondaryActionLabel.rectTransform, 6f);
+        _secondaryActionLabel.resizeTextForBestFit = true;
+        _secondaryActionLabel.resizeTextMinSize = 10;
+        _secondaryActionLabel.resizeTextMaxSize = 14;
+        Stretch(_secondaryActionLabel.rectTransform, 10f);
         UITheme.AddOutline(_secondaryActionLabel.gameObject);
 
         var priGo = new GameObject("PrimaryActionBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
@@ -2597,14 +2704,17 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         var prt = (RectTransform)priGo.transform;
         prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(1f, 0f);
         prt.anchoredPosition = new Vector2(-52f, 34f);
-        prt.sizeDelta = new Vector2(268f, 48f);
+        prt.sizeDelta = new Vector2(280f, 50f);
         var priImg = priGo.GetComponent<Image>();
         _primaryActionBtn = priGo.GetComponent<Button>();
         GrimoireTheme.ApplySpriteSwapWoodButton(_primaryActionBtn, priImg);
         _primaryActionBtn.onClick.AddListener(OnClickPrimaryAction);
         UITheme.AddShadow(priGo, 3f);
         _primaryActionLabel = MakeText(prt, "Label", "ENTER WORLD", 15, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
-        Stretch(_primaryActionLabel.rectTransform, 6f);
+        _primaryActionLabel.resizeTextForBestFit = true;
+        _primaryActionLabel.resizeTextMinSize = 11;
+        _primaryActionLabel.resizeTextMaxSize = 16;
+        Stretch(_primaryActionLabel.rectTransform, 10f);
         UITheme.AddOutline(_primaryActionLabel.gameObject);
     }
 

@@ -63,10 +63,11 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     private const float DefaultMaxStamina = 100f;
     // เพดานเลเวลสูงสุดของแพตช์ Endgame (Lv.80 Cap — Lv.1–30 คงเส้นเดิม + Lv.31–80 Soft-Cap ไม่ทำลายสมดุลผู้เล่นใหม่)
     public const int MaxLevel = 80;
-    // เพดานค่า Stamina สูงสุดที่เข้มงวด (ป้องกันการสแปมคอมโบและกลิ้งหลบไม่จำกัดในเลเวลสูง)
-    public const float HardMaxStaminaCap = 150f;
-    // เพดานโบนัสความเร็วเคลื่อนที่จากค่า AGI
-    private const float MaxAgiMoveSpeedBonus = 1.60f;
+    // เพดานค่า Stamina สูงสุดที่สมดุลสำหรับผู้เล่นสาย END + อุปกรณ์ End-Game
+    public const float HardMaxStaminaCap = 320f;
+    // เพดานโบนัสความเร็วเคลื่อนที่และโจมตีจากค่า AGI
+    private const float MaxAgiMoveSpeedBonus = 2.40f;
+    private const float MaxAgiAttackSpeedBonus = 0.45f;
     public const int StatPointsPerLevel = 3;
     // เพดานค่าเงินและค่าสเตตัสต่อช่องสูงสุดที่ระบบเซฟอนุญาต (ตรงกับ firestore.rules 100%)
     public const int MaxSafeGold = 200000000;
@@ -289,6 +290,20 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     [Networked]
     public NetworkBool NetworkParryCounterReady { get; set; }
 
+    // ---- Networked Party Identity Sync (ซิงก์รหัสปาร์ตี้และหัวหน้าปาร์ตี้เพื่อรองรับ Late-Join / Reconnect) ----
+    [Networked]
+    public int NetworkPartyId { get; set; } = 0;
+
+    [Networked]
+    public int NetworkPartyLeaderRaw { get; set; } = 0;
+
+    public void SetLocalPartyState(int partyId, int leaderRawEncoded)
+    {
+        if (!_isSpawned || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+        NetworkPartyId = partyId;
+        NetworkPartyLeaderRaw = leaderRawEncoded;
+    }
+
     // ------------------------------------------------------------------ public API (Aggregated Stats)
 
     public int BaseMaxHealth => maxHealth;
@@ -346,11 +361,11 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     }
 
     /// <summary>
-    /// ค่า Max Stamina รวม = Base (100) + โบนัสเลเวล (สูงสุด +16 STA) + END (+2 STA/แต้ม) + อุปกรณ์สวมใส่
-    /// จำกัดเพดานสูงสุดไม่เกิน HardMaxStaminaCap (150 STA) โดยแต้ม END ยังเพิ่ม Stamina Regen (+4%/แต้ม) และลดค่าใช้กลิ้ง/บล็อก (-1.5%/แต้ม สูงสุด -30%) เสมอไม่สูญเปล่า
+    /// ค่า Max Stamina รวม = Base (100) + โบนัสเลเวล (สูงสุด +30 STA) + END (+4 STA/แต้ม) + อุปกรณ์สวมใส่
+    /// สูงสุดไม่เกิน HardMaxStaminaCap (320 STA) และ END ยังเพิ่ม Regen (+4%/แต้ม) + ลดค่าใช้กลิ้ง/บล็อก (-1.5%/แต้ม)
     /// </summary>
     public float MaxStamina => _isSpawned
-        ? Mathf.Min(HardMaxStaminaCap, maxStamina + Mathf.Min(16f, (ClampedLevel - 1) * 1f) + StatPointsEND * 2f + NetworkGearMaxStaminaBonus)
+        ? Mathf.Min(HardMaxStaminaCap, maxStamina + Mathf.Min(30f, (ClampedLevel - 1) * 1.5f) + StatPointsEND * 4f + NetworkGearMaxStaminaBonus)
         : Mathf.Min(HardMaxStaminaCap, maxStamina);
 
     /// <summary>
@@ -383,11 +398,18 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     }
 
     /// <summary>
-    /// โบนัสความเร็วเคลื่อนที่จากค่า AGI (+0.08/แต้ม สูงสุด +1.60) รวมกับกางเกง/รองเท้าที่สวมใส่
+    /// โบนัสความเร็วเคลื่อนที่จากค่า AGI (+0.10/แต้ม สูงสุด +2.40) รวมกับกางเกง/รองเท้าที่สวมใส่
     /// </summary>
     public float TotalMoveSpeedBonus => _isSpawned
-        ? (Mathf.Min(MaxAgiMoveSpeedBonus, StatPointsAGI * 0.08f) + NetworkGearMoveSpeedBonus)
+        ? (Mathf.Min(MaxAgiMoveSpeedBonus, StatPointsAGI * 0.10f) + NetworkGearMoveSpeedBonus)
         : 0f;
+
+    /// <summary>
+    /// ตัวคูณความเร็วโจมตีจากค่า AGI (+1.5% ต่อแต้ม สูงสุด +45%) เพื่อให้อัพ AGI แล้วออกอาวุธไวขึ้นจริงทั้งแอนิเมชันและคูลดาวน์
+    /// </summary>
+    public float TotalAttackSpeedMultiplier => _isSpawned
+        ? Mathf.Clamp(1f + Mathf.Min(MaxAgiAttackSpeedBonus, StatPointsAGI * 0.015f), 1f, 1.45f)
+        : 1f;
 
     /// <summary>
     /// ยกเลิกโอกาสสุ่ม Critical % ทั้งหมด (คืนค่า 0%) — คริติคอลเกิดจากฝีมือเท่านั้น (Combo Finisher / Parry Counter / Stealth Backstab)
@@ -2079,6 +2101,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
                         hitDelay = 0.23f;
                         hitDuration = 0.18f;
                     }
+                    ApplyAttackSpeedToTimings(ref actionLock, ref postRecovery, ref hitDelay, ref hitDuration);
                     return;
             }
         }
@@ -2129,32 +2152,45 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
                 hitDuration = 0.36f;
                 break;
 
-            default:
-                // LightCombo ดาบใหญ่: ซิงก์เฟรมฟันจริงของ 1Hand_Up_Attack_B_1..3 และปลดล็อกตรงจังหวะ exitTime พอดี
-                if (comboStep >= 3)
-                {
-                    actionLock = 1.10f;
-                    postRecovery = 0.28f;
-                    hitDelay = 0.44f;
-                    hitDuration = 0.48f;
-                }
-                else if (comboStep == 2)
-                {
-                    actionLock = 0.88f;
-                    postRecovery = 0.06f;
-                    hitDelay = 0.32f;
-                    hitDuration = 0.40f;
-                }
-                else
-                {
-                    actionLock = 0.90f;
-                    postRecovery = 0.06f;
-                    hitDelay = 0.40f;
-                    hitDuration = 0.42f;
-                }
-                break;
+                default:
+                    // LightCombo ดาบใหญ่: ซิงก์เฟรมฟันจริงของ 1Hand_Up_Attack_B_1..3 และปลดล็อกตรงจังหวะ exitTime พอดี
+                    if (comboStep >= 3)
+                    {
+                        actionLock = 1.10f;
+                        postRecovery = 0.28f;
+                        hitDelay = 0.44f;
+                        hitDuration = 0.48f;
+                    }
+                    else if (comboStep == 2)
+                    {
+                        actionLock = 0.88f;
+                        postRecovery = 0.06f;
+                        hitDelay = 0.32f;
+                        hitDuration = 0.40f;
+                    }
+                    else
+                    {
+                        actionLock = 0.90f;
+                        postRecovery = 0.06f;
+                        hitDelay = 0.40f;
+                        hitDuration = 0.42f;
+                    }
+                    break;
+            }
+
+            ApplyAttackSpeedToTimings(ref actionLock, ref postRecovery, ref hitDelay, ref hitDuration);
         }
-    }
+
+        private void ApplyAttackSpeedToTimings(ref float actionLock, ref float postRecovery, ref float hitDelay, ref float hitDuration)
+        {
+            float spd = TotalAttackSpeedMultiplier;
+            if (spd <= 1.001f) return;
+            float inv = 1f / spd;
+            actionLock *= inv;
+            postRecovery *= inv;
+            hitDelay *= inv;
+            hitDuration *= inv;
+        }
 
     private const float ComboLinkWindowDuration = 0.75f;
 

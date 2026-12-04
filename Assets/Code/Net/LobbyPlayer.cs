@@ -15,6 +15,7 @@ public class LobbyPlayer : NetworkBehaviour
     [Networked] public int AvatarIndex { get; set; }
     [Networked] public NetworkBool IsReady { get; set; }
     [Networked] public int HeroCharacterId { get; set; }
+    [Networked] public NetworkBool HasCharacterCreated { get; set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -62,31 +63,37 @@ public class LobbyPlayer : NetworkBehaviour
     public void SetHeroCharacter(CharacterIdentityId heroId)
     {
         if (!Object.HasStateAuthority) return;
+        HasCharacterCreated = true;
         HeroCharacterId = heroId == CharacterIdentityId.Elara ? 1 : 0;
     }
 
     public void SyncActiveHeroFromProfileManager()
     {
         if (!Object.HasStateAuthority) return;
-        var manifest = CharacterProfileManager.LoadOrCreateManifest();
-        int slot = CharacterProfileManager.PendingLobbyProfileSlot >= 0
-            ? CharacterProfileManager.PendingLobbyProfileSlot
-            : manifest.lastSelectedSlot;
-        if (slot < 0 || slot >= CharacterProfileManager.MaxProfileSlots || !manifest.slots[slot].isCreated)
+        if (!CharacterProfileManager.HasAnyCreatedProfile())
         {
-            slot = 0;
-            for (int i = 0; i < CharacterProfileManager.MaxProfileSlots; i++)
-            {
-                if (manifest.slots[i].isCreated) { slot = i; break; }
-            }
+            HasCharacterCreated = false;
+            HeroCharacterId = -1;
+            IsReady = false;
+            return;
         }
+        int slot = CharacterProfileManager.EnsureActiveOrDefaultProfileSlot();
+        CharacterProfileManager.SetPendingLobbyProfileSlot(slot);
         var summary = CharacterProfileManager.GetSlotSummary(slot);
-        HeroCharacterId = (summary.IsCreated && summary.CharacterId == CharacterIdentityId.Elara) ? 1 : 0;
+        HasCharacterCreated = summary.IsCreated;
+        HeroCharacterId = summary.IsCreated
+            ? (summary.CharacterId == CharacterIdentityId.Elara ? 1 : 0)
+            : -1;
     }
 
     public void ToggleReady()
     {
         if (!Object.HasStateAuthority) return;
+        if (!HasCharacterCreated)
+        {
+            IsReady = false;
+            return;
+        }
         IsReady = !IsReady;
     }
 

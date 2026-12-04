@@ -86,7 +86,7 @@ public class GoogleAPI : MonoBehaviour
                 if (snapshot.Exists)
                 {
                     PlayerData saved = snapshot.ConvertTo<PlayerData>();
-                    if (saved != null && !string.IsNullOrEmpty(saved.name))
+                    if (saved != null && !string.IsNullOrWhiteSpace(saved.name))
                     {
                         username = ClampName(saved.name);
                         avatarId = Mathf.Clamp(saved.avatarId, 0, LobbyNetwork.AvatarCount - 1);

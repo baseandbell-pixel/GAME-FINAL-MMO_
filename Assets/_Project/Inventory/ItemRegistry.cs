@@ -151,6 +151,65 @@ public static class ItemRegistry
     }
 
     /// <summary>
+    /// คืนค่าไอเทมรางวัลที่ตรงกับคลาสของผู้เล่นปัจจุบัน (#5):
+    /// เช่น หากเควสต์ตั้งรางวัลเป็นดาบใหญ่แต่ผู้เล่นเล่น Elara (สายเวทย์) จะแปลงเป็นไม้คทา/ตำราเวทย์ระดับเดียวกันให้ทันที
+    /// </summary>
+    public static ItemData ResolveClassMatchedReward(ItemData baseReward)
+    {
+        if (baseReward == null) return null;
+        if (baseReward.GetEquipmentSlot() != EquipmentSlotType.Sword) return baseReward;
+
+        var local = PlayerCombat.Local;
+        bool isMage = local != null && local.IsSpawned
+            ? local.IsMageCaster
+            : (CharacterProfileManager.ActiveCharacterId == CharacterIdentityId.Elara);
+
+        bool itemIsMage = baseReward.requiredClass == CombatClassType.Magic ||
+                          baseReward.weaponArchetype == WeaponArchetype.MagicStaff;
+        if (isMage == itemIsMage) return baseReward;
+
+        EnsureLoaded();
+        if (isMage)
+        {
+            string mageId = baseReward.tier switch
+            {
+                ItemTier.Legendary => "skyfire_meteor_staff",
+                ItemTier.Epic => "sovereign_arcane_grimoire",
+                ItemTier.Rare => "astral_crystal_staff",
+                _ => "apprentice_arcane_staff"
+            };
+            var mapped = Get(mageId);
+            if (mapped != null) return mapped;
+        }
+        else
+        {
+            string swordId = baseReward.tier switch
+            {
+                ItemTier.Legendary => "excalibur_greatsword",
+                ItemTier.Epic => "dragonbone_greatsword",
+                ItemTier.Rare => "steel_greatsword",
+                _ => "iron_sword"
+            };
+            var mapped = Get(swordId);
+            if (mapped != null) return mapped;
+        }
+
+        // ค้นหาอาวุธในคลังที่ตรงคลาสและระดับใกล้เคียงที่สุดเป็นตัวสำรอง
+        ItemData fallback = null;
+        foreach (var kv in _byId)
+        {
+            var candidate = kv.Value;
+            if (candidate == null || candidate.GetEquipmentSlot() != EquipmentSlotType.Sword) continue;
+            bool candMage = candidate.requiredClass == CombatClassType.Magic ||
+                            candidate.weaponArchetype == WeaponArchetype.MagicStaff;
+            if (candMage != isMage) continue;
+            if (candidate.tier == baseReward.tier) return candidate;
+            if (fallback == null) fallback = candidate;
+        }
+        return fallback != null ? fallback : baseReward;
+    }
+
+    /// <summary>
     /// สุ่มเลือกไอเทม 1 ชิ้นจากระดับความหายาก (ItemTier) ที่ระบุ
     /// </summary>
     public static ItemData GetRandomItemOfTier(ItemTier tier)

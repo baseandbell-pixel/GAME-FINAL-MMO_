@@ -1098,6 +1098,42 @@ public class BlacksmithPanelUI : MonoBehaviour
     private void OnEnhanceClicked()
     {
         if (_inv == null || _targetSlotIndex < 0) return;
+
+        int valuableCount = 0;
+        string sampleName = "";
+        for (int i = 0; i < _fodderIndices.Count; i++)
+        {
+            var s = _inv.GetSlot(_fodderIndices[i]);
+            if (s == null || s.IsEmpty || s.item == null) continue;
+            if (s.item.tier >= ItemTier.Rare || s.enhancementLevel > 0)
+            {
+                valuableCount++;
+                if (string.IsNullOrEmpty(sampleName))
+                    sampleName = s.enhancementLevel > 0 ? $"{s.item.displayName} +{s.enhancementLevel}" : s.item.displayName;
+            }
+        }
+
+        if (valuableCount > 0)
+        {
+            GrimoireConfirmModalUI.Show(
+                GameLocalization.T("CONSUME VALUABLE FODDER?", "ยืนยันใช้ไอเทมระดับสูงย่อยตีบวก?"),
+                GameLocalization.Tf(
+                    "Sacrifice {0} Rare/Enhanced gear item(s) (e.g. {1})? They will be permanently destroyed!",
+                    "คุณกำลังจะนำอุปกรณ์หายาก/ตีบวกแล้วจำนวน {0} ชิ้น (เช่น {1}) มาย่อยตีบวก\nไอเทมย่อยจะหายไปถาวร ต้องการดำเนินการต่อหรือไม่?",
+                    valuableCount, sampleName),
+                GameLocalization.T("FORGE NOW", "ยืนยันตีบวก"),
+                GameLocalization.T("CANCEL", "ยกเลิก"),
+                ExecuteEnhanceConfirmed,
+                isDanger: true);
+            return;
+        }
+
+        ExecuteEnhanceConfirmed();
+    }
+
+    private void ExecuteEnhanceConfirmed()
+    {
+        if (_inv == null || _targetSlotIndex < 0) return;
         GameAudioManager.Play(GameSfxCue.ForgeAttempt);
         EnhanceResult res = _inv.TryEnhanceItem(_targetSlotIndex, _fodderIndices);
         _fodderIndices.Clear();

@@ -15,7 +15,7 @@ public class SandboxWorldSpawner : MonoBehaviour
 {
     public static SandboxWorldSpawner Instance { get; private set; }
 
-    private const int ExpectedCampSize = 4;
+    private const int ExpectedCampSize = 6;
     public const int BossCampId = 100;
     public const float DefaultCampRespawnSeconds = 90f;   // 1:30 minutes
     public const float DefaultBossRespawnSeconds = 240f;  // 4:00 minutes
@@ -47,7 +47,7 @@ public class SandboxWorldSpawner : MonoBehaviour
         public bool IsCleared;
         public float RespawnRemainingSeconds;
         public LootChest ActiveChest;
-        public readonly List<EnemyNPC> ActiveEnemies = new List<EnemyNPC>(4);
+        public readonly List<EnemyNPC> ActiveEnemies = new List<EnemyNPC>(6);
         // ตารางสะสมดาเมจของผู้เล่นแต่ละคนต่อมอนสเตอร์ทุกตัวในแคมป์นี้ (ใช้ล็อกสิทธิ์เปิดกล่องสมบัติเฉพาะผู้ร่วมสู้)
         public readonly Dictionary<PlayerRef, float> CampDamageContributors = new Dictionary<PlayerRef, float>();
         public bool AuthoritativeClearHandled;
@@ -248,47 +248,34 @@ public class SandboxWorldSpawner : MonoBehaviour
         float starterZoneR = Mathf.Clamp(individualEnemyPatrolRadius, 2.0f, 6.0f);
         float midZoneR = Mathf.Clamp(midFieldEnemyPatrolRadius, 2.5f, 6.5f);
 
-        // Camp 1: West Starter Outskirts (Tier 1 ซ้าย: Lv.2–5, center -46, 0, -22 — 4 โซนส่วนตัวห่างกัน 14m)
-        Vector3[] c1Points = new[]
-        {
-            new Vector3(-53f, 1.2f, -29f),
-            new Vector3(-39f, 1.2f, -29f),
-            new Vector3(-53f, 1.2f, -15f),
-            new Vector3(-39f, 1.2f, -15f)
-        };
+        // Camp 1..4: กระจายมอนสเตอร์ 6 ตัวเป็นวงหกเหลี่ยมรัศมี ~14–16 ม. เพื่อไม่ให้ยืนกระจุกติดกันและฟาร์มรอบแคมป์ได้สนุก
+        Vector3[] c1Points = BuildHexCampPoints(new Vector3(-46f, 1.2f, -22f), 14.5f);
         if (HasWellSpacedScenePoints(enemyPoints, ExpectedCampSize, minIndividualZoneSpacing))
         {
             for (int i = 0; i < ExpectedCampSize; i++)
                 c1Points[i] = enemyPoints[i].position;
         }
-        _camps.Add(BuildCampState(1, "Camp 1 (West Starter)", "Starter Zone", sMin, sMid, starterZoneR, 16f, c1Points));
+        _camps.Add(BuildCampState(1, "Camp 1 (West Starter)", "Starter Zone", sMin, sMid, starterZoneR, 18.5f, c1Points));
 
-        // Camp 2: East Starter Outskirts (Tier 1 ขวา: Lv.6–9, center 46, 0, -22 — 4 โซนส่วนตัวห่างกัน 14m)
-        _camps.Add(BuildCampState(2, "Camp 2 (East Starter)", "Starter Zone", sCamp2Min, sMax, starterZoneR, 16f, new[]
-        {
-            new Vector3(39f, 1.2f, -29f),
-            new Vector3(53f, 1.2f, -29f),
-            new Vector3(39f, 1.2f, -15f),
-            new Vector3(53f, 1.2f, -15f)
-        }));
+        _camps.Add(BuildCampState(2, "Camp 2 (East Starter)", "Starter Zone", sCamp2Min, sMax, starterZoneR, 18.5f,
+            BuildHexCampPoints(new Vector3(46f, 1.2f, -22f), 14.5f)));
 
-        // Camp 3: West Mid-Field Frontier (Tier 2 ซ้าย: Lv.12–16, center -58, 0, 28 — 4 โซนส่วนตัวห่างกัน 16m)
-        _camps.Add(BuildCampState(3, "Camp 3 (West Frontier)", "Mid-Field", mMin, mMid, midZoneR, 18.5f, new[]
-        {
-            new Vector3(-66f, 1.2f, 20f),
-            new Vector3(-50f, 1.2f, 20f),
-            new Vector3(-66f, 1.2f, 36f),
-            new Vector3(-50f, 1.2f, 36f)
-        }));
+        _camps.Add(BuildCampState(3, "Camp 3 (West Frontier)", "Mid-Field", mMin, mMid, midZoneR, 21f,
+            BuildHexCampPoints(new Vector3(-58f, 1.2f, 28f), 16.5f)));
 
-        // Camp 4: East Mid-Field Frontier (Tier 2 ขวา: Lv.17–21, center 58, 0, 28 — 4 โซนส่วนตัวห่างกัน 16m)
-        _camps.Add(BuildCampState(4, "Camp 4 (East Frontier)", "Mid-Field", mCamp4Min, mMax, midZoneR, 18.5f, new[]
+        _camps.Add(BuildCampState(4, "Camp 4 (East Frontier)", "Mid-Field", mCamp4Min, mMax, midZoneR, 21f,
+            BuildHexCampPoints(new Vector3(58f, 1.2f, 28f), 16.5f)));
+    }
+
+    private static Vector3[] BuildHexCampPoints(Vector3 center, float radius)
+    {
+        var pts = new Vector3[ExpectedCampSize];
+        for (int i = 0; i < ExpectedCampSize; i++)
         {
-            new Vector3(50f, 1.2f, 20f),
-            new Vector3(66f, 1.2f, 20f),
-            new Vector3(50f, 1.2f, 36f),
-            new Vector3(66f, 1.2f, 36f)
-        }));
+            float ang = (i / (float)ExpectedCampSize) * Mathf.PI * 2f + 0.25f;
+            pts[i] = new Vector3(center.x + Mathf.Cos(ang) * radius, center.y, center.z + Mathf.Sin(ang) * radius);
+        }
+        return pts;
     }
 
     /// <summary>
@@ -570,7 +557,27 @@ public class SandboxWorldSpawner : MonoBehaviour
             camp.ActiveChest = LootChest.SpawnAt(chestPos, camp.CampId, itemPrefab, isBossChest: false, replaceExisting: true);
             camp.ActiveChest.ConfigureParticipation(contributors);
         }
-        if (localParticipated)
+        bool eligibleCampGold = localParticipated;
+        if (eligibleCampGold && contributors.Count > 1)
+        {
+            int topEncoded = 0;
+            float bestShare = -1f;
+            foreach (var kv in contributors)
+            {
+                if (kv.Value.damageShare > bestShare)
+                {
+                    bestShare = kv.Value.damageShare;
+                    topEncoded = kv.Key;
+                }
+            }
+            if (topEncoded != 0 && topEncoded != localRef.RawEncoded)
+            {
+                PlayerRef topRef = PlayerRef.FromEncoded(topEncoded);
+                if (!PartyManager.IsSelfOrPartyMember(topRef, localRef))
+                    eligibleCampGold = false;
+            }
+        }
+        if (eligibleCampGold)
             AwardCampClearGold(local, camp.CampName, isBoss: false, zoneLevel: camp.MaxLevel);
 
         Debug.Log($"[WorldSpawner] {camp.CampName} CLEARED (Authoritative)! EligibleContributors={contributors.Count}, LocalParticipated={localParticipated}.");

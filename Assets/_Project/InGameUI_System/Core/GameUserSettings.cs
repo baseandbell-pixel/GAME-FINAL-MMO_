@@ -41,6 +41,8 @@ public static class GameUserSettings
     private const string PrefHoldRmbLook = "GameOpt_HoldRmbLook";
     private const string PrefVSync = "GameOpt_VSync";
     private const string PrefDisplayMode = "GameOpt_DisplayMode";
+    private const string PrefResWidth = "GameOpt_ResWidth";
+    private const string PrefResHeight = "GameOpt_ResHeight";
     private const string PrefDamageNumbers = "GameOpt_ShowDamageNumbers";
     private const string PrefLowHpVignette = "GameOpt_ShowLowHpVignette";
     private const string PrefControlsHint = "GameOpt_ShowControlsHintV3";
@@ -63,6 +65,8 @@ public static class GameUserSettings
     public static bool HoldRightMouseToLook { get; private set; }
     public static bool VSyncEnabled { get; private set; }
     public static FullScreenMode DisplayMode { get; private set; } = FullScreenMode.FullScreenWindow;
+    public static int ResolutionWidth { get; private set; } = 1920;
+    public static int ResolutionHeight { get; private set; } = 1080;
     public static bool ShowDamageNumbers { get; private set; } = true;
     public static bool ShowLowHpVignette { get; private set; } = true;
     public static bool ShowControlsHint { get; private set; } = false;
@@ -113,6 +117,11 @@ public static class GameUserSettings
             _ => Screen.fullScreenMode
         };
 
+        int savedResW = PlayerPrefs.GetInt(PrefResWidth, 0);
+        int savedResH = PlayerPrefs.GetInt(PrefResHeight, 0);
+        ResolutionWidth = savedResW >= 800 ? savedResW : Mathf.Max(800, Screen.width);
+        ResolutionHeight = savedResH >= 600 ? savedResH : Mathf.Max(600, Screen.height);
+
         ShowDamageNumbers = PlayerPrefs.GetInt(PrefDamageNumbers, 1) == 1;
         ShowLowHpVignette = PlayerPrefs.GetInt(PrefLowHpVignette, 1) == 1;
         ShowControlsHint = PlayerPrefs.GetInt(PrefControlsHint, 0) == 1;
@@ -125,10 +134,20 @@ public static class GameUserSettings
 
         LoadKeybindsFromPrefs();
 
-        // บังคับใช้ค่า VSync และ DisplayMode ที่บันทึกไว้ทันทีตอนเริ่มเกม
+        // บังคับใช้ค่า VSync, Resolution และ DisplayMode ที่บันทึกไว้ทันทีตอนเริ่มเกม
         QualitySettings.vSyncCount = VSyncEnabled ? 1 : 0;
-        if (!Application.isEditor && savedMode >= 0 && Screen.fullScreenMode != DisplayMode)
-            Screen.fullScreenMode = DisplayMode;
+        if (!Application.isEditor)
+        {
+            if (savedResW >= 800 && savedResH >= 600 &&
+                (Screen.width != ResolutionWidth || Screen.height != ResolutionHeight || (savedMode >= 0 && Screen.fullScreenMode != DisplayMode)))
+            {
+                Screen.SetResolution(ResolutionWidth, ResolutionHeight, DisplayMode);
+            }
+            else if (savedMode >= 0 && Screen.fullScreenMode != DisplayMode)
+            {
+                Screen.fullScreenMode = DisplayMode;
+            }
+        }
 
         ApplyToActiveCamera();
     }
@@ -212,8 +231,26 @@ public static class GameUserSettings
 
         if (!Application.isEditor)
         {
-            Screen.fullScreenMode = mode;
+            if (ResolutionWidth >= 800 && ResolutionHeight >= 600)
+                Screen.SetResolution(ResolutionWidth, ResolutionHeight, mode);
+            else
+                Screen.fullScreenMode = mode;
         }
+        SettingsChanged?.Invoke();
+    }
+
+    public static void SetResolution(int width, int height)
+    {
+        EnsureLoaded();
+        ResolutionWidth = Mathf.Clamp(width, 800, 7680);
+        ResolutionHeight = Mathf.Clamp(height, 600, 4320);
+        PlayerPrefs.SetInt(PrefResWidth, ResolutionWidth);
+        PlayerPrefs.SetInt(PrefResHeight, ResolutionHeight);
+        PlayerPrefs.Save();
+
+        if (!Application.isEditor)
+            Screen.SetResolution(ResolutionWidth, ResolutionHeight, DisplayMode);
+
         SettingsChanged?.Invoke();
     }
 

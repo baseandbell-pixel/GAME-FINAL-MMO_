@@ -190,7 +190,8 @@ public class GUIControl : MonoBehaviour
             _grimoireStyler = gameObject.AddComponent<LobbyGrimoireStyler>();
         _grimoireStyler.Initialize(this);
 
-        GameAudioManager.EnsureExists();
+        var mgr = GameAudioManager.EnsureExists();
+        if (mgr != null) mgr.SyncVolumesNow();
         GameAudioManager.VolumeChanged -= SyncLobbyAudioFromSettings;
         GameAudioManager.VolumeChanged += SyncLobbyAudioFromSettings;
 
@@ -409,12 +410,7 @@ public class GUIControl : MonoBehaviour
             if (mr == null) continue;
 
             // เน€เธเธดเธ” GPU Instancing เนเธซเนเธ—เธธเธเธงเธฑเธชเธ”เธธ
-            var mats = mr.sharedMaterials;
-            for (int m = 0; m < mats.Length; m++)
-            {
-                if (mats[m] != null && !mats[m].enableInstancing)
-                    mats[m].enableInstancing = true;
-            }
+            // Note: Do NOT force enableInstancing = true at runtime because Standalone Builds strip unused instancing variants.
 
             string n = mr.gameObject.name;
             if (n.IndexOf("Grass", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -467,6 +463,7 @@ public class GUIControl : MonoBehaviour
     async void Start()
     {
         // เธเธฅเธ”เธฅเนเธญเธเน€เธกเธฒเธชเนเนเธฅเธฐเธฃเธตเน€เธเนเธ•เธเธงเธฒเธกเน€เธฃเนเธงเน€เธเธกเน€เธชเธกเธญ (เธเธฑเธเน€เธกเธฒเธชเนเธเนเธฒเธเน€เธกเธทเนเธญเธเธฅเธฑเธเธกเธฒเธเธฒเธเธเธฒเธเน€เธฅเนเธเน€เธเธก)
+        SyncLobbyAudioFromSettings();
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         Time.timeScale = 1f;
@@ -528,11 +525,12 @@ public class GUIControl : MonoBehaviour
     // --- เธฃเธฐเธเธเน€เธชเธตเธขเธ BGM เนเธฅเธฐ SFX เธเธธเนเธก ---
     private void SetupAudioAndButtonSounds()
     {
-        if (bgmSource != null && menuBgmClip != null)
+        if (menuBgmClip != null)
         {
-            bgmSource.clip = menuBgmClip;
-            bgmSource.loop = true;
-            if (!bgmSource.isPlaying) bgmSource.Play();
+            GameAudioManager.SetSharedMenuBgm(menuBgmClip);
+            if (bgmSource != null && bgmSource.isPlaying)
+                bgmSource.Stop();
+            GameAudioManager.PlayBgm(menuBgmClip);
         }
 
         Button[] allButtons = GetComponentsInChildren<Button>(true);
@@ -557,6 +555,8 @@ public class GUIControl : MonoBehaviour
 
         if (bgmSource != null)
         {
+            if (menuBgmClip != null && bgmSource.isPlaying)
+                bgmSource.Stop();
             bgmSource.volume = GameAudioManager.BgmVolume;
             bgmSource.mute = GameAudioManager.BgmVolume <= 0.001f || GameAudioManager.MasterVolume <= 0.001f;
         }
@@ -570,13 +570,25 @@ public class GUIControl : MonoBehaviour
     public void PlayButtonClickSound()
     {
         if (sfxSource != null && buttonClickClip != null)
-            sfxSource.PlayOneShot(buttonClickClip, clickVolume * GameAudioManager.UiVolume);
+        {
+            float effVol = clickVolume * GameAudioManager.UiVolume;
+            if (effVol > 0.001f)
+                sfxSource.PlayOneShot(buttonClickClip, effVol);
+            return;
+        }
+        GameAudioManager.Play(GameSfxCue.UiClick);
     }
 
     public void PlayButtonHoverSound()
     {
         if (sfxSource != null && buttonHoverClip != null)
-            sfxSource.PlayOneShot(buttonHoverClip, hoverVolume * GameAudioManager.UiVolume);
+        {
+            float effVol = hoverVolume * GameAudioManager.UiVolume;
+            if (effVol > 0.001f)
+                sfxSource.PlayOneShot(buttonHoverClip, effVol);
+            return;
+        }
+        GameAudioManager.PlayUiHover();
     }
 
     public void SwitchBgmByScrollbar(float value)
@@ -663,7 +675,21 @@ public class GUIControl : MonoBehaviour
         if (creditPanel) creditPanel.SetActive(false);
 
         if (menuPanel) menuPanel.SetActive(true);
-        if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
+        if (mainMenu3DScene && !mainMenu3DScene.activeSelf)
+        {
+            GrimoireLoadingScreenUI.ShowAndWaitStageReady(
+                () =>
+                {
+                    if (mainMenu3DScene != null) mainMenu3DScene.SetActive(true);
+                },
+                GameLocalization.T("PREPARING MAIN HALL", "กำลังเตรียมหน้าต่างหลัก"),
+                null,
+                fastIfCached: true);
+        }
+        else if (mainMenu3DScene)
+        {
+            mainMenu3DScene.SetActive(true);
+        }
         if (_grimoireStyler != null) _grimoireStyler.RefreshMainMenuProfilePill();
 
         if (startGameButton) startGameButton.interactable = false;
@@ -717,10 +743,19 @@ public class GUIControl : MonoBehaviour
     public void OpenCreditPanel()
     {
         _returnToLobbyAfterOptions = false;
+        if (_grimoireStyler != null)
+            _grimoireStyler.EnsureCreditPanelReady();
+
+        if (creditPanel == null)
+        {
+            Debug.LogWarning("[GUIControl] CreditPanel missing; staying on Main Menu.");
+            return;
+        }
+
         if (menuPanel) menuPanel.SetActive(false);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
         if (optionsPanel) optionsPanel.SetActive(false);
-        if (creditPanel) creditPanel.SetActive(true);
+        creditPanel.SetActive(true);
     }
 
     public void CloseSubPanels()
@@ -745,8 +780,25 @@ public class GUIControl : MonoBehaviour
         if (menuPanel) menuPanel.SetActive(false);
         if (mainMenu3DScene) mainMenu3DScene.SetActive(false);
         if (createRoomPanel) createRoomPanel.SetActive(false);
-        if (lobbyPanel) lobbyPanel.SetActive(true);
-        if (lobbyStage3D) lobbyStage3D.SetActive(true);
+
+        bool needWarm = lobbyStage3D != null && !lobbyStage3D.activeSelf;
+        if (needWarm)
+        {
+            GrimoireLoadingScreenUI.ShowAndWaitStageReady(
+                () =>
+                {
+                    if (lobbyStage3D != null) lobbyStage3D.SetActive(true);
+                    if (lobbyPanel != null) lobbyPanel.SetActive(true);
+                },
+                GameLocalization.T("ENTERING PARTY LOBBY", "กำลังเข้าสู่ห้องปาร์ตี้"),
+                null,
+                fastIfCached: true);
+        }
+        else
+        {
+            if (lobbyPanel) lobbyPanel.SetActive(true);
+            if (lobbyStage3D) lobbyStage3D.SetActive(true);
+        }
     }
 
     public void BackToMenuPanel()
@@ -755,7 +807,21 @@ public class GUIControl : MonoBehaviour
         if (lobbyPanel) lobbyPanel.SetActive(false);
         if (lobbyStage3D) lobbyStage3D.SetActive(false);
         if (menuPanel) menuPanel.SetActive(true);
-        if (mainMenu3DScene) mainMenu3DScene.SetActive(true);
+        if (mainMenu3DScene && !mainMenu3DScene.activeSelf)
+        {
+            GrimoireLoadingScreenUI.ShowAndWaitStageReady(
+                () =>
+                {
+                    if (mainMenu3DScene != null) mainMenu3DScene.SetActive(true);
+                },
+                GameLocalization.T("RETURNING TO MAIN HALL", "กำลังกลับสู่หน้าเมนูหลัก"),
+                null,
+                fastIfCached: true);
+        }
+        else if (mainMenu3DScene)
+        {
+            mainMenu3DScene.SetActive(true);
+        }
         if (_grimoireStyler != null) _grimoireStyler.RefreshMainMenuProfilePill();
     }
 
@@ -1014,7 +1080,50 @@ public class GUIControl : MonoBehaviour
     }
 
     // --- เธเธธเนเธกเน€เธเนเธฒเน€เธฅเนเธเนเธฅเธฐเธเธฑเธ”เธเธฒเธฃเธซเนเธญเธ ---
-    public async void OnClickStartGame()
+    private void EnsureCharacterCreatedBeforeRoom(System.Action onReady)
+    {
+        if (CharacterProfileManager.HasAnyCreatedProfile())
+        {
+            onReady?.Invoke();
+            return;
+        }
+
+        var charSelect = CharacterSelectPopupUI.Instance != null
+            ? CharacterSelectPopupUI.Instance
+            : FindAnyObjectByType<CharacterSelectPopupUI>(FindObjectsInactive.Include);
+
+        if (charSelect == null)
+        {
+            onReady?.Invoke();
+            return;
+        }
+
+        bool restoreMenu = menuPanel != null && menuPanel.activeSelf;
+        bool restoreMenu3D = mainMenu3DScene != null && mainMenu3DScene.activeSelf;
+        if (menuPanel) menuPanel.SetActive(false);
+        if (mainMenu3DScene) mainMenu3DScene.SetActive(false);
+
+        charSelect.OpenForMandatoryCreation(
+            onCreated: () =>
+            {
+                if (this == null) return;
+                onReady?.Invoke();
+            },
+            onCancelled: () =>
+            {
+                if (this == null) return;
+                if (menuPanel && restoreMenu) menuPanel.SetActive(true);
+                if (mainMenu3DScene && restoreMenu3D) mainMenu3DScene.SetActive(true);
+            },
+            allowCancel: true);
+    }
+
+    public void OnClickStartGame()
+    {
+        EnsureCharacterCreatedBeforeRoom(ExecuteOpenCreateRoomAfterHeroCheckAsync);
+    }
+
+    private async void ExecuteOpenCreateRoomAfterHeroCheckAsync()
     {
         if (lobbyNetwork == null || !lobbyNetwork.gameObject.activeInHierarchy || !lobbyNetwork.enabled)
             lobbyNetwork = LobbyNetwork.Instance != null ? LobbyNetwork.Instance : FindAnyObjectByType<LobbyNetwork>();
@@ -1042,7 +1151,12 @@ public class GUIControl : MonoBehaviour
         if (createRoomPanel) createRoomPanel.SetActive(true);
     }
 
-    public async void OnClickQuickJoin()
+    public void OnClickQuickJoin()
+    {
+        EnsureCharacterCreatedBeforeRoom(ExecuteQuickJoinAfterHeroCheckAsync);
+    }
+
+    private async void ExecuteQuickJoinAfterHeroCheckAsync()
     {
         if (lobbyNetwork == null || !lobbyNetwork.gameObject.activeInHierarchy || !lobbyNetwork.enabled)
             lobbyNetwork = LobbyNetwork.Instance != null ? LobbyNetwork.Instance : FindAnyObjectByType<LobbyNetwork>();

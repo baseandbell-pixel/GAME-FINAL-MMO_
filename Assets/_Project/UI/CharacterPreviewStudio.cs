@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 /// <summary>
@@ -13,11 +14,15 @@ using UnityEngine.Rendering.Universal;
 /// </summary>
 public sealed class CharacterPreviewStudio : MonoBehaviour
 {
-    private static readonly Vector3 StudioOrigin = new Vector3(0f, -520f, 0f);
+    private static readonly Vector3 StudioOrigin = new Vector3(5000f, -5000f, 5000f);
+    private const int StudioPreviewLayer = 31;
     private const float PortraitFov = 28f;
     private const int PreviewWidth = 768;
     private const int PreviewHeight = 1024;
     private const int SnapshotSize = 384;
+    private bool _fogWasEnabledBeforeRender;
+    private bool _renderHooked;
+    private bool _liveRenderActive;
 
     public RenderTexture LiveTexture => _renderTexture;
 
@@ -84,6 +89,18 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
             _currentYaw = DefaultFrontYaw + Mathf.Sin(_idleTime * 0.72f) * 16f;
         }
         _modelAnchor.localRotation = Quaternion.Euler(0f, _currentYaw, 0f);
+    }
+
+    private void LateUpdate()
+    {
+        // เรนเดอร์แบบ Manual Render() เฉพาะเมื่อเปิดหน้า Hero Showcase เพื่อเลี่ยงปัญหา URP Forward+ ฉีกโมเดลบน RenderTexture (แบบเดียวกับ Portrait Snapshot ที่คมสมบูรณ์)
+        if (!_liveRenderActive || _studioRoot == null || !_studioRoot.activeInHierarchy || _previewCamera == null || _renderTexture == null)
+            return;
+
+        if (_previewCamera.enabled) _previewCamera.enabled = false;
+        _previewCamera.targetTexture = _renderTexture;
+        _renderTexture.DiscardContents(true, true);
+        _previewCamera.Render();
     }
 
     public void TriggerSkillPreview(CharacterIdentityId hero, int skillSlotIdx)
@@ -162,6 +179,7 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         if (_studioRoot != null) return;
 
         _studioRoot = new GameObject("CharacterPreviewStudio_Isolated");
+        _studioRoot.layer = StudioPreviewLayer;
         _studioRoot.transform.position = StudioOrigin;
         _studioRoot.transform.rotation = Quaternion.identity;
 
@@ -184,71 +202,92 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
             pedRend.sharedMaterial = _pedestalMat;
             pedRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
+        pedestal.layer = StudioPreviewLayer;
         pedestal.SetActive(false);
         _pedestalObj = pedestal;
 
         // จุดวางตัวละครสำหรับหมุน 360°
         var anchorGo = new GameObject("ModelTurntableAnchor");
+        anchorGo.layer = StudioPreviewLayer;
         anchorGo.transform.SetParent(_studioRoot.transform, false);
         anchorGo.transform.localPosition = Vector3.zero;
         _modelAnchor = anchorGo.transform;
 
-        // ไฟสตูดิโอ 3 ดวงสไตล์ Cinematic Dark Fantasy (Warm Sculpted Key + Cool Shadow Fill + Strong Gold Rim)
+        // ไฟสตูดิโอ 3 ดวงสไตล์ Cinematic Dark Fantasy (แยกเฉพาะ Layer 31 ไม่รบกวนฉากหลัก)
         var keyGo = new GameObject("PreviewKeyLight");
+        keyGo.layer = StudioPreviewLayer;
         keyGo.transform.SetParent(_studioRoot.transform, false);
         keyGo.transform.localPosition = new Vector3(2.0f, 2.9f, 2.0f);
         _keyLight = keyGo.AddComponent<Light>();
         _keyLight.type = LightType.Point;
         _keyLight.color = new Color(1.00f, 0.86f, 0.66f, 1f);
         _keyLight.intensity = 8.4f;
-        _keyLight.range = 10f;
+        _keyLight.range = 14f;
+        _keyLight.cullingMask = 1 << StudioPreviewLayer;
         _keyLight.shadows = LightShadows.None;
 
         var fillGo = new GameObject("PreviewFillLight");
+        fillGo.layer = StudioPreviewLayer;
         fillGo.transform.SetParent(_studioRoot.transform, false);
         fillGo.transform.localPosition = new Vector3(-1.8f, 1.3f, 1.9f);
         _fillLight = fillGo.AddComponent<Light>();
         _fillLight.type = LightType.Point;
         _fillLight.color = new Color(0.64f, 0.68f, 0.84f, 1f);
-        _fillLight.intensity = 2.4f;
-        _fillLight.range = 10f;
+        _fillLight.intensity = 2.6f;
+        _fillLight.range = 14f;
+        _fillLight.cullingMask = 1 << StudioPreviewLayer;
         _fillLight.shadows = LightShadows.None;
 
         var rimGo = new GameObject("PreviewRimLight");
+        rimGo.layer = StudioPreviewLayer;
         rimGo.transform.SetParent(_studioRoot.transform, false);
         rimGo.transform.localPosition = new Vector3(-1.7f, 2.4f, -2.1f);
         _rimLight = rimGo.AddComponent<Light>();
         _rimLight.type = LightType.Point;
         _rimLight.color = new Color(1.00f, 0.72f, 0.34f, 1f);
         _rimLight.intensity = 11.5f;
-        _rimLight.range = 10f;
+        _rimLight.range = 14f;
+        _rimLight.cullingMask = 1 << StudioPreviewLayer;
         _rimLight.shadows = LightShadows.None;
 
-        // RenderTexture พื้นใส (Alpha = 0) + Camera เฉพาะสตูดิโอ เพื่อให้ตัวละครยืนเด่นกลางวงแหวนเวททองคำแบบไร้กรอบสี่เหลี่ยม!
+        // RenderTexture พื้นใส (antiAliasing=1, allowMSAA=false เพื่อป้องกัน URP ฉีกโมเดลเป็นเส้นสามเหลี่ยม!)
         _renderTexture = new RenderTexture(PreviewWidth, PreviewHeight, 24, RenderTextureFormat.ARGB32)
         {
             name = "RT_CharacterPreview3D",
-            antiAliasing = 2
+            antiAliasing = 1
         };
         _renderTexture.Create();
 
         var camGo = new GameObject("PreviewCamera");
+        camGo.layer = StudioPreviewLayer;
         camGo.transform.SetParent(_studioRoot.transform, false);
         _previewCamera = camGo.AddComponent<Camera>();
         _previewCamera.clearFlags = CameraClearFlags.SolidColor;
         _previewCamera.backgroundColor = new Color(0f, 0f, 0f, 0f);
+        _previewCamera.cullingMask = 1 << StudioPreviewLayer;
         _previewCamera.fieldOfView = PortraitFov;
-        _previewCamera.nearClipPlane = 0.05f;
-        _previewCamera.farClipPlane = 24f;
+        _previewCamera.nearClipPlane = 0.20f;
+        _previewCamera.farClipPlane = 28f;
         _previewCamera.targetTexture = _renderTexture;
         _previewCamera.depth = -50f;
         _previewCamera.allowHDR = false;
-        _previewCamera.allowMSAA = true;
+        _previewCamera.allowMSAA = false;
+        _previewCamera.useOcclusionCulling = false;
+        _previewCamera.enabled = false;
 
         var urpCam = camGo.GetComponent<UniversalAdditionalCameraData>();
         if (urpCam == null) urpCam = camGo.AddComponent<UniversalAdditionalCameraData>();
         urpCam.renderPostProcessing = false;
         urpCam.renderShadows = false;
+        urpCam.requiresColorOption = CameraOverrideOption.Off;
+        urpCam.requiresDepthOption = CameraOverrideOption.Off;
+
+        if (!_renderHooked)
+        {
+            _renderHooked = true;
+            RenderPipelineManager.beginCameraRendering += OnBeginStudioCameraRender;
+            RenderPipelineManager.endCameraRendering += OnEndStudioCameraRender;
+        }
 
         // สร้างโมเดลพรีวิวแบบปลอดภัย (ถอดสคริปต์ระบบเกม/เน็ตเวิร์ก/ฟิสิกส์ออกหมดก่อนเปิดใช้งาน!)
         if (aureliaPrefab != null)
@@ -270,10 +309,11 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
     {
         if (_studioRoot == null) return;
         _studioRoot.SetActive(true);
+        _liveRenderActive = true;
         if (_previewCamera != null)
         {
             _previewCamera.backgroundColor = new Color(0f, 0f, 0f, 0f);
-            _previewCamera.enabled = true;
+            _previewCamera.enabled = false;
         }
         if (_pedestalObj != null) _pedestalObj.SetActive(false);
 
@@ -294,11 +334,18 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
 
         FrameCameraForHero(id);
         UpdateRimColorForHero(id);
+        if (_previewCamera != null && _renderTexture != null)
+        {
+            _previewCamera.targetTexture = _renderTexture;
+            _renderTexture.DiscardContents(true, true);
+            _previewCamera.Render();
+        }
     }
 
     public void SetLiveRenderingActive(bool active)
     {
-        if (_previewCamera != null) _previewCamera.enabled = active;
+        _liveRenderActive = active;
+        if (_previewCamera != null) _previewCamera.enabled = false;
         if (_studioRoot != null) _studioRoot.SetActive(active);
     }
 
@@ -317,6 +364,12 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
 
     public void DisposeStudio()
     {
+        if (_renderHooked)
+        {
+            _renderHooked = false;
+            RenderPipelineManager.beginCameraRendering -= OnBeginStudioCameraRender;
+            RenderPipelineManager.endCameraRendering -= OnEndStudioCameraRender;
+        }
         if (_previewCamera != null)
             _previewCamera.targetTexture = null;
 
@@ -399,6 +452,9 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         clone.transform.SetParent(_modelAnchor, false);
         clone.transform.localPosition = Vector3.zero;
         clone.transform.localRotation = Quaternion.identity;
+        SetLayerRecursively(clone, StudioPreviewLayer);
+        foreach (var smr in clone.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            if (smr != null) smr.updateWhenOffscreen = true;
         clone.SetActive(true);
         DestroyImmediate(stagingParent);
 
@@ -419,9 +475,10 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
             }
         }
 
-        // 5) วัดขนาดจริงและวางเท้าติดแท่น (y = 0.00m) เป๊ะๆ
+        // 5) วัดขนาดจริงเทียบกับพิกัดแท่น (แก้บั๊กลบ StudioOrigin.y ซ้ำจน Elara จมหายใต้กล้อง!)
         Bounds b = ComputeVisualBounds(clone);
-        float liftY = -b.min.y + StudioOrigin.y;
+        float anchorY = _modelAnchor != null ? _modelAnchor.position.y : StudioOrigin.y;
+        float liftY = Mathf.Clamp(anchorY - b.min.y, -0.5f, 1.5f);
         clone.transform.localPosition = new Vector3(0f, liftY, 0f);
         b = ComputeVisualBounds(clone);
 
@@ -429,6 +486,27 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         _modelBounds[id] = b;
         _previewModels[id] = clone;
         clone.SetActive(false);
+    }
+
+    private void OnBeginStudioCameraRender(ScriptableRenderContext ctx, Camera cam)
+    {
+        if (cam != _previewCamera) return;
+        _fogWasEnabledBeforeRender = RenderSettings.fog;
+        if (_fogWasEnabledBeforeRender) RenderSettings.fog = false;
+    }
+
+    private void OnEndStudioCameraRender(ScriptableRenderContext ctx, Camera cam)
+    {
+        if (cam != _previewCamera) return;
+        if (_fogWasEnabledBeforeRender) RenderSettings.fog = true;
+    }
+
+    private static void SetLayerRecursively(GameObject go, int layer)
+    {
+        if (go == null) return;
+        go.layer = layer;
+        for (int i = 0; i < go.transform.childCount; i++)
+            SetLayerRecursively(go.transform.GetChild(i).gameObject, layer);
     }
 
     private void FrameCameraForHero(CharacterIdentityId id)
@@ -483,8 +561,8 @@ public sealed class CharacterPreviewStudio : MonoBehaviour
         ShowHero(id, resetYaw: true);
         _modelAnchor.localRotation = Quaternion.Euler(0f, DefaultFrontYaw, 0f);
 
-        // ใช้ RenderTexture สี่เหลี่ยมจัตุรัสชั่วคราวถ่าย Portrait ครึ่งตัวบนแบบพื้นใส (RGBA32) เพื่อกลมกลืนกับพื้นหลังการ์ด
-        var snapRt = new RenderTexture(SnapshotSize, SnapshotSize, 24, RenderTextureFormat.ARGB32) { antiAliasing = 2 };
+        // ใช้ RenderTexture สี่เหลี่ยมจัตุรัสชั่วคราว (antiAliasing = 1 ไม่ฉีกโมเดล)
+        var snapRt = new RenderTexture(SnapshotSize, SnapshotSize, 24, RenderTextureFormat.ARGB32) { antiAliasing = 1 };
         snapRt.Create();
 
         Color prevBg = _previewCamera.backgroundColor;

@@ -93,6 +93,64 @@ public static class CharacterProfileManager
         PendingLobbyProfileSlot = Mathf.Clamp(slotIndex, 0, MaxProfileSlots - 1);
     }
 
+    public static bool HasAnyCreatedProfile(string baseAccountKey = null)
+    {
+        var manifest = LoadOrCreateManifest(baseAccountKey);
+        for (int i = 0; i < manifest.slots.Count; i++)
+        {
+            if (manifest.slots[i].isCreated) return true;
+        }
+        return false;
+    }
+
+    /// <summary>คืนช่องโปรไฟล์ที่ใช้งานอยู่ หรือสร้างโปรไฟล์เริ่มต้นให้โดยอัตโนมัติเพื่อให้กด PLAY จาก Lobby เข้าเล่นได้ทันที</summary>
+    public static int EnsureActiveOrDefaultProfileSlot(string baseAccountKey = null)
+    {
+        string accountKey = string.IsNullOrEmpty(baseAccountKey)
+            ? PlayerSaveManager.ResolveBaseAccountKey()
+            : baseAccountKey;
+        var manifest = LoadOrCreateManifest(accountKey);
+
+        if (PendingLobbyProfileSlot >= 0 && PendingLobbyProfileSlot < manifest.slots.Count && manifest.slots[PendingLobbyProfileSlot].isCreated)
+            return PendingLobbyProfileSlot;
+
+        if (manifest.lastSelectedSlot >= 0 && manifest.lastSelectedSlot < manifest.slots.Count && manifest.slots[manifest.lastSelectedSlot].isCreated)
+            return manifest.lastSelectedSlot;
+
+        for (int i = 0; i < manifest.slots.Count; i++)
+        {
+            if (manifest.slots[i].isCreated)
+            {
+                manifest.lastSelectedSlot = i;
+                SaveManifest(manifest, accountKey);
+                return i;
+            }
+        }
+
+        string defaultName = GoogleAPI.instance != null && !string.IsNullOrWhiteSpace(GoogleAPI.instance.username)
+            ? GoogleAPI.instance.username
+            : "Adventurer";
+        TryCreateProfile(0, CharacterIdentityId.Aurelia, defaultName, out _, accountKey);
+        return 0;
+    }
+
+    /// <summary>บันทึกตัวละครที่เลือกใน Lobby โดยยังไม่ล็อก IsLockedInWorld จนกว่าจะเข้าฉากเกมจริง</summary>
+    public static bool SelectLobbySlotWithoutWorldLock(int slotIndex, string baseAccountKey = null)
+    {
+        EnsureSceneHook();
+        if (slotIndex < 0 || slotIndex >= MaxProfileSlots) return false;
+        string accountKey = string.IsNullOrEmpty(baseAccountKey)
+            ? PlayerSaveManager.ResolveBaseAccountKey()
+            : baseAccountKey;
+        var manifest = LoadOrCreateManifest(accountKey);
+        if (!manifest.slots[slotIndex].isCreated) return false;
+
+        manifest.lastSelectedSlot = slotIndex;
+        SaveManifest(manifest, accountKey);
+        PendingLobbyProfileSlot = slotIndex;
+        return true;
+    }
+
     private static void EnsureSceneHook()
     {
         if (_sceneHooked) return;
@@ -102,24 +160,29 @@ public static class CharacterProfileManager
 
     private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        if (mode == LoadSceneMode.Single)
+        bool isLobby = !string.IsNullOrEmpty(scene.name) &&
+                       scene.name.StartsWith("Lobby", StringComparison.OrdinalIgnoreCase);
+
+        if (isLobby)
         {
-            // เมื่อโหลดฉากใหม่ (เช่น กลับ Lobby หรือเข้าฉากเกมใหม่) ให้ปลดล็อกเพื่อให้เลือก Profile ใหม่ก่อนเกิดได้
-            ResetSessionSelection();
-
-            bool isLobby = !string.IsNullOrEmpty(scene.name) &&
-                           scene.name.StartsWith("Lobby", StringComparison.OrdinalIgnoreCase);
-
-            if (isLobby)
+            if (mode == LoadSceneMode.Single)
             {
+                ResetSessionSelection();
                 PendingLobbyProfileSlot = -1;
             }
-            else if (PendingLobbyProfileSlot >= 0)
-            {
-                int slotToUse = PendingLobbyProfileSlot;
-                PendingLobbyProfileSlot = -1;
-                TryConfirmProfileForSession(slotToUse, out _);
-            }
+            return;
+        }
+
+        bool isGameplayScene = mode == LoadSceneMode.Single ||
+                               (!string.IsNullOrEmpty(scene.name) && scene.name.Equals("Dev_Kulpat", StringComparison.OrdinalIgnoreCase));
+        if (!isGameplayScene && PendingLobbyProfileSlot < 0) return;
+
+        ResetSessionSelection();
+        if (PendingLobbyProfileSlot >= 0)
+        {
+            int slotToUse = PendingLobbyProfileSlot;
+            PendingLobbyProfileSlot = -1;
+            TryConfirmProfileForSession(slotToUse, out _);
         }
     }
 

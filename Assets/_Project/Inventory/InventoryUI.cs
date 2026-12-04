@@ -135,6 +135,7 @@ public class InventoryUI : MonoBehaviour
     private Image[] _slotBorders;
     private Image[] _slotBgs;
     private Image[] _slotIcons;
+    private GameObject[] _slotClassLockOverlays;
     private Text[] _slotLabels;
     private Text[] _slotQtyLabels;
     private int[] _visibleToRealSlot;
@@ -595,8 +596,8 @@ public class InventoryUI : MonoBehaviour
 
         BuildStatRow(root.transform, 0, PlayerStatType.STR, "STR", "+1 ATK", 438f);
         BuildStatRow(root.transform, 1, PlayerStatType.VIT, "VIT", "+6 HP", 478f);
-        BuildStatRow(root.transform, 2, PlayerStatType.END, "END", "+2 STA / +4% Reg", 518f);
-        BuildStatRow(root.transform, 3, PlayerStatType.AGI, "AGI", "+0.08 SPD", 558f);
+        BuildStatRow(root.transform, 2, PlayerStatType.END, "END", "+4 STA / +4% Reg", 518f);
+        BuildStatRow(root.transform, 3, PlayerStatType.AGI, "AGI", "+0.10 SPD / +1.5% ASPD", 558f);
     }
 
     private void BuildVitalBar(Transform parent, string name, Sprite iconSprite, string tag, Color fillColor,
@@ -855,6 +856,7 @@ public class InventoryUI : MonoBehaviour
         _slotBorders = new Image[count];
         _slotBgs = new Image[count];
         _slotIcons = new Image[count];
+        _slotClassLockOverlays = new GameObject[count];
         _slotLabels = new Text[count];
         _slotQtyLabels = new Text[count];
         _visibleToRealSlot = new int[count];
@@ -893,6 +895,15 @@ public class InventoryUI : MonoBehaviour
             FillWithPadding(iconImg.rectTransform, 2f);
             iconImg.gameObject.SetActive(false);
 
+            // แผ่นล็อกสีเทาเมื่อเป็นไอเทมต่างคลาส (ใช้งานไม่ได้ แต่ขายร้านได้ตามปกติ #6)
+            var lockOverlay = MakeImage(bgImg.transform, "ClassLockOverlay", new Color(0.18f, 0.18f, 0.20f, 0.68f));
+            lockOverlay.raycastTarget = false;
+            FillWithPadding(lockOverlay.rectTransform, 1f);
+            var lockBadge = MakeLabel(lockOverlay.transform, "LockBadge", "LOCK", 10, FontStyle.Bold,
+                TextAnchor.LowerCenter, new Color(0.92f, 0.90f, 0.86f, 0.96f), 2f, SlotSize - 22f, SlotSize - 10f, 16f);
+            UITheme.AddOutline(lockBadge.gameObject, new Color(0.05f, 0.05f, 0.05f, 0.98f), 1.1f);
+            lockOverlay.gameObject.SetActive(false);
+
             // คง _slotLabels ไว้เป็นตัวว่างเพื่อความเข้ากันได้ ไม่แสดงข้อความเบียดในช่องไอคอน
             var label = MakeLabel(bgImg.transform, "Label", "", 9, FontStyle.Bold, TextAnchor.LowerCenter,
                 Color.clear, 0f, 0f, 1f, 1f);
@@ -905,6 +916,7 @@ public class InventoryUI : MonoBehaviour
             _slotBorders[i] = borderImg;
             _slotBgs[i] = bgImg;
             _slotIcons[i] = iconImg;
+            _slotClassLockOverlays[i] = lockOverlay.gameObject;
             _slotLabels[i] = label;
             _slotQtyLabels[i] = qty;
         }
@@ -1263,7 +1275,15 @@ public class InventoryUI : MonoBehaviour
             }
         }
         if (_previewRig != null)
-            _previewRig.SetPreviewActive(_open && _activeTab == HubTab.Character);
+        {
+            bool showPreview = _open && _activeTab == HubTab.Character;
+            _previewRig.SetPreviewActive(showPreview);
+            if (_previewRawImage != null)
+            {
+                _previewRawImage.texture = _previewRig.Texture;
+                _previewRawImage.color = Color.white;
+            }
+        }
         MapManager.Instance?.SetEmbeddedWorldMapCameraMode(_open && _activeTab == HubTab.WorldMap);
         Refresh();
     }
@@ -1677,7 +1697,12 @@ public class InventoryUI : MonoBehaviour
 
         string body = BuildItemStatSummary(item, enh, includeDesc: true);
         bool isEquippedSlot = _inv.IsSlotEquipped(realIndex);
-        string compare = BuildEquippedCompareText(item, enh, isEquippedSlot, darkBackground: true);
+        bool classRestricted = item.IsEquippable && !_inv.CanLocalPlayerEquip(item, out _);
+        string compare = classRestricted
+            ? GameLocalization.T(
+                "<color=#FF7868>✕ Class Restricted — Cannot equip (Sellable at Shop)</color>",
+                "<color=#FF7868>✕ อุปกรณ์ต่างคลาส — ใส่ไม่ได้ (แต่ขายร้านค้าได้ปกติ)</color>")
+            : BuildEquippedCompareText(item, enh, isEquippedSlot, darkBackground: true);
         bool hasCompare = !string.IsNullOrEmpty(compare);
         _tooltipBody.text = hasCompare ? $"{body}\n\n{compare}" : body;
         _tooltipRect.sizeDelta = new Vector2(356f, hasCompare ? 238f : 164f);
@@ -1905,10 +1930,11 @@ public class InventoryUI : MonoBehaviour
             if (_staBarText != null) _staBarText.text = $"STA  {curSta:0} / {maxSta:0}";
 
             float spd = capsule != null ? capsule.TotalMoveSpeed : 6f;
+            float aspdPct = combat.TotalAttackSpeedMultiplier * 100f;
             _totalStatsText.text = GameLocalization.Tf(
-                "ATK: {0}   •   DEF: {1}   •   SPD: {2:0.00} m/s   •   Cap STA: {3:0}\nCRIT: Skill-Based (Combo Finisher / Perfect Parry / Backstab)",
-                "โจมตี: {0}   •   ป้องกัน: {1}   •   ความเร็ว: {2:0.00} ม./วิ   •   สตามิน่าสูงสุด: {3:0}\nคริติคอล: ตามฝีมือ (คอมโบปิดท้าย / ปัดป้องสมบูรณ์ / แทงข้างหลัง)",
-                combat.TotalAttackDamage, combat.TotalDefense, spd, PlayerCombat.HardMaxStaminaCap);
+                "ATK: {0}  •  DEF: {1}  •  SPD: {2:0.00} m/s  •  ASPD: {3:0}%  •  Cap STA: {4:0}\nCRIT: Skill-Based (Combo Finisher / Perfect Parry / Backstab)",
+                "โจมตี: {0}  •  ป้องกัน: {1}  •  เดิน: {2:0.00} ม./วิ  •  ตีไว: {3:0}%  •  STA สูงสุด: {4:0}\nคริติคอล: ตามฝีมือ (คอมโบปิดท้าย / ปัดป้องสมบูรณ์ / แทงข้างหลัง)",
+                combat.TotalAttackDamage, combat.TotalDefense, spd, aspdPct, PlayerCombat.HardMaxStaminaCap);
 
             int pts = combat.NetworkUnspentStatPoints;
             _statPointsText.text = GameLocalization.Tf("Available Pts: {0}   •   {1:N0} G", "แต้มคงเหลือ: {0}   •   {1:N0} ทอง", pts, gold);
@@ -2018,20 +2044,30 @@ public class InventoryUI : MonoBehaviour
                 _slotBorders[cell].color = selected ? GrimoireTheme.BrassGoldBright : new Color(0.52f, 0.42f, 0.27f, 0.65f);
                 _slotBgs[cell].color = selected ? GrimoireTheme.ParchmentSlotSelected : GrimoireTheme.ParchmentSlotEmpty;
                 _slotIcons[cell].gameObject.SetActive(false);
+                if (_slotClassLockOverlays != null && cell < _slotClassLockOverlays.Length && _slotClassLockOverlays[cell] != null)
+                    _slotClassLockOverlays[cell].SetActive(false);
                 _slotQtyLabels[cell].text = "";
                 continue;
             }
 
-            Color tierColor = ItemData.GetTierColor(s.item.tier);
+            bool classRestricted = s.item.IsEquippable && !_inv.CanLocalPlayerEquip(s.item, out _);
+            Color tierColor = classRestricted ? new Color(0.46f, 0.46f, 0.50f, 0.90f) : ItemData.GetTierColor(s.item.tier);
             _slotBorders[cell].color = selected ? GrimoireTheme.BrassGoldBright : tierColor;
-            // พื้นช่องโทนเข้มนุ่มเพื่อให้ไอคอนสี Tier สว่างคมชัดโดดเด่นแบบช่องเก็บของ RPG แท้ๆ
-            _slotBgs[cell].color = selected
-                ? Color.Lerp(new Color(0.32f, 0.25f, 0.16f, 0.98f), tierColor, 0.28f)
-                : Color.Lerp(new Color(0.22f, 0.17f, 0.12f, 0.92f), tierColor, 0.14f);
+            // พื้นช่องโทนเข้มนุ่มเพื่อให้ไอคอนสี Tier สว่างคมชัด (หากต่างคลาสจะขึ้นเป็นล็อกสีเทา #6)
+            _slotBgs[cell].color = classRestricted
+                ? new Color(0.18f, 0.18f, 0.20f, 0.94f)
+                : (selected
+                    ? Color.Lerp(new Color(0.32f, 0.25f, 0.16f, 0.98f), tierColor, 0.28f)
+                    : Color.Lerp(new Color(0.22f, 0.17f, 0.12f, 0.92f), tierColor, 0.14f));
 
             _slotIcons[cell].gameObject.SetActive(true);
             _slotIcons[cell].sprite = HudIcons.GetForItem(s.item);
-            _slotIcons[cell].color = HudIcons.GetIconTintColor(s.item);
+            _slotIcons[cell].color = classRestricted
+                ? new Color(0.42f, 0.42f, 0.45f, 0.78f)
+                : HudIcons.GetIconTintColor(s.item);
+
+            if (_slotClassLockOverlays != null && cell < _slotClassLockOverlays.Length && _slotClassLockOverlays[cell] != null)
+                _slotClassLockOverlays[cell].SetActive(classRestricted);
 
             if (s.isLocked)
             {
@@ -2074,14 +2110,20 @@ public class InventoryUI : MonoBehaviour
 
         var item = sel.item;
         int enh = sel.enhancementLevel;
-        Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
-        _detailRarityBar.color = ItemData.GetTierColor(item.tier);
+        bool classRestricted = item.IsEquippable && !_inv.CanLocalPlayerEquip(item, out string classReason);
+        Color inkTier = classRestricted ? new Color(0.42f, 0.42f, 0.45f, 1f) : GrimoireTheme.GetInkTierColor(item.tier);
+        _detailRarityBar.color = classRestricted ? new Color(0.48f, 0.48f, 0.52f, 1f) : ItemData.GetTierColor(item.tier);
         _detailTitleText.color = inkTier;
         string enhSuffix = enh > 0 ? $" +{enh}" : "";
         string lockSuffix = sel.isLocked ? GameLocalization.T(" [LOCKED]", " [ล็อก]") : "";
-        _detailTitleText.text = $"{item.displayName}{enhSuffix}{lockSuffix}   [{GameLocalization.TierName(item.tier)} {GameLocalization.ItemTypeName(item.type)}]";
+        string classTag = classRestricted ? GameLocalization.T(" [CLASS LOCKED]", " [ต่างคลาส]") : "";
+        _detailTitleText.text = $"{item.displayName}{enhSuffix}{lockSuffix}{classTag}   [{GameLocalization.TierName(item.tier)} {GameLocalization.ItemTypeName(item.type)}]";
         bool isEquippedSlot = _inv.IsSlotEquipped(_selected);
-        string compareLine = BuildEquippedCompareText(item, enh, isEquippedSlot, darkBackground: false);
+        string compareLine = classRestricted
+            ? GameLocalization.T(
+                "<color=#A62828>✕ Wrong Class — Cannot equip (can still be sold at Shop)</color>",
+                "<color=#A62828>✕ อุปกรณ์ต่างคลาส — ใช้งานไม่ได้ (แต่ขายที่ร้านค้าได้ปกติ)</color>")
+            : BuildEquippedCompareText(item, enh, isEquippedSlot, darkBackground: false);
         string bodyText = GameLocalization.Tf("Bag Slot #{0}  •  Qty: {1}/{2}\n", "ช่องกระเป๋า #{0}  •  จำนวน: {1}/{2}\n", _selected + 1, sel.quantity, item.MaxStackSize) +
                           BuildItemStatSummary(item, enh, includeDesc: true);
         if (!string.IsNullOrEmpty(compareLine))
@@ -2090,10 +2132,12 @@ public class InventoryUI : MonoBehaviour
         _detailBodyText.text = bodyText;
 
         _useBtn.interactable = item.IsUsable;
-        _equipBtn.interactable = item.IsEquippable;
-        _equipBtnText.text = _inv.IsSlotEquipped(_selected)
-            ? GameLocalization.T("Unequip", "ถอดออก")
-            : GameLocalization.T("Equip", "สวมใส่");
+        _equipBtn.interactable = item.IsEquippable && !classRestricted;
+        _equipBtnText.text = classRestricted
+            ? GameLocalization.T("Locked", "ต่างคลาส")
+            : (_inv.IsSlotEquipped(_selected)
+                ? GameLocalization.T("Unequip", "ถอดออก")
+                : GameLocalization.T("Equip", "สวมใส่"));
         if (_lockBtn != null) _lockBtn.interactable = true;
         if (_lockBtnText != null) _lockBtnText.text = sel.isLocked
             ? GameLocalization.T("Unlock", "ปลดล็อก")

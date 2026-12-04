@@ -309,6 +309,11 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     // สถานะ Sundered (เกราะแตก +15% ดาเมจขาเข้า — รีเฟรชเวลาเท่านั้น ไม่ Stack % ทับซ้อน)
     private float _sunderedUntilTime = -100f;
     private float _localSunderFxUntil = -100f;
+    // สถานะ Co-op Elemental Synergy (Aurelia Vanguard Mark + Elara Arcane Mark -> โบนัส Resonance Burst)
+    private float _vanguardMarkedUntilTime = -100f;
+    private float _arcaneMarkedUntilTime = -100f;
+    private float _nextCoopResonanceAt = -100f;
+    private readonly List<GameObject> _activeTelegraphObjects = new List<GameObject>(4);
     private readonly Dictionary<PlayerRef, float> _lastSkillDamageTime = new Dictionary<PlayerRef, float>();
     private readonly Dictionary<PlayerRef, float> _lastEmpoweredSkillTime = new Dictionary<PlayerRef, float>();
 
@@ -2642,6 +2647,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             applied = Mathf.Max(1, Mathf.RoundToInt(applied * (1f + AureliaSkillCatalog.Skill2SunderDamageBonus)));
         }
 
+        // ประสานสกิลข้ามคลาส Aurelia <-> Elara (Co-op Resonance Burst)
+        applied += EvaluateCoopElementalSynergy(attacker, applied, sourceRef);
+
         RecordPlayerDamage(sourceRef, applied);
 
         Vector3 resolvedHitPoint = ResolveValidatedHitPoint(hitPoint);
@@ -2705,6 +2713,74 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         // รีเฟรชเวลาให้ไม่สั้นลง แต่ไม่มีวันบวก % ทับซ้อนแม้มีผู้เล่น 10 คนกดพร้อมกัน
         _sunderedUntilTime = Mathf.Max(_sunderedUntilTime, Time.time + dur);
         RPC_PlaySunderFx(dur);
+    }
+
+    private int EvaluateCoopElementalSynergy(PlayerCombat attacker, int baseAppliedDamage, PlayerRef attackerRef)
+    {
+        if (attacker == null || !IsAlive) return 0;
+
+        float now = Time.time;
+        bool isElara = attacker.IsMageCaster;
+        bool triggered = false;
+
+        if (isElara)
+        {
+            _arcaneMarkedUntilTime = now + 5.5f;
+            if ((now < _vanguardMarkedUntilTime || now < _sunderedUntilTime) && now >= _nextCoopResonanceAt)
+                triggered = true;
+        }
+        else
+        {
+            _vanguardMarkedUntilTime = now + 5.5f;
+            if (now < _arcaneMarkedUntilTime && now >= _nextCoopResonanceAt)
+                triggered = true;
+        }
+
+        if (!triggered) return 0;
+
+        _nextCoopResonanceAt = now + 5.0f;
+        _arcaneMarkedUntilTime = -100f;
+        _vanguardMarkedUntilTime = -100f;
+
+        int resonanceBonus = Mathf.Clamp(Mathf.RoundToInt(baseAppliedDamage * 0.25f), 18, IsBoss ? 260 : 120);
+        RPC_PlayCoopResonanceFx(resonanceBonus, attackerRef);
+        return resonanceBonus;
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_PlayCoopResonanceFx(int bonusDamage, PlayerRef triggerPlayer)
+    {
+        Vector3 popupPos = LockPoint != null ? LockPoint.position + Vector3.up * 1.15f : transform.position + Vector3.up * 2.45f;
+        FloatingDamagePopup.SpawnWarning(
+            popupPos,
+            $"★ CO-OP RESONANCE +{bonusDamage}! ★",
+            new Color(0.45f, 0.94f, 1.0f, 1f),
+            isBoss: true);
+
+        float ringRadius = IsBoss ? 3.2f : 2.1f;
+        var burstRing = UrpMaterialHelper.CreateGroundCircleRing(
+            null,
+            "CoopResonanceRing",
+            transform.position,
+            ringRadius,
+            0.22f,
+            new Color(0.42f, 0.92f, 1f, 0.90f),
+            segments: 40,
+            yHeight: 0.14f);
+        if (burstRing != null) Destroy(burstRing.gameObject, 0.45f);
+
+        // ฟื้นฟู Stamina +10 ให้ผู้เล่นที่อยู่ในระยะต่อสู้ใกล้เป้าหมายและสร้างผลจริงบนฝั่ง Local
+        var local = PlayerCombat.Local;
+        if (local != null && local.IsSpawned && !local.IsDead && PlanarDistance(transform.position, local.transform.position) <= 20f)
+        {
+            if (local.Object.HasStateAuthority)
+                local.RestoreStamina(10f);
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.Tf("★ Vanguard + Arcane Resonance! (+{0} Burst DMG, +10 STA)", "★ ผสานพลังดาบ+เวท! (+{0} ดาเมจ, +10 STA)", bonusDamage),
+                new Color(0.45f, 0.94f, 1f),
+                2.0f);
+            GameAudioManager.Play(GameSfxCue.SkillEmpoweredCast);
+        }
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
@@ -2813,6 +2889,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             applied = Mathf.Max(1, Mathf.RoundToInt(applied * (1f + AureliaSkillCatalog.Skill2SunderDamageBonus)));
         }
 
+        // ประสานสกิลข้ามคลาส Aurelia <-> Elara (Co-op Resonance Burst)
+        applied += EvaluateCoopElementalSynergy(attacker, applied, sourceRef);
+
         // บันทึกดาเมจของผู้เล่นคนนี้ลงในตารางเพื่อคำนวณโอกาสได้ของตอนตาย
         RecordPlayerDamage(sourceRef, applied);
 
@@ -2917,6 +2996,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     public void RPC_PlayStaggerFx(float durationSeconds)
     {
+        ClearBossTelegraphVisuals();
         if (animator != null)
         {
             if (_hasStaggerParam) animator.SetTrigger(StaggerTrigger);
@@ -2932,6 +3012,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         TargetId = default;
         _sunderedUntilTime = -100f;
         _localSunderFxUntil = -100f;
+        _arcaneMarkedUntilTime = -100f;
+        _vanguardMarkedUntilTime = -100f;
+        ClearBossTelegraphVisuals();
         if (_bossAttackRoutine != null) { StopCoroutine(_bossAttackRoutine); _bossAttackRoutine = null; }
         _isTelegraphing = false;
         if (_navAgent != null) _navAgent.enabled = false;
@@ -3036,6 +3119,46 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
                 Debug.Log($"[PersonalLoot] Normal enemy no-item roll (DropRate={LootDropSystem.GetNormalEnemyDropChance(share, isTopDps) * 100f:0}%) -> Granted +{expShare} EXP only to {participant} (Share={share * 100f:0}%).");
             }
         }
+
+        // แชร์ Assist EXP ให้สมาชิกปาร์ตี้ที่อยู่ร่วมในระยะต่อสู้ (32m) แม้ศัตรูตายก่อนตีโดน (เฉพาะคนในปาร์ตี้เดียวกันเท่านั้น — คนนอกปาร์ตี้ไม่ได้)
+        int assistExp = Mathf.Max(8, Mathf.RoundToInt(experienceReward * 0.55f));
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            var ally = PlayerCombat.All[i];
+            if (ally == null || !ally.IsSpawned || ally.IsDead) continue;
+            if (SafeZone.IsPlayerInAnySafeZone(ally)) continue;
+
+            PlayerRef allyRef = PartyManager.GetPlayerRef(ally);
+            if (allyRef == PlayerRef.None || participants.Contains(allyRef)) continue;
+            if (PlanarDistance(transform.position, ally.transform.position) > 32f) continue;
+
+            bool sharesPartyWithAttacker = false;
+            int allyPartyId = ally.NetworkPartyId;
+            for (int pIdx = 0; pIdx < participants.Count; pIdx++)
+            {
+                PlayerRef pRef = participants[pIdx];
+                if (allyPartyId != 0)
+                {
+                    var attCombat = PartyManager.FindCombatByRef(pRef);
+                    if (attCombat != null && attCombat.NetworkPartyId == allyPartyId)
+                    {
+                        sharesPartyWithAttacker = true;
+                        break;
+                    }
+                }
+                if (PartyManager.Instance != null && PartyManager.Instance.IsInParty &&
+                    PartyManager.Instance.IsMember(allyRef) && PartyManager.Instance.IsMember(pRef))
+                {
+                    sharesPartyWithAttacker = true;
+                    break;
+                }
+            }
+
+            if (sharesPartyWithAttacker)
+            {
+                Rpc_SpawnLocalLoot(allyRef, "", 0, 0, transform.position, assistExp, 0f, false);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ Network RPCs สำหรับ Personal Loot และ Camp Clear
@@ -3071,7 +3194,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             else if (PlayerCombat.Local != null) PlayerCombat.Local.AddExperience(expAmount);
         }
 
-        string rankTag = isTopDps ? "TOP DPS ★" : $"{damageShare * 100f:0}% DMG";
+        string rankTag = isTopDps
+            ? "TOP DPS ★"
+            : (damageShare <= 0f ? "PARTY ASSIST ★" : $"{damageShare * 100f:0}% DMG");
         if (itemData != null)
         {
             PlayerStatusHud.Instance?.ShowToast($"{rankTag} Personal Drop: {itemData.displayName} (+{expAmount} EXP)",
@@ -3438,8 +3563,20 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         }
     }
 
+    private void ClearBossTelegraphVisuals()
+    {
+        for (int i = 0; i < _activeTelegraphObjects.Count; i++)
+        {
+            if (_activeTelegraphObjects[i] != null)
+                Destroy(_activeTelegraphObjects[i]);
+        }
+        _activeTelegraphObjects.Clear();
+    }
+
     private IEnumerator TelegraphVisualRoutine(BossAttackPattern pattern, Vector3 centerPos, Vector3 dir, float duration)
     {
+        ClearBossTelegraphVisuals();
+
         string castName = pattern switch
         {
             BossAttackPattern.HeavyCleave => "Heavy Cleave",
@@ -3454,35 +3591,79 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         {
             BossAttackPattern.HeavyCleave => "! HEAVY CLEAVE !",
             BossAttackPattern.ShockwaveSpinAoE => "! 360° SHOCKWAVE !",
-            _ => "! DARK VOLLEY !"
+            _ => "! DARK VOLLEY & CHARGE !"
         };
         FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 3.1f, warnText, new Color(1f, 0.32f, 0.15f, 1f), isBoss: true);
 
-        var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        disc.name = "BossTelegraphRing";
-        var col = disc.GetComponent<Collider>();
-        if (col != null) Destroy(col);
+        Vector3 flatDir = dir;
+        flatDir.y = 0f;
+        if (flatDir.sqrMagnitude < 0.001f) flatDir = transform.forward;
+        else flatDir.Normalize();
 
-        float diameter = pattern == BossAttackPattern.ShockwaveSpinAoE ? 12.4f : 5.2f;
+        float maxRadius = pattern == BossAttackPattern.ShockwaveSpinAoE ? 6.2f : (pattern == BossAttackPattern.HeavyCleave ? 2.65f : 2.8f);
+        float diameter = maxRadius * 2f;
         Vector3 targetPos = pattern == BossAttackPattern.HeavyCleave
-            ? centerPos + dir * 2.1f
+            ? centerPos + flatDir * 2.1f
             : centerPos;
         targetPos.y = SandboxWorldSpawner.SampleGroundY(targetPos, centerPos.y) + 0.06f;
+
+        // 1) วงขอบเขตอันตรายสูงสุดแบบนิ่ง (Max-Range Danger Ring) เพื่อบอกระยะปลอดภัยให้ผู้เล่น Co-op อ่านจังหวะหลบ/Parry ได้แม่นยำ
+        Color ringColor = pattern == BossAttackPattern.DarkVolleyAndCharge
+            ? new Color(0.86f, 0.25f, 1f, 0.92f)
+            : new Color(1f, 0.24f, 0.12f, 0.94f);
+        LineRenderer borderRing = UrpMaterialHelper.CreateGroundCircleRing(
+            null,
+            "BossTelegraphBorder",
+            targetPos,
+            maxRadius,
+            0.22f,
+            ringColor,
+            segments: 56,
+            yHeight: 0.09f);
+        if (borderRing != null) _activeTelegraphObjects.Add(borderRing.gameObject);
+
+        // 2) แถบพุ่งชน / ฟันด้านหน้าสำหรับท่า HeavyCleave และ DarkVolleyAndCharge
+        GameObject laneStrip = null;
+        if (pattern != BossAttackPattern.ShockwaveSpinAoE)
+        {
+            float laneLen = pattern == BossAttackPattern.DarkVolleyAndCharge ? 6.8f : 4.6f;
+            float laneWid = pattern == BossAttackPattern.DarkVolleyAndCharge ? 2.3f : 2.0f;
+            laneStrip = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            laneStrip.name = "BossTelegraphLane";
+            var lCol = laneStrip.GetComponent<Collider>();
+            if (lCol != null) Destroy(lCol);
+            Vector3 laneCenter = centerPos + flatDir * (laneLen * 0.5f);
+            laneCenter.y = SandboxWorldSpawner.SampleGroundY(laneCenter, centerPos.y) + 0.07f;
+            laneStrip.transform.position = laneCenter;
+            laneStrip.transform.rotation = Quaternion.LookRotation(flatDir, Vector3.up);
+            laneStrip.transform.localScale = new Vector3(laneWid, 0.03f, laneLen);
+            Color laneColor = pattern == BossAttackPattern.DarkVolleyAndCharge
+                ? new Color(0.78f, 0.16f, 0.96f, 0.42f)
+                : new Color(1f, 0.34f, 0.10f, 0.45f);
+            UrpMaterialHelper.ApplyTransparentColor(laneStrip.GetComponent<Renderer>(), laneColor);
+            _activeTelegraphObjects.Add(laneStrip);
+        }
+
+        // 3) วงสีแดงภายในที่ขยายเต็มวงพอดีกับจังหวะลงท่า
+        var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        disc.name = "BossTelegraphFill";
+        var col = disc.GetComponent<Collider>();
+        if (col != null) Destroy(col);
         disc.transform.position = targetPos;
         disc.transform.localScale = new Vector3(0.5f, 0.02f, 0.5f);
-
-        // ใช้ URP Unlit Transparent ถาวรสำหรับวงแจ้งเตือนท่าบอส (ป้องกันสีชมพูใน Standalone Build)
-        UrpMaterialHelper.ApplyTransparentColor(disc.GetComponent<Renderer>(), new Color(1f, 0.16f, 0.08f, 0.55f));
+        UrpMaterialHelper.ApplyTransparentColor(disc.GetComponent<Renderer>(), new Color(1f, 0.16f, 0.08f, 0.48f));
+        _activeTelegraphObjects.Add(disc);
 
         float t = 0f;
         while (t < duration && disc != null)
         {
             t += Time.deltaTime;
-            float s = Mathf.Lerp(1.0f, diameter, Mathf.Clamp01(t / Mathf.Max(0.05f, duration)));
+            float progress = Mathf.Clamp01(t / Mathf.Max(0.05f, duration));
+            float s = Mathf.Lerp(1.0f, diameter, progress);
             disc.transform.localScale = new Vector3(s, 0.02f, s);
             yield return null;
         }
-        if (disc != null) Destroy(disc);
+        ClearBossTelegraphVisuals();
     }
 
     private IEnumerator BossShockwaveReleaseRoutine(Vector3 centerPos, float maxRadius)

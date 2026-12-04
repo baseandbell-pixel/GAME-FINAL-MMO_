@@ -66,12 +66,47 @@ public class LobbyPanelUI : MonoBehaviour
         public Button kickButton;
         public GameObject filledGroup;
         public Image avatarImg;
+        public Text unknownAvatarText;
         public Image hostCrownImg;
         public Text nameText;
         public Image readyRibbonImg;
         public Text readyText;
         public GameObject emptyGroup;
         public Text emptyText;
+    }
+
+    private struct OverheadReadyBadgeUI
+    {
+        public GameObject root;
+        public RectTransform rect;
+        public Image bgImg;
+        public Text questionOrbText;
+        public Text nameText;
+        public Text statusText;
+    }
+
+    private readonly OverheadReadyBadgeUI[] _overheadReadyBadges = new OverheadReadyBadgeUI[LobbyNetwork.MaxPlayers];
+    private Camera _lobbyStageCam;
+
+    private sealed class LobbyButtonHoverSfx : MonoBehaviour, IPointerEnterHandler
+    {
+        public Button targetButton;
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            if (targetButton != null && targetButton.interactable)
+            {
+                if (GUIControl.Instance != null) GUIControl.Instance.PlayButtonHoverSound();
+                else GameAudioManager.PlayUiHover();
+            }
+        }
+    }
+
+    private static void AttachHoverSfx(Button btn)
+    {
+        if (btn == null) return;
+        var hook = btn.gameObject.GetComponent<LobbyButtonHoverSfx>();
+        if (hook == null) hook = btn.gameObject.AddComponent<LobbyButtonHoverSfx>();
+        hook.targetButton = btn;
     }
 
     float _nextRefresh;
@@ -137,6 +172,7 @@ public class LobbyPanelUI : MonoBehaviour
     private Text _newPlayLabel;
     private bool _cachedLocalReady;
     private bool _cachedCanStartPlay;
+    private bool _mandatoryPopupTriggeredThisRoom;
     private bool _launchCountdownActive;
     private float _launchCountdownRemain;
     private int _lastCountdownSec = -1;
@@ -188,6 +224,7 @@ public class LobbyPanelUI : MonoBehaviour
         EnsureLegacyChildrenHidden();
 
         _activeDrawerMode = 0;
+        _mandatoryPopupTriggeredThisRoom = false;
         _launchCountdownActive = false;
         _lastCountdownSec = -1;
         if (_sideDrawerObj != null) _sideDrawerObj.SetActive(false);
@@ -215,6 +252,7 @@ public class LobbyPanelUI : MonoBehaviour
 
     void OnDisable()
     {
+        _mandatoryPopupTriggeredThisRoom = false;
         _launchCountdownActive = false;
         _lastCountdownSec = -1;
         RestoreLobbyAtmosphere();
@@ -416,6 +454,38 @@ public class LobbyPanelUI : MonoBehaviour
         var kb = Keyboard.current;
         bool charSelectOpen = CharacterSelectPopupUI.Instance != null && CharacterSelectPopupUI.Instance.IsOpen;
         bool confirmOpen = GrimoireConfirmModalUI.IsAnyOpen;
+
+        if (!_mandatoryPopupTriggeredThisRoom && !charSelectOpen &&
+            LobbyPlayer.Local != null && !LobbyPlayer.Local.HasCharacterCreated &&
+            !CharacterProfileManager.HasAnyCreatedProfile() &&
+            _hudOverlayRoot != null && _hudOverlayRoot.activeInHierarchy)
+        {
+            _mandatoryPopupTriggeredThisRoom = true;
+            var charSelect = CharacterSelectPopupUI.Instance != null
+                ? CharacterSelectPopupUI.Instance
+                : FindAnyObjectByType<CharacterSelectPopupUI>(FindObjectsInactive.Include);
+            if (charSelect != null)
+            {
+                bool restoreStage = lobbyStage != null && lobbyStage.activeSelf;
+                if (restoreStage) lobbyStage.SetActive(false);
+                charSelect.OpenForMandatoryCreation(
+                    onCreated: () =>
+                    {
+                        if (this != null && gameObject.activeInHierarchy && restoreStage && lobbyStage != null)
+                            lobbyStage.SetActive(true);
+                        if (LobbyPlayer.Local != null)
+                            LobbyPlayer.Local.SyncActiveHeroFromProfileManager();
+                        if (this != null)
+                        {
+                            RefreshProfileWealthHeader();
+                            Refresh();
+                        }
+                    },
+                    onCancelled: null,
+                    allowCancel: false);
+                return;
+            }
+        }
 
         // กด [Enter] เพื่อเปิด/ส่ง Lobby Chat ทันที
         if (kb != null && !charSelectOpen && !confirmOpen &&
@@ -659,7 +729,7 @@ public class LobbyPanelUI : MonoBehaviour
     private void RefreshLobbyChatFeed()
     {
         if (_lobbyChatFeedText == null) return;
-        int start = Mathf.Max(0, _lobbyChatLines.Count - 6);
+        int start = Mathf.Max(0, _lobbyChatLines.Count - 4);
         var sb = new System.Text.StringBuilder();
         for (int i = start; i < _lobbyChatLines.Count; i++)
         {
@@ -689,6 +759,22 @@ public class LobbyPanelUI : MonoBehaviour
             slotObj.SetActive(hasPlayer);
 
         if (!hasPlayer) return;
+        if (heroId < 0)
+        {
+            // เพื่อนที่ยังไม่สร้างตัวละคร: ซ่อนโมเดล 3D ออกทั้งหมด (แสดงเป็น "?" แทนจนกว่าจะสร้างเสร็จ!)
+            if (_seatDynamicModels[slotIndex] != null)
+            {
+                Destroy(_seatDynamicModels[slotIndex]);
+                _seatDynamicModels[slotIndex] = null;
+            }
+            _seatVisualHeroIds[slotIndex] = -1;
+            for (int c = 0; c < slotObj.transform.childCount; c++)
+                slotObj.transform.GetChild(c).gameObject.SetActive(false);
+            var rootRends = slotObj.GetComponents<Renderer>();
+            for (int r = 0; r < rootRends.Length; r++)
+                rootRends[r].enabled = false;
+            return;
+        }
         if (_seatVisualHeroIds[slotIndex] == heroId && _seatDynamicModels[slotIndex] != null) return;
 
         var charSelect = CharacterSelectPopupUI.Instance != null
@@ -761,6 +847,12 @@ public class LobbyPanelUI : MonoBehaviour
         pending.AddRange(root.GetComponentsInChildren<Rigidbody>(true));
         pending.AddRange(root.GetComponentsInChildren<Collider>(true));
 
+        for (int i = 0; i < pending.Count; i++)
+        {
+            if (pending[i] is UnityEngine.Behaviour b)
+                b.enabled = false;
+        }
+
         // วนลบทีละรอบ โดยลบเฉพาะ Component ที่ไม่มี Component อื่นบน GameObject เดียวกันต้องการ ([RequireComponent])
         int maxPasses = pending.Count + 2;
         for (int pass = 0; pass < maxPasses && pending.Count > 0; pass++)
@@ -823,6 +915,112 @@ public class LobbyPanelUI : MonoBehaviour
             _seatNeedsGroundSnap[i] = false;
             SnapSeatHeroFeetToGround(i);
         }
+
+        Update3DOverheadReadyBadges();
+    }
+
+    private void Update3DOverheadReadyBadges()
+    {
+        bool stageActive = lobbyStage != null && lobbyStage.activeInHierarchy && _hudOverlayRoot != null && _hudOverlayRoot.activeInHierarchy;
+        bool popupBlocking = CharacterSelectPopupUI.Instance != null && CharacterSelectPopupUI.Instance.IsOpen;
+        if (!stageActive || popupBlocking)
+        {
+            for (int i = 0; i < _overheadReadyBadges.Length; i++)
+            {
+                if (_overheadReadyBadges[i].root != null && _overheadReadyBadges[i].root.activeSelf)
+                    _overheadReadyBadges[i].root.SetActive(false);
+            }
+            return;
+        }
+
+        if (_lobbyStageCam == null || !_lobbyStageCam.isActiveAndEnabled)
+            _lobbyStageCam = lobbyStage.GetComponentInChildren<Camera>(false);
+        Camera cam = _lobbyStageCam != null ? _lobbyStageCam : MultiplayerPerformanceManager.CachedMainCamera;
+        if (cam == null) return;
+
+        var net = LobbyNetwork.Instance;
+        for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
+        {
+            var badge = _overheadReadyBadges[i];
+            if (badge.root == null) continue;
+
+            bool hasPlayer = i < _sorted.Count && _sorted[i] != null && characterSlots != null && i < characterSlots.Length && characterSlots[i] != null;
+            if (!hasPlayer)
+            {
+                if (badge.root.activeSelf) badge.root.SetActive(false);
+                continue;
+            }
+
+            var p = _sorted[i];
+            bool hasHero = p.HasCharacterCreated && p.HeroCharacterId >= 0;
+            Vector3 headWorld = hasHero
+                ? ResolveLobbyHeroHeadWorldPos(i)
+                : characterSlots[i].transform.position + Vector3.up * 1.45f;
+            Vector3 vp = cam.WorldToViewportPoint(headWorld);
+            if (vp.z <= 0.1f || vp.x < -0.1f || vp.x > 1.1f || vp.y < -0.1f || vp.y > 1.15f)
+            {
+                if (badge.root.activeSelf) badge.root.SetActive(false);
+                continue;
+            }
+
+            if (!badge.root.activeSelf) badge.root.SetActive(true);
+            float vx = Mathf.Clamp(vp.x, 0.14f, 0.92f);
+            float vy = Mathf.Clamp(vp.y, 0.20f, 0.85f);
+            badge.rect.anchorMin = badge.rect.anchorMax = new Vector2(vx, vy);
+            badge.rect.anchoredPosition = Vector2.zero;
+
+            bool isHost = net != null && net.MasterClient.IsRealPlayer && p.Object != null && p.Object.InputAuthority == net.MasterClient;
+            string nick = !string.IsNullOrWhiteSpace(p.Nick.Value) ? p.Nick.Value : $"Player {i + 1}";
+            if (nick.Length > 14) nick = nick.Substring(0, 13) + "…";
+            badge.nameText.text = (isHost ? "★ " : "") + nick;
+            badge.nameText.color = p == LobbyPlayer.Local ? GoldBright : IvoryText;
+
+            if (!hasHero)
+            {
+                if (badge.questionOrbText != null && !badge.questionOrbText.gameObject.activeSelf)
+                    badge.questionOrbText.gameObject.SetActive(true);
+                badge.statusText.text = GameLocalization.T("?  Creating Hero...", "?  รอสร้างตัวละคร...");
+                badge.statusText.color = new Color(1.0f, 0.88f, 0.45f, 1f);
+                badge.bgImg.color = new Color(0.24f, 0.16f, 0.05f, 0.92f);
+                continue;
+            }
+
+            if (badge.questionOrbText != null && badge.questionOrbText.gameObject.activeSelf)
+                badge.questionOrbText.gameObject.SetActive(false);
+            bool ready = p.IsReady;
+            badge.statusText.text = ready
+                ? GameLocalization.T("✓ READY", "✓ พร้อมแล้ว")
+                : GameLocalization.T("NOT READY", "ยังไม่พร้อม");
+            badge.statusText.color = ready ? new Color(0.54f, 1.0f, 0.68f, 1f) : new Color(1.0f, 0.68f, 0.60f, 1f);
+            badge.bgImg.color = ready ? new Color(0.08f, 0.22f, 0.13f, 0.90f) : new Color(0.24f, 0.08f, 0.09f, 0.88f);
+        }
+    }
+
+    private Vector3 ResolveLobbyHeroHeadWorldPos(int slotIndex)
+    {
+        GameObject model = (slotIndex >= 0 && slotIndex < _seatDynamicModels.Length) ? _seatDynamicModels[slotIndex] : null;
+        if (model != null)
+        {
+            var skinned = model.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+            float maxY = float.NegativeInfinity;
+            Vector3 centerSum = Vector3.zero;
+            int cnt = 0;
+            for (int i = 0; i < skinned.Length; i++)
+            {
+                if (skinned[i] == null || !skinned[i].enabled) continue;
+                Bounds b = skinned[i].bounds;
+                maxY = Mathf.Max(maxY, b.max.y);
+                centerSum += b.center;
+                cnt++;
+            }
+            if (cnt > 0 && !float.IsInfinity(maxY))
+            {
+                Vector3 c = centerSum / cnt;
+                return new Vector3(c.x, maxY + 0.22f, c.z);
+            }
+        }
+        GameObject slotObj = characterSlots[slotIndex];
+        return slotObj.transform.position + Vector3.up * 2.15f;
     }
 
     private float MeasureSeatGroundWorldY(GameObject slotObj)
@@ -935,6 +1133,7 @@ public class LobbyPanelUI : MonoBehaviour
         var net = LobbyNetwork.Instance;
         bool localIsHost = net != null && net.IsFirstPlayer;
         int readyCount = 0;
+        bool allHaveHeroes = _sorted.Count > 0;
 
         for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
         {
@@ -943,13 +1142,16 @@ public class LobbyPanelUI : MonoBehaviour
             if (hasPlayer)
             {
                 var p = _sorted[i];
-                if (p.IsReady) readyCount++;
+                bool hasHero = p.HasCharacterCreated && p.HeroCharacterId >= 0;
+                if (!hasHero) allHaveHeroes = false;
+                if (hasHero && p.IsReady) readyCount++;
                 bool isHost = net != null && net.MasterClient.IsRealPlayer && p.Object.InputAuthority == net.MasterClient;
                 bool isLocal = p == LobbyPlayer.Local;
                 Sprite av = GetAvatar(p.AvatarIndex);
+                int heroId = hasHero ? p.HeroCharacterId : -1;
 
-                SyncLobby3DHeroSlot(i, true, p.HeroCharacterId);
-                UpdateSeatCrest(i, true, av, p.Nick.Value, p.IsReady, isLocal, isHost, canKick: localIsHost && !isLocal, heroCharacterId: p.HeroCharacterId);
+                SyncLobby3DHeroSlot(i, true, heroId);
+                UpdateSeatCrest(i, true, av, p.Nick.Value, p.IsReady, isLocal, isHost, canKick: localIsHost && !isLocal, heroCharacterId: heroId);
             }
             else
             {
@@ -958,14 +1160,17 @@ public class LobbyPanelUI : MonoBehaviour
             }
         }
 
-        bool localReady = LobbyPlayer.Local != null && LobbyPlayer.Local.IsReady;
+        bool localHasHero = LobbyPlayer.Local != null && LobbyPlayer.Local.HasCharacterCreated;
+        bool localReady = localHasHero && LobbyPlayer.Local.IsReady;
         _cachedLocalReady = localReady;
 
-        string readyLbl = localReady
-            ? GameLocalization.T("CANCEL READY", "ยกเลิกพร้อม")
-            : GameLocalization.T("READY", "พร้อม");
+        string readyLbl = !localHasHero
+            ? GameLocalization.T("CREATE HERO FIRST", "สร้างตัวละครก่อน")
+            : (localReady
+                ? GameLocalization.T("CANCEL READY", "ยกเลิกพร้อม")
+                : GameLocalization.T("READY", "พร้อม"));
 
-        if (_newReadyBtn != null) _newReadyBtn.interactable = LobbyPlayer.Local != null;
+        if (_newReadyBtn != null) _newReadyBtn.interactable = localHasHero;
         if (_newReadyLabel != null)
         {
             _newReadyLabel.text = readyLbl;
@@ -981,7 +1186,7 @@ public class LobbyPanelUI : MonoBehaviour
         if (_newLeaveLabel != null)
             _newLeaveLabel.text = GameLocalization.T("LEAVE  [ESC]", "ออกห้อง  [ESC]");
 
-        UpdatePlayButton(_sorted.Count, readyCount);
+        UpdatePlayButton(_sorted.Count, readyCount, allHaveHeroes);
 
         int total = _sorted.Count;
         string statusLine;
@@ -1055,8 +1260,15 @@ public class LobbyPanelUI : MonoBehaviour
         else
             sc.plaqueImg.color = tint;
 
-        if (sc.avatarImg != null && avatar != null)
-            sc.avatarImg.sprite = avatar;
+        bool creatingHero = heroCharacterId < 0;
+        if (sc.avatarImg != null)
+        {
+            sc.avatarImg.enabled = !creatingHero;
+            if (!creatingHero && avatar != null)
+                sc.avatarImg.sprite = avatar;
+        }
+        if (sc.unknownAvatarText != null)
+            sc.unknownAvatarText.gameObject.SetActive(creatingHero);
 
         if (sc.hostCrownImg != null)
             sc.hostCrownImg.gameObject.SetActive(isHost);
@@ -1071,30 +1283,46 @@ public class LobbyPanelUI : MonoBehaviour
 
         if (sc.readyText != null)
         {
-            string heroShort = heroCharacterId == (int)CharacterIdentityId.Elara ? "Elara" : "Aurelia";
-            string readyTag = isReady
-                ? GameLocalization.T("READY", "พร้อม")
-                : GameLocalization.T("WAITING", "รอพร้อม");
-            sc.readyText.text = $"{heroShort}  •  {readyTag}";
+            if (creatingHero)
+            {
+                sc.readyText.text = GameLocalization.T("?  •  CREATING HERO", "?  •  รอสร้างตัวละคร");
+            }
+            else
+            {
+                string heroShort = heroCharacterId == (int)CharacterIdentityId.Elara ? "Elara" : "Aurelia";
+                string readyTag = isReady
+                    ? GameLocalization.T("READY", "พร้อม")
+                    : GameLocalization.T("WAITING", "รอพร้อม");
+                sc.readyText.text = $"{heroShort}  •  {readyTag}";
+            }
         }
 
         if (sc.readyRibbonImg != null)
         {
-            Sprite rib = isReady ? GrimoireTheme.GetRibbonGreenSprite() : GrimoireTheme.GetRibbonRedSprite();
-            if (rib != null)
-                GrimoireTheme.ApplySliced(sc.readyRibbonImg, rib, Color.white);
+            if (creatingHero)
+            {
+                sc.readyRibbonImg.sprite = null;
+                sc.readyRibbonImg.type = Image.Type.Simple;
+                sc.readyRibbonImg.color = new Color(0.52f, 0.36f, 0.08f, 0.94f);
+            }
             else
-                sc.readyRibbonImg.color = isReady ? new Color(0.14f, 0.48f, 0.28f, 0.95f) : new Color(0.54f, 0.14f, 0.16f, 0.92f);
+            {
+                Sprite rib = isReady ? GrimoireTheme.GetRibbonGreenSprite() : GrimoireTheme.GetRibbonRedSprite();
+                if (rib != null)
+                    GrimoireTheme.ApplySliced(sc.readyRibbonImg, rib, Color.white);
+                else
+                    sc.readyRibbonImg.color = isReady ? new Color(0.14f, 0.48f, 0.28f, 0.95f) : new Color(0.54f, 0.14f, 0.16f, 0.92f);
+            }
         }
     }
 
-    void UpdatePlayButton(int total, int readyCount)
+    void UpdatePlayButton(int total, int readyCount, bool allHaveHeroes = true)
     {
         var net = LobbyNetwork.Instance;
         bool isFirstPlayer = net != null && net.IsFirstPlayer;
         bool enoughPlayers = total >= Mathf.Max(1, minPlayersToStart);
-        bool allReady = !requireAllReady || (total > 0 && readyCount == total);
-        bool canPlay = isFirstPlayer && enoughPlayers && allReady;
+        bool allReady = !requireAllReady || (total > 0 && readyCount == total && allHaveHeroes);
+        bool canPlay = isFirstPlayer && enoughPlayers && allReady && allHaveHeroes;
         _cachedCanStartPlay = canPlay;
 
         string lbl;
@@ -1106,6 +1334,7 @@ public class LobbyPanelUI : MonoBehaviour
         else
         {
             lbl = !isFirstPlayer ? GameLocalization.T("WAITING FOR HOST", "รอหัวหน้าห้อง")
+                : !allHaveHeroes ? GameLocalization.T("CREATING HERO...", "รอสร้างตัวละคร...")
                 : !enoughPlayers ? GameLocalization.T("WAITING FOR PLAYERS", "รอผู้เล่นเพิ่ม")
                 : !allReady ? GameLocalization.T("WAITING FOR READY", "รอทุกคนพร้อม")
                 : GameLocalization.T("PLAY", "เริ่มเกม");
@@ -1288,6 +1517,8 @@ public class LobbyPanelUI : MonoBehaviour
         vignette.raycastTarget = false;
         Stretch(vignette.rectTransform, 0f);
 
+        Build3DOverheadReadyBadges(rootGo.transform);
+
         // 2. แถบหัวข้อด้านบน & แถบฐานด้านล่างแบบสถาปัตยกรรม Dark-Fantasy (คุมระเบียบเส้นแนวทั้งหมดให้ตรงเป๊ะ!)
         BuildArchitecturalHeaderAndFooterBars(rootGo.transform);
 
@@ -1452,6 +1683,7 @@ public class LobbyPanelUI : MonoBehaviour
             var btn = btnGo.GetComponent<Button>();
             btn.targetGraphic = bgImg;
             btn.onClick.AddListener(actions[i]);
+            AttachHoverSfx(btn);
 
             var icImg = MakeImage(brt, "Icon", Color.white);
             icImg.sprite = railIcons[i];
@@ -1477,6 +1709,9 @@ public class LobbyPanelUI : MonoBehaviour
 
             // ป้ายคำย่อใต้แต่ละปุ่ม (HERO / ROOM / KEYS / CONFIG)
             var capTxt = MakeText(rrt, $"RailCap_{i}", "", 11, FontStyle.Bold, TextAnchor.MiddleCenter, MutedGold);
+            capTxt.resizeTextForBestFit = true;
+            capTxt.resizeTextMinSize = 8;
+            capTxt.resizeTextMaxSize = 11;
             var crt = capTxt.rectTransform;
             crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0.5f, 1f);
             crt.anchoredPosition = new Vector2(0f, y - 64f);
@@ -1566,6 +1801,12 @@ public class LobbyPanelUI : MonoBehaviour
             avImg.raycastTarget = false;
             Stretch(avImg.rectTransform, 0f);
 
+            var unknownTxt = MakeText(mRt, "UnknownMark", "?", 24, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+            unknownTxt.raycastTarget = false;
+            Stretch(unknownTxt.rectTransform, 0f);
+            UITheme.AddOutline(unknownTxt.gameObject);
+            unknownTxt.gameObject.SetActive(false);
+
             if (avatarRingSp != null)
             {
                 var ring = MakeImage(avhRt, "Ring", Color.white);
@@ -1609,7 +1850,10 @@ public class LobbyPanelUI : MonoBehaviour
             PlaceTopLeft(ribImg.rectTransform, 64f, 33f, 164f, 24f);
 
             var ribTxt = MakeText(ribImg.transform, "ReadyTxt", "NOT READY", 11, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
-            Stretch(ribTxt.rectTransform, 2f);
+            ribTxt.resizeTextForBestFit = true;
+            ribTxt.resizeTextMinSize = 8;
+            ribTxt.resizeTextMaxSize = 11;
+            Stretch(ribTxt.rectTransform, 4f);
             UITheme.AddOutline(ribTxt.gameObject);
 
             // --- Empty Group ---
@@ -1628,6 +1872,7 @@ public class LobbyPanelUI : MonoBehaviour
                 kickButton = kickBtn,
                 filledGroup = filled,
                 avatarImg = avImg,
+                unknownAvatarText = unknownTxt,
                 hostCrownImg = crownImg,
                 nameText = nameTxt,
                 readyRibbonImg = ribImg,
@@ -1665,6 +1910,9 @@ public class LobbyPanelUI : MonoBehaviour
         PlaceTopLeft(coinImg.rectTransform, 16f, 11f, 22f, 22f);
 
         _topGoldText = MakeText(brt, "GoldTxt", "0 G", 14, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright);
+        _topGoldText.resizeTextForBestFit = true;
+        _topGoldText.resizeTextMinSize = 10;
+        _topGoldText.resizeTextMaxSize = 14;
         PlaceTopLeft(_topGoldText.rectTransform, 42f, 9f, 92f, 26f);
         UITheme.AddOutline(_topGoldText.gameObject);
 
@@ -1678,6 +1926,9 @@ public class LobbyPanelUI : MonoBehaviour
         PlaceTopLeft(starImg.rectTransform, 148f, 12f, 20f, 20f);
 
         _topLevelText = MakeText(brt, "LvlTxt", "Lv.1", 14, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryText);
+        _topLevelText.resizeTextForBestFit = true;
+        _topLevelText.resizeTextMinSize = 10;
+        _topLevelText.resizeTextMaxSize = 14;
         PlaceTopLeft(_topLevelText.rectTransform, 172f, 9f, 54f, 26f);
         UITheme.AddOutline(_topLevelText.gameObject);
 
@@ -1718,6 +1969,7 @@ public class LobbyPanelUI : MonoBehaviour
         _newLeaveBtn = leaveGo.GetComponent<Button>();
         GrimoireTheme.ApplySpriteSwapWoodButton(_newLeaveBtn, lImg);
         _newLeaveBtn.onClick.AddListener(OnClickLeave);
+        AttachHoverSfx(_newLeaveBtn);
 
         Sprite arrowSp = GrimoireTheme.GetArrowLeft();
         if (arrowSp != null)
@@ -1770,6 +2022,7 @@ public class LobbyPanelUI : MonoBehaviour
         _copyRoomBtn = copyGo.GetComponent<Button>();
         GrimoireTheme.ApplySpriteSwapWoodButton(_copyRoomBtn, copyImg);
         _copyRoomBtn.onClick.AddListener(OnClickCopyRoomName);
+        AttachHoverSfx(_copyRoomBtn);
 
         _copyRoomLabel = MakeText(cprt, "CopyLbl", "COPY ROOM", 12, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
         _copyRoomLabel.resizeTextForBestFit = true;
@@ -1801,11 +2054,14 @@ public class LobbyPanelUI : MonoBehaviour
         _lobbyChatFeedText.supportRichText = true;
         _lobbyChatFeedText.horizontalOverflow = HorizontalWrapMode.Wrap;
         _lobbyChatFeedText.verticalOverflow = VerticalWrapMode.Truncate;
-        _lobbyChatFeedText.lineSpacing = 1.15f;
+        _lobbyChatFeedText.resizeTextForBestFit = true;
+        _lobbyChatFeedText.resizeTextMinSize = 10;
+        _lobbyChatFeedText.resizeTextMaxSize = 12;
+        _lobbyChatFeedText.lineSpacing = 1.08f;
         var frt = _lobbyChatFeedText.rectTransform;
         frt.anchorMin = Vector2.zero;
         frt.anchorMax = Vector2.one;
-        frt.offsetMin = new Vector2(14f, 46f);
+        frt.offsetMin = new Vector2(14f, 52f);
         frt.offsetMax = new Vector2(-14f, -12f);
         UITheme.AddOutline(_lobbyChatFeedText.gameObject);
 
@@ -1825,6 +2081,9 @@ public class LobbyPanelUI : MonoBehaviour
         else inBg.color = new Color(0.04f, 0.032f, 0.026f, 0.94f);
 
         _lobbyChatPlaceholder = MakeText(inGo.transform, "Placeholder", "Press [Enter] to chat...", 12, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.68f, 0.62f, 0.52f, 0.76f));
+        _lobbyChatPlaceholder.resizeTextForBestFit = true;
+        _lobbyChatPlaceholder.resizeTextMinSize = 9;
+        _lobbyChatPlaceholder.resizeTextMaxSize = 12;
         _lobbyChatPlaceholder.rectTransform.anchorMin = Vector2.zero;
         _lobbyChatPlaceholder.rectTransform.anchorMax = Vector2.one;
         _lobbyChatPlaceholder.rectTransform.offsetMin = new Vector2(10f, 2f);
@@ -1832,6 +2091,9 @@ public class LobbyPanelUI : MonoBehaviour
 
         var inTxt = MakeText(inGo.transform, "Text", "", 13, FontStyle.Normal, TextAnchor.MiddleLeft, IvoryText);
         inTxt.supportRichText = false;
+        inTxt.resizeTextForBestFit = true;
+        inTxt.resizeTextMinSize = 10;
+        inTxt.resizeTextMaxSize = 13;
         inTxt.rectTransform.anchorMin = Vector2.zero;
         inTxt.rectTransform.anchorMax = Vector2.one;
         inTxt.rectTransform.offsetMin = new Vector2(10f, 2f);
@@ -1851,9 +2113,13 @@ public class LobbyPanelUI : MonoBehaviour
         var sendBtn = sendGo.GetComponent<Button>();
         GrimoireTheme.ApplySpriteSwapWoodButton(sendBtn, sendGo.GetComponent<Image>());
         sendBtn.onClick.AddListener(OnClickSendLobbyChat);
+        AttachHoverSfx(sendBtn);
 
         _lobbyChatSendLabel = MakeText(srt, "SendLbl", "SEND", 11, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
-        Stretch(_lobbyChatSendLabel.rectTransform, 2f);
+        _lobbyChatSendLabel.resizeTextForBestFit = true;
+        _lobbyChatSendLabel.resizeTextMinSize = 8;
+        _lobbyChatSendLabel.resizeTextMaxSize = 11;
+        Stretch(_lobbyChatSendLabel.rectTransform, 4f);
         UITheme.AddOutline(_lobbyChatSendLabel.gameObject);
 
         RefreshLobbyChatLabels();
@@ -1880,6 +2146,7 @@ public class LobbyPanelUI : MonoBehaviour
         _newPlayBtn = playGo.GetComponent<Button>();
         GrimoireTheme.ApplySpriteSwapWoodButton(_newPlayBtn, _newPlayImg);
         _newPlayBtn.onClick.AddListener(OnClickPlay);
+        AttachHoverSfx(_newPlayBtn);
         UITheme.AddShadow(playGo, 4f);
 
         _newPlayLabel = MakeText(prt, "PlayLbl", "PLAY", 17, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
@@ -1908,6 +2175,7 @@ public class LobbyPanelUI : MonoBehaviour
         _newReadyBtn = readyGo.GetComponent<Button>();
         GrimoireTheme.ApplySpriteSwapWoodButton(_newReadyBtn, _newReadyImg);
         _newReadyBtn.onClick.AddListener(OnClickReady);
+        AttachHoverSfx(_newReadyBtn);
         UITheme.AddShadow(readyGo, 4f);
 
         _newReadyLabel = MakeText(rrt, "ReadyLbl", "READY", 19, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
@@ -1916,6 +2184,68 @@ public class LobbyPanelUI : MonoBehaviour
         _newReadyLabel.resizeTextMaxSize = 19;
         Stretch(_newReadyLabel.rectTransform, 14f);
         UITheme.AddOutline(_newReadyLabel.gameObject);
+    }
+
+    private void Build3DOverheadReadyBadges(Transform parent)
+    {
+        var layer = new GameObject("OverheadReadyBadgesLayer", typeof(RectTransform));
+        layer.transform.SetParent(parent, false);
+        Stretch((RectTransform)layer.transform, 0f);
+
+        Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
+        {
+            var root = MakeImage(layer.transform, $"HeroReadyBadge_{i}", new Color(0.18f, 0.08f, 0.08f, 0.88f));
+            if (plaque != null) GrimoireTheme.ApplySliced(root, plaque, new Color(0.18f, 0.08f, 0.08f, 0.88f));
+            root.raycastTarget = false;
+            var rt = root.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0f);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = new Vector2(158f, 44f);
+            UITheme.AddShadow(root.gameObject, 2f);
+
+            var orbTxt = MakeText(rt, "QuestionOrb", "?", 48, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+            orbTxt.raycastTarget = false;
+            orbTxt.rectTransform.anchorMin = orbTxt.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            orbTxt.rectTransform.pivot = new Vector2(0.5f, 0f);
+            orbTxt.rectTransform.anchoredPosition = new Vector2(0f, 6f);
+            orbTxt.rectTransform.sizeDelta = new Vector2(72f, 58f);
+            UITheme.AddOutline(orbTxt.gameObject);
+            UITheme.AddShadow(orbTxt.gameObject, 2f);
+            orbTxt.gameObject.SetActive(false);
+
+            var nameTxt = MakeText(rt, "Name", "Adventurer", 12, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+            nameTxt.resizeTextForBestFit = true;
+            nameTxt.resizeTextMinSize = 9;
+            nameTxt.resizeTextMaxSize = 12;
+            nameTxt.rectTransform.anchorMin = new Vector2(0f, 0.48f);
+            nameTxt.rectTransform.anchorMax = new Vector2(1f, 0.96f);
+            nameTxt.rectTransform.offsetMin = new Vector2(6f, 0f);
+            nameTxt.rectTransform.offsetMax = new Vector2(-6f, 0f);
+            UITheme.AddOutline(nameTxt.gameObject);
+
+            var statusTxt = MakeText(rt, "Status", "NOT READY", 11, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+            statusTxt.resizeTextForBestFit = true;
+            statusTxt.resizeTextMinSize = 9;
+            statusTxt.resizeTextMaxSize = 12;
+            statusTxt.rectTransform.anchorMin = new Vector2(0f, 0.04f);
+            statusTxt.rectTransform.anchorMax = new Vector2(1f, 0.50f);
+            statusTxt.rectTransform.offsetMin = new Vector2(6f, 0f);
+            statusTxt.rectTransform.offsetMax = new Vector2(-6f, 0f);
+            UITheme.AddOutline(statusTxt.gameObject);
+
+            root.gameObject.SetActive(false);
+            _overheadReadyBadges[i] = new OverheadReadyBadgeUI
+            {
+                root = root.gameObject,
+                rect = rt,
+                bgImg = root,
+                questionOrbText = orbTxt,
+                nameText = nameTxt,
+                statusText = statusTxt
+            };
+        }
     }
 
     private void BuildSideInfoDrawer(Transform parent)

@@ -275,57 +275,73 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
             AddIfMissing(new NpcQuestConfig
             {
                 questId = "sq_01_slime_alchemy",
-                questTitle = "[Side] Slime Alchemy Harvest (Lv.4+)",
-                prerequisiteQuestId = "mq_01_slimes",
-                recommendedLevel = 4,
+                questTitle = "[Side] Slime Alchemy Harvest (Lv.3+)",
+                prerequisiteQuestId = "mq_01_slime",
+                recommendedLevel = 3,
                 targetZoneHint = "Slime Meadow",
                 targetMonsterNameContains = "Slime",
                 requiredKillCount = 6,
                 rewardItem = ItemRegistry.Get("health_potion"),
-                rewardItemAmount = 3,
-                rewardExp = 280,
-                rewardGold = 150,
+                rewardItemAmount = 4,
+                rewardExp = 320,
+                rewardGold = 180,
                 offerDialogLines = new[] { "นักปรุงยาในเมืองกำลังขาดเจลสไลม์อย่างหนัก ช่วยไปจัดการ Slime เพิ่มอีก 6 ตัวให้ข้าหน่อยได้ไหม?" },
                 readyToTurnInDialogLines = new[] { "ยอดเยี่ยม! เอายาเลือดและทองนี่ไปใช้ระหว่างเดินทางได้เลย" }
             });
             AddIfMissing(new NpcQuestConfig
             {
                 questId = "sq_02_goblin_raiders",
-                questTitle = "[Side] Goblin Caravan Ambush (Lv.10+)",
-                prerequisiteQuestId = "mq_02_goblins",
-                recommendedLevel = 10,
+                questTitle = "[Side] Goblin Caravan Ambush (Lv.6+)",
+                prerequisiteQuestId = "mq_02_goblin",
+                recommendedLevel = 6,
                 targetZoneHint = "Goblin Road",
                 targetMonsterNameContains = "Goblin",
                 requiredKillCount = 8,
                 rewardItem = ItemRegistry.Get("stamina_elixir"),
-                rewardItemAmount = 3,
-                rewardExp = 560,
-                rewardGold = 280,
+                rewardItemAmount = 4,
+                rewardExp = 620,
+                rewardGold = 320,
                 offerDialogLines = new[] { "พวก Goblin เริ่มดักปล้นกองคาราวานรอบเมืองแล้ว ช่วยไปกวาดล้างพวกมัน 8 ตัวที!" },
                 readyToTurnInDialogLines = new[] { "เส้นทางค้าขายปลอดภัยขึ้นเยอะ นี่คือรางวัลของเจ้า!" }
             });
             AddIfMissing(new NpcQuestConfig
             {
                 questId = "sq_03_turtle_shells",
-                questTitle = "[Side] River Shell Defense (Lv.16+)",
-                prerequisiteQuestId = "mq_03_turtles",
-                recommendedLevel = 16,
+                questTitle = "[Side] River Shell Defense (Lv.9+)",
+                prerequisiteQuestId = "mq_03_turtle",
+                recommendedLevel = 9,
                 targetZoneHint = "River / Colosseum",
                 targetMonsterNameContains = "Turtle",
                 requiredKillCount = 8,
                 rewardItem = ItemRegistry.Get("purify_elixir"),
-                rewardItemAmount = 2,
-                rewardExp = 920,
-                rewardGold = 450,
+                rewardItemAmount = 3,
+                rewardExp = 980,
+                rewardGold = 480,
                 offerDialogLines = new[] { "เต่าเกราะริมน้ำเริ่มบุกขึ้นฝั่ง ช่วยจัดการพวกมัน 8 ตัว ข้าจะมอบ Purify Elixir ไว้ใช้รับมือคำสาปบอสให้!" },
                 readyToTurnInDialogLines = new[] { "พก Purify Elixir นี้ไว้บนช่องด่วนเวลาไปสู้บอสโลก มันจะช่วยชีวิตเจ้าได้!" }
             });
             AddIfMissing(new NpcQuestConfig
             {
-                questId = "daily_01_field_patrol",
-                questTitle = "[DAILY] Frontier Field Patrol (Lv.10+)",
-                prerequisiteQuestId = "mq_02_goblins",
+                questId = "sq_03a_turtle_fortress",
+                questTitle = "[Side] River Watch Outpost (Lv.10+)",
+                prerequisiteQuestId = "sq_03_turtle_shells",
                 recommendedLevel = 10,
+                targetZoneHint = "River / Colosseum Road",
+                targetMonsterNameContains = "Turtle,Goblin",
+                requiredKillCount = 10,
+                rewardItem = ItemRegistry.Get("purify_elixir"),
+                rewardItemAmount = 4,
+                rewardExp = 1250,
+                rewardGold = 540,
+                offerDialogLines = new[] { "เหล่า Turtle และ Goblin กำลังบุกรวมตัวหน้าป้อมริมแม่น้ำ ก่อนข้ามไปแดนชายแดน ช่วยกวาดล้างพวกมัน 10 ตัวที!" },
+                readyToTurnInDialogLines = new[] { "เส้นทางสู่แนวหน้าเปิดกว้างแล้ว พร้อมไปพบ Frontier Warden ได้เลย!" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "daily_01_field_patrol",
+                questTitle = "[DAILY] Frontier Field Patrol (Lv.5+)",
+                prerequisiteQuestId = "mq_01_slime",
+                recommendedLevel = 5,
                 targetZoneHint = "Any Field Zone",
                 isRepeatable = true,
                 isDailyBounty = true,
@@ -333,8 +349,8 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 requiredKillCount = 10,
                 rewardItem = ItemRegistry.Get("forge_catalyst"),
                 rewardItemAmount = 1,
-                rewardExp = 1500,
-                rewardGold = 480,
+                rewardExp = 1200,
+                rewardGold = 450,
                 offerDialogLines = new[] { "[ภารกิจรายวัน] ออกลาดตระเวนกำจัดมอนสเตอร์ใดก็ได้ 10 ตัว เพื่อรับหิน Forge Catalyst (+10% ตีบวก) และ EXP จำนวนมาก!" },
                 readyToTurnInDialogLines = new[] { "ภารกิจรายวันสำเร็จ! กลับมาพบข้าได้ใหม่ในวันพรุ่งนี้ (รีเซ็ต 00:00 UTC)" }
             });
@@ -344,15 +360,47 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
         {
             AddIfMissing(new NpcQuestConfig
             {
+                questId = "sq_03b_orc_patrol",
+                questTitle = "[Side] Ember Road Skirmish (Lv.12+)",
+                prerequisiteQuestId = "mq_03_turtle",
+                recommendedLevel = 12,
+                targetZoneHint = "Ember Road Orcs",
+                targetMonsterNameContains = "Orc",
+                requiredKillCount = 8,
+                rewardItem = ItemRegistry.Get("health_potion"),
+                rewardItemAmount = 5,
+                rewardExp = 1450,
+                rewardGold = 620,
+                offerDialogLines = new[] { "กองลาดตระเวน Orc เริ่มบุกใกล้ป้อมชายแดน ช่วยออกไปกวาดล้างพวกมัน 8 ตัวเพื่อเปิดทางสู่ซากปรักหักพัง!" },
+                readyToTurnInDialogLines = new[] { "ฝีมือเฉียบขาดมาก! รับเสบียงและทองรางวัลไปเตรียมตัวต่อได้เลย" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "sq_03c_ruins_giants",
+                questTitle = "[Side] Ruins Colossus Hunt (Lv.15+)",
+                prerequisiteQuestId = "mq_04_orc",
+                recommendedLevel = 15,
+                targetZoneHint = "Ancient Ruins",
+                targetMonsterNameContains = "Troll,Golem",
+                requiredKillCount = 6,
+                rewardItem = ItemRegistry.Get("forge_catalyst"),
+                rewardItemAmount = 2,
+                rewardExp = 1950,
+                rewardGold = 820,
+                offerDialogLines = new[] { "โทรลล์และโกเลมยักษ์ในซากโบราณกำลังคลุ้มคลั่ง ช่วยจัดการพวกมัน 6 ตัวก่อนที่ขุนศึก Ogre จะตื่น!" },
+                readyToTurnInDialogLines = new[] { "เยี่ยมมาก! เอาหิน Forge Catalyst นี้ไปตีบวกอาวุธรับมือขุนศึก Ogre ได้เลย" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
                 questId = "sq_04_orc_vanguard",
-                questTitle = "[Side] Orc Vanguard Purge (Lv.28+)",
-                prerequisiteQuestId = "mq_06_boss_ogre",
-                recommendedLevel = 28,
+                questTitle = "[Side] Orc Vanguard Purge (Lv.18+)",
+                prerequisiteQuestId = "mq_05_giants",
+                recommendedLevel = 18,
                 targetZoneHint = "Ember Road Orcs",
                 targetMonsterNameContains = "Orc",
                 requiredKillCount = 10,
                 rewardItem = ItemRegistry.Get("forge_catalyst"),
-                rewardItemAmount = 1,
+                rewardItemAmount = 2,
                 rewardExp = 2600,
                 rewardGold = 900,
                 offerDialogLines = new[] { "กองทัพแนวหน้าของ Orc กำลังรวมพลที่แนวชายแดน จัดการพวกมัน 10 ตัวเพื่อรับ Forge Catalyst และ EXP!" },
@@ -360,26 +408,74 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
             });
             AddIfMissing(new NpcQuestConfig
             {
-                questId = "sq_05_troll_golem_crusade",
-                questTitle = "[Side] Titan Stone & Blood (Lv.42+)",
+                questId = "sq_04b_iron_golem_breach",
+                questTitle = "[Side] Watch Golem Sweep (Lv.20+)",
                 prerequisiteQuestId = "sq_04_orc_vanguard",
-                recommendedLevel = 42,
+                recommendedLevel = 20,
+                targetZoneHint = "Highland Watch / Golem Ruins",
+                targetMonsterNameContains = "Golem",
+                requiredKillCount = 8,
+                rewardItem = ItemRegistry.Get("forge_catalyst"),
+                rewardItemAmount = 2,
+                rewardExp = 3100,
+                rewardGold = 1120,
+                offerDialogLines = new[] { "โกเลมเฝ้าซากศิลาเริ่มเคลื่อนพลใกล้ถนนสายใต้ ช่วยออกไปทำลายพวกมัน 8 ตัวเพื่อเปิดทางสู่ปราสาทเหมันต์!" },
+                readyToTurnInDialogLines = new[] { "แกร่งมาก! เอาหิน Forge Catalyst เหล่านี้ไปเสริมพลังอาวุธขั้นสูงได้เลย" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "sq_05_troll_golem_crusade",
+                questTitle = "[Side] Titan Stone & Blood (Lv.22+)",
+                prerequisiteQuestId = "sq_04_orc_vanguard",
+                recommendedLevel = 22,
                 targetZoneHint = "Frontier Highlands",
                 targetMonsterNameContains = "Troll,Golem",
                 requiredKillCount = 8,
                 rewardItem = ItemRegistry.Get("sovereign_forge_catalyst"),
                 rewardItemAmount = 1,
-                rewardExp = 4800,
-                rewardGold = 1550,
+                rewardExp = 3600,
+                rewardGold = 1350,
                 offerDialogLines = new[] { "พวก Troll และ Golem กำลังขยายอาณาเขตอย่างหนัก ปราบพวกมันรวม 8 ตัวเพื่อรับ Sovereign Catalyst (+15% ตีบวก)!" },
                 readyToTurnInDialogLines = new[] { "ยอดนักรบแห่งชายแดน! รับ Sovereign Catalyst และทองก้อนโตนี้ไปได้เลย!" }
             });
             AddIfMissing(new NpcQuestConfig
             {
+                questId = "sq_05b_frost_sanctum_purge",
+                questTitle = "[Side] Frost Sanctum Vanguard (Lv.24+)",
+                prerequisiteQuestId = "sq_05_troll_golem_crusade",
+                recommendedLevel = 24,
+                targetZoneHint = "Frost Sanctum / Highland Giants",
+                targetMonsterNameContains = "Golem,Troll",
+                requiredKillCount = 10,
+                rewardItem = ItemRegistry.Get("sovereign_forge_catalyst"),
+                rewardItemAmount = 2,
+                rewardExp = 4400,
+                rewardGold = 1650,
+                offerDialogLines = new[] { "เหล่ายักษ์ศิลาและโทรลล์กำลังปิดทางขึ้น Frost Sanctum ช่วยกำจัดพวกมันรวม 10 ตัวเพื่อรับ Sovereign Catalyst เพิ่ม 2 ชิ้น!" },
+                readyToTurnInDialogLines = new[] { "ทางสู่ Frost Sanctum ปลอดภัยแล้ว เจ้าพร้อมเผชิญหน้าบอสระดับสูง!" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "sq_06_sovereign_trial",
+                questTitle = "[Side] Endgame Sovereign Trial (Lv.27+)",
+                prerequisiteQuestId = "sq_05b_frost_sanctum_purge",
+                recommendedLevel = 27,
+                targetZoneHint = "World Boss Altars (Lv.21-30)",
+                targetMonsterNameContains = "Boss,Ogre,Minotaur,Unknown,PurpleEater,DragonFly,LordOfDeath,Demon",
+                requiredKillCount = 2,
+                rewardItem = ItemRegistry.Get("sovereign_forge_catalyst"),
+                rewardItemAmount = 3,
+                rewardExp = 6500,
+                rewardGold = 2400,
+                offerDialogLines = new[] { "บททดสอบสูงสุดแห่งแนวหน้า! ออกล่าสังหาร World Boss ตัวใดก็ได้ 2 ตน (ชวนเพื่อนในปาร์ตี้ช่วยกันปราบได้เลย) เพื่อคว้ารางวัลระดับตำนาน!" },
+                readyToTurnInDialogLines = new[] { "ตำนานที่แท้จริง! ทั้งชายแดนแห่งนี้จะจารึกนามของเจ้าไว้ตลอดไป!" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
                 questId = "daily_02_elite_hunt",
-                questTitle = "[DAILY] Elite Frontier Extermination (Lv.25+)",
-                prerequisiteQuestId = "mq_06_boss_ogre",
-                recommendedLevel = 25,
+                questTitle = "[DAILY] Elite Frontier Extermination (Lv.14+)",
+                prerequisiteQuestId = "mq_04_orc",
+                recommendedLevel = 14,
                 targetZoneHint = "Orc / Troll / Golem Zones",
                 isRepeatable = true,
                 isDailyBounty = true,
@@ -387,17 +483,17 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 requiredKillCount = 10,
                 rewardItem = ItemRegistry.Get("forge_catalyst"),
                 rewardItemAmount = 1,
-                rewardExp = 3800,
-                rewardGold = 1150,
-                offerDialogLines = new[] { "[ภารกิจรายวัน] กวาดล้างมอนสเตอร์ระดับสูง (Orc / Troll / Golem) รวม 10 ตัว เพื่อปั้นเลเวลสู่ Lv.80!" },
+                rewardExp = 2400,
+                rewardGold = 880,
+                offerDialogLines = new[] { "[ภารกิจรายวัน] กวาดล้างมอนสเตอร์ระดับสูง (Orc / Troll / Golem) รวม 10 ตัว เพื่อปั้นเลเวลสู่ Lv.30!" },
                 readyToTurnInDialogLines = new[] { "ยอดเยี่ยมมาก! กลับมาล่าค่าหัวรายวันรอบใหม่ได้พรุ่งนี้นะ" }
             });
             AddIfMissing(new NpcQuestConfig
             {
                 questId = "daily_03_world_boss_slayer",
-                questTitle = "[DAILY] World Boss Slayer Bounty (Lv.30+)",
+                questTitle = "[DAILY] World Boss Slayer Bounty (Lv.20+)",
                 prerequisiteQuestId = "mq_06_boss_ogre",
-                recommendedLevel = 30,
+                recommendedLevel = 20,
                 targetZoneHint = "Any World Boss Altar (Normal / Heroic / Mythic+)",
                 isRepeatable = true,
                 isDailyBounty = true,
@@ -405,8 +501,8 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 requiredKillCount = 1,
                 rewardItem = ItemRegistry.Get("sovereign_forge_catalyst"),
                 rewardItemAmount = 1,
-                rewardExp = 7200,
-                rewardGold = 2400,
+                rewardExp = 4800,
+                rewardGold = 1800,
                 offerDialogLines = new[] { "[ล่าค่าหัวบอสรายวัน] ปราบเวิลด์บอสตัวใดก็ได้ 1 ตัว (รองรับทั้ง Normal / Heroic / Mythic+) รับ EXP มหาศาล + Sovereign Catalyst!" },
                 readyToTurnInDialogLines = new[] { "ตำนานแห่งชายแดน! รับรางวัลล่าบอสรายวันไปเลย (รีเซ็ตพรุ่งนี้ 00:00 UTC)" }
             });
@@ -855,9 +951,39 @@ public class QuestSystemManager : MonoBehaviour
     {
         if (config == null) return false;
         if (string.IsNullOrWhiteSpace(config.prerequisiteQuestId)) return true;
-        if (_progressById.TryGetValue(config.prerequisiteQuestId.Trim(), out var pre))
-            return pre != null && (pre.status == QuestStatus.Completed || pre.completedCount > 0);
+
+        string preId = config.prerequisiteQuestId.Trim();
+        if (IsQuestIdCompleted(preId)) return true;
+
+        // รองรับกรณี ID เอกพจน์/พหูพจน์เก่าที่ค้างอยู่ในข้อมูลฉาก (mq_01_slimes -> mq_01_slime ฯลฯ)
+        string normalized = preId switch
+        {
+            "mq_01_slimes" => "mq_01_slime",
+            "mq_02_goblins" => "mq_02_goblin",
+            "mq_03_turtles" => "mq_03_turtle",
+            _ => null
+        };
+        if (normalized != null && IsQuestIdCompleted(normalized)) return true;
+
+        // สำหรับ Side Quest / Daily Bounty: ถ้าผู้เล่นเลเวลถึงเกณฑ์แนะนำแล้ว ให้ปลดล็อกรับได้ทันที ไม่ติดค้าง (#11)
+        bool isSideOrDaily = config.isDailyBounty ||
+                             (!string.IsNullOrEmpty(config.questId) &&
+                              config.questId.StartsWith("sq_", StringComparison.OrdinalIgnoreCase));
+        if (isSideOrDaily && config.recommendedLevel > 0)
+        {
+            var local = PlayerCombat.Local;
+            if (local != null && local.IsSpawned && local.NetworkLevel >= config.recommendedLevel)
+                return true;
+        }
+
         return false;
+    }
+
+    private bool IsQuestIdCompleted(string questId)
+    {
+        if (string.IsNullOrEmpty(questId)) return false;
+        return _progressById.TryGetValue(questId, out var pre) &&
+               pre != null && (pre.status == QuestStatus.Completed || pre.completedCount > 0);
     }
 
     private static string GetLocalQuestSavePath(int slotIndex)
@@ -1075,9 +1201,13 @@ public class QuestSystemManager : MonoBehaviour
 
         if (config.isDailyBounty && IsDailyBountyCompletedToday(config))
         {
-            failReason = GameLocalization.T(
-                "Daily Bounty already completed today! Resets at 00:00 UTC.",
-                "ทำภารกิจรายวันนี้ครบแล้ว! รีเซ็ตใหม่เวลา 00:00 UTC (07:00 น. เวลาไทย)");
+            failReason = PlayerSaveManager.HasVerifiedServerClock
+                ? GameLocalization.T(
+                    "Daily Bounty already completed today! Resets at 00:00 UTC.",
+                    "ทำภารกิจรายวันนี้ครบแล้ว! รีเซ็ตใหม่เวลา 00:00 UTC (07:00 น. เวลาไทย)")
+                : GameLocalization.T(
+                    "Daily Bounty completed today (Local Guest Clock — resets at 00:00 UTC). Sign in for cloud time sync.",
+                    "ทำภารกิจรายวันนี้ครบแล้ว (ใช้นาฬิกาเครื่องแบบ Guest — รีเซ็ต 00:00 UTC)");
             return false;
         }
 
@@ -1192,7 +1322,8 @@ public class QuestSystemManager : MonoBehaviour
             return false;
         }
 
-        if (config.rewardItem != null && config.rewardItemAmount > 0)
+        ItemData resolvedReward = ItemRegistry.ResolveClassMatchedReward(config.rewardItem);
+        if (resolvedReward != null && config.rewardItemAmount > 0)
         {
             var inv = InventoryManager.Local;
             if (inv == null || !inv.IsActivated)
@@ -1201,13 +1332,13 @@ public class QuestSystemManager : MonoBehaviour
                 return false;
             }
 
-            if (!inv.CanAdd(config.rewardItem, config.rewardItemAmount))
+            if (!inv.CanAdd(resolvedReward, config.rewardItemAmount))
             {
                 failReason = GameLocalization.T("Bag full! Clear space before claiming reward.", "กระเป๋าเต็ม! กรุณาเคลียร์ช่องว่างก่อนรับรางวัล");
                 return false;
             }
 
-            int leftover = inv.AddItem(config.rewardItem, config.rewardItemAmount);
+            int leftover = inv.AddItem(resolvedReward, config.rewardItemAmount);
             if (leftover > 0)
             {
                 failReason = GameLocalization.T("Bag full! Could not add all reward items.", "กระเป๋าเต็ม! ไม่สามารถรับไอเทมได้ครบ");
@@ -1240,10 +1371,10 @@ public class QuestSystemManager : MonoBehaviour
         QuestStateChanged?.Invoke();
         _ = SaveQuestToFirestoreAsync(prog);
 
-        // แสดงแบนเนอร์แสดงความยินดีตอนส่งเควสต์สำเร็จพร้อมไอคอนไอเทมรางวัล + EXP!
+        // แสดงแบนเนอร์แสดงความยินดีตอนส่งเควสต์สำเร็จพร้อมไอคอนไอเทมรางวัลที่ตรงคลาส + EXP! (#5)
         CombatAnnouncementUI.Instance?.ShowQuestCompleted(
             config.questTitle,
-            config.rewardItem,
+            resolvedReward,
             config.rewardItemAmount,
             config.rewardExp);
         return true;
@@ -1257,11 +1388,24 @@ public class QuestSystemManager : MonoBehaviour
         var localPlayer = PlayerCombat.Local;
         if (localPlayer == null || !localPlayer.IsSpawned || localPlayer.IsDead) return;
 
-        // เช็คว่าผู้เล่นต้องอยู่ใกล้จุดมอนตาย (<= 30m) หรือช่วยทำดาเมจใส่มอนตัวนี้จริง (กันคนยืน AFK ใน Safe Zone ผ่านเควสต์ฟรี)
+        // เช็คว่าผู้เล่นต้องช่วยทำดาเมจจริง หรืออยู่ในปาร์ตี้เดียวกับผู้สังหารในระยะ 35m (กันคนนอกปาร์ตี้ได้เควสต์ฟรี #10)
         var runner = localPlayer.Runner;
-        bool dealtDamage = runner != null && enemy.GetPlayerDamageShare(runner.LocalPlayer) > 0f;
+        PlayerRef localRef = runner != null ? runner.LocalPlayer : PlayerRef.None;
+        bool dealtDamage = localRef != PlayerRef.None && enemy.GetPlayerDamageShare(localRef) > 0f;
         float dist = Vector3.Distance(localPlayer.transform.position, enemy.transform.position);
-        if (!dealtDamage && dist > 30f) return;
+        bool inPartyWithParticipant = false;
+        if (!dealtDamage && dist <= 35f && PartyManager.Instance != null && PartyManager.Instance.IsInParty && enemy.DamageDealtMap != null)
+        {
+            foreach (var kv in enemy.DamageDealtMap)
+            {
+                if (kv.Value > 0f && PartyManager.Instance.IsMember(kv.Key))
+                {
+                    inPartyWithParticipant = true;
+                    break;
+                }
+            }
+        }
+        if (!dealtDamage && !inPartyWithParticipant) return;
 
         bool anyUpdated = false;
 
@@ -1615,18 +1759,19 @@ public partial class QuestDialogAndTrackerUI : MonoBehaviour
 
         bool isLastLine = clampedIdx >= _currentLines.Length - 1;
 
-        bool showReward = _activeQuest.rewardItem != null &&
+        ItemData resolvedReward = ItemRegistry.ResolveClassMatchedReward(_activeQuest.rewardItem);
+        bool showReward = resolvedReward != null &&
                           (_dialogStageStatus == QuestStatus.NotStarted || _dialogStageStatus == QuestStatus.ReadyToTurnIn);
         _rewardBox.SetActive(showReward);
         if (showReward)
         {
-            _rewardIcon.sprite = HudIcons.GetForItem(_activeQuest.rewardItem);
+            _rewardIcon.sprite = HudIcons.GetForItem(resolvedReward);
             string expPart = _activeQuest.rewardExp > 0 ? $"  |  +{_activeQuest.rewardExp:N0} EXP" : "";
             string goldPart = _activeQuest.rewardGold > 0 ? $"  |  +{_activeQuest.rewardGold:N0}G" : "";
             _rewardLabelText.text = GameLocalization.Tf(
                 "Reward: {0} x{1}{2}{3}",
                 "รางวัล: {0} x{1}{2}{3}",
-                _activeQuest.rewardItem.displayName, _activeQuest.rewardItemAmount, expPart, goldPart);
+                resolvedReward.displayName, _activeQuest.rewardItemAmount, expPart, goldPart);
         }
 
         // แสดงปุ่มยกเลิกเควสต์เมื่อกำลังทำหรือรอส่ง

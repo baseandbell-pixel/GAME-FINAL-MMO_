@@ -49,13 +49,13 @@ public class MonsterSpawnZone : MonoBehaviour
     [Tooltip("ไม่บังคับ: รายชื่อ Prefab แยกตามแต่ละสล็อต (เช่น บอส The Unknown 3 ขนาด เล็ก/กลาง/ใหญ่ ให้เกิดรวมกันในแคมป์เดียว!)")]
     [SerializeField] private EnemyNPC[] slotVariantPrefabs = null;
     [Tooltip("จำนวนมอนสเตอร์สูงสุดในโซนนี้")]
-    [Min(1)] [SerializeField] private int spawnCount = 4;
+    [Min(1)] [SerializeField] private int spawnCount = 5;
     [Tooltip("จุดเกิดแบบกำหนดเอง (ถ้าเว้นว่าง ระบบจะกระจายจุดเกิดรอบโซนตามระยะห่างให้อัตโนมัติ)")]
     [SerializeField] private Transform[] customSpawnPoints = null;
     [Tooltip("ระยะห่างระหว่างแต่ละตัว (เมตร) — ค่ากว้างจะช่วยให้ลากตีทีละตัวได้ง่าย")]
-    [Min(4f)] [SerializeField] private float slotSpacing = 12f;
+    [Min(4f)] [SerializeField] private float slotSpacing = 11.5f;
     [Tooltip("รัศมีเขตโซนที่แสดงเป็นวงสีเขียวใน Scene View และวงเขตบน World Map (เมตร)")]
-    [Min(4f)] [SerializeField] private float territoryRadius = 15f;
+    [Min(4f)] [SerializeField] private float territoryRadius = 18f;
 
     [Header("2. กติกาการเกิดใหม่ & เลเวลประจำโซน (MMO Respawn)")]
     [Tooltip("เปิดใช้เลเวลคงที่ประจำโซนแบบ MMORPG (เหมือนระบบโซนของเพื่อนบน TMRKKxOG) — ถ้าติ๊กออกจะสเกลตามผู้เล่นเลเวลสูงสุด")]
@@ -203,8 +203,11 @@ public class MonsterSpawnZone : MonoBehaviour
     }
 
     public EnemyNPC MonsterPrefab => monsterPrefab;
-    public int SpawnCount => spawnCount;
-    public int TotalSlotCount => _slots.Count > 0 ? _slots.Count : spawnCount;
+    public int EffectiveSpawnCount => IsBossZone
+        ? Mathf.Max(1, spawnCount)
+        : Mathf.Clamp(Mathf.Max(spawnCount, 5), 5, 6);
+    public int SpawnCount => EffectiveSpawnCount;
+    public int TotalSlotCount => _slots.Count > 0 ? _slots.Count : EffectiveSpawnCount;
     public float TerritoryRadius => territoryRadius;
     public int ZoneMinLevel => Mathf.Max(1, Mathf.Min(zoneMinLevel, zoneMaxLevel));
     public int ZoneMaxLevel => Mathf.Max(ZoneMinLevel, Mathf.Max(zoneMinLevel, zoneMaxLevel));
@@ -504,24 +507,62 @@ public class MonsterSpawnZone : MonoBehaviour
         _initialized = true;
         _slots.Clear();
 
+        int desiredCount = EffectiveSpawnCount;
+        float minDist = Mathf.Max(9.5f, slotSpacing * 0.85f);
+        var anchors = new List<Vector3>(desiredCount);
+
         if (customSpawnPoints != null && customSpawnPoints.Length > 0)
         {
-            int idx = 0;
-            for (int i = 0; i < customSpawnPoints.Length; i++)
+            for (int i = 0; i < customSpawnPoints.Length && anchors.Count < desiredCount; i++)
             {
                 if (customSpawnPoints[i] == null) continue;
-                Vector3 grounded = ProjectPointOntoGround(customSpawnPoints[i].position);
-                _slots.Add(new SpawnSlotState { SlotIndex = idx++, AnchorPosition = grounded });
+                Vector3 candidate = customSpawnPoints[i].position;
+                bool tooClose = false;
+                for (int j = 0; j < anchors.Count; j++)
+                {
+                    Vector2 d = new Vector2(candidate.x - anchors[j].x, candidate.z - anchors[j].z);
+                    if (d.sqrMagnitude < minDist * minDist)
+                    {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (!tooClose) anchors.Add(candidate);
             }
         }
-        else
+
+        if (anchors.Count < desiredCount)
         {
-            Vector3[] generated = GenerateSpacedPositions(transform.position, spawnCount, slotSpacing);
-            for (int i = 0; i < generated.Length; i++)
+            Vector3[] ring = GenerateSpacedPositions(transform.position, desiredCount, Mathf.Max(10.5f, slotSpacing));
+            for (int i = 0; i < ring.Length && anchors.Count < desiredCount; i++)
             {
-                Vector3 grounded = ProjectPointOntoGround(generated[i]);
-                _slots.Add(new SpawnSlotState { SlotIndex = i, AnchorPosition = grounded });
+                Vector3 candidate = ring[i];
+                bool tooClose = false;
+                for (int j = 0; j < anchors.Count; j++)
+                {
+                    Vector2 d = new Vector2(candidate.x - anchors[j].x, candidate.z - anchors[j].z);
+                    if (d.sqrMagnitude < minDist * minDist)
+                    {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (!tooClose) anchors.Add(candidate);
             }
+
+            // Fallback: เพิ่มรัศมีวงกว้างขึ้นถ้าจุดในฉากบังมุมเดิมอยู่
+            if (anchors.Count < desiredCount)
+            {
+                Vector3[] wideRing = GenerateSpacedPositions(transform.position, desiredCount * 2, Mathf.Max(13f, slotSpacing + 3f));
+                for (int i = 0; i < wideRing.Length && anchors.Count < desiredCount; i++)
+                    anchors.Add(wideRing[i]);
+            }
+        }
+
+        for (int i = 0; i < anchors.Count; i++)
+        {
+            Vector3 grounded = ProjectPointOntoGround(anchors[i]);
+            _slots.Add(new SpawnSlotState { SlotIndex = i, AnchorPosition = grounded });
         }
     }
 
@@ -847,6 +888,28 @@ public class MonsterSpawnZone : MonoBehaviour
                                  contributors.TryGetValue(localRef.RawEncoded, out var localContrib) &&
                                  localContrib.damageShare > 0f;
 
+        // ป้องกันการแจกโบนัส Gold แคมป์ธรรมดาให้ผู้เล่นที่ไม่ได้อยู่ในปาร์ตี้เดียวกับผู้ทำดาเมจหลัก (#10)
+        bool eligibleForClearGold = localParticipated;
+        if (eligibleForClearGold && !IsBossZone && contributors.Count > 1)
+        {
+            int topPlayerEncoded = 0;
+            float bestShare = -1f;
+            foreach (var kv in contributors)
+            {
+                if (kv.Value.damageShare > bestShare)
+                {
+                    bestShare = kv.Value.damageShare;
+                    topPlayerEncoded = kv.Key;
+                }
+            }
+            if (topPlayerEncoded != 0 && topPlayerEncoded != localRef.RawEncoded)
+            {
+                PlayerRef topRef = PlayerRef.FromEncoded(topPlayerEncoded);
+                if (!PartyManager.IsSelfOrPartyMember(topRef, localRef))
+                    eligibleForClearGold = false;
+            }
+        }
+
         int campNum = ResolvedCampNumber;
         bool isBoss = IsBossZone;
         MonsterSystemManager mgr = _parentManager != null ? _parentManager : MonsterSystemManager.Active;
@@ -866,8 +929,8 @@ public class MonsterSpawnZone : MonoBehaviour
             }
         }
 
-        // 2. Award Camp Clear Gold bonus & floating celebration popup ONLY to real battle participants (Zero-Freeloading!)
-        if (localParticipated && localPlayer != null && localPlayer.IsSpawned && !localPlayer.IsDead)
+        // 2. Award Camp Clear Gold bonus & floating celebration popup ONLY to real battle participants in same party (#10 Zero-Freeloading!)
+        if (eligibleForClearGold && localPlayer != null && localPlayer.IsSpawned && !localPlayer.IsDead)
         {
             if (awardClearGold)
             {

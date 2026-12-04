@@ -138,7 +138,14 @@ public sealed class PartyHudUI : MonoBehaviour
             if (popImg != null && plaque != null)
                 GrimoireTheme.ApplySliced(popImg, plaque, new Color(0.96f, 0.92f, 0.86f, 0.96f));
         }
-        if (inviteMessageText != null) inviteMessageText.color = GrimoireTheme.ParchmentLight;
+        if (inviteMessageText != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(inviteMessageText);
+            inviteMessageText.color = GrimoireTheme.ParchmentLight;
+            inviteMessageText.enableAutoSizing = true;
+            inviteMessageText.fontSizeMin = 11f;
+            inviteMessageText.fontSizeMax = 15f;
+        }
 
         if (partyListRoot != null)
         {
@@ -158,7 +165,15 @@ public sealed class PartyHudUI : MonoBehaviour
         var img = btn.GetComponent<Image>();
         if (img != null) GrimoireTheme.ApplySpriteSwapWoodButton(btn, img);
         var lbl = btn.GetComponentInChildren<TMP_Text>();
-        if (lbl != null) lbl.color = textColor;
+        if (lbl != null)
+        {
+            GameLocalization.EnsureTmpThaiSupport(lbl);
+            lbl.color = textColor;
+            lbl.enableAutoSizing = true;
+            lbl.fontSizeMin = 11f;
+            lbl.fontSizeMax = 16f;
+            lbl.margin = new Vector4(8f, 2f, 8f, 2f);
+        }
     }
 
     private void OnEnable()
@@ -272,7 +287,7 @@ public sealed class PartyHudUI : MonoBehaviour
                 brt.anchorMin = lrt.anchorMin;
                 brt.anchorMax = lrt.anchorMax;
                 brt.pivot = lrt.pivot;
-                brt.sizeDelta = new Vector2(156f, lrt.sizeDelta.y);
+                brt.sizeDelta = new Vector2(170f, lrt.sizeDelta.y);
                 brt.anchoredPosition = new Vector2(lrt.anchoredPosition.x + lrt.sizeDelta.x + 12f, lrt.anchoredPosition.y);
             }
             var bImg = btnGo.GetComponent<Image>();
@@ -289,12 +304,15 @@ public sealed class PartyHudUI : MonoBehaviour
             lblGo.transform.SetParent(brt, false);
             var trt = (RectTransform)lblGo.transform;
             trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
-            trt.offsetMin = new Vector2(6f, 2f); trt.offsetMax = new Vector2(-6f, -2f);
+            trt.offsetMin = new Vector2(8f, 2f); trt.offsetMax = new Vector2(-8f, -2f);
             var lbl = lblGo.GetComponent<Text>();
             lbl.font = font;
             lbl.fontSize = 13;
             lbl.fontStyle = FontStyle.Bold;
             lbl.alignment = TextAnchor.MiddleCenter;
+            lbl.resizeTextForBestFit = true;
+            lbl.resizeTextMinSize = 10;
+            lbl.resizeTextMaxSize = 13;
             lbl.color = GrimoireTheme.BrassGoldBright;
             lbl.text = GameLocalization.T("Ready Check", "เช็คความพร้อม");
             lbl.raycastTarget = false;
@@ -354,6 +372,9 @@ public sealed class PartyHudUI : MonoBehaviour
         t.fontStyle = style;
         t.alignment = TextAnchor.MiddleCenter;
         t.color = col;
+        t.resizeTextForBestFit = true;
+        t.resizeTextMinSize = Mathf.Max(9, size - 3);
+        t.resizeTextMaxSize = size;
         t.raycastTarget = false;
         GameLocalization.EnsureThaiVerticalSafe(t);
         UITheme.AddOutline(go);
@@ -389,6 +410,9 @@ public sealed class PartyHudUI : MonoBehaviour
         lblOut.fontStyle = FontStyle.Bold;
         lblOut.alignment = TextAnchor.MiddleCenter;
         lblOut.color = textCol;
+        lblOut.resizeTextForBestFit = true;
+        lblOut.resizeTextMinSize = 9;
+        lblOut.resizeTextMaxSize = 12;
         lblOut.raycastTarget = false;
         GameLocalization.EnsureThaiVerticalSafe(lblOut);
     }
@@ -515,18 +539,43 @@ public sealed class PartyHudUI : MonoBehaviour
             avIrt.offsetMin = new Vector2(2f, 2f);
             avIrt.offsetMax = new Vector2(-2f, -2f);
 
-            // ขยับ NameText และ HpBarBg ไปทางขวา 44px เพื่อไม่ให้ซ้อนทับรูปโปรไฟล์
+            // ขยับ NameText และ HpBarBg ไปทางขวา 52px เพื่อไม่ให้ซ้อนทับรูปโปรไฟล์และกันฟอนต์ล้นขวา
             var nameTr = row.transform.Find("NameText") as RectTransform;
-            if (nameTr != null) nameTr.offsetMin = new Vector2(Mathf.Max(nameTr.offsetMin.x, 52f), nameTr.offsetMin.y);
+            if (nameTr != null)
+            {
+                nameTr.offsetMin = new Vector2(Mathf.Max(nameTr.offsetMin.x, 52f), nameTr.offsetMin.y);
+                nameTr.offsetMax = new Vector2(Mathf.Min(nameTr.offsetMax.x, -8f), nameTr.offsetMax.y);
+            }
             var hpBarTr = row.transform.Find("HpBarBg") as RectTransform;
-            if (hpBarTr != null) hpBarTr.offsetMin = new Vector2(Mathf.Max(hpBarTr.offsetMin.x, 52f), hpBarTr.offsetMin.y);
+            if (hpBarTr != null)
+            {
+                hpBarTr.offsetMin = new Vector2(Mathf.Max(hpBarTr.offsetMin.x, 52f), hpBarTr.offsetMin.y);
+                hpBarTr.offsetMax = new Vector2(Mathf.Min(hpBarTr.offsetMax.x, -8f), hpBarTr.offsetMax.y);
+            }
             var hpTextTr = row.transform.Find("HpText") as RectTransform;
-            if (hpTextTr != null) hpTextTr.offsetMin = new Vector2(Mathf.Max(hpTextTr.offsetMin.x, 52f), hpTextTr.offsetMin.y);
+            if (hpTextTr != null)
+            {
+                hpTextTr.offsetMin = new Vector2(Mathf.Max(hpTextTr.offsetMin.x, 52f), hpTextTr.offsetMin.y);
+                hpTextTr.offsetMax = new Vector2(Mathf.Min(hpTextTr.offsetMax.x, -8f), hpTextTr.offsetMax.y);
+            }
 
             var nameTmp = nameTr != null ? nameTr.GetComponent<TMP_Text>() : null;
             var hpTmp = hpTextTr != null ? hpTextTr.GetComponent<TMP_Text>() : null;
             GameLocalization.EnsureTmpThaiSupport(nameTmp);
+            if (nameTmp != null)
+            {
+                nameTmp.enableAutoSizing = true;
+                nameTmp.fontSizeMin = 10f;
+                nameTmp.fontSizeMax = 14f;
+                nameTmp.overflowMode = TextOverflowModes.Ellipsis;
+            }
             GameLocalization.EnsureTmpThaiSupport(hpTmp);
+            if (hpTmp != null)
+            {
+                hpTmp.enableAutoSizing = true;
+                hpTmp.fontSizeMin = 9f;
+                hpTmp.fontSizeMax = 13f;
+            }
 
             _memberRows.Add(new MemberRowBinding
             {

@@ -57,7 +57,7 @@ public class PvpSystemHud : MonoBehaviour
         var rt = (RectTransform)btnGo.transform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
         rt.anchoredPosition = new Vector2(18f, -250f);
-        rt.sizeDelta = new Vector2(158f, 32f);
+        rt.sizeDelta = new Vector2(184f, 34f);
         _toggleBg = btnGo.GetComponent<Image>();
         Sprite plaque = GrimoireTheme.GetWoodPlaqueSprite();
         if (plaque != null) GrimoireTheme.ApplySliced(_toggleBg, plaque, Color.white);
@@ -80,13 +80,16 @@ public class PvpSystemHud : MonoBehaviour
         var trt = (RectTransform)txtGo.transform;
         trt.anchorMin = Vector2.zero;
         trt.anchorMax = Vector2.one;
-        trt.offsetMin = new Vector2(32f, 0f);
-        trt.offsetMax = new Vector2(-8f, 0f);
+        trt.offsetMin = new Vector2(34f, 2f);
+        trt.offsetMax = new Vector2(-8f, -2f);
         _toggleLabel = txtGo.GetComponent<Text>();
         _toggleLabel.font = font;
         _toggleLabel.fontSize = 13;
         _toggleLabel.fontStyle = FontStyle.Bold;
         _toggleLabel.alignment = TextAnchor.MiddleCenter;
+        _toggleLabel.resizeTextForBestFit = true;
+        _toggleLabel.resizeTextMinSize = 10;
+        _toggleLabel.resizeTextMaxSize = 13;
         _toggleLabel.raycastTarget = false;
         GameLocalization.EnsureThaiVerticalSafe(_toggleLabel);
         UITheme.AddOutline(txtGo);
@@ -166,7 +169,7 @@ public class PvpSystemHud : MonoBehaviour
 
     private void UpdateEnemyPvpOverheadBadges(PlayerCombat local)
     {
-        Camera cam = Camera.main;
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null)
         {
             foreach (var kv in _enemyPvpBadges)
@@ -250,12 +253,15 @@ public class PvpSystemHud : MonoBehaviour
         tGo.transform.SetParent(bgGo.transform, false);
         var trt = (RectTransform)tGo.transform;
         trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
-        trt.offsetMin = new Vector2(36f, 0f); trt.offsetMax = new Vector2(-10f, 0f);
+        trt.offsetMin = new Vector2(36f, 2f); trt.offsetMax = new Vector2(-10f, -2f);
         var txt = tGo.GetComponent<Text>();
         txt.font = UITheme.GetFont();
-        txt.fontSize = 19;
+        txt.fontSize = 18;
         txt.fontStyle = FontStyle.Bold;
         txt.alignment = TextAnchor.MiddleCenter;
+        txt.resizeTextForBestFit = true;
+        txt.resizeTextMinSize = 12;
+        txt.resizeTextMaxSize = 19;
         txt.color = GrimoireTheme.BrassGoldBright;
         txt.text = "PVP";
         GameLocalization.EnsureThaiVerticalSafe(txt);

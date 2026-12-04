@@ -1,7 +1,12 @@
+using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 /// <summary>
 /// หน้าจอโหลดและเปลี่ยนฉากเต็มจอสไตล์ Dark-Fantasy Grimoire (Scene Transition &amp; Network Loading Overlay):
@@ -12,8 +17,12 @@ using UnityEngine.UI;
 [DisallowMultipleComponent]
 public sealed class GrimoireLoadingScreenUI : MonoBehaviour
 {
+    private const string PrefWarmupVersionKey = "MMO_StageShaderWarmup_Ver";
     public static GrimoireLoadingScreenUI Instance { get; private set; }
     public static bool IsVisible => Instance != null && Instance._active;
+    public static bool HasWarmedInSession { get; private set; }
+    public static bool HasCachedWarmupBefore =>
+        HasWarmedInSession || PlayerPrefs.GetString(PrefWarmupVersionKey, "") == Application.version;
 
     private static readonly Color GoldBright = new Color(0.98f, 0.85f, 0.46f, 1f);
     private static readonly Color GoldAntique = new Color(0.78f, 0.64f, 0.36f, 1f);
@@ -46,8 +55,10 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
     private RectTransform _compassRect;
     private Text _titleText;
     private Text _subtitleText;
+    private Text _percentText;
     private Text _tipText;
     private Image _progressFill;
+    private Coroutine _activeWarmupRoutine;
 
     private bool _active;
     private bool _fadingOut;
@@ -68,6 +79,7 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
     private static void ResetStatics()
     {
         Instance = null;
+        HasWarmedInSession = false;
     }
 
     public static GrimoireLoadingScreenUI EnsureExists()
@@ -104,6 +116,108 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
             Instance.BeginHide(minDisplaySec);
     }
 
+    /// <summary>
+    /// โชว์หน้าโหลดพร้อมเปอร์เซ็นต์และอุ่นทรัพยากร/Shader ให้ฉาก 3D พร้อมเรนเดอร์จริง (ไม่มีฉากฟ้า Shader กำลังคอมไพล์โผล่มาก่อน)
+    /// ผู้เล่นที่เคยโหลดทรัพยากรไปแล้วจะใช้ทางลัดที่ไวกว่าเดิมโดยอัตโนมัติ
+    /// </summary>
+    public static void ShowAndWaitStageReady(
+        Action activateStage,
+        string title = null,
+        string subtitle = null,
+        bool fastIfCached = true)
+    {
+        var inst = EnsureExists();
+        if (inst == null)
+        {
+            activateStage?.Invoke();
+            return;
+        }
+        inst.StartStageWarmupFlow(activateStage, title, subtitle, fastIfCached);
+    }
+
+    private void StartStageWarmupFlow(Action activateStage, string title, string subtitle, bool fastIfCached)
+    {
+        bool useFastTrack = fastIfCached && HasWarmedInSession;
+        string resolvedTitle = !string.IsNullOrEmpty(title)
+            ? title
+            : GameLocalization.T("PREPARING REALM", "กำลังเตรียมพื้นที่ต้อนรับ");
+        string resolvedSub = !string.IsNullOrEmpty(subtitle)
+            ? subtitle
+            : (HasCachedWarmupBefore
+                ? GameLocalization.T("Loading cached hero & stage resources...", "กำลังโหลดทรัพยากรจากแคช (เข้าได้ไวขึ้น)...")
+                : GameLocalization.T("Loading 3D models & compiling shaders...", "กำลังโหลดโมเดล 3D และเตรียม Shader ฉาก..."));
+
+        ShowInternal(resolvedTitle, resolvedSub, autoHideOnSceneLoad: false, maxTimeoutSec: 22f);
+        _displayedProgress = useFastTrack ? 0.35f : 0.08f;
+        _targetProgress = useFastTrack ? 0.72f : 0.35f;
+        ApplyProgressBar(_displayedProgress);
+
+        if (_activeWarmupRoutine != null)
+        {
+            StopCoroutine(_activeWarmupRoutine);
+            _activeWarmupRoutine = null;
+        }
+        _activeWarmupRoutine = StartCoroutine(WaitStageReadyCoroutine(activateStage, useFastTrack));
+    }
+
+    private IEnumerator WaitStageReadyCoroutine(Action activateStage, bool useFastTrack)
+    {
+        yield return null;
+
+        if (_subtitleText != null)
+        {
+            _subtitleText.text = useFastTrack
+                ? GameLocalization.T("Restoring 3D lobby stage (Fast Load)...", "กำลังเปิดฉาก 3D ล็อบบี้จากแคช...")
+                : GameLocalization.T("Activating 3D stage & warming resources...", "กำลังเปิดฉาก 3D และจัดเตรียมทรัพยากร...");
+        }
+        _targetProgress = useFastTrack ? 0.78f : 0.45f;
+
+        activateStage?.Invoke();
+        yield return null;
+
+        if (!HasWarmedInSession)
+        {
+            bool hasDiskCache = PlayerPrefs.GetString(PrefWarmupVersionKey, "") == Application.version;
+            if (!hasDiskCache)
+            {
+                if (_subtitleText != null)
+                    _subtitleText.text = GameLocalization.T("Warming world shaders (first-time setup)...", "กำลังอุ่น Shader และพื้นผิวฉาก (ครั้งแรกจะใช้เวลาสักครู่)...");
+                _targetProgress = 0.68f;
+                yield return null;
+                Shader.WarmupAllShaders();
+                PlayerPrefs.SetString(PrefWarmupVersionKey, Application.version);
+                PlayerPrefs.Save();
+            }
+            HasWarmedInSession = true;
+        }
+
+#if UNITY_EDITOR
+        float waitStart = Time.unscaledTime;
+        while (ShaderUtil.anythingCompiling && Time.unscaledTime - waitStart < 15f)
+        {
+            if (_subtitleText != null)
+                _subtitleText.text = GameLocalization.T("Compiling scene shaders & terrain materials...", "กำลังคอมไพล์ Shader และพื้นผิวฉากให้สมบูรณ์...");
+            float anim = Mathf.Min(0.90f, 0.68f + (Time.unscaledTime - waitStart) * 0.04f);
+            _targetProgress = Mathf.Max(_targetProgress, anim);
+            yield return null;
+        }
+#endif
+
+        // รออีก 3 เฟรม + EndOfFrame ให้กล้อง 3D เรนเดอร์ลงเฟรมบัฟเฟอร์เรียบร้อยก่อนเปิดม่านบัง
+        _targetProgress = 0.96f;
+        if (_subtitleText != null)
+            _subtitleText.text = GameLocalization.T("Finalizing 3D scene...", "กำลังจัดเตรียมแสงและฉาก 3D ให้พร้อม...");
+        for (int i = 0; i < 3; i++)
+            yield return null;
+        yield return new WaitForEndOfFrame();
+
+        _targetProgress = 1.0f;
+        _displayedProgress = 1.0f;
+        ApplyProgressBar(1.0f);
+        _activeWarmupRoutine = null;
+        BeginHide(useFastTrack ? 0.14f : 0.25f);
+    }
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -133,9 +247,51 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
     {
         if (_active && _autoHideOnSceneLoad)
         {
-            _targetProgress = 1f;
-            BeginHide(0.45f);
+            if (_activeWarmupRoutine != null)
+            {
+                StopCoroutine(_activeWarmupRoutine);
+                _activeWarmupRoutine = null;
+            }
+            _activeWarmupRoutine = StartCoroutine(WaitAfterSceneLoadCoroutine());
         }
+    }
+
+    private IEnumerator WaitAfterSceneLoadCoroutine()
+    {
+        _targetProgress = Mathf.Max(_targetProgress, 0.78f);
+        if (!HasWarmedInSession)
+        {
+            if (PlayerPrefs.GetString(PrefWarmupVersionKey, "") != Application.version)
+            {
+                if (_subtitleText != null)
+                    _subtitleText.text = GameLocalization.T("Warming world shaders & materials...", "กำลังเตรียม Shader และทรัพยากรแผนที่...");
+                yield return null;
+                Shader.WarmupAllShaders();
+                PlayerPrefs.SetString(PrefWarmupVersionKey, Application.version);
+                PlayerPrefs.Save();
+            }
+            HasWarmedInSession = true;
+        }
+
+#if UNITY_EDITOR
+        float start = Time.unscaledTime;
+        while (ShaderUtil.anythingCompiling && Time.unscaledTime - start < 15f)
+        {
+            if (_subtitleText != null)
+                _subtitleText.text = GameLocalization.T("Compiling world & terrain shaders...", "กำลังโหลดและคอมไพล์พื้นผิวแผนที่...");
+            _targetProgress = Mathf.Max(_targetProgress, 0.88f);
+            yield return null;
+        }
+#endif
+
+        _targetProgress = 0.97f;
+        for (int i = 0; i < 3; i++)
+            yield return null;
+        yield return new WaitForEndOfFrame();
+
+        _targetProgress = 1f;
+        _activeWarmupRoutine = null;
+        BeginHide(0.32f);
     }
 
     private void ShowInternal(string title, string subtitle, bool autoHideOnSceneLoad, float maxTimeoutSec)
@@ -243,8 +399,11 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
 
     private void ApplyProgressBar(float frac)
     {
+        float clamped = Mathf.Clamp01(frac);
         if (_progressFill != null)
-            _progressFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp(frac, 0.04f, 1f), 1f);
+            _progressFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp(clamped, 0.04f, 1f), 1f);
+        if (_percentText != null)
+            _percentText.text = $"{Mathf.RoundToInt(clamped * 100f)}%";
     }
 
     private void BuildUi()
@@ -307,26 +466,43 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
             _compassRect.sizeDelta = new Vector2(156f, 156f);
         }
 
-        _titleText = MakeText(rrt, "LoadingTitle", "ENTERING THE REALM", 30, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        _titleText = MakeText(rrt, "LoadingTitle", "ENTERING THE REALM", 28, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        _titleText.resizeTextForBestFit = true;
+        _titleText.resizeTextMinSize = 18;
+        _titleText.resizeTextMaxSize = 30;
         var trt = _titleText.rectTransform;
         trt.anchorMin = trt.anchorMax = trt.pivot = new Vector2(0.5f, 0.5f);
-        trt.anchoredPosition = new Vector2(0f, -126f);
-        trt.sizeDelta = new Vector2(760f, 44f);
+        trt.anchoredPosition = new Vector2(0f, -124f);
+        trt.sizeDelta = new Vector2(880f, 48f);
         UITheme.AddOutline(_titleText.gameObject);
 
         _subtitleText = MakeText(rrt, "LoadingSubtitle", "", 15, FontStyle.Italic, TextAnchor.MiddleCenter, IvoryText);
+        _subtitleText.resizeTextForBestFit = true;
+        _subtitleText.resizeTextMinSize = 11;
+        _subtitleText.resizeTextMaxSize = 16;
+        _subtitleText.horizontalOverflow = HorizontalWrapMode.Wrap;
         var srt = _subtitleText.rectTransform;
         srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0.5f, 0.5f);
-        srt.anchoredPosition = new Vector2(0f, -166f);
-        srt.sizeDelta = new Vector2(760f, 28f);
+        srt.anchoredPosition = new Vector2(0f, -168f);
+        srt.sizeDelta = new Vector2(880f, 34f);
 
-        // หลอดความคืบหน้า Grimoire_CastBarFrame
+        // หลอดความคืบหน้า Grimoire_CastBarFrame + ตัวเลขเปอร์เซ็นต์แสดงสถานะโหลดทรัพยากร
         var barBox = new GameObject("ProgressBox", typeof(RectTransform));
         barBox.transform.SetParent(rrt, false);
         var bRt = (RectTransform)barBox.transform;
         bRt.anchorMin = bRt.anchorMax = bRt.pivot = new Vector2(0.5f, 0.5f);
         bRt.anchoredPosition = new Vector2(0f, -214f);
-        bRt.sizeDelta = new Vector2(620f, 22f);
+        bRt.sizeDelta = new Vector2(620f, 24f);
+
+        _percentText = MakeText(rrt, "ProgressPercent", "0%", 16, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        _percentText.resizeTextForBestFit = true;
+        _percentText.resizeTextMinSize = 12;
+        _percentText.resizeTextMaxSize = 18;
+        var prt = _percentText.rectTransform;
+        prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(0.5f, 0.5f);
+        prt.anchoredPosition = new Vector2(0f, -246f);
+        prt.sizeDelta = new Vector2(180f, 28f);
+        UITheme.AddOutline(_percentText.gameObject);
 
         var track = MakeImage(bRt, "Track", new Color(0.12f, 0.095f, 0.072f, 0.92f));
         track.raycastTarget = false;
@@ -368,10 +544,13 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
 
         _tipText = MakeText(rrt, "GameplayTip", "", 15, FontStyle.Normal, TextAnchor.MiddleCenter, MutedGold);
         _tipText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        _tipText.resizeTextForBestFit = true;
+        _tipText.resizeTextMinSize = 11;
+        _tipText.resizeTextMaxSize = 15;
         var tipRt = _tipText.rectTransform;
         tipRt.anchorMin = tipRt.anchorMax = tipRt.pivot = new Vector2(0.5f, 0f);
         tipRt.anchoredPosition = new Vector2(0f, 44f);
-        tipRt.sizeDelta = new Vector2(1020f, 46f);
+        tipRt.sizeDelta = new Vector2(1060f, 54f);
         UITheme.AddOutline(_tipText.gameObject);
 
         _root.SetActive(false);

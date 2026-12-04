@@ -260,10 +260,17 @@ public class PlayerCapsule : NetworkBehaviour
 
             int avatar = 0;
             string nick = "Player";
-            if (GoogleAPI.instance != null)
+            if (GoogleAPI.instance != null && !string.IsNullOrWhiteSpace(GoogleAPI.instance.username))
             {
                 avatar = GoogleAPI.instance.avatarId;
                 nick = GoogleAPI.ClampName(GoogleAPI.instance.username);
+            }
+            else if (CharacterProfileManager.ActiveProfileSlot >= 0)
+            {
+                var summary = CharacterProfileManager.GetSlotSummary(CharacterProfileManager.ActiveProfileSlot);
+                if (summary.IsCreated && !string.IsNullOrWhiteSpace(summary.ProfileName))
+                    nick = GoogleAPI.ClampName(summary.ProfileName);
+                if (GoogleAPI.instance != null) avatar = GoogleAPI.instance.avatarId;
             }
             else if (PlayerSaveManager.Instance != null)
             {
@@ -271,7 +278,7 @@ public class PlayerCapsule : NetworkBehaviour
                 if (saved != null)
                 {
                     avatar = saved.avatarId;
-                    if (!string.IsNullOrEmpty(saved.playerName))
+                    if (!string.IsNullOrWhiteSpace(saved.playerName))
                         nick = GoogleAPI.ClampName(saved.playerName);
                 }
             }
@@ -532,7 +539,7 @@ public class PlayerCapsule : NetworkBehaviour
 
         Transform refCam = MovementReference != null
             ? MovementReference
-            : (Camera.main != null ? Camera.main.transform : transform);
+            : (MultiplayerPerformanceManager.CachedMainCamera != null ? MultiplayerPerformanceManager.CachedMainCamera.transform : transform);
 
         Vector3 forward = refCam != null ? refCam.forward : transform.forward;
         Vector3 right = refCam != null ? refCam.right : transform.right;
@@ -656,7 +663,7 @@ public class PlayerCapsule : NetworkBehaviour
 
         // ความเร็วสไตล์ Where Winds Meet: ย่อง (2.2) / เดินสำรวจ (3.8) / วิ่งเต็มสปีด (~5.9)
         // และลดความเร็วตอนเดินถอยหลังเฉพาะโหมด Strafe (ล็อกเป้าหรือตั้งการ์ด) เพื่อไม่ให้วิ่งถอยหลังเร็วผิดธรรมชาติ
-        float basePlusGearSpeed = Mathf.Min(TotalMoveSpeed, 5.2f);
+        float basePlusGearSpeed = Mathf.Min(TotalMoveSpeed, 7.2f);
         float sprintFactor = Mathf.Clamp(runSpeed, 1.35f, 1.75f);
         float stanceMult = _crouchToggle ? (walkSpeed / Mathf.Max(0.1f, moveSpeed)) : (effectiveSprint ? sprintFactor : 1f);
         float backMult = ComputeBackwardSpeedFactor(wanted);
@@ -707,7 +714,7 @@ public class PlayerCapsule : NetworkBehaviour
             return;
         }
 
-        float basePlusGearSpeed = Mathf.Min(TotalMoveSpeed, 5.2f);
+        float basePlusGearSpeed = Mathf.Min(TotalMoveSpeed, 7.2f);
         float sprintFactor = Mathf.Clamp(runSpeed, 1.35f, 1.75f);
         float stanceMult = _crouchToggle ? (walkSpeed / Mathf.Max(0.1f, moveSpeed)) : (effectiveSprint ? sprintFactor : 1f);
         float backMult = ComputeBackwardSpeedFactor(wanted);
@@ -884,17 +891,48 @@ public class PlayerCapsule : NetworkBehaviour
 
     private void SetUpNameLabel()
     {
-        if (nameLabel == null) return;
+        // Auto-create overhead TMP nameLabel if missing on hero prefab (e.g. Elf6 / Elara)
+        if (nameLabel == null)
+        {
+            var lblGo = new GameObject("NameLabel");
+            lblGo.transform.SetParent(transform, false);
+            var tmp = lblGo.AddComponent<TextMeshPro>();
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.fontSize = overheadNameFontSize;
+            tmp.color = Color.white;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.sortingOrder = 20;
+            nameLabel = tmp;
+        }
 
+        GameLocalization.EnsureTmpThaiSupport(nameLabel);
         nameLabel.fontSize = overheadNameFontSize;
         _labelTransform = nameLabel.transform;
         _labelTransform.localScale = Vector3.one * overheadNameScale;
+
+        // คำนวณความสูงเหนือหัวตามขอบเขตโมเดลจริง (รองรับทั้ง Aurelia สูง ~2.2m และ Elara สูง ~1.1m)
+        float headY = 2.15f;
+        var rends = GetComponentsInChildren<Renderer>(true);
+        float maxLocalY = float.NegativeInfinity;
+        for (int i = 0; i < rends.Length; i++)
+        {
+            var r = rends[i];
+            if (r == null || r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+            if (r.GetComponent<TMP_Text>() != null) continue;
+            float topY = r.bounds.max.y - transform.position.y;
+            if (topY > 0.4f && topY < 3.5f && topY > maxLocalY)
+                maxLocalY = topY;
+        }
+        if (!float.IsNegativeInfinity(maxLocalY))
+            headY = maxLocalY + 0.32f;
+
         _labelOffset = characterVisual != null && characterVisual == transform
-            ? new Vector3(0f, 2.15f, 0f)
-            : overheadNameOffset;
+            ? new Vector3(0f, headY, 0f)
+            : new Vector3(overheadNameOffset.x, Mathf.Max(overheadNameOffset.y, headY), overheadNameOffset.z);
+
         if (detachNameLabel) _labelTransform.SetParent(null, worldPositionStays: true);
 
-        // ซ่อนป้ายชื่อบนหัวตัวเองเพื่อไม่ให้บังเป้ากลางจอ (ชื่อตัวเองแสดงมุมขวาบนอยู่แล้ว ส่วนชื่อเพื่อนยังแสดงครบ)
+        // แสดงชื่อเหนือหัวผู้เล่นทุกคน (รวมชื่อบัญชี Email และภาษาไทย) — ซ่อนของตัวเองเฉพาะเมื่อปิด showLocalPlayerNameplate
         if (isOwner && !showLocalPlayerNameplate)
             _labelTransform.gameObject.SetActive(false);
     }
@@ -952,11 +990,16 @@ public class PlayerCapsule : NetworkBehaviour
         }
 
         string nick = Nick.Value;
+        if (string.IsNullOrWhiteSpace(nick))
+            nick = isOwner && GoogleAPI.instance != null && !string.IsNullOrWhiteSpace(GoogleAPI.instance.username)
+                ? GoogleAPI.ClampName(GoogleAPI.instance.username)
+                : "Adventurer";
         int lvl = Mathf.Clamp(Level, 1, PlayerCombat.MaxLevel);
         if (nameLabel != null && (force || _appliedNick != nick || _appliedLevel != lvl))
         {
             _appliedNick = nick;
             _appliedLevel = lvl;
+            GameLocalization.EnsureTmpThaiSupport(nameLabel);
             nameLabel.fontSize = overheadNameFontSize;
             // แสดงป้าย [MAX] บนชื่อเหนือหัวเมื่อตัวละครถึงเพดาน Lv.30
             nameLabel.text = lvl >= PlayerCombat.MaxLevel
