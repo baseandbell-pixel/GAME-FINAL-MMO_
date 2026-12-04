@@ -71,6 +71,15 @@ public static class ShopCatalog
             allowBulkBuy = true,
             shopNote = "+10 ATK for 60s. Great preparation before Frontier or Boss fights."
         },
+        new ShopEntry
+        {
+            itemId = "purify_elixir",
+            category = ShopCategory.Consumables,
+            buyPrice = 95,
+            requiredLevel = 10,
+            allowBulkBuy = true,
+            shopNote = "Cleanse Boss Curse, Soul Drain, Burn & Chill instantly + heal 15% HP + 3s immunity!"
+        },
 
         // ============================================================
         // 2. NORMAL GEAR (Lv.1+ สำหรับมือใหม่หรือปิดช่องที่ขาด — ตั้งราคาสูงกว่าการฟาร์มเพื่อไม่ให้ซื้อมาปั๊มวัตถุดิบตีบวก)
@@ -174,10 +183,28 @@ public static class ShopCatalog
     // ราคารับซื้อคืนฐาน (+0) ที่จูนสมดุลแบบชัดเจนสำหรับไอเทมทุกชิ้นในเกม (รวมถึง Epic/Legendary ที่ไม่วางขาย)
     private static readonly Dictionary<string, int> s_baseSellPrices = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
-        // Consumables (~28–30% ของราคาซื้อ)
+        // Consumables (~28–30% ของราคาซื้อ — กัน Arbitrage 100%)
         { "health_potion", 10 },
         { "stamina_elixir", 16 },
+        { "purify_elixir", 28 },
         { "reinforced_greatsword_oil", 40 },
+        { "dragonfire_elixir", 120 },
+
+        // Monster & Boss Drop Materials (10 ชิ้น — ใช้คราฟต์ในแท็บ [CRAFT] หรือขายทำเงินได้จริง!)
+        { "slime_gel", 12 },
+        { "goblin_charm", 18 },
+        { "turtle_carapace", 32 },
+        { "orc_war_tusk", 40 },
+        { "troll_blood_vial", 58 },
+        { "golem_stone_core", 95 },
+        { "boss_minotaur_horn", 160 },
+        { "boss_void_core", 185 },
+        { "boss_soul_essence", 220 },
+        { "boss_ember_scale", 240 },
+
+        // Crafted Forge Catalysts (กัน Arbitrage: ราคาขาย < วัตถุดิบ + ค่าหลอม)
+        { "forge_catalyst", 55 },
+        { "sovereign_forge_catalyst", 125 },
 
         // Normal Gear (~29–30% ของราคาซื้อ)
         { "iron_sword", 65 },

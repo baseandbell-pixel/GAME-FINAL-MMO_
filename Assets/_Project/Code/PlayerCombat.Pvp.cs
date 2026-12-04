@@ -1,0 +1,271 @@
+using Fusion;
+using UnityEngine;
+
+/// <summary>
+/// ส่วนย่อยของ PlayerCombat ที่แยกความรับผิดชอบเฉพาะระบบ PvP (Equalizer + Anti-Spoof RPC) และการซิงก์แท่นบูชาบอส Co-op
+/// แยกด้วย partial class เพื่อคง Prefab/Scene Serialization GUID เดิม 100% และลดการชนโค้ดในทีม
+/// </summary>
+public partial class PlayerCombat
+{
+    // ------------------------------------------------------------------ Action-MMORPG PvP Flag, Combat & Kill Feed
+
+    /// <summary>
+    /// กฎ PvP มาตรฐานเกม MMORPG:
+    ///   1) ห้ามโจมตีผู้เล่นใน Safe Zone (ยกเว้นในวงลานฝึกซ้อม TrainingArenaZone ที่เปิดให้ประลองได้!)
+    ///   2) ต้องเปิดธง PvP (IsPvpFlagged) ทั้งผู้โจมตีและผู้รับ (กันเกรียนไล่ฆ่าสายฟาร์ม PvE!)
+    ///   3) ห้ามทำดาเมจเพื่อนในปาร์ตี้เดียวกันนอกลานฝึกซ้อม (Party Friendly-Fire Off)
+    /// </summary>
+    public static bool CanPvpDamage(PlayerCombat attacker, PlayerCombat victim)
+    {
+        if (attacker == null || victim == null || attacker == victim) return false;
+        if (!attacker.IsSpawned || !victim.IsSpawned || attacker.IsDead || victim.IsDead) return false;
+        if (!attacker.IsPvpFlagged || !victim.IsPvpFlagged) return false;
+        if (SafeZone.IsPlayerInAnySafeZone(attacker) || SafeZone.IsPlayerInAnySafeZone(victim)) return false;
+
+        bool inTrainingSpar = TrainingArenaZone.IsPointInTrainingArena(attacker.transform.position) &&
+                              TrainingArenaZone.IsPointInTrainingArena(victim.transform.position);
+        if (!inTrainingSpar && PartyManager.Instance != null && PartyManager.Instance.IsInParty)
+        {
+            PlayerRef aRef = PartyManager.GetPlayerRef(attacker);
+            PlayerRef vRef = PartyManager.GetPlayerRef(victim);
+            bool aIn = false, vIn = false;
+            var members = PartyManager.Instance.Members;
+            for (int i = 0; i < members.Count; i++)
+            {
+                if (members[i] == aRef) aIn = true;
+                if (members[i] == vRef) vIn = true;
+            }
+            if (aIn && vIn) return false;
+        }
+        return true;
+    }
+
+    /// <summary>กดสลับโหมด PvP (เปิดได้ทันที / ปิดใช้เวลานับถอยหลัง 5 วินาทีนอกเขตปลอดภัยเพื่อกันปิดหนีกลางไฟต์)</summary>
+    public void RequestTogglePvpFlag()
+    {
+        if (!_isSpawned || !IsLocallyControlled || IsDead) return;
+        if (!Object.HasStateAuthority) return;
+
+        if (!IsPvpFlagged)
+        {
+            IsPvpFlagged = true;
+            PvpDisableReadyAt = 0f;
+            if (TrainingArenaZone.IsPointInTrainingArena(transform.position))
+            {
+                if (_cachedSkillCtrl == null) _cachedSkillCtrl = GetComponent<PlayerSkillController>();
+                _cachedSkillCtrl?.ResetValorForFairPvp();
+            }
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.T("⚔ PvP Mode ENABLED! You can fight other PvP players (Safe Zone still protects).",
+                                   "⚔ เปิดโหมด PvP แล้ว! สามารถประลองกับผู้เล่นที่เปิด PvP ได้ (ในเมืองยังปลอดภัย)"),
+                new Color(1.0f, 0.34f, 0.24f), 3.4f);
+            FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 2.2f,
+                GameLocalization.T("PVP ON!", "เปิด PVP!"), new Color(1.0f, 0.24f, 0.18f, 1f), isBoss: false);
+        }
+        else if (PvpDisableReadyAt > 0.1f)
+        {
+            PvpDisableReadyAt = 0f;
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.T("PvP Disable Cancelled — Staying Flagged!", "ยกเลิกการปิด PvP — ยังอยู่ในโหมด PvP ต่อ"),
+                new Color(1.0f, 0.56f, 0.22f), 2.2f);
+        }
+        else if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position))
+        {
+            IsPvpFlagged = false;
+            PvpDisableReadyAt = 0f;
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.T("PvP Mode DISABLED", "ปิดโหมด PvP แล้ว"), UITheme.JadeAccent, 2.4f);
+        }
+        else
+        {
+            float sincePvp = Time.time - LastPvpCombatTime;
+            float waitSec = sincePvp < 5.0f ? (5.0f + (5.0f - sincePvp)) : 5.0f;
+            PvpDisableReadyAt = Time.time + waitSec;
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.Tf("Disabling PvP in {0}s... (Avoid PvP combat)", "กำลังปิดโหมด PvP ในอีก {0} วินาที...", Mathf.CeilToInt(waitSec)),
+                GrimoireTheme.BrassGoldBright, 2.6f);
+        }
+    }
+
+    private void PollPvpMeleeHitsAuthority()
+    {
+        if (!_isSpawned || !Object.HasStateAuthority || IsDead || !IsPvpFlagged) return;
+        Vector3 origin = transform.position;
+        Vector3 fwd = transform.forward; fwd.y = 0f;
+        if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+        fwd.Normalize();
+        float reach = Mathf.Max(3.2f, maxHitDistance * 0.72f);
+
+        for (int i = 0; i < All.Count; i++)
+        {
+            PlayerCombat victim = All[i];
+            if (!CanPvpDamage(this, victim) || victim.Object == null || !victim.Object.IsValid) continue;
+
+            Vector3 toVictim = victim.transform.position - origin;
+            if (Mathf.Abs(toVictim.y) > 2.6f) continue;
+            Vector3 flat = new Vector3(toVictim.x, 0f, toVictim.z);
+            float dist = flat.magnitude;
+            if (dist > reach) continue;
+            if (dist > 1.0f && Vector3.Angle(fwd, flat / dist) > 78f) continue;
+
+            NetworkId vid = victim.Object.Id;
+            if (_lastPvpSwingHitSeq.TryGetValue(vid, out int lastSeq) && lastSeq == CurrentSequence) continue;
+            _lastPvpSwingHitSeq[vid] = CurrentSequence;
+
+            int raw = EvaluateSkillBasedStrike(TotalAttackDamage, CurrentAttackKind, ComboStep, false, false,
+                Time.time <= _parryCounterReadyUntil, out bool isCrit, out _, out _);
+            int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(raw * 0.60f));
+            Vector3 hitDir = dist > 0.01f ? (flat / dist) : fwd;
+            Vector3 hitPt = victim.transform.position + Vector3.up * 1.15f;
+
+            LastPvpCombatTime = Time.time;
+            if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
+            _lastCombatActivityTime = Time.time;
+
+            victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, isCrit, hitPt, hitDir);
+            if (IsLocallyControlled)
+                TriggerLocalDirectionalHitFeedback(hitDir, isCrit ? 0.06f : 0.042f, isCrit ? 0.28f : 0.16f, 0.12f, isCrit ? -1.8f : 0f);
+        }
+    }
+
+    private void ApplyArcaneBoltPvpHit(PlayerCombat victim, Vector3 hitPoint, Vector3 hitDir, int sequence, int comboStep, PlayerAttackKind kind)
+    {
+        if (!_isSpawned || !Object.HasStateAuthority || !CanPvpDamage(this, victim) || victim.Object == null) return;
+        NetworkId vid = victim.Object.Id;
+        if (_lastPvpSwingHitSeq.TryGetValue(vid, out int lastSeq) && lastSeq == sequence) return;
+        _lastPvpSwingHitSeq[vid] = sequence;
+
+        bool isHeavyCast = IsHeavyMageCastKind(kind);
+        bool isFinisher = !isHeavyCast && comboStep >= 3;
+        float mult = isHeavyCast
+            ? ElaraSkillCatalog.HeavyBoltDamageMultiplier
+            : (isFinisher ? ElaraSkillCatalog.BasicBoltFinisherMultiplier :
+              (comboStep == 2 ? ElaraSkillCatalog.BasicBoltStep2Multiplier : ElaraSkillCatalog.BasicBoltDamageMultiplier));
+        int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult * 0.55f));
+
+        LastPvpCombatTime = Time.time;
+        if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
+        _lastCombatActivityTime = Time.time;
+
+        victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, isFinisher || isHeavyCast, hitPoint, hitDir);
+    }
+
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_ReceivePvpDamage(NetworkId attackerId, int rawDamage, NetworkBool isCrit, Vector3 hitPoint, Vector3 hitDir, RpcInfo info = default)
+    {
+        if (!Object.HasStateAuthority || IsDead || Runner == null) return;
+        if (!Runner.TryFindObject(attackerId, out NetworkObject atkObj) || atkObj == null) return;
+        var attacker = atkObj.GetComponent<PlayerCombat>();
+        if (!CanPvpDamage(attacker, this)) return;
+
+        if (info.Source != PlayerRef.None && atkObj.StateAuthority != PlayerRef.None && info.Source != atkObj.StateAuthority)
+            return;
+
+        Vector3 delta = transform.position - attacker.transform.position;
+        if (Mathf.Abs(delta.y) > 6.5f) return;
+        delta.y = 0f;
+        float maxAllowedDist = attacker.IsMageCaster
+            ? (ElaraSkillCatalog.BasicBoltRange + 6.5f)
+            : Mathf.Max(7.0f, AureliaSkillCatalog.Skill2MaxLeapDistance + 2.5f);
+        if (delta.magnitude > maxAllowedDist) return;
+
+        LastPvpCombatTime = Time.time;
+        if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
+
+        int beforeHp = NetworkHealth;
+        int safeDmg = Mathf.Clamp(rawDamage, 1, Mathf.Max(15, Mathf.RoundToInt(attacker.TotalAttackDamage * 2.25f)));
+        // PvP Equalizer: ป้องกัน Lv.80 กดตีผู้เล่นเลเวลต่ำกว่าตายในฮิตเดียว (จำกัดเพดานฮิตละไม่เกิน 38% MaxHP + สเกลตามสัดส่วน ATK)
+        safeDmg = ComputeEqualizedPvpDamage(safeDmg, attacker.ClampedLevel, ClampedLevel, attacker.TotalAttackDamage, TotalAttackDamage, MaxHealth);
+        ApplyIncomingDamageAuthority(safeDmg, attackerNpc: null);
+        int dealt = Mathf.Max(0, beforeHp - NetworkHealth);
+
+        if (dealt > 0)
+        {
+            RPC_BroadcastPvpHitVfx(hitPoint, dealt, isCrit);
+        }
+
+        if (IsDead && beforeHp > 0)
+        {
+            PvpDeaths++;
+            string killerName = PartyManager.GetDisplayName(attacker);
+            string victimName = PartyManager.GetDisplayName(this);
+            attacker.RPC_NotifyPvpKill(Object.Id, victimName);
+            RPC_BroadcastPvpKillFeed(killerName, victimName);
+        }
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastPvpHitVfx(Vector3 hitPoint, int dealtDamage, NetworkBool isCrit)
+    {
+        BossVfxFactory.SpawnWeaponClashSparks(hitPoint, isCrit ? new Color(1.0f, 0.84f, 0.22f, 1f) : new Color(1.0f, 0.35f, 0.25f, 1f), isCrit ? 26 : 16);
+        FloatingDamagePopup.SpawnWarning(hitPoint + Vector3.up * 0.45f,
+            isCrit ? $"CRIT -{dealtDamage}" : $"-{dealtDamage}",
+            isCrit ? new Color(1.0f, 0.85f, 0.20f, 1f) : new Color(1.0f, 0.32f, 0.25f, 1f), isBoss: false);
+    }
+
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_NotifyPvpKill(NetworkId victimId, NetworkString<_32> victimName, RpcInfo info = default)
+    {
+        if (!Object.HasStateAuthority || Runner == null) return;
+        if (!Runner.TryFindObject(victimId, out NetworkObject vicObj) || vicObj == null) return;
+        if (info.Source != PlayerRef.None && vicObj.StateAuthority != PlayerRef.None && info.Source != vicObj.StateAuthority)
+            return;
+        var victim = vicObj.GetComponent<PlayerCombat>();
+        if (victim == null || !victim.IsDead) return;
+
+        PvpKills++;
+        if (IsLocallyControlled)
+        {
+            FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 2.4f,
+                GameLocalization.Tf("PVP VICTORY! ({0})", "ชนะ PvP! ({0})", victimName.ToString()),
+                GrimoireTheme.BrassGoldBright, isBoss: true);
+        }
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastPvpKillFeed(NetworkString<_32> killerName, NetworkString<_32> victimName)
+    {
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.Tf("⚔ PvP: {0} defeated {1}!", "⚔ PvP: {0} เอาชนะ {1}!", killerName.ToString(), victimName.ToString()),
+            new Color(1.0f, 0.38f, 0.24f), 3.6f);
+    }
+
+    /// <summary>ซิงก์สถานะโหมด Heroic ของแท่นบูชาบอสจาก Host ไปยังเพื่อนทุกคนในห้อง Co-op</summary>
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastBossZoneHeroicState(int zoneSignature, NetworkBool heroicEnabled, NetworkString<_32> bossName)
+    {
+        RPC_BroadcastBossZoneDifficultyTier(zoneSignature, (byte)(heroicEnabled ? 1 : 0), bossName);
+    }
+
+    /// <summary>ซิงก์ระดับความยากบอส 3 ขั้น (0=Normal, 1=Heroic, 2=Mythic+ Lv.65-80) จาก Host ไปยังเพื่อนทุกคนในห้อง Co-op</summary>
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastBossZoneDifficultyTier(int zoneSignature, byte tier, NetworkString<_32> bossName)
+    {
+        int clampedTier = Mathf.Clamp(tier, 0, 2);
+        MonsterSpawnZone.ApplyNetworkedDifficultyTier(zoneSignature, clampedTier);
+        string nameStr = bossName.ToString();
+        string msg = clampedTier switch
+        {
+            2 => GameLocalization.Tf("{0}: MYTHIC+ ENDGAME (Lv.65-80) ACTIVATED! (x2.45 HP, +120% Gold, 2x Drops)", "{0}: เปิดโหมด MYTHIC+ (Lv.65-80) แล้ว! (เลือด x2.45, ทอง +120%, ดรอป x2)", nameStr),
+            1 => GameLocalization.Tf("{0}: HEROIC MODE ACTIVATED! (x1.55 HP, +50% Loot)", "{0}: เปิดโหมด HEROIC แล้ว! (เลือด x1.55, รางวัล +50%)", nameStr),
+            _ => GameLocalization.Tf("{0}: Normal Mode Restored.", "{0}: กลับสู่โหมดปกติแล้ว", nameStr)
+        };
+        Color col = clampedTier == 2 ? new Color(0.86f, 0.36f, 1.0f) : (clampedTier == 1 ? new Color(1.0f, 0.52f, 0.20f) : new Color(0.35f, 0.92f, 0.68f));
+        PlayerStatusHud.Instance?.ShowToast(msg, col, 3.0f);
+    }
+
+    /// <summary>ซิงก์การอัญเชิญบอสด่วน (150G) จาก Host ไปยังเพื่อนทุกคนในห้อง Co-op พร้อมรีเซ็ตตัวนับเวลาและแสดง VFX</summary>
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastBossZoneInstantSummon(int zoneSignature, NetworkString<_32> bossName, Vector3 arenaCenter)
+    {
+        MonsterSpawnZone.ApplyNetworkedInstantSummon(zoneSignature);
+        if (!IsLocallyControlled && MultiplayerPerformanceManager.ShouldSpawnWorldVfx(arenaCenter, false, isBoss: true))
+            BossVfxFactory.SpawnImpactBurst(arenaCenter, 6.5f, new Color(1.0f, 0.64f, 0.20f, 1f), Color.white, 32);
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.Tf("{0} has been summoned into the Arena!", "อัญเชิญ {0} เข้าสู่ลานประลองแล้ว!", bossName.ToString()),
+            GrimoireTheme.BrassGoldBright, 3.0f);
+    }
+}

@@ -18,7 +18,7 @@ public class ShopPanelUI : MonoBehaviour
 {
     public static ShopPanelUI Instance { get; private set; }
 
-    private enum ShopTab { Buy = 0, Sell = 1, Buyback = 2 }
+    private enum ShopTab { Buy = 0, Sell = 1, Craft = 2, Buyback = 3 }
 
     private const float PanelW = 1240f;
     private const float PanelH = 748f;
@@ -53,21 +53,27 @@ public class ShopPanelUI : MonoBehaviour
     [SerializeField] private Image _tabBuybackBg;
     [SerializeField] private Text _tabBuybackText;
     [SerializeField] private Button _closeBtn;
+    private Button _tabCraftBtn;
+    private Image _tabCraftBg;
+    private Text _tabCraftText;
 
     [Header("Editable Unity Canvas References — Sections & Lists")]
     [SerializeField] private GameObject _buySection;
     [SerializeField] private GameObject _sellSection;
     [SerializeField] private GameObject _buybackSection;
+    private GameObject _craftSection;
     [SerializeField] private Button[] _filterBtns = new Button[4];
     [SerializeField] private Image[] _filterBgs = new Image[4];
     [SerializeField] private Text[] _filterTexts = new Text[4];
     [SerializeField] private Transform _buyListContent;
     [SerializeField] private Transform _sellListContent;
     [SerializeField] private Transform _buybackListContent;
+    private Transform _craftListContent;
 
     private readonly List<GameObject> _buyRows = new List<GameObject>();
     private readonly List<GameObject> _sellRows = new List<GameObject>();
     private readonly List<GameObject> _buybackRows = new List<GameObject>();
+    private readonly List<GameObject> _craftRows = new List<GameObject>();
 
     [Header("Editable Unity Canvas References — Bulk Sell, Feedback & Confirm")]
     [SerializeField] private Button _bulkSellBtn;
@@ -165,6 +171,7 @@ public class ShopPanelUI : MonoBehaviour
 
         if (_tabBuyBtn != null) { _tabBuyBtn.onClick.RemoveAllListeners(); _tabBuyBtn.onClick.AddListener(() => { GameAudioManager.Play(GameSfxCue.UiClick); SetTab(ShopTab.Buy); }); }
         if (_tabSellBtn != null) { _tabSellBtn.onClick.RemoveAllListeners(); _tabSellBtn.onClick.AddListener(() => { GameAudioManager.Play(GameSfxCue.UiClick); SetTab(ShopTab.Sell); }); }
+        if (_tabCraftBtn != null) { _tabCraftBtn.onClick.RemoveAllListeners(); _tabCraftBtn.onClick.AddListener(() => { GameAudioManager.Play(GameSfxCue.UiClick); SetTab(ShopTab.Craft); }); }
         if (_tabBuybackBtn != null) { _tabBuybackBtn.onClick.RemoveAllListeners(); _tabBuybackBtn.onClick.AddListener(() => { GameAudioManager.Play(GameSfxCue.UiClick); SetTab(ShopTab.Buyback); }); }
         if (_closeBtn != null) { _closeBtn.onClick.RemoveAllListeners(); _closeBtn.onClick.AddListener(() => SetOpen(false)); }
         if (_bulkSellBtn != null) { _bulkSellBtn.onClick.RemoveAllListeners(); _bulkSellBtn.onClick.AddListener(OnBulkSellNormalClicked); }
@@ -256,16 +263,17 @@ public class ShopPanelUI : MonoBehaviour
         shopIcon.raycastTarget = false;
         Place(shopIcon.rectTransform, 12f, 9f, 42f, 42f);
 
-        _titleText = MakeLabel(header.transform, "Title", "TOWN MERCHANT  •  SHOP", 17, FontStyle.Bold,
-            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright, 62f, 10f, 286f, 40f);
+        _titleText = MakeLabel(header.transform, "Title", "TOWN MERCHANT  •  SHOP", 16, FontStyle.Bold,
+            TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright, 62f, 10f, 240f, 40f);
         UITheme.AddOutline(_titleText.gameObject, new Color(0.05f, 0.03f, 0.01f, 0.92f), 1.2f);
 
-        _tabBuyBtn = MakeWoodTabBtn(header.transform, "TabBuy", "BUY", 356f, 108f, out _tabBuyBg, out _tabBuyText);
-        _tabSellBtn = MakeWoodTabBtn(header.transform, "TabSell", "SELL", 472f, 108f, out _tabSellBg, out _tabSellText);
-        _tabBuybackBtn = MakeWoodTabBtn(header.transform, "TabBuyback", "BUYBACK (0)", 588f, 150f, out _tabBuybackBg, out _tabBuybackText);
+        _tabBuyBtn = MakeWoodTabBtn(header.transform, "TabBuy", "BUY", 310f, 92f, out _tabBuyBg, out _tabBuyText);
+        _tabSellBtn = MakeWoodTabBtn(header.transform, "TabSell", "SELL", 408f, 92f, out _tabSellBg, out _tabSellText);
+        _tabCraftBtn = MakeWoodTabBtn(header.transform, "TabCraft", "CRAFT", 506f, 114f, out _tabCraftBg, out _tabCraftText);
+        _tabBuybackBtn = MakeWoodTabBtn(header.transform, "TabBuyback", "BUYBACK (0)", 626f, 134f, out _tabBuybackBg, out _tabBuybackText);
 
         _headerStatsText = MakeLabel(header.transform, "HeaderStats", "", 13, FontStyle.Bold,
-            TextAnchor.MiddleRight, GrimoireTheme.ParchmentLight, 748f, 12f, 190f, 36f);
+            TextAnchor.MiddleRight, GrimoireTheme.ParchmentLight, 768f, 12f, 172f, 36f);
         UITheme.AddShadow(_headerStatsText.gameObject, 1.1f);
 
         // ถุงเหรียญทอง
@@ -370,6 +378,23 @@ public class ShopPanelUI : MonoBehaviour
             12, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkEmerald, 14f, 8f, secW - 28f, 32f);
 
         _buybackListContent = BuildScrollList(_buybackSection.transform, "BuybackScroll", 0f, 56f, secW, secH - 56f);
+
+        // ============================================================
+        // ส่วนแท็บ CRAFT (ปรุงยา & หลอมหินตีบวกจากวัตถุดิบมอนสเตอร์/บอสทั้ง 10 ชิ้น)
+        // ============================================================
+        _craftSection = new GameObject("CraftSection", typeof(RectTransform));
+        _craftSection.transform.SetParent(parchmentBoard.transform, false);
+        Place((RectTransform)_craftSection.transform, 22f, 20f, secW, secH);
+
+        var craftBar = MakeImage(_craftSection.transform, "CraftInfoBar", Color.white);
+        GrimoireTheme.ApplySliced(craftBar, GrimoireTheme.GetParchmentInsetSprite(), Color.white);
+        craftBar.raycastTarget = false;
+        Place(craftBar.rectTransform, 0f, 0f, secW, 48f);
+        MakeLabel(craftBar.transform, "CraftNote",
+            "Alchemy & Forge: Turn Monster & Boss drops into Potions, Purify Elixirs, Raid Buffs & Blacksmith Catalysts (+10%/+15% Enhance Rate)!",
+            12, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.InkPrimary, 14f, 8f, secW - 28f, 32f);
+
+        _craftListContent = BuildScrollList(_craftSection.transform, "CraftScroll", 0f, 56f, secW, secH - 56f);
 
         // ============================================================
         // แถบข้อความแจ้งเตือนด้านล่าง (TooltipDark + เหรียญทอง)
@@ -536,9 +561,11 @@ public class ShopPanelUI : MonoBehaviour
     {
         bool isBuy = _tab == ShopTab.Buy;
         bool isSell = _tab == ShopTab.Sell;
+        bool isCraft = _tab == ShopTab.Craft;
         bool isBuyback = _tab == ShopTab.Buyback;
         if (_buySection != null) _buySection.SetActive(isBuy);
         if (_sellSection != null) _sellSection.SetActive(isSell);
+        if (_craftSection != null) _craftSection.SetActive(isCraft);
         if (_buybackSection != null) _buybackSection.SetActive(isBuyback);
 
         Color activeTint = new Color(1.16f, 1.06f, 0.88f, 1f);
@@ -548,6 +575,8 @@ public class ShopPanelUI : MonoBehaviour
         if (_tabBuyText != null) _tabBuyText.color = isBuy ? GrimoireTheme.BrassGoldBright : GrimoireTheme.WaxSealText;
         if (_tabSellBg != null) _tabSellBg.color = isSell ? activeTint : idleTint;
         if (_tabSellText != null) _tabSellText.color = isSell ? GrimoireTheme.BrassGoldBright : GrimoireTheme.WaxSealText;
+        if (_tabCraftBg != null) _tabCraftBg.color = isCraft ? activeTint : idleTint;
+        if (_tabCraftText != null) _tabCraftText.color = isCraft ? GrimoireTheme.BrassGoldBright : GrimoireTheme.WaxSealText;
         if (_tabBuybackBg != null) _tabBuybackBg.color = isBuyback ? activeTint : idleTint;
         if (_tabBuybackText != null) _tabBuybackText.color = isBuyback ? GrimoireTheme.BrassGoldBright : GrimoireTheme.WaxSealText;
     }
@@ -562,6 +591,8 @@ public class ShopPanelUI : MonoBehaviour
             _tabBuyText.text = GameLocalization.T("BUY", "ซื้อของ");
         if (_tabSellText != null)
             _tabSellText.text = GameLocalization.T("SELL", "ขายของ");
+        if (_tabCraftText != null)
+            _tabCraftText.text = GameLocalization.T("CRAFT", "ปรุงยา/หลอม");
         if (_tabBuybackText != null)
             _tabBuybackText.text = GameLocalization.Tf("BUYBACK ({0})", "ซื้อคืน ({0})", _inv.BuybackHistory.Count);
 
@@ -591,6 +622,8 @@ public class ShopPanelUI : MonoBehaviour
             RebuildBuyRows();
         else if (_tab == ShopTab.Sell)
             RebuildSellRows();
+        else if (_tab == ShopTab.Craft)
+            RebuildCraftRows();
         else
             RebuildBuybackRows();
     }
@@ -833,6 +866,89 @@ public class ShopPanelUI : MonoBehaviour
             MakeWoodActionButton(row.transform, "BuybackBtn", GameLocalization.T("Buy Back", "ซื้อคืน"), 902f, 17f, 202f, 40f, ready,
                 GrimoireTheme.BrassGoldBright, () => ExecuteBuyback(capturedIdx));
         }
+    }
+
+    private void RebuildCraftRows()
+    {
+        if (_craftListContent == null) return;
+        ClearRows(_craftRows);
+        var recipes = CraftingCatalog.Recipes;
+        int playerGold = _inv.Gold;
+        int playerLevel = _inv.Level;
+
+        for (int i = 0; i < recipes.Count; i++)
+        {
+            CraftingRecipe r = recipes[i];
+            if (r == null) continue;
+            ItemData resultItem = r.ResolveResultItem();
+            if (resultItem == null) continue;
+
+            string capturedId = r.recipeId;
+            var row = MakeRowContainer(_craftListContent, $"CraftRow_{i}", 84f);
+            _craftRows.Add(row);
+
+            Color tierCol = ItemData.GetTierColor(resultItem.tier);
+            Color inkTier = GrimoireTheme.GetInkTierColor(resultItem.tier);
+            BuildItemIconBox(row.transform, resultItem, tierCol, 12f, 14f, 56f);
+
+            string title = GameLocalization.T(r.displayNameEn, r.displayNameTh);
+            string lvTag = r.requiredLevel > 1 ? $"  (Lv.{r.requiredLevel}+)" : "";
+            MakeLabel(row.transform, "Name", $"{title}{lvTag}   [{GameLocalization.TierName(resultItem.tier)}]",
+                14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 6f, 640f, 24f);
+
+            // รายการวัตถุดิบพร้อมสีเขียว/แดงตามจำนวนจริงในกระเป๋า
+            bool hasAllMats = true;
+            var parts = new List<string>(4);
+            if (r.ingredients != null)
+            {
+                for (int k = 0; k < r.ingredients.Length; k++)
+                {
+                    var ing = r.ingredients[k];
+                    int have = _inv.CountAvailableItemById(ing.itemId);
+                    bool ok = have >= ing.quantity;
+                    if (!ok) hasAllMats = false;
+                    ItemData mat = ItemRegistry.Get(ing.itemId);
+                    string matName = mat != null ? mat.displayName : ing.itemId;
+                    string hex = ok ? "#167C4D" : "#A62828";
+                    parts.Add($"<color={hex}>{matName} {have}/{ing.quantity}</color>");
+                }
+            }
+            string ingText = string.Join("  +  ", parts);
+            string desc = GameLocalization.T(r.descriptionEn, r.descriptionTh);
+            var matLbl = MakeLabel(row.transform, "Ingredients", $"{ingText}\n{desc}",
+                11, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 30f, 640f, 48f);
+            matLbl.supportRichText = true;
+
+            bool levelOk = playerLevel >= r.requiredLevel;
+            bool goldOk = playerGold >= r.goldCost;
+            bool bagOk = _inv.CanAdd(resultItem, r.resultQuantity);
+            bool ready = levelOk && goldOk && hasAllMats && bagOk;
+
+            MakeLabel(row.transform, "Price", $"{r.goldCost:N0} G", 14, FontStyle.Bold,
+                TextAnchor.MiddleRight, goldOk ? GrimoireTheme.InkGoldAccent : GrimoireTheme.InkCrimson, 730f, 22f, 158f, 38f);
+
+            string btnLabel = !levelOk
+                ? $"Lv.{r.requiredLevel}+"
+                : (!bagOk ? GameLocalization.T("Bag Full", "กระเป๋าเต็ม") : GameLocalization.T("Craft", "หลอม/ปรุง"));
+            MakeWoodActionButton(row.transform, "CraftBtn", btnLabel, 902f, 22f, 202f, 40f, ready,
+                GrimoireTheme.BrassGoldBright, () => ExecuteCraft(capturedId));
+        }
+    }
+
+    private void ExecuteCraft(string recipeId)
+    {
+        if (_inv == null) return;
+        var res = _inv.TryCraftRecipe(recipeId);
+        if (res.succeeded)
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            SetFeedback(res.message, new Color(0.32f, 0.96f, 0.70f, 1f));
+        }
+        else
+        {
+            SetFeedback(res.message, new Color(1.0f, 0.42f, 0.34f, 1f));
+        }
+        Refresh();
     }
 
     private void ExecuteBuy(string itemId, int qty)

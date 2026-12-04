@@ -92,6 +92,11 @@ public class PlayerSaveData
     public List<SavedBestiaryEntryData> bestiaryEntries = new List<SavedBestiaryEntryData>();
     public List<string> discoveredBossDrops = new List<string>();
 
+    // ข้อมูล Side Quests & Daily Bounties (ซิงก์ขึ้น Firestore พร้อมตรวจสอบวันที่จาก Server Timestamp!)
+    public string dailyBountyUtcDate = "";
+    public List<string> completedDailyBountyIds = new List<string>();
+    public List<string> completedSideQuestIds = new List<string>();
+
     // ค่าแฮช SHA-256 สำหรับตรวจสอบความสมบูรณ์ของไฟล์เซฟ (ป้องกันการเปิดไฟล์ JSON แก้ค่าสเตตัส/เงิน/ตีบวก)
     public string integrityHash = "";
 }
@@ -147,11 +152,20 @@ public class PlayerSaveManager : MonoBehaviour
     private string _pendingCloudJson;
     private FirebaseFirestore _cachedFirestoreDb;
 
+    // Session Lock (1 บัญชี = 1 หน้าต่างหลัก ป้องกันเปิด 2 จอบัญชีเดียวกันแล้วเซฟทับกัน) + วันที่จริงจาก Server Timestamp
+    private static string s_sessionInstanceId;
+    public static string SessionInstanceId => string.IsNullOrEmpty(s_sessionInstanceId) ? (s_sessionInstanceId = Guid.NewGuid().ToString("N")) : s_sessionInstanceId;
+    public static string CloudServerUtcDate { get; private set; } = string.Empty;
+    public static bool HasVerifiedServerClock => !string.IsNullOrEmpty(CloudServerUtcDate);
+    private bool _sessionSupersededByAnotherClient;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticEvents()
     {
         SaveStateChanged = null;
         Instance = null;
+        s_sessionInstanceId = Guid.NewGuid().ToString("N");
+        CloudServerUtcDate = string.Empty;
     }
 
     private void NotifySaveState(CloudSaveState state, string statusText)
@@ -484,6 +498,11 @@ public class PlayerSaveManager : MonoBehaviour
         // รอให้การอ่าน/เทียบเวอร์ชันจาก Cloud ครั้งแรกเสร็จก่อน เพื่อป้องกันเครื่องใหม่ส่ง Rev.1 ไปชน Rev สูงกว่าบน Firestore
         if (!_hasCompletedInitialCloudReconcile) return;
         if (string.IsNullOrEmpty(firebaseUid) || data == null || string.IsNullOrEmpty(json)) return;
+        if (_sessionSupersededByAnotherClient)
+        {
+            NotifySaveState(CloudSaveState.LocalBackupOnly, "Session Superseded (Read-Only)");
+            return;
+        }
 
         var db = TryGetFirestoreDb();
         if (db == null)
@@ -503,6 +522,29 @@ public class PlayerSaveManager : MonoBehaviour
             string docName = CharacterProfileManager.ResolveFirestoreDocNameForActiveSlot();
             DocumentReference doc = db.Collection("players").Document(firebaseUid)
                 .Collection("profile").Document(docName);
+
+            // ตรวจสอบ Session Lock ก่อนเขียนทับ: ถ้ามีเครื่องอื่น/หน้าต่างอื่นล็อกอินบัญชีเดียวกันและเซฟ Revision สูงกว่าแล้ว ให้หยุดเขียนทับ!
+            DocumentSnapshot existing = await doc.GetSnapshotAsync();
+            if (existing != null && existing.Exists)
+            {
+                if (existing.TryGetValue("serverUpdatedAt", out Timestamp srvTs))
+                    CloudServerUtcDate = srvTs.ToDateTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+                if (existing.TryGetValue("sessionId", out string remoteSid)
+                    && !string.IsNullOrEmpty(remoteSid)
+                    && remoteSid != SessionInstanceId
+                    && existing.TryGetValue("saveRevision", out long remoteRev)
+                    && remoteRev >= data.saveRevision)
+                {
+                    _sessionSupersededByAnotherClient = true;
+                    NotifySaveState(CloudSaveState.LocalBackupOnly, "Multi-Login Detected!");
+                    PlayerStatusHud.Instance?.ShowToast(
+                        GameLocalization.T("Account active on another device — Cloud Save paused to prevent overwrite.", "ตรวจพบการล็อกอินซ้อนบนเครื่องอื่น — หยุดซิงก์ Cloud ชั่วคราวเพื่อป้องกันเซฟทับกัน"),
+                        new Color(1f, 0.45f, 0.25f), 4.5f);
+                    return;
+                }
+            }
+
             var payload = new Dictionary<string, object>
             {
                 { "schemaVersion", data.schemaVersion },
@@ -510,10 +552,21 @@ public class PlayerSaveManager : MonoBehaviour
                 { "level", data.level },
                 { "gold", data.gold },
                 { "playerName", data.playerName ?? "Player" },
+                { "sessionId", SessionInstanceId },
+                { "serverUpdatedAt", FieldValue.ServerTimestamp },
                 { "updatedAtUnix", DateTimeOffset.UtcNow.ToUnixTimeSeconds() },
                 { "payloadJson", json }
             };
             await doc.SetAsync(payload, SetOptions.MergeAll);
+
+            // อ่าน Server Timestamp กลับมาเพื่อยืนยันวันที่จริงจาก Firestore Server (ป้องกันโกงเปลี่ยนนาฬิกาเครื่องสำหรับ Daily Bounties!)
+            if (string.IsNullOrEmpty(CloudServerUtcDate))
+            {
+                DocumentSnapshot afterSnap = await doc.GetSnapshotAsync();
+                if (afterSnap != null && afterSnap.Exists && afterSnap.TryGetValue("serverUpdatedAt", out Timestamp postTs))
+                    CloudServerUtcDate = postTs.ToDateTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+
             LastSyncUsedFirestore = true;
             _hasPendingCloudUpload = false;
             NotifySaveState(CloudSaveState.CloudSaved, $"Cloud Saved (Rev.{data.saveRevision})");

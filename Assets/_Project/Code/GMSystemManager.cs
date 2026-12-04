@@ -23,6 +23,7 @@ using UnityEngine.UI;
 [DisallowMultipleComponent]
 public sealed class GMSystemManager : MonoBehaviour
 {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
     public static GMSystemManager Instance { get; private set; }
 
     private const string SecretTriggerSequence = "xx+_+xx";
@@ -1835,4 +1836,12 @@ public sealed class GMSystemManager : MonoBehaviour
         return float.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
             || float.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out value);
     }
+#else
+    // Release Build Stub — โค้ด GM, Hotkey ลับ และรหัสผ่านถูกตัดออก 100% ใน Release Build!
+    public static GMSystemManager Instance => null;
+    public bool IsAuthenticated => false;
+    public bool IsPasswordPopupOpen => false;
+    public bool IsControlPanelOpen => false;
+    public static GMSystemManager EnsureExists() => null;
+#endif
 }

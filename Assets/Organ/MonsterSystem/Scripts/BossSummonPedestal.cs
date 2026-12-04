@@ -423,7 +423,9 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         if (_cachedZone == null || s_modalRoot == null) return;
 
         bool alive = _cachedZone.GetNetworkLivingCount() > 0;
-        bool heroic = _cachedZone.HeroicModeEnabled;
+        int diffTier = _cachedZone.DifficultyTier; // 0=Normal, 1=Heroic, 2=Mythic+ (Lv.65-80)
+        bool heroic = diffTier >= 1;
+        bool mythic = diffTier >= 2;
         PlayerCombat local = PlayerCombat.Local;
         int gold = local != null ? local.NetworkGold : 0;
         string display = string.IsNullOrWhiteSpace(bossDisplayName) ? _cachedZone.ResolvedDisplayName : bossDisplayName;
@@ -440,10 +442,14 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         {
             if (alive)
             {
-                s_statusBadgeText.text = heroic
-                    ? GameLocalization.T("STATUS: READY IN ARENA  •  HEROIC MODE ACTIVE", "สถานะ: บอสพร้อมสู้ในลาน  •  เปิดโหมด HEROIC อยู่")
-                    : GameLocalization.T("STATUS: READY IN ARENA  •  NORMAL MODE", "สถานะ: บอสพร้อมสู้ในลาน  •  โหมดปกติ");
-                s_statusBadgeText.color = heroic ? new Color(0.72f, 0.16f, 0.08f, 1f) : new Color(0.10f, 0.45f, 0.24f, 1f);
+                s_statusBadgeText.text = mythic
+                    ? GameLocalization.T("STATUS: READY IN ARENA  •  MYTHIC+ (Lv.65-80) ACTIVE!", "สถานะ: บอสพร้อมสู้ในลาน  •  เปิดโหมด MYTHIC+ (Lv.65-80) อยู่!")
+                    : (heroic
+                        ? GameLocalization.T("STATUS: READY IN ARENA  •  HEROIC MODE ACTIVE", "สถานะ: บอสพร้อมสู้ในลาน  •  เปิดโหมด HEROIC อยู่")
+                        : GameLocalization.T("STATUS: READY IN ARENA  •  NORMAL MODE", "สถานะ: บอสพร้อมสู้ในลาน  •  โหมดปกติ"));
+                s_statusBadgeText.color = mythic
+                    ? new Color(0.58f, 0.14f, 0.72f, 1f)
+                    : (heroic ? new Color(0.72f, 0.16f, 0.08f, 1f) : new Color(0.10f, 0.45f, 0.24f, 1f));
             }
             else
             {
@@ -461,13 +467,18 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         if (s_normalCardBg != null)
             s_normalCardBg.color = !heroic ? new Color(1.0f, 0.98f, 0.88f, 1f) : new Color(0.84f, 0.80f, 0.72f, 0.72f);
         if (s_heroicCardBg != null)
-            s_heroicCardBg.color = heroic ? new Color(1.0f, 0.88f, 0.78f, 1f) : new Color(0.84f, 0.80f, 0.72f, 0.72f);
+            s_heroicCardBg.color = mythic
+                ? new Color(0.92f, 0.82f, 0.98f, 1f)
+                : (heroic ? new Color(1.0f, 0.88f, 0.78f, 1f) : new Color(0.84f, 0.80f, 0.72f, 0.72f));
 
         if (s_heroicBtnLabel != null)
         {
-            s_heroicBtnLabel.text = heroic
-                ? GameLocalization.T("Switch to NORMAL Mode", "สลับกลับโหมดปกติ (Normal)")
-                : GameLocalization.T("Activate HEROIC Mode (+50% Loot)", "เปิดโหมด HEROIC (+50% ดรอป/เงิน)");
+            s_heroicBtnLabel.text = diffTier switch
+            {
+                0 => GameLocalization.T("Activate HEROIC (+50% Loot)", "เปิดโหมด HEROIC (+50% รางวัล)"),
+                1 => GameLocalization.T("Escalate to MYTHIC+ Lv.80 (2x Loot)", "อัปเป็น MYTHIC+ Lv.80 (ทอง+120%/ดรอปx2)"),
+                _ => GameLocalization.T("Return to NORMAL Mode", "สลับกลับโหมดปกติ (Normal)")
+            };
         }
 
         if (s_summonBtn != null && s_summonBtnLabel != null)
@@ -493,18 +504,22 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         if (local == null || _cachedZone == null) return;
         if (!CheckHostPermission(local)) return;
 
-        bool nextHeroic = !_cachedZone.HeroicModeEnabled;
-        _cachedZone.SetHeroicMode(nextHeroic);
+        int nextTier = (_cachedZone.DifficultyTier + 1) % 3; // 0=Normal -> 1=Heroic -> 2=Mythic+ (Lv.65-80) -> 0
+        _cachedZone.SetDifficultyTier(nextTier);
         if (local.Object != null && local.Object.IsValid && local.Object.HasStateAuthority)
-            local.RPC_BroadcastBossZoneHeroicState(_cachedZone.ZoneSignature, nextHeroic, bossDisplayName);
-        BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 1.7f, 2.2f,
-            nextHeroic ? new Color(1.0f, 0.35f, 0.12f, 1f) : new Color(0.42f, 0.88f, 1.0f, 1f), Color.white, 24);
-        string msg = nextHeroic
-            ? GameLocalization.T("HEROIC MODE ACTIVATED! (x1.55 HP, +50% Gold & Drops)", "เปิดโหมด HEROIC แล้ว! (เลือด x1.55, รางวัล +50%)")
-            : GameLocalization.T("Normal Mode Restored.", "กลับสู่โหมดปกติเรียบร้อย");
-        ShowModalFeedback(msg, nextHeroic ? new Color(1.0f, 0.56f, 0.22f, 1f) : new Color(0.45f, 0.96f, 0.68f, 1f));
+            local.RPC_BroadcastBossZoneDifficultyTier(_cachedZone.ZoneSignature, (byte)nextTier, bossDisplayName);
+
+        Color vfxCol = nextTier == 2 ? new Color(0.78f, 0.25f, 1.0f, 1f) : (nextTier == 1 ? new Color(1.0f, 0.35f, 0.12f, 1f) : new Color(0.42f, 0.88f, 1.0f, 1f));
+        BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 1.7f, 2.2f, vfxCol, Color.white, 24);
+        string msg = nextTier switch
+        {
+            2 => GameLocalization.T("MYTHIC+ ENDGAME (Lv.65-80) ACTIVATED! (x2.45 HP, +120% Gold, 2x Drops)", "เปิดโหมด MYTHIC+ (Lv.65-80) แล้ว! (เลือด x2.45, ทอง +120%, ดรอป x2)"),
+            1 => GameLocalization.T("HEROIC MODE ACTIVATED! (x1.55 HP, +50% Gold & Drops)", "เปิดโหมด HEROIC แล้ว! (เลือด x1.55, รางวัล +50%)"),
+            _ => GameLocalization.T("Normal Mode Restored.", "กลับสู่โหมดปกติเรียบร้อย")
+        };
+        ShowModalFeedback(msg, vfxCol);
         if (local.Runner == null || !local.Runner.IsRunning)
-            PlayerStatusHud.Instance?.ShowToast(msg, nextHeroic ? new Color(1.0f, 0.52f, 0.20f) : new Color(0.35f, 0.92f, 0.68f), 2.8f);
+            PlayerStatusHud.Instance?.ShowToast(msg, vfxCol, 2.8f);
         RefreshModalContents();
     }
 

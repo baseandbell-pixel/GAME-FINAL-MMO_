@@ -96,7 +96,17 @@ public static class ItemRegistry
     {
         if (string.IsNullOrEmpty(itemId) || IsRemovedJunkItem(itemId)) return null;
         EnsureLoaded();
-        if (_byId.TryGetValue(itemId, out var item)) return item;
+        if (_byId.TryGetValue(itemId, out var item))
+        {
+            // ป้องกันกรณีเปลี่ยนฉากแล้ว runtime ScriptableObject ถูก Destroy (Self-Healing!)
+            if (item == null)
+            {
+                _byId = null;
+                EnsureLoaded();
+                _byId.TryGetValue(itemId, out item);
+            }
+            if (item != null) return item;
+        }
 
         Debug.LogWarning($"[ItemRegistry] Unknown item id '{itemId}'. Is the asset in Resources/Items?");
         return null;
@@ -351,6 +361,27 @@ public static class ItemRegistry
             "Legendary drop from Boss Sovereign Golem. Equip in [PANTS] slot for top speed and endurance (+0 ATK).",
             ItemType.Pants, ItemTier.Legendary, new Color(1.00f, 0.70f, 0.12f),
             stackable: false, maxStack: 1, damageBonus: 0, maxHpBonus: 24, maxStaBonus: 12, speedBonus: 0.40f);
+
+        // ============================================================
+        // 5. ALCHEMY & FORGE CRAFTING EXCLUSIVES (ปลดล็อกคุณค่าวัตถุดิบมอนสเตอร์และบอสทั้ง 10 ชิ้น!)
+        // ============================================================
+        RegisterOrUpdate("forge_catalyst", "Forge Catalyst Stone",
+            "Alchemical enhancement catalyst forged from Golem Stone Core & Orc War Tusk. Fills +2.50 Boost Bars & adds +10% flat Enhance rate at Blacksmith!",
+            "Craft at Safe Zone Merchant [G] -> [CRAFT] tab. Use as Fodder in Blacksmith Enhancement (+0..+10).",
+            ItemType.CraftingMaterial, ItemTier.Epic, new Color(0.76f, 0.36f, 1.00f),
+            stackable: true, maxStack: 20);
+
+        RegisterOrUpdate("sovereign_forge_catalyst", "Sovereign Forge Catalyst",
+            "Mythic enhancement catalyst forged from Minotaur Horn & Frost Void Core. Fills +4.00 Boost Bars & adds +15% flat Enhance rate at Blacksmith!",
+            "Craft at Safe Zone Merchant [G] -> [CRAFT] tab. Use as Fodder in Blacksmith Enhancement (+0..+10).",
+            ItemType.CraftingMaterial, ItemTier.Legendary, new Color(1.00f, 0.76f, 0.18f),
+            stackable: true, maxStack: 20);
+
+        RegisterOrUpdate("dragonfire_elixir", "Dragonfire Soul Elixir",
+            "Legendary raid elixir brewed from Soul Dragon Essence & Ember Scale. Restores +90 HP, cleanses ALL Boss Curses (3s immunity), and grants +18 ATK for 90s!",
+            "Craft at Safe Zone Merchant [G] -> [CRAFT] tab. Equip on Hotbar [2-7] for Heroic/Mythic World Boss raids.",
+            ItemType.Consumable, ItemTier.Legendary, new Color(1.00f, 0.42f, 0.16f),
+            stackable: true, maxStack: 10, healAmount: 90, atkBuffBonus: 18, atkBuffDuration: 90f);
     }
 
     private static void RegisterOrUpdate(
@@ -377,6 +408,7 @@ public static class ItemRegistry
         if (!_byId.TryGetValue(id, out ItemData item) || item == null)
         {
             item = ScriptableObject.CreateInstance<ItemData>();
+            item.hideFlags = HideFlags.HideAndDontSave; // ป้องกัน Unity ลบทิ้งเมื่อเปลี่ยนฉาก Lobby -> Dev_Kulpat!
             item.name = displayName.Replace(" ", "").Replace("'", "");
             item.itemId = id;
             _byId[id] = item;

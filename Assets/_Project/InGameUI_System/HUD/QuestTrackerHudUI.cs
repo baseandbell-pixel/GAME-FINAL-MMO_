@@ -15,7 +15,7 @@ public sealed class QuestTrackerHudUI : MonoBehaviour
 {
     public static QuestTrackerHudUI Instance { get; private set; }
 
-    private const int MaxTrackedRows = 2;
+    private const int MaxTrackedRows = 4;
     private static readonly Color GoldBright = new Color(0.98f, 0.85f, 0.46f, 1f);
     private static readonly Color IvoryText = new Color(0.96f, 0.94f, 0.89f, 1f);
     private static readonly Color EmeraldReady = new Color(0.45f, 0.96f, 0.62f, 1f);

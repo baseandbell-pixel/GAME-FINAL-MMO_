@@ -27,6 +27,8 @@ public class NpcQuestConfig
     public string targetZoneHint = "";
     [Tooltip("ติ๊กถูกหากต้องการให้รับเควสต์นี้ทำซ้ำได้เรื่อยๆ หลังส่งเควสต์แล้ว")]
     public bool isRepeatable = false;
+    [Tooltip("ติ๊กถูกสำหรับเควสล่าค่าหัวรายวัน (จำกัด 1 ครั้ง/วัน ตรวจเวลาผ่าน Firestore Server Timestamp กันโกงเปลี่ยนนาฬิกา)")]
+    public bool isDailyBounty = false;
 
     [Header("2. มอนสเตอร์เป้าหมาย & จำนวนที่ต้องสู้")]
     [Tooltip("ลาก Prefab ของ EnemyNPC ที่ต้องการให้ล่ามาใส่ (หรือปล่อยว่างเพื่อใช้ชื่อด้านล่าง / นับทุกตัว)")]
@@ -154,19 +156,31 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
 
     public string GetPromptLabel(PlayerCombat player)
     {
-        if (quest == null) return GameLocalization.Tf("Talk to {0}", "คุยกับ {0}", npcName);
+        var allQuests = GetAllQuests();
+        if (allQuests.Count == 0) return GameLocalization.Tf("Talk to {0}", "คุยกับ {0}", npcName);
+
         var qm = QuestSystemManager.EnsureExists();
-        var prog = qm.GetProgress(quest);
-        bool hasOtherActive = prog.status == QuestStatus.NotStarted && qm.HasActiveQuest(out _);
-        return prog.status switch
+        CountQuestStates(out int readyCount, out int availableCount, out int inProgressCount);
+
+        if (readyCount > 0)
+            return readyCount > 1
+                ? GameLocalization.Tf("Turn In Quests ({0})  •  {1}", "ส่งภารกิจ ({0})  •  {1}", readyCount, npcName)
+                : GameLocalization.Tf("Turn In Quest  •  {0} (Ready!)", "ส่งภารกิจ  •  {0} (พร้อมส่ง!)", npcName);
+
+        if (availableCount > 0)
         {
-            QuestStatus.NotStarted => hasOtherActive
-                ? GameLocalization.Tf("Talk to {0} (Active Quest)", "คุยกับ {0} (มีภารกิจอื่นค้างอยู่)", npcName)
-                : GameLocalization.Tf("Accept Quest  •  {0}", "รับภารกิจ  •  {0}", npcName),
-            QuestStatus.InProgress => GameLocalization.Tf("Talk to {0} (In Progress)", "คุยกับ {0} (กำลังทำภารกิจ)", npcName),
-            QuestStatus.ReadyToTurnIn => GameLocalization.Tf("Turn In Quest  •  {0} (Ready!)", "ส่งภารกิจ  •  {0} (พร้อมส่ง!)", npcName),
-            _ => GameLocalization.Tf("Talk to {0}", "คุยกับ {0}", npcName)
-        };
+            if (!qm.CanAcceptMoreQuests)
+                return GameLocalization.Tf("Quest Board  •  {0} (Log Full {1}/{2})", "กระดานภารกิจ  •  {0} (เควสเต็ม {1}/{2})", npcName, qm.GetActiveQuestCount(), QuestSystemManager.MaxActiveQuests);
+
+            return allQuests.Count > 1
+                ? GameLocalization.Tf("Quest Board ({0} Available)  •  {1}", "กระดานภารกิจ (รับได้ {0})  •  {1}", availableCount, npcName)
+                : GameLocalization.Tf("Accept Quest  •  {0}", "รับภารกิจ  •  {0}", npcName);
+        }
+
+        if (inProgressCount > 0)
+            return GameLocalization.Tf("Quest Board  •  {0} ({1} Active)", "กระดานภารกิจ  •  {0} (กำลังทำ {1})", npcName, inProgressCount);
+
+        return GameLocalization.Tf("Talk to {0}", "คุยกับ {0}", npcName);
     }
 
     public Color GetPromptAccentColor(PlayerCombat player)
@@ -212,6 +226,8 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
 
     private void Start()
     {
+        EnsureRuntimeSideAndDailyQuestsAttached();
+
         var qm = QuestSystemManager.EnsureExists();
         if (questChain != null && questChain.Count > 0)
         {
@@ -231,6 +247,170 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
 
         if (showOverheadMarker)
             BuildOverheadMarker();
+    }
+
+    /// <summary>
+    /// แนบ Side Quests (5 เควส) และ Daily Bounties (3 เควสรายวัน) เข้ากับ Village Elder และ Frontier Warden อัตโนมัติตอนเริ่มฉาก
+    /// (ไม่ต้องแก้ไขไฟล์ Dev_Kulpat.unity เพื่อป้องกัน Merge Conflict กับทีม!)
+    /// </summary>
+    private void EnsureRuntimeSideAndDailyQuestsAttached()
+    {
+        if (questChain == null) questChain = new List<NpcQuestConfig>();
+        if (quest != null && questChain.Count == 0) questChain.Add(quest);
+
+        string n = (npcName ?? gameObject.name ?? "").ToLowerInvariant();
+        bool isElder = n.Contains("elder") || n.Contains("village");
+        bool isWarden = n.Contains("warden") || n.Contains("frontier");
+        if (!isElder && !isWarden) return;
+
+        void AddIfMissing(NpcQuestConfig cfg)
+        {
+            for (int i = 0; i < questChain.Count; i++)
+                if (questChain[i] != null && questChain[i].questId == cfg.questId) return;
+            questChain.Add(cfg);
+        }
+
+        if (isElder)
+        {
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "sq_01_slime_alchemy",
+                questTitle = "[Side] Slime Alchemy Harvest (Lv.4+)",
+                prerequisiteQuestId = "mq_01_slimes",
+                recommendedLevel = 4,
+                targetZoneHint = "Slime Meadow",
+                targetMonsterNameContains = "Slime",
+                requiredKillCount = 6,
+                rewardItem = ItemRegistry.Get("health_potion"),
+                rewardItemAmount = 3,
+                rewardExp = 280,
+                rewardGold = 150,
+                offerDialogLines = new[] { "นักปรุงยาในเมืองกำลังขาดเจลสไลม์อย่างหนัก ช่วยไปจัดการ Slime เพิ่มอีก 6 ตัวให้ข้าหน่อยได้ไหม?" },
+                readyToTurnInDialogLines = new[] { "ยอดเยี่ยม! เอายาเลือดและทองนี่ไปใช้ระหว่างเดินทางได้เลย" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "sq_02_goblin_raiders",
+                questTitle = "[Side] Goblin Caravan Ambush (Lv.10+)",
+                prerequisiteQuestId = "mq_02_goblins",
+                recommendedLevel = 10,
+                targetZoneHint = "Goblin Road",
+                targetMonsterNameContains = "Goblin",
+                requiredKillCount = 8,
+                rewardItem = ItemRegistry.Get("stamina_elixir"),
+                rewardItemAmount = 3,
+                rewardExp = 560,
+                rewardGold = 280,
+                offerDialogLines = new[] { "พวก Goblin เริ่มดักปล้นกองคาราวานรอบเมืองแล้ว ช่วยไปกวาดล้างพวกมัน 8 ตัวที!" },
+                readyToTurnInDialogLines = new[] { "เส้นทางค้าขายปลอดภัยขึ้นเยอะ นี่คือรางวัลของเจ้า!" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "sq_03_turtle_shells",
+                questTitle = "[Side] River Shell Defense (Lv.16+)",
+                prerequisiteQuestId = "mq_03_turtles",
+                recommendedLevel = 16,
+                targetZoneHint = "River / Colosseum",
+                targetMonsterNameContains = "Turtle",
+                requiredKillCount = 8,
+                rewardItem = ItemRegistry.Get("purify_elixir"),
+                rewardItemAmount = 2,
+                rewardExp = 920,
+                rewardGold = 450,
+                offerDialogLines = new[] { "เต่าเกราะริมน้ำเริ่มบุกขึ้นฝั่ง ช่วยจัดการพวกมัน 8 ตัว ข้าจะมอบ Purify Elixir ไว้ใช้รับมือคำสาปบอสให้!" },
+                readyToTurnInDialogLines = new[] { "พก Purify Elixir นี้ไว้บนช่องด่วนเวลาไปสู้บอสโลก มันจะช่วยชีวิตเจ้าได้!" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "daily_01_field_patrol",
+                questTitle = "[DAILY] Frontier Field Patrol (Lv.10+)",
+                prerequisiteQuestId = "mq_02_goblins",
+                recommendedLevel = 10,
+                targetZoneHint = "Any Field Zone",
+                isRepeatable = true,
+                isDailyBounty = true,
+                targetMonsterNameContains = "",
+                requiredKillCount = 10,
+                rewardItem = ItemRegistry.Get("forge_catalyst"),
+                rewardItemAmount = 1,
+                rewardExp = 1500,
+                rewardGold = 480,
+                offerDialogLines = new[] { "[ภารกิจรายวัน] ออกลาดตระเวนกำจัดมอนสเตอร์ใดก็ได้ 10 ตัว เพื่อรับหิน Forge Catalyst (+10% ตีบวก) และ EXP จำนวนมาก!" },
+                readyToTurnInDialogLines = new[] { "ภารกิจรายวันสำเร็จ! กลับมาพบข้าได้ใหม่ในวันพรุ่งนี้ (รีเซ็ต 00:00 UTC)" }
+            });
+        }
+
+        if (isWarden)
+        {
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "sq_04_orc_vanguard",
+                questTitle = "[Side] Orc Vanguard Purge (Lv.28+)",
+                prerequisiteQuestId = "mq_06_boss_ogre",
+                recommendedLevel = 28,
+                targetZoneHint = "Ember Road Orcs",
+                targetMonsterNameContains = "Orc",
+                requiredKillCount = 10,
+                rewardItem = ItemRegistry.Get("forge_catalyst"),
+                rewardItemAmount = 1,
+                rewardExp = 2600,
+                rewardGold = 900,
+                offerDialogLines = new[] { "กองทัพแนวหน้าของ Orc กำลังรวมพลที่แนวชายแดน จัดการพวกมัน 10 ตัวเพื่อรับ Forge Catalyst และ EXP!" },
+                readyToTurnInDialogLines = new[] { "ฝีมือไม่ธรรมดาเลย เอา Forge Catalyst ไปช่วยตีบวกอุปกรณ์ได้เลย!" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "sq_05_troll_golem_crusade",
+                questTitle = "[Side] Titan Stone & Blood (Lv.42+)",
+                prerequisiteQuestId = "sq_04_orc_vanguard",
+                recommendedLevel = 42,
+                targetZoneHint = "Frontier Highlands",
+                targetMonsterNameContains = "Troll,Golem",
+                requiredKillCount = 8,
+                rewardItem = ItemRegistry.Get("sovereign_forge_catalyst"),
+                rewardItemAmount = 1,
+                rewardExp = 4800,
+                rewardGold = 1550,
+                offerDialogLines = new[] { "พวก Troll และ Golem กำลังขยายอาณาเขตอย่างหนัก ปราบพวกมันรวม 8 ตัวเพื่อรับ Sovereign Catalyst (+15% ตีบวก)!" },
+                readyToTurnInDialogLines = new[] { "ยอดนักรบแห่งชายแดน! รับ Sovereign Catalyst และทองก้อนโตนี้ไปได้เลย!" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "daily_02_elite_hunt",
+                questTitle = "[DAILY] Elite Frontier Extermination (Lv.25+)",
+                prerequisiteQuestId = "mq_06_boss_ogre",
+                recommendedLevel = 25,
+                targetZoneHint = "Orc / Troll / Golem Zones",
+                isRepeatable = true,
+                isDailyBounty = true,
+                targetMonsterNameContains = "Orc,Troll,Golem",
+                requiredKillCount = 10,
+                rewardItem = ItemRegistry.Get("forge_catalyst"),
+                rewardItemAmount = 1,
+                rewardExp = 3800,
+                rewardGold = 1150,
+                offerDialogLines = new[] { "[ภารกิจรายวัน] กวาดล้างมอนสเตอร์ระดับสูง (Orc / Troll / Golem) รวม 10 ตัว เพื่อปั้นเลเวลสู่ Lv.80!" },
+                readyToTurnInDialogLines = new[] { "ยอดเยี่ยมมาก! กลับมาล่าค่าหัวรายวันรอบใหม่ได้พรุ่งนี้นะ" }
+            });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "daily_03_world_boss_slayer",
+                questTitle = "[DAILY] World Boss Slayer Bounty (Lv.30+)",
+                prerequisiteQuestId = "mq_06_boss_ogre",
+                recommendedLevel = 30,
+                targetZoneHint = "Any World Boss Altar (Normal / Heroic / Mythic+)",
+                isRepeatable = true,
+                isDailyBounty = true,
+                targetMonsterNameContains = "Boss,Ogre,Minotaur,Unknown,PurpleEater,DragonFly,LordOfDeath,Demon",
+                requiredKillCount = 1,
+                rewardItem = ItemRegistry.Get("sovereign_forge_catalyst"),
+                rewardItemAmount = 1,
+                rewardExp = 7200,
+                rewardGold = 2400,
+                offerDialogLines = new[] { "[ล่าค่าหัวบอสรายวัน] ปราบเวิลด์บอสตัวใดก็ได้ 1 ตัว (รองรับทั้ง Normal / Heroic / Mythic+) รับ EXP มหาศาล + Sovereign Catalyst!" },
+                readyToTurnInDialogLines = new[] { "ตำนานแห่งชายแดน! รับรางวัลล่าบอสรายวันไปเลย (รีเซ็ตพรุ่งนี้ 00:00 UTC)" }
+            });
+        }
     }
 
     private void OnQuestStateUpdated()
@@ -391,14 +571,84 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
         return best;
     }
 
+    /// <summary>คืนรายการเควสต์ทั้งหมดของ NPC ตัวนี้ (เรียงตาม questChain ไม่ซ้ำ questId)</summary>
+    public List<NpcQuestConfig> GetAllQuests()
+    {
+        var result = new List<NpcQuestConfig>(questChain != null ? questChain.Count + 1 : 1);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (questChain != null && questChain.Count > 0)
+        {
+            for (int i = 0; i < questChain.Count; i++)
+            {
+                var c = questChain[i];
+                if (c != null && !string.IsNullOrWhiteSpace(c.questId) && seen.Add(c.questId))
+                    result.Add(c);
+            }
+        }
+
+        if (quest != null && !string.IsNullOrWhiteSpace(quest.questId) && seen.Add(quest.questId))
+            result.Add(quest);
+
+        return result;
+    }
+
+    public bool OwnsQuestId(string questId)
+    {
+        if (string.IsNullOrWhiteSpace(questId)) return false;
+        if (quest != null && string.Equals(quest.questId, questId, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (questChain != null)
+        {
+            for (int i = 0; i < questChain.Count; i++)
+            {
+                if (questChain[i] != null && string.Equals(questChain[i].questId, questId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    public void CountQuestStates(out int readyCount, out int availableCount, out int inProgressCount)
+    {
+        readyCount = 0;
+        availableCount = 0;
+        inProgressCount = 0;
+
+        var qm = QuestSystemManager.Instance;
+        if (qm == null) return;
+
+        var list = GetAllQuests();
+        for (int i = 0; i < list.Count; i++)
+        {
+            var cfg = list[i];
+            var prog = qm.GetProgress(cfg);
+            if (prog.status == QuestStatus.ReadyToTurnIn)
+            {
+                readyCount++;
+            }
+            else if (prog.status == QuestStatus.InProgress)
+            {
+                inProgressCount++;
+            }
+            else if (prog.status == QuestStatus.NotStarted && qm.IsQuestUnlocked(cfg))
+            {
+                if (!cfg.isDailyBounty || !qm.IsDailyBountyCompletedToday(cfg))
+                    availableCount++;
+            }
+        }
+    }
+
     public void BeginInteraction()
     {
-        if (quest == null || string.IsNullOrWhiteSpace(quest.questId))
+        SyncActiveQuestFromChain();
+        var allQuests = GetAllQuests();
+        if (allQuests.Count == 0)
         {
             Debug.LogWarning($"[QuestNPC] '{npcName}' ยังไม่ได้ตั้งค่า Quest Id!");
             return;
         }
-        QuestDialogAndTrackerUI.EnsureExists().OpenDialog(this, quest);
+        QuestDialogAndTrackerUI.EnsureExists().OpenNpc(this);
     }
 
     public void PlayNpcAnimation(string triggerName)
@@ -439,30 +689,29 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
     private void RefreshOverheadMarker()
     {
         if (_overheadMarker == null) return;
-        if (quest == null || QuestSystemManager.Instance == null)
+        if (QuestSystemManager.Instance == null || GetAllQuests().Count == 0)
         {
             _overheadMarker.text = "";
             return;
         }
 
-        var prog = QuestSystemManager.Instance.GetProgress(quest);
-        switch (prog.status)
+        CountQuestStates(out int readyCount, out int availableCount, out int inProgressCount);
+        if (readyCount > 0)
         {
-            case QuestStatus.NotStarted:
-                // ถ้ากำลังติดเควสต์อื่นอยู่ ให้เครื่องหมาย ! เป็นสีเทาเพื่อบอกว่ายังรับซ้อนไม่ได้
-                bool busyWithOther = QuestSystemManager.Instance.HasActiveQuest(out _);
-                string bangColor = busyWithOther ? "#8892A0" : "#FFD166";
-                _overheadMarker.text = $"<color={bangColor}>!</color>\n<size=45%>{npcName}</size>";
-                break;
-            case QuestStatus.InProgress:
-                _overheadMarker.text = $"<color=#A0AAB8>?</color>\n<size=45%>{npcName}</size>";
-                break;
-            case QuestStatus.ReadyToTurnIn:
-                _overheadMarker.text = $"<color=#38E59E>?</color>\n<size=45%>{npcName}</size>";
-                break;
-            case QuestStatus.Completed:
-                _overheadMarker.text = $"<size=45%>{npcName}</size>";
-                break;
+            _overheadMarker.text = $"<color=#38E59E>?</color>\n<size=45%>{npcName}</size>";
+        }
+        else if (availableCount > 0)
+        {
+            string bangColor = QuestSystemManager.Instance.CanAcceptMoreQuests ? "#FFD166" : "#8892A0";
+            _overheadMarker.text = $"<color={bangColor}>!</color>\n<size=45%>{npcName}</size>";
+        }
+        else if (inProgressCount > 0)
+        {
+            _overheadMarker.text = $"<color=#A0AAB8>?</color>\n<size=45%>{npcName}</size>";
+        }
+        else
+        {
+            _overheadMarker.text = $"<size=45%>{npcName}</size>";
         }
     }
 
@@ -484,6 +733,13 @@ public enum QuestStatus
     Completed = 3
 }
 
+public enum QuestCategory
+{
+    Main = 0,
+    Side = 1,
+    Daily = 2
+}
+
 [Serializable]
 public class QuestProgress
 {
@@ -491,6 +747,7 @@ public class QuestProgress
     public QuestStatus status = QuestStatus.NotStarted;
     public int currentKills = 0;
     public int completedCount = 0;
+    public string lastCompletedUtcDate = ""; // ป้องกันทำ Daily Bounty ซ้ำในวันเดียวกัน (เทียบกับ Firestore Server Timestamp)
 }
 
 [FirestoreData]
@@ -500,6 +757,7 @@ public class FirestoreQuestRecord
     [FirestoreProperty] public int status { get; set; }
     [FirestoreProperty] public int currentKills { get; set; }
     [FirestoreProperty] public int completedCount { get; set; }
+    [FirestoreProperty] public string lastCompletedUtcDate { get; set; }
     [FirestoreProperty] public long updatedAtUnix { get; set; }
 }
 
@@ -712,28 +970,92 @@ public class QuestSystemManager : MonoBehaviour
 
         if (prog.status == QuestStatus.Completed && config.isRepeatable)
         {
-            prog.status = QuestStatus.NotStarted;
-            prog.currentKills = 0;
-            _ = SaveQuestToFirestoreAsync(prog);
+            bool dailyLockedToday = config.isDailyBounty
+                && !string.IsNullOrEmpty(prog.lastCompletedUtcDate)
+                && string.Equals(prog.lastCompletedUtcDate, ResolveVerifiedUtcDate(), StringComparison.Ordinal);
+            if (!dailyLockedToday)
+            {
+                prog.status = QuestStatus.NotStarted;
+                prog.currentKills = 0;
+                _ = SaveQuestToFirestoreAsync(prog);
+            }
         }
 
         return prog;
     }
 
-    /// <summary>ตรวจสอบว่าผู้เล่นมีเควสต์ที่กำลังทำหรือรอส่งค้างอยู่หรือไม่ (จำกัดได้สูงสุด 1 เควสต์)</summary>
-    public bool HasActiveQuest(out NpcQuestConfig activeConfig)
+    /// <summary>จำนวนภารกิจสูงสุดที่รับพร้อมกันได้ (รองรับ Main + Side + Daily Bounties พร้อมกันสูงสุด 4 เควส)</summary>
+    public const int MaxActiveQuests = 4;
+
+    public int GetActiveQuestCount()
     {
-        activeConfig = null;
+        int count = 0;
         foreach (var kv in _progressById)
         {
             var prog = kv.Value;
-            if (prog.status == QuestStatus.InProgress || prog.status == QuestStatus.ReadyToTurnIn)
+            if (prog != null && (prog.status == QuestStatus.InProgress || prog.status == QuestStatus.ReadyToTurnIn))
+                count++;
+        }
+        return count;
+    }
+
+    public bool CanAcceptMoreQuests => GetActiveQuestCount() < MaxActiveQuests;
+
+    public static QuestCategory ResolveQuestCategory(NpcQuestConfig cfg)
+    {
+        if (cfg == null) return QuestCategory.Main;
+        if (cfg.isDailyBounty) return QuestCategory.Daily;
+        if (!string.IsNullOrEmpty(cfg.questId) && cfg.questId.StartsWith("sq_", StringComparison.OrdinalIgnoreCase))
+            return QuestCategory.Side;
+        if (!string.IsNullOrEmpty(cfg.questTitle) && cfg.questTitle.IndexOf("[Side]", StringComparison.OrdinalIgnoreCase) >= 0)
+            return QuestCategory.Side;
+        return QuestCategory.Main;
+    }
+
+    /// <summary>ตรวจสอบว่าผู้เล่นมีเควสต์ที่กำลังทำหรือรอส่งอยู่หรือไม่ (ให้ลำดับความสำคัญกับเควสต์ที่พร้อมส่งก่อน)</summary>
+    public bool HasActiveQuest(out NpcQuestConfig activeConfig)
+    {
+        activeConfig = null;
+        NpcQuestConfig firstInProgress = null;
+        foreach (var kv in _progressById)
+        {
+            var prog = kv.Value;
+            if (prog == null) continue;
+            if (prog.status == QuestStatus.ReadyToTurnIn)
             {
                 _questConfigById.TryGetValue(kv.Key, out activeConfig);
                 return true;
             }
+            if (prog.status == QuestStatus.InProgress && firstInProgress == null)
+            {
+                _questConfigById.TryGetValue(kv.Key, out firstInProgress);
+            }
+        }
+        if (firstInProgress != null)
+        {
+            activeConfig = firstInProgress;
+            return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// คืนวันที่ UTC ปัจจุบันสำหรับตรวจ Daily Bounty Reset:
+    /// หากล็อกอิน Firebase จะยึดวันที่จาก Firestore Server Timestamp (PlayerSaveManager.CloudServerUtcDate) ป้องกันโกงเปลี่ยนนาฬิกาเครื่อง Windows!
+    /// </summary>
+    public static string ResolveVerifiedUtcDate()
+    {
+        if (PlayerSaveManager.HasVerifiedServerClock)
+            return PlayerSaveManager.CloudServerUtcDate;
+        return DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public bool IsDailyBountyCompletedToday(NpcQuestConfig config)
+    {
+        if (config == null || !config.isDailyBounty) return false;
+        var prog = GetProgress(config);
+        if (prog == null || string.IsNullOrEmpty(prog.lastCompletedUtcDate)) return false;
+        return string.Equals(prog.lastCompletedUtcDate, ResolveVerifiedUtcDate(), StringComparison.Ordinal);
     }
 
     public bool TryAcceptQuest(NpcQuestConfig config, out string failReason)
@@ -751,20 +1073,35 @@ public class QuestSystemManager : MonoBehaviour
             return false;
         }
 
-        // บังคับรับเควสต์ได้ทีละ 1 เควสต์เท่านั้น
-        if (HasActiveQuest(out var existingQuest))
+        if (config.isDailyBounty && IsDailyBountyCompletedToday(config))
         {
-            string existingTitle = existingQuest != null ? existingQuest.questTitle : GameLocalization.T("another quest", "ภารกิจอื่น");
-            failReason = GameLocalization.Tf(
-                "Only 1 active quest allowed (Current: {0})",
-                "คุณรับเควสต์ได้ทีละ 1 เควสต์ (กำลังทำ: {0})", existingTitle);
+            failReason = GameLocalization.T(
+                "Daily Bounty already completed today! Resets at 00:00 UTC.",
+                "ทำภารกิจรายวันนี้ครบแล้ว! รีเซ็ตใหม่เวลา 00:00 UTC (07:00 น. เวลาไทย)");
             return false;
         }
 
         var prog = GetProgress(config);
+        if (prog.status == QuestStatus.InProgress || prog.status == QuestStatus.ReadyToTurnIn)
+        {
+            failReason = GameLocalization.T("You already accepted this quest.", "คุณรับภารกิจนี้ไว้แล้ว");
+            return false;
+        }
+
         if (prog.status != QuestStatus.NotStarted && !(prog.status == QuestStatus.Completed && config.isRepeatable))
         {
             failReason = GameLocalization.T("Cannot accept this quest right now.", "ไม่สามารถรับเควสต์นี้ได้ในขณะนี้");
+            return false;
+        }
+
+        // รองรับการรับภารกิจพร้อมกันได้สูงสุด MaxActiveQuests (4 เควส: Main + Side + Daily Bounties)
+        int activeCount = GetActiveQuestCount();
+        if (activeCount >= MaxActiveQuests)
+        {
+            failReason = GameLocalization.Tf(
+                "Quest log full ({0}/{1} active). Complete or abandon a quest first.",
+                "รับภารกิจเต็มแล้ว ({0}/{1} เควส) กรุณาส่งหรือยกเลิกภารกิจเดิมก่อน",
+                activeCount, MaxActiveQuests);
             return false;
         }
 
@@ -772,7 +1109,7 @@ public class QuestSystemManager : MonoBehaviour
         prog.currentKills = 0;
 
         SaveLocalQuestProgress();
-        GameAudioManager.Play(GameSfxCue.UiOpen);
+        if (Application.isPlaying) GameAudioManager.Play(GameSfxCue.UiOpen);
         QuestStateChanged?.Invoke();
         _ = SaveQuestToFirestoreAsync(prog);
         return true;
@@ -892,11 +1229,13 @@ public class QuestSystemManager : MonoBehaviour
         }
 
         prog.completedCount++;
-        prog.status = config.isRepeatable ? QuestStatus.NotStarted : QuestStatus.Completed;
+        if (config.isDailyBounty)
+            prog.lastCompletedUtcDate = ResolveVerifiedUtcDate();
+        prog.status = (config.isRepeatable && !config.isDailyBounty) ? QuestStatus.NotStarted : QuestStatus.Completed;
         prog.currentKills = 0;
 
         SaveLocalQuestProgress();
-        GameAudioManager.Play(GameSfxCue.ForgeSuccess);
+        if (Application.isPlaying) GameAudioManager.Play(GameSfxCue.ForgeSuccess);
         PlayerSaveManager.Instance?.SaveNow("QuestRewardClaimed");
         QuestStateChanged?.Invoke();
         _ = SaveQuestToFirestoreAsync(prog);
@@ -991,11 +1330,15 @@ public class QuestSystemManager : MonoBehaviour
                 var loadedStatus = (QuestStatus)Mathf.Clamp(rec.status, 0, 3);
                 int loadedKills = Mathf.Max(0, rec.currentKills);
 
+                string recDailyDate = rec.lastCompletedUtcDate ?? "";
                 if (_questConfigById.TryGetValue(rec.questId, out var cfg) && cfg != null &&
                     cfg.isRepeatable && loadedStatus == QuestStatus.Completed)
                 {
-                    loadedStatus = QuestStatus.NotStarted;
-                    loadedKills = 0;
+                    if (!cfg.isDailyBounty || !string.Equals(recDailyDate, ResolveVerifiedUtcDate(), StringComparison.Ordinal))
+                    {
+                        loadedStatus = QuestStatus.NotStarted;
+                        loadedKills = 0;
+                    }
                 }
 
                 _progressById[rec.questId] = new QuestProgress
@@ -1003,7 +1346,8 @@ public class QuestSystemManager : MonoBehaviour
                     questId = rec.questId,
                     status = loadedStatus,
                     currentKills = loadedKills,
-                    completedCount = Mathf.Max(0, rec.completedCount)
+                    completedCount = Mathf.Max(0, rec.completedCount),
+                    lastCompletedUtcDate = recDailyDate
                 };
             }
 
@@ -1042,6 +1386,7 @@ public class QuestSystemManager : MonoBehaviour
                 status = (int)prog.status,
                 currentKills = prog.currentKills,
                 completedCount = prog.completedCount,
+                lastCompletedUtcDate = prog.lastCompletedUtcDate ?? "",
                 updatedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
             };
 
@@ -1057,11 +1402,11 @@ public class QuestSystemManager : MonoBehaviour
 // ============================================================================
 // 4. ระบบ UI บทสนทนา NPC, ป้าย [E] และแถบติดตามเควสต์ด้านซ้ายจอ
 // ============================================================================
-public class QuestDialogAndTrackerUI : MonoBehaviour
+public partial class QuestDialogAndTrackerUI : MonoBehaviour
 {
     public static QuestDialogAndTrackerUI Instance { get; private set; }
 
-    public bool IsDialogOpen => _dialogPanel != null && _dialogPanel.activeSelf;
+    public bool IsDialogOpen => (_dialogPanel != null && _dialogPanel.activeSelf) || IsBoardOpen;
 
     private Font _font;
     private GameObject _promptRoot;
@@ -1122,17 +1467,26 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
     private void OnEnable()
     {
         if (QuestSystemManager.Instance != null)
-            QuestSystemManager.Instance.QuestStateChanged += RefreshQuestTracker;
-        GameLocalization.LanguageChanged += RefreshQuestTracker;
+            QuestSystemManager.Instance.QuestStateChanged += HandleQuestStateOrLanguageChanged;
+        GameLocalization.LanguageChanged += HandleQuestStateOrLanguageChanged;
     }
 
     private void OnDisable()
     {
         if (QuestSystemManager.Instance != null)
-            QuestSystemManager.Instance.QuestStateChanged -= RefreshQuestTracker;
-        GameLocalization.LanguageChanged -= RefreshQuestTracker;
+            QuestSystemManager.Instance.QuestStateChanged -= HandleQuestStateOrLanguageChanged;
+        GameLocalization.LanguageChanged -= HandleQuestStateOrLanguageChanged;
         if (IsDialogOpen)
             CloseDialog();
+    }
+
+    private void HandleQuestStateOrLanguageChanged()
+    {
+        RefreshQuestTracker();
+        if (IsBoardOpen)
+            RefreshBoardView();
+        else if (_dialogPanel != null && _dialogPanel.activeSelf)
+            RefreshDialogView();
     }
 
     private void OnDestroy()
@@ -1166,6 +1520,12 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         }
 
         if (Time.unscaledTime - _openedAtTime < 0.15f) return;
+
+        if (IsBoardOpen)
+        {
+            HandleBoardKeyboardInput();
+            return;
+        }
 
         var kb = Keyboard.current;
         if (kb != null)
@@ -1235,7 +1595,8 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
     public void CloseDialog()
     {
         if (!IsDialogOpen) return;
-        _dialogPanel.SetActive(false);
+        if (_dialogPanel != null) _dialogPanel.SetActive(false);
+        CloseBoardInternal();
         _activeNpc = null;
         _activeQuest = null;
         GameplayInput.PopBlocker("QuestDialog");
@@ -1260,11 +1621,12 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         if (showReward)
         {
             _rewardIcon.sprite = HudIcons.GetForItem(_activeQuest.rewardItem);
-            string expPart = _activeQuest.rewardExp > 0 ? $"  |  +{_activeQuest.rewardExp} EXP" : "";
+            string expPart = _activeQuest.rewardExp > 0 ? $"  |  +{_activeQuest.rewardExp:N0} EXP" : "";
+            string goldPart = _activeQuest.rewardGold > 0 ? $"  |  +{_activeQuest.rewardGold:N0}G" : "";
             _rewardLabelText.text = GameLocalization.Tf(
-                "Reward: {0} x{1}{2}",
-                "รางวัล: {0} x{1}{2}",
-                _activeQuest.rewardItem.displayName, _activeQuest.rewardItemAmount, expPart);
+                "Reward: {0} x{1}{2}{3}",
+                "รางวัล: {0} x{1}{2}{3}",
+                _activeQuest.rewardItem.displayName, _activeQuest.rewardItemAmount, expPart, goldPart);
         }
 
         // แสดงปุ่มยกเลิกเควสต์เมื่อกำลังทำหรือรอส่ง
@@ -1289,18 +1651,19 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
             switch (_dialogStageStatus)
             {
                 case QuestStatus.NotStarted:
-                    if (QuestSystemManager.EnsureExists().HasActiveQuest(out var activeQuest))
+                    var qmSingle = QuestSystemManager.EnsureExists();
+                    if (!qmSingle.CanAcceptMoreQuests)
                     {
-                        string activeName = activeQuest != null ? activeQuest.questTitle : GameLocalization.T("another quest", "ภารกิจอื่น");
                         _primaryBtn.interactable = false;
-                        _primaryBtnText.text = GameLocalization.T("Quest Active", "ติดภารกิจอื่นอยู่");
+                        _primaryBtnText.text = GameLocalization.T("Quest Log Full", "ภารกิจเต็มแล้ว");
                         _primaryBtnText.color = GrimoireTheme.ParchmentMid;
                         _primaryBtnBg.color = Color.white;
                         _closeBtnText.text = GameLocalization.T("Close  [Esc]", "ปิด  [Esc]");
                         if (_errorNoticeText)
                             _errorNoticeText.text = GameLocalization.Tf(
-                                "Only 1 active quest allowed (Current: {0})",
-                                "รับได้ทีละ 1 ภารกิจ (กำลังทำ: {0})", activeName);
+                                "Quest log full ({0}/{1}). Complete or abandon one first.",
+                                "รับภารกิจเต็มแล้ว ({0}/{1}) กรุณาส่งหรือยกเลิกภารกิจเดิมก่อน",
+                                qmSingle.GetActiveQuestCount(), QuestSystemManager.MaxActiveQuests);
                     }
                     else
                     {
@@ -1389,22 +1752,9 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
         if (_promptRoot.activeSelf != show)
             _promptRoot.SetActive(show);
 
-        if (show && closestNpc.quest != null)
+        if (show)
         {
-            var qm = QuestSystemManager.EnsureExists();
-            var prog = qm.GetProgress(closestNpc.quest);
-            bool hasOtherActive = prog.status == QuestStatus.NotStarted && qm.HasActiveQuest(out _);
-
-            string actionHint = prog.status switch
-            {
-                QuestStatus.NotStarted => hasOtherActive
-                    ? $"คุยกับ {closestNpc.npcName} (ติดเควสต์อื่นอยู่)"
-                    : $"รับเควสต์จาก {closestNpc.npcName}",
-                QuestStatus.InProgress => $"คุยกับ {closestNpc.npcName}",
-                QuestStatus.ReadyToTurnIn => $"ส่งเควสต์กับ {closestNpc.npcName} (สำเร็จแล้ว!)",
-                _ => $"คุยกับ {closestNpc.npcName}"
-            };
-            _promptText.text = $"[G]  {actionHint}";
+            _promptText.text = $"[G]  {closestNpc.GetPromptLabel(PlayerCombat.Local)}";
         }
     }
 
@@ -1475,6 +1825,7 @@ public class QuestDialogAndTrackerUI : MonoBehaviour
 
         BuildPromptUI(canvasGo.transform);
         BuildDialogUI(canvasGo.transform);
+        BuildMultiQuestBoardUI(canvasGo.transform);
         BuildTrackerUI(canvasGo.transform);
     }
 

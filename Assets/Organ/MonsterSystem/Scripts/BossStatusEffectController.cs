@@ -37,8 +37,11 @@ public class BossStatusEffectController : MonoBehaviour
     private CharacterController _cc;
     private readonly List<ActiveStatus> _statuses = new List<ActiveStatus>(4);
     private bool _wasDashing;
+    private float _cleanseImmunityUntil = -10f;
+    private float _lastPurifyHintAt = -10f;
 
     public bool HasActiveDebuffs => _statuses.Count > 0;
+    public bool IsPurifyImmune => Time.time < _cleanseImmunityUntil;
     public bool IsCursed
     {
         get
@@ -50,14 +53,20 @@ public class BossStatusEffectController : MonoBehaviour
     }
     public float HealingEfficiencyMultiplier => IsCursed ? 0.50f : 1.0f;
 
-    public bool CleanseAllStatuses()
+    public bool CleanseAllStatuses(bool grantBonusHeal = false)
     {
-        if (_statuses.Count == 0) return false;
+        bool hadDebuffs = _statuses.Count > 0;
         ClearAllStatuses();
+        _cleanseImmunityUntil = Time.time + 3.0f;
+        if (grantBonusHeal && _combat != null && _combat.IsSpawned && !_combat.IsDead)
+        {
+            int cleanseHeal = Mathf.Max(20, Mathf.RoundToInt(_combat.MaxHealth * 0.15f));
+            _combat.HealSelf(cleanseHeal);
+        }
         FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 2.1f,
-            GameLocalization.T("PURIFIED!", "ล้างคำสาปแล้ว!"), new Color(0.45f, 1.0f, 0.78f, 1f), isBoss: false);
+            GameLocalization.T("PURIFIED! (3s IMMUNE)", "ล้างคำสาปแล้ว! (กันสถานะ 3 วิ)"), new Color(0.45f, 1.0f, 0.78f, 1f), isBoss: false);
         BossVfxFactory.SpawnImpactBurst(transform.position, 1.8f, Color.white, new Color(0.35f, 1.0f, 0.75f, 1f), 22);
-        return true;
+        return hadDebuffs;
     }
 
     // Gentle Pull / Knockback impulse state (applied smoothly in Update without breaking CC/SafeZone)
@@ -130,8 +139,18 @@ public class BossStatusEffectController : MonoBehaviour
         if (type == BossStatusType.None || duration <= 0.1f) return;
         if (_combat == null || !_combat.IsSpawned || _combat.IsDead) return;
         if (SafeZone.IsPlayerInAnySafeZone(_combat)) return;
+        if (Time.time < _cleanseImmunityUntil) return;
 
         float now = Time.time;
+        if ((type == BossStatusType.Curse || type == BossStatusType.SoulDrain) && now - _lastPurifyHintAt >= 6.0f)
+        {
+            _lastPurifyHintAt = now;
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.T(
+                    "Afflicted by Boss Curse/Soul Drain! Drink [Purify Elixir] on Hotbar to cleanse & heal!",
+                    "ติดคำสาป/ดูดวิญญาณบอส! กดใช้ [Purify Elixir] บนแถบด่วนเพื่อล้างสถานะ + ฮีล 15%!"),
+                new Color(0.55f, 1.0f, 0.72f), 3.0f);
+        }
         for (int i = 0; i < _statuses.Count; i++)
         {
             if (_statuses[i].type == type)

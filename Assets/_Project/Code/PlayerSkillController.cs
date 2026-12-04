@@ -78,6 +78,19 @@ public sealed class PlayerSkillController : NetworkBehaviour
     public event Action ValorOverdriveReady;
     public event Action<EnemyNPC> SunderApplied;
 
+    /// <summary>เมื่อ YeenVFXAutoIntegrator ทำงาน จะตั้ง true เพื่อปิดภาพสกิลชั่วคราวเดิมของ Elara ตั้งแต่ต้นทาง (0 FindObjectsByType/Frame!)</summary>
+    public static bool SuppressBuiltinMageSkillVfx;
+
+    /// <summary>Event ยิงบนทุกเครื่อง (ทั้ง Local และ Remote Co-op) เมื่อ Elara ร่าย [Q] หรือ [X] พร้อมพิกัดเป้าหมายจริง</summary>
+    public static event Action<PlayerCombat, PlayerSkillController, SkillSlotIndex, bool, Vector3> ElaraSkillVfxTriggered;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetSkillVfxStatics()
+    {
+        SuppressBuiltinMageSkillVfx = false;
+        ElaraSkillVfxTriggered = null;
+    }
+
     // ------------------------------------------------------------------ Private State
 
     private PlayerCombat _combat;
@@ -1698,7 +1711,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
             bool superShower = empowered || comboOvercharged;
             int meteorCount = superShower ? ElaraSkillCatalog.Skill2EmpoweredMeteorCount : ElaraSkillCatalog.Skill2NormalMeteorCount; // 4 ก้อนปกติ / 6 ก้อนเมื่อ Empowered หรือ Combo Overcharge!
             float meteorStagger = superShower ? ElaraSkillCatalog.Skill2EmpoweredMeteorStaggerSeconds : ElaraSkillCatalog.Skill2MeteorStaggerSeconds;
-            float fallDuration = ElaraSkillCatalog.Skill2CometFallDuration;
+            float fallDuration = SuppressBuiltinMageSkillVfx ? 0.92f : ElaraSkillCatalog.Skill2CometFallDuration;
+            if (SuppressBuiltinMageSkillVfx) meteorStagger = superShower ? 0.06f : 0.08f;
             float totalRainDuration = (meteorCount - 1) * meteorStagger + fallDuration;
             int showerSeed = UnityEngine.Random.Range(1, 65535);
 
@@ -1825,6 +1839,9 @@ public sealed class PlayerSkillController : NetworkBehaviour
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     private void RPC_BroadcastElaraNovaVfx(NetworkBool empowered)
     {
+        ElaraSkillVfxTriggered?.Invoke(_combat, this, SkillSlotIndex.Skill1, empowered, transform.position);
+        if (SuppressBuiltinMageSkillVfx) return;
+
         bool lightweightRemote = !IsLocallyControlled;
         float radius = empowered ? ElaraSkillCatalog.AstralNova.EmpoweredRadius : ElaraSkillCatalog.AstralNova.BaseRadius;
         var root = new GameObject("VFX_Elara_AstralNova");
@@ -1851,12 +1868,16 @@ public sealed class PlayerSkillController : NetworkBehaviour
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     private void RPC_BroadcastElaraCometCast(Vector3 impactOrigin, NetworkBool empowered)
     {
+        if (SuppressBuiltinMageSkillVfx) return;
         ArcaneProjectile.SpawnFallingCometVisual(impactOrigin, ElaraSkillCatalog.Skill2CometFallDuration, empowered);
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     private void RPC_BroadcastElaraMeteorShowerCast(Vector3 impactOrigin, float areaRadius, int meteorCount, int seed, NetworkBool empowered)
     {
+        ElaraSkillVfxTriggered?.Invoke(_combat, this, SkillSlotIndex.Skill2, empowered, impactOrigin);
+        if (SuppressBuiltinMageSkillVfx) return;
+
         bool lightweightRemote = !IsLocallyControlled;
         float stagger = (bool)empowered
             ? ElaraSkillCatalog.Skill2EmpoweredMeteorStaggerSeconds
@@ -1875,6 +1896,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     private void RPC_BroadcastElaraCometImpact(Vector3 impactOrigin, NetworkBool empowered, NetworkBool isSecondaryWave)
     {
+        if (SuppressBuiltinMageSkillVfx) return;
+
         bool lightweightRemote = !IsLocallyControlled;
         float radius = (bool)isSecondaryWave
             ? (empowered ? 3.15f : 2.45f)

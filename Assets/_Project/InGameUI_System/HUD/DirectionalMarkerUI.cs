@@ -219,20 +219,34 @@ public sealed class DirectionalMarkerUI : MonoBehaviour
             }
         }
 
-        // 3. NPC ส่งเควสต์เมื่อล่าครบแล้ว (Ready to Turn In)
+        // 3. NPC ส่งเควสต์เมื่อล่าครบแล้ว (Ready to Turn In — รองรับครบทุกเควสต์ที่เปิดรับพร้อมกันทั้ง Main / Side / Daily)
         var qm = QuestSystemManager.Instance;
-        if (qm != null && qm.HasActiveQuest(out NpcQuestConfig activeQuest) && activeQuest != null && _targets.Count < PoolSize)
+        if (qm != null && _targets.Count < PoolSize)
         {
-            var prog = qm.GetProgress(activeQuest);
-            if (prog.status == QuestStatus.ReadyToTurnIn)
+            var tracked = qm.GetActiveTrackedQuests();
+            for (int t = 0; t < tracked.Count && _targets.Count < PoolSize; t++)
             {
+                var (activeQuest, prog) = tracked[t];
+                if (activeQuest == null || prog == null || prog.status != QuestStatus.ReadyToTurnIn) continue;
+
                 for (int i = 0; i < QuestNPC.All.Count; i++)
                 {
                     var npc = QuestNPC.All[i];
-                    if (npc != null && npc.quest != null && npc.quest.questId == activeQuest.questId)
+                    if (npc == null || !npc.OwnsQuestId(activeQuest.questId)) continue;
+
+                    int dist = Mathf.RoundToInt(Vector3.Distance(playerPos, npc.transform.position));
+                    if (dist >= 6)
                     {
-                        int dist = Mathf.RoundToInt(Vector3.Distance(playerPos, npc.transform.position));
-                        if (dist >= 6)
+                        bool alreadyMarked = false;
+                        for (int m = 0; m < _targets.Count; m++)
+                        {
+                            if (_targets[m].kind == 3 && Vector3.SqrMagnitude(_targets[m].worldPos - (npc.transform.position + Vector3.up * 2.2f)) < 1f)
+                            {
+                                alreadyMarked = true;
+                                break;
+                            }
+                        }
+                        if (!alreadyMarked)
                         {
                             _targets.Add(new TrackedTarget
                             {
@@ -244,8 +258,8 @@ public sealed class DirectionalMarkerUI : MonoBehaviour
                                 pulse = true
                             });
                         }
-                        break;
                     }
+                    break;
                 }
             }
         }

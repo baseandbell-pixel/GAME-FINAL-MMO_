@@ -174,7 +174,7 @@ public class MMOMageIceSpikesSkillVFX : MonoBehaviour
         enableTestHotkey = false; // PlayerSkillController เป็นตัวรับปุ่ม Q และตรวจ Cooldown/SafeZone เอง
         enableAutoAnimatorSync = false;
         showDebugHUD = false;
-        enableCameraShake = isLocalOwner;
+        enableCameraShake = false; // ใช้ระบบ Action Camera Shake ของ PlayerFollowCamera แทน (กันกล้องสั่นตีกัน)
         castCooldown = 0.25f;
     }
 
@@ -294,8 +294,8 @@ public class MMOMageIceSpikesSkillVFX : MonoBehaviour
             mf.sharedMesh = meshToUse;
             MeshRenderer mr = spireGo.AddComponent<MeshRenderer>();
             mr.sharedMaterial = matToUse;
-            mr.shadowCastingMode = ShadowCastingMode.On;
-            mr.receiveShadows = true;
+            mr.shadowCastingMode = ShadowCastingMode.Off; // ปิดเงาไดนามิกบนแท่งน้ำแข็งชั่วคราว (ลด Shadow Draw Calls 20 แท่ง/ร่าย)
+            mr.receiveShadows = false;
 
             float widthScale = UnityEngine.Random.Range(0.78f, 1.24f);
             float heightScale = baseHeightScale * UnityEngine.Random.Range(0.84f, 1.22f);

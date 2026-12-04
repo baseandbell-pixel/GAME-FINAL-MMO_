@@ -30,7 +30,7 @@ public enum MonsterGuardFeedback : byte
 ///      swinging players in Co-op.
 ///   6. Shared Static VFX Materials + Orbiting Stun Halo + Optional 3D Spatial Audio (zero material memory leaks).
 /// </summary>
-public class MonsterEnemyNPC : EnemyNPC
+public partial class MonsterEnemyNPC : EnemyNPC
 {
     [Header("1. ตัวเชื่อมระบบมอนสเตอร์")]
     [SerializeField] private MonsterAnimatorBridge animatorBridge;
@@ -156,6 +156,9 @@ public class MonsterEnemyNPC : EnemyNPC
 
     [Networked]
     public NetworkBool IsHeroicNet { get; set; }
+
+    [Networked]
+    public byte BossDifficultyTierNet { get; set; } // 0=Normal, 1=Heroic, 2=Mythic+ Endgame (Lv.65-80)
 
     // ---- Cached Base Field Reflection (isolates EnemyNPC private fields without editing EnemyNPC.cs) ----
     private static readonly FieldInfo BaseAnimatorField =
@@ -532,8 +535,9 @@ public class MonsterEnemyNPC : EnemyNPC
         float coopDef = IsBoss ? ComputeCoopBossDefenseMultiplier(coopCount) : 1f;
         float championHpMult = (!IsBoss && IsChampionNet) ? 1.55f : 1.0f;
         float championDmgMult = (!IsBoss && IsChampionNet) ? 1.20f : 1.0f;
-        float heroicHpMult = (IsBoss && IsHeroicNet) ? 1.55f : 1.0f;
-        float heroicDmgMult = (IsBoss && IsHeroicNet) ? 1.25f : 1.0f;
+        int bossTier = IsBoss ? Mathf.Max(BossDifficultyTierNet, IsHeroicNet ? 1 : 0) : 0;
+        float heroicHpMult = bossTier >= 2 ? 2.45f : (bossTier == 1 ? 1.55f : 1.0f);
+        float heroicDmgMult = bossTier >= 2 ? 1.45f : (bossTier == 1 ? 1.25f : 1.0f);
 
         MaxHealth = Mathf.Max(20, Mathf.RoundToInt(baseHp * hpMult * coopHp * championHpMult * heroicHpMult));
         AttackDamage = Mathf.Max(2, Mathf.RoundToInt(baseAtk * dmgMult * coopAtk * championDmgMult * heroicDmgMult));
@@ -543,7 +547,8 @@ public class MonsterEnemyNPC : EnemyNPC
         if (IsBoss && Object != null && Object.HasStateAuthority)
         {
             float basePoise = (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite) ? 100f : 145f;
-            float scaledPoise = basePoise * (1f + 0.45f * Mathf.Max(0, coopCount - 1)) * (IsHeroicNet ? 1.25f : 1.0f);
+            float tierPoiseMult = bossTier >= 2 ? 1.50f : (bossTier == 1 ? 1.25f : 1.0f);
+            float scaledPoise = basePoise * (1f + 0.45f * Mathf.Max(0, coopCount - 1)) * tierPoiseMult;
             float prevMax = BossPoiseMax > 0.1f ? BossPoiseMax : scaledPoise;
             float ratio = Mathf.Clamp01(BossPoiseCurrent / prevMax);
             BossPoiseMax = scaledPoise;
@@ -3161,7 +3166,8 @@ public class MonsterEnemyNPC : EnemyNPC
                         float dealt = (DamageDealtMap != null && DamageDealtMap.TryGetValue(targetRef, out float d)) ? d : totalDmg;
                         float share = totalDmg > 0f ? Mathf.Clamp01(dealt / totalDmg) : 1f;
                         // ผู้ร่วมตีทุกคนที่ผ่านเกณฑ์ได้รับ Gold อย่างน้อย 65% ถึง 100% ตามสัดส่วนดาเมจ (Solo = 100%)
-                        float goldBonusMult = (!IsBoss && IsChampionNet) ? 3.0f : ((IsBoss && IsHeroicNet) ? 1.5f : 1.0f);
+                        int bTier = IsBoss ? Mathf.Max(BossDifficultyTierNet, IsHeroicNet ? 1 : 0) : 0;
+                        float goldBonusMult = (!IsBoss && IsChampionNet) ? 3.0f : (bTier >= 2 ? 2.20f : (bTier == 1 ? 1.5f : 1.0f));
                         int award = Mathf.Max(1, Mathf.RoundToInt(baseGoldAmount * goldBonusMult * Mathf.Lerp(0.65f, 1.0f, share)));
                         RPC_GrantMonsterGold(targetRef, award, cleanSource);
                         if (verboseLogs) Debug.Log($"[MonsterEnemyNPC] {name} sent Targeted Gold RPC ({award}G) to {targetRef} (share={share * 100f:0}%).");
@@ -3171,8 +3177,10 @@ public class MonsterEnemyNPC : EnemyNPC
         }
 
         // 2. Item Loot Table (ItemData chosen in Config_<Monster>.asset)
+        int dropTier = IsBoss ? Mathf.Max(BossDifficultyTierNet, IsHeroicNet ? 1 : 0) : 0;
         if (!IsBoss && IsChampionNet) dropRateMult *= 2.0f;
-        else if (IsBoss && IsHeroicNet) dropRateMult *= 1.5f;
+        else if (dropTier >= 2) dropRateMult *= 2.0f;
+        else if (dropTier == 1) dropRateMult *= 1.5f;
         if (cfg.lootDrops == null || cfg.lootDrops.Count == 0 || dropRateMult <= 0f)
             return;
 
@@ -3992,147 +4000,7 @@ public class MonsterEnemyNPC : EnemyNPC
         _slamVfxRoutine = null;
     }
 
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BossEnrageFeedback()
-    {
-        animatorBridge?.SetPersistentEnrageGlow(true);
-        animatorBridge?.SetSpeedScale(1.18f);
-        Color accent = GetBossSkillVfxColor();
-        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition(), "PHASE II — AWAKENED!", accent, isBoss: IsBoss);
-        Vector3 floorPos = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
-        float h = animatorBridge?.Config != null ? animatorBridge.Config.targetWorldHeight : 4.0f;
-        BossVfxFactory.SpawnPhase2AwakeningBurst(floorPos, accent, h);
-        TriggerLocalBossCameraShake(0.45f, 0.42f, 3.2f);
-        if (CombatHud.IsWithinCombatVisualRange(transform.position, true))
-        {
-            string bName = animatorBridge?.Config != null && !string.IsNullOrWhiteSpace(animatorBridge.Config.monsterName)
-                ? animatorBridge.Config.monsterName : gameObject.name;
-            BossStatusEffectController.ShowCinematicBannerLocal(
-                GameLocalization.T("PHASE II  —  AWAKENED", "เฟส 2  —  ปลดปล่อยพลัง!"),
-                bName, accent, 2.8f);
-        }
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BossIntroRoar()
-    {
-        animatorBridge?.StartSkillCast(0);
-        Color accent = GetBossSkillVfxColor();
-        Vector3 floorPos = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
-        BossVfxFactory.SpawnIntroRoarRipple(floorPos, accent, 7.5f);
-        BossVfxFactory.SpawnFootstepDust(floorPos, 1.5f, accent);
-        TriggerLocalBossCameraShake(0.32f, 0.34f, 2.0f);
-        if (CombatHud.IsWithinCombatVisualRange(transform.position, true))
-        {
-            string title = string.IsNullOrWhiteSpace(BossDisplayTitle) ? gameObject.name : BossDisplayTitle;
-            if (IsHeroicNet) title = "[HEROIC] " + title;
-            BossStatusEffectController.ShowBossIntroBanner(title, GetBossIntroSubtitleHint(), accent);
-        }
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BossSingularityPullVfx(Vector3 floorCenter, float radius, float duration)
-    {
-        animatorBridge?.StartSkillCast(0);
-        Color accent = GetBossSkillVfxColor();
-        PushBossCastBarUi("SOUL SINGULARITY (PHASE II)", duration);
-        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.6f, "SOUL VORTEX!", accent, isBoss: IsBoss);
-        BossVfxFactory.SpawnSoulSingularityVortex(floorCenter, radius, accent, duration);
-        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
-        _slamVfxRoutine = StartCoroutine(BossColoredDiscTelegraphVfxRoutine(floorCenter, 9.5f, duration, accent));
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BossSkyDiveVisual(Vector3 dropCenter, float radius, float hoverDuration)
-    {
-        animatorBridge?.StartSkillCast(0);
-        Color accent = GetBossSkillVfxColor();
-        PushBossCastBarUi("SKYFIRE DIVE BOMB (PHASE II)", hoverDuration);
-        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.7f, "SKYFIRE DIVE!", accent, isBoss: IsBoss);
-        if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
-        _slamVfxRoutine = StartCoroutine(BossSkyDiveAnimationRoutine(dropCenter, radius, hoverDuration, accent));
-    }
-
-    private IEnumerator BossSkyDiveAnimationRoutine(Vector3 dropCenter, float radius, float hoverDuration, Color accent)
-    {
-        StartCoroutine(BossColoredDiscTelegraphVfxRoutine(dropCenter, radius, hoverDuration, accent));
-        Transform vis = animatorBridge != null ? animatorBridge.VisualRoot : null;
-        if (vis == null) yield break;
-
-        Vector3 startLocal = vis.localPosition;
-        float liftLocal = 5.2f / Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.y));
-        float ascendDur = hoverDuration * 0.42f;
-        float diveDur = hoverDuration * 0.22f;
-        float holdDur = Mathf.Max(0.05f, hoverDuration - ascendDur - diveDur);
-
-        float t = 0f;
-        while (t < ascendDur && vis != null)
-        {
-            t += Time.deltaTime;
-            float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / ascendDur));
-            vis.localPosition = startLocal + Vector3.up * (liftLocal * u);
-            yield return null;
-        }
-        yield return new WaitForSeconds(holdDur);
-        t = 0f;
-        while (t < diveDur && vis != null)
-        {
-            t += Time.deltaTime;
-            float u = Mathf.Clamp01(t / diveDur);
-            vis.localPosition = startLocal + Vector3.up * (liftLocal * (1f - u * u));
-            yield return null;
-        }
-        if (vis != null) vis.localPosition = startLocal;
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_ApplyBossStatusOrImpulse(
-        [RpcTarget] PlayerRef targetPlayer, byte statusType, float duration, int dmgPerTick,
-        Vector3 impulseVec, float impulseStrength, byte impulseMode)
-    {
-        if (Runner == null) return;
-        if (targetPlayer != PlayerRef.None && Runner.LocalPlayer != targetPlayer) return;
-        var local = PlayerCombat.Local;
-        if (local == null || !local.IsSpawned || local.IsDead) return;
-        var ctrl = BossStatusEffectController.EnsureFor(local);
-        if (ctrl == null) return;
-
-        if (statusType != 0 && duration > 0.1f)
-            ctrl.ApplyStatus((BossStatusType)statusType, duration, dmgPerTick, Object.Id);
-
-        if (impulseMode == 1 && impulseStrength > 0.1f)
-            ctrl.ApplySafeKnockback(impulseVec, impulseStrength);
-        else if (impulseMode == 2 && impulseStrength > 0.1f)
-            ctrl.ApplyGentleVortexPull(impulseVec, impulseStrength, 1.35f);
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_MonsterRangedShot(Vector3 origin, Vector3 aimPos, Color color)
-    {
-        animatorBridge?.TriggerAttack(0);
-        if (CombatHud.IsWithinCombatVisualRange(transform.position, false))
-            StartCoroutine(BossVfxFactory.FlyTrailProjectileRoutine(origin, aimPos, color, 13.5f, 0.75f));
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_MonsterSupportHealBeam(NetworkId allyId, float duration)
-    {
-        animatorBridge?.StartSkillCast(0);
-        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition(), "HEALING ALLY!", new Color(0.28f, 1.0f, 0.56f, 1f), isBoss: false);
-        if (!CombatHud.IsWithinCombatVisualRange(transform.position, false)) return;
-
-        Transform allyTr = null;
-        for (int i = 0; i < All.Count; i++)
-        {
-            if (All[i] != null && All[i].Object != null && All[i].Object.Id == allyId)
-            {
-                allyTr = All[i].transform;
-                break;
-            }
-        }
-        if (allyTr != null)
-            StartCoroutine(BossVfxFactory.SupportHealBeamRoutine(transform, allyTr, duration));
-    }
+    // (Boss Enrage, Intro Roar, Singularity, SkyDive, Status & Support RPCs ถูกแยกไปที่ MonsterEnemyNPC.BossVfxRpcs.cs)
 
     // ---- 3D Height-Aware Hitboxes, Co-op Threat Table, Role Signifiers, Personal Boss Loot & Species RPCs ----
 

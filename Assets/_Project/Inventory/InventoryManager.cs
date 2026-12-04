@@ -498,19 +498,48 @@ public class InventoryManager : MonoBehaviour
         }
 
         bool appliedAny = false;
+        bool isPurifyElixir = item.itemId == "purify_elixir";
+        bool isCleanseElixir = isPurifyElixir || item.itemId == "dragonfire_elixir";
 
-        if (item.healAmount > 0)
+        // 1) ล้างคำสาป/สถานะผิดปกติก่อนฮีลเสมอ เพื่อปลด Necro Curse (ลดฮีล 50%) ก่อนฟื้นเลือด
+        //    และอนุญาตให้กดใช้ล้างสถานะได้แม้เลือดเต็ม 100% หรือกดเปิดเกราะกันสถานะ 3 วิระหว่างสู้บอสได้
+        if (isCleanseElixir)
+        {
+            var statusCtrl = BossStatusEffectController.LocalInstance != null
+                ? BossStatusEffectController.LocalInstance
+                : BossStatusEffectController.EnsureFor(_combat as PlayerCombat);
+            if (statusCtrl != null)
+            {
+                bool hasDebuffs = statusCtrl.HasActiveDebuffs;
+                bool needsHeal = _combat.NetworkHealth < _combat.MaxHealth;
+                bool hasOtherEffects = item.staminaRestoreAmount > 0 || item.attackBuffBonus > 0;
+                bool canPrePopInBoss = BossHudUI.Instance != null && BossHudUI.Instance.IsVisible && !statusCtrl.IsPurifyImmune;
+
+                if (hasDebuffs || needsHeal || hasOtherEffects || canPrePopInBoss)
+                {
+                    statusCtrl.CleanseAllStatuses(grantBonusHeal: false);
+                    if (hasDebuffs || canPrePopInBoss)
+                        appliedAny = true;
+                }
+            }
+        }
+
+        // 2) ฟื้นพลังชีวิต (รองรับทั้งยาเลือดทั่วไป, Purify Elixir และ Dragonfire Elixir โดยไม่โดนฮีลซ้ำ 2 รอบ)
+        if (item.healAmount > 0 || isPurifyElixir)
         {
             if (_combat.NetworkHealth < _combat.MaxHealth)
             {
-                // ปรับสมดุลยาฟื้นเลือดให้สเกลตาม MaxHP (ฮีลอย่างน้อย 28% ของ MaxHP หรือไม่ต่ำกว่า item.healAmount) เพื่อใช้ได้จริงจนถึง Lv.30
-                int effectiveHeal = Mathf.Max(item.healAmount, Mathf.RoundToInt(_combat.MaxHealth * 0.28f));
+                int effectiveHeal = isPurifyElixir
+                    ? Mathf.Max(Mathf.Max(20, item.healAmount), Mathf.RoundToInt(_combat.MaxHealth * 0.15f))
+                    : Mathf.Max(item.healAmount, Mathf.RoundToInt(_combat.MaxHealth * 0.28f));
                 _combat.HealSelf(effectiveHeal);
                 appliedAny = true;
             }
-            else if (item.staminaRestoreAmount <= 0 && item.attackBuffBonus <= 0)
+            else if (!appliedAny && item.staminaRestoreAmount <= 0 && item.attackBuffBonus <= 0)
             {
-                Debug.LogWarning("[Inventory] Health is already full - potion not consumed.");
+                Debug.LogWarning(isPurifyElixir
+                    ? "[Inventory] No active debuffs to cleanse and health is full - Purify Elixir not consumed."
+                    : "[Inventory] Health is already full - potion not consumed.");
                 return false;
             }
         }
@@ -526,12 +555,6 @@ public class InventoryManager : MonoBehaviour
             float duration = item.attackBuffDuration > 0f ? item.attackBuffDuration : 30f;
             _combat.ApplyAttackBuff(item.attackBuffBonus, duration);
             appliedAny = true;
-        }
-
-        if (item.itemId == "purify_elixir" && BossStatusEffectController.LocalInstance != null)
-        {
-            if (BossStatusEffectController.LocalInstance.CleanseAllStatuses())
-                appliedAny = true;
         }
 
         if (!appliedAny) return false;
@@ -1095,6 +1118,115 @@ public class InventoryManager : MonoBehaviour
             succeeded = true,
             goldDelta = totalGold,
             quantityMoved = soldCount,
+            message = msg
+        };
+    }
+
+    // ------------------------------------------------------------------ Alchemy & Forge Crafting (10 Monster/Boss Materials)
+
+    /// <summary>นับจำนวนไอเทมที่ไม่ได้ล็อกและไม่ได้สวมใส่ตาม itemId</summary>
+    public int CountAvailableItemById(string itemId)
+    {
+        if (string.IsNullOrEmpty(itemId)) return 0;
+        int total = 0;
+        for (int i = 0; i < _slots.Count; i++)
+        {
+            if (IsSlotEquipped(i)) continue;
+            var s = _slots[i];
+            if (s != null && !s.IsEmpty && !s.isLocked && s.item != null
+                && string.Equals(s.item.itemId, itemId, StringComparison.OrdinalIgnoreCase))
+            {
+                total += s.quantity;
+            }
+        }
+        return total;
+    }
+
+    /// <summary>หักไอเทมตาม itemId จำนวนที่ระบุ (ข้ามช่องที่ล็อกหรือสวมใส่อยู่)</summary>
+    private bool ConsumeAvailableItemsById(string itemId, int neededQty)
+    {
+        if (neededQty <= 0) return true;
+        if (CountAvailableItemById(itemId) < neededQty) return false;
+
+        int remaining = neededQty;
+        for (int i = 0; i < _slots.Count && remaining > 0; i++)
+        {
+            if (IsSlotEquipped(i)) continue;
+            var s = _slots[i];
+            if (s == null || s.IsEmpty || s.isLocked || s.item == null) continue;
+            if (!string.Equals(s.item.itemId, itemId, StringComparison.OrdinalIgnoreCase)) continue;
+
+            int take = Mathf.Min(remaining, s.quantity);
+            s.quantity -= take;
+            remaining -= take;
+            if (s.quantity <= 0) s.Clear();
+        }
+        return remaining == 0;
+    }
+
+    /// <summary>ปรุงยา / หลอมหินตีบวกจากวัตถุดิบมอนสเตอร์และบอสทั้ง 10 ชิ้น พร้อมเซฟทันที</summary>
+    public ShopTransactionResult TryCraftRecipe(string recipeId)
+    {
+        if (_combat == null || !_combat.IsSpawned)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Player is not ready.", "ตัวละครยังไม่พร้อม") };
+
+        if (!CraftingCatalog.TryGetRecipe(recipeId, out CraftingRecipe recipe) || recipe == null)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Recipe not found.", "ไม่พบสูตรคราฟต์นี้") };
+
+        if (Level < recipe.requiredLevel)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.Tf("Requires Lv.{0}.", "ต้องมีเลเวล {0} ขึ้นไป", recipe.requiredLevel) };
+
+        ItemData resultItem = recipe.ResolveResultItem();
+        if (resultItem == null)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Craft output item missing.", "ไม่พบข้อมูลไอเทมผลลัพธ์") };
+
+        if (_combat.NetworkGold < recipe.goldCost)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.Tf("Need {0:N0} G (have {1:N0} G).", "เงินไม่พอ ต้องใช้ {0:N0} G (มี {1:N0} G)", recipe.goldCost, _combat.NetworkGold) };
+
+        if (recipe.ingredients != null)
+        {
+            for (int i = 0; i < recipe.ingredients.Length; i++)
+            {
+                var ing = recipe.ingredients[i];
+                int have = CountAvailableItemById(ing.itemId);
+                if (have < ing.quantity)
+                {
+                    ItemData mat = ItemRegistry.Get(ing.itemId);
+                    string matName = mat != null ? mat.displayName : ing.itemId;
+                    return new ShopTransactionResult
+                    {
+                        succeeded = false,
+                        message = GameLocalization.Tf("Need {0} ({1}/{2}).", "วัตถุดิบไม่พอ: {0} ({1}/{2})", matName, have, ing.quantity)
+                    };
+                }
+            }
+        }
+
+        if (!CanAdd(resultItem, recipe.resultQuantity))
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Bag is full! Free a slot before crafting.", "กระเป๋าเต็ม! กรุณาเคลียร์ช่องว่างก่อนคราฟต์") };
+
+        if (recipe.goldCost > 0 && !_combat.TrySpendGold(recipe.goldCost))
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Failed to spend Gold.", "ไม่สามารถหักเงินได้") };
+
+        if (recipe.ingredients != null)
+        {
+            for (int i = 0; i < recipe.ingredients.Length; i++)
+                ConsumeAvailableItemsById(recipe.ingredients[i].itemId, recipe.ingredients[i].quantity);
+        }
+
+        int added = AddItem(resultItem, recipe.resultQuantity);
+        ValidateHotbarBindings();
+        RecomputeBonus();
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave($"Craft_{recipe.recipeId}");
+
+        string msg = GameLocalization.Tf("Crafted {0}x {1}!", "ปรุง/หลอมสำเร็จ: {1} x{0}!", added, resultItem.displayName);
+        GameDebug.Log($"[Craft] {msg} (-{recipe.goldCost}G)");
+        return new ShopTransactionResult
+        {
+            succeeded = true,
+            goldDelta = -recipe.goldCost,
+            quantityMoved = added,
             message = msg
         };
     }

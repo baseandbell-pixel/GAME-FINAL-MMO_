@@ -156,7 +156,13 @@ public static class EnhancementSystem
     /// </summary>
     public static float GetFodderBarContribution(ItemData targetItem, ItemData fodderItem, int fodderEnhancementLevel = 0)
     {
-        if (targetItem == null || fodderItem == null || !fodderItem.IsEquippable) return 0f;
+        if (targetItem == null || fodderItem == null) return 0f;
+
+        // หินเสริมตีบวกที่หลอมจากวัตถุดิบมอนสเตอร์/บอส (Forge Catalyst / Sovereign Forge Catalyst)
+        if (fodderItem.itemId == "sovereign_forge_catalyst") return 4.00f;
+        if (fodderItem.itemId == "forge_catalyst") return 2.50f;
+
+        if (!fodderItem.IsEquippable) return 0f;
 
         int tierGap = (int)fodderItem.tier - (int)targetItem.tier;
         float baseBars;
@@ -170,6 +176,22 @@ public static class EnhancementSystem
         int clampedEnh = Mathf.Clamp(fodderEnhancementLevel, 0, MaxEnhancementLevel);
         float enhBonus = clampedEnh * 0.25f;
         return baseBars + enhBonus;
+    }
+
+    /// <summary>โบนัสอัตราตีบวกสำเร็จแบบตรง (+10% ต่อ Forge Catalyst, +15% ต่อ Sovereign Catalyst สูงสุด +30%)</summary>
+    public static float GetCatalystFlatRateBonus(IReadOnlyList<InventorySlot> selectedFodderSlots)
+    {
+        if (selectedFodderSlots == null || selectedFodderSlots.Count == 0) return 0f;
+        float bonus = 0f;
+        int limit = Mathf.Min(selectedFodderSlots.Count, MaxFodderSlots);
+        for (int i = 0; i < limit; i++)
+        {
+            var s = selectedFodderSlots[i];
+            if (s == null || s.IsEmpty || s.item == null) continue;
+            if (s.item.itemId == "sovereign_forge_catalyst") bonus += 0.15f;
+            else if (s.item.itemId == "forge_catalyst") bonus += 0.10f;
+        }
+        return Mathf.Clamp(bonus, 0f, 0.30f);
     }
 
     public static float GetFodderBarContribution(ItemData targetItem, InventorySlot fodderSlot)
@@ -220,7 +242,8 @@ public static class EnhancementSystem
 
         float fillRatio = Mathf.Clamp01(boostBars / MaxBoostBars);
         baseScaledRate = spec.successRate * fillRatio;
-        return Mathf.Clamp(baseScaledRate + pityBonus, 0.05f, 1.00f);
+        float catalystBonus = GetCatalystFlatRateBonus(selectedFodderSlots);
+        return Mathf.Clamp(baseScaledRate + pityBonus + catalystBonus, 0.05f, 1.00f);
     }
 
     /// <summary>
@@ -340,7 +363,8 @@ public static class EnhancementSystem
     {
         if (targetItem == null || candidate == null || candidate.IsEmpty || candidate.item == null) return false;
         if (candidate.isLocked) return false;
-        if (!candidate.item.IsEquippable) return false;
+        bool isCatalyst = CraftingCatalog.IsForgeCatalyst(candidate.item);
+        if (!candidate.item.IsEquippable && !isCatalyst) return false;
         // ห้ามใช้ไอเทมชิ้นเดียวกับตัวเป้าหมายมาเป็นวัตถุดิบให้ตัวเอง
         if (!string.IsNullOrEmpty(targetInstanceId) && candidate.instanceId == targetInstanceId) return false;
         return true;

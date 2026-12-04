@@ -25,6 +25,7 @@ public static class YeenBossLegacyVFXReplacer
     }
 
     private static readonly HashSet<int> ProcessedIds = new HashSet<int>();
+    private static float _nextFallbackScanUnscaledTime;
 
     // ชื่อ GameObject เอฟเฟกต์บอสเก่าทั้งหมดที่สร้างโดย BossVfxFactory และ MonsterEnemyNPC
     private static readonly string[] LegacyBossVfxExactNames =
@@ -60,6 +61,7 @@ public static class YeenBossLegacyVFXReplacer
     private static void ResetStatics()
     {
         ProcessedIds.Clear();
+        _nextFallbackScanUnscaledTime = 0f;
         _slashArcMesh = null;
         _pillarMesh = null;
         _rockChunkMesh = null;
@@ -69,20 +71,50 @@ public static class YeenBossLegacyVFXReplacer
         _rockLitMat = null;
     }
 
+    /// <summary>Event-driven zero-allocation interception ทันทีที่ BossVfxFactory สร้าง GameObject (แทน FindObjectsByType ทุกเฟรม)</summary>
+    public static void HandleBossVfxCreatedEvent(GameObject go)
+    {
+        if (go == null || !IsLegacyBossVfxObject(go)) return;
+        int id = go.GetHashCode();
+        if (ProcessedIds.Contains(id)) return;
+        ProcessedIds.Add(id);
+
+        Vector3 pos = go.transform.position;
+        Vector3 fwd = go.transform.forward;
+        string n = go.name;
+        BossVfxTheme theme = DetectNearestBossTheme(pos, out _);
+
+        SuppressHierarchyVisuals(go);
+
+        if (theme == BossVfxTheme.GenericOgre)
+        {
+            if (n == "Vfx_BossSlashArc") SpawnAAABossSlashArc(pos, fwd);
+            else if (n == "Vfx_BossImpactBurst") SpawnAAABossImpactBurst(pos);
+        }
+    }
+
     public static void TickReplaceLegacyBossVFX()
     {
-        // ทำงานเฉพาะตอนที่มีบอสเกิดอยู่ในฉาก (ตรวจทุกเฟรมเพื่อไม่ให้เอฟเฟกต์เก่าแวบขึ้นแม้แต่ 1 เฟรม)
-        bool hasActiveBoss = false;
+        // จำกัด Fallback Scan เฉพาะตอนมีบอสกำลังสู้อยู่ใกล้กล้องจริง และรันทุก 0.45 วิ (ลดภาระ FindObjectsByType ลง >96%!)
+        if (Time.unscaledTime < _nextFallbackScanUnscaledTime) return;
+        _nextFallbackScanUnscaledTime = Time.unscaledTime + 0.45f;
+
+        bool hasNearbyCombatBoss = false;
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
+        Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
         var enemies = EnemyNPC.All;
         for (int i = 0; i < enemies.Count; i++)
         {
-            if (enemies[i] != null && enemies[i].IsSpawned && enemies[i].IsBoss)
+            var e = enemies[i];
+            if (e == null || !e.IsSpawned || !e.IsBoss || !e.IsAlive) continue;
+            if (e.State == NpcState.Idle || e.State == NpcState.Patrol) continue;
+            if (cam == null || (e.transform.position - camPos).sqrMagnitude <= 65f * 65f)
             {
-                hasActiveBoss = true;
+                hasNearbyCombatBoss = true;
                 break;
             }
         }
-        if (!hasActiveBoss) return;
+        if (!hasNearbyCombatBoss) return;
 
         // 1. ซ่อน ParticleSystem เก่าของบอสทั้งหมด
         ParticleSystem[] allPs = UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None);

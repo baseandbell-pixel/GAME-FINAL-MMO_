@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // GAME-FINAL-MMO — Production Firestore Security Rules
+    // Deploy via Firebase Console (Firestore -> Rules) or:
+    //   firebase deploy --only firestore:rules
+    // =========================================================================
+
+    function isSignedInOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isValidProfileSave(data) {
+      return data.keys().hasAll(['schemaVersion', 'saveRevision', 'level', 'gold', 'payloadJson'])
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.saveRevision is int && data.saveRevision >= 0 && data.saveRevision <= 10000000
+        && data.level is int && data.level >= 1 && data.level <= 80
+        && data.gold is int && data.gold >= 0 && data.gold <= 200000000
+        && data.payloadJson is string && data.payloadJson.size() <= 131072
+        && (!('playerName' in data) || (data.playerName is string && data.playerName.size() <= 40))
+        && (!('sessionId' in data) || (data.sessionId is string && data.sessionId.size() <= 64));
+    }
+
+    function isMonotonicRevision() {
+      // ป้องกันการย้อนเซฟ (Rollback Exploit) — อนุญาตให้สร้างใหม่หรือเพิ่ม saveRevision ขึ้นเท่านั้น
+      return resource == null
+        || !('saveRevision' in resource.data)
+        || request.resource.data.saveRevision >= resource.data.saveRevision;
+    }
+
+    function isValidGoldDelta() {
+      // ป้องกันการยิง REST API เสกทองทีเดียว +100M (จำกัดเพิ่มต่อครั้งไม่เกิน 500,000G)
+      return resource == null
+        || !('gold' in resource.data)
+        || request.resource.data.gold <= resource.data.gold + 500000;
+    }
+
+    function isValidLevelDelta() {
+      // ป้องกันการกระโดดเวล Lv.1 -> Lv.80 ใน Request เดียว (จำกัดขึ้นทีละไม่เกิน 10 เลเวลต่อการเซฟ 1 รอบ)
+      return resource == null
+        || !('level' in resource.data)
+        || request.resource.data.level <= resource.data.level + 10;
+    }
+
+    // 1. บัญชีหลักและช่องตัวละคร (players/{uid})
+    match /players/{userId} {
+      allow read: if isSignedInOwner(userId);
+      allow create, update: if isSignedInOwner(userId)
+        && request.resource.data.keys().size() <= 24;
+      allow delete: if false;
+
+      // เซฟหลักแต่ละช่อง Profile (save, save_p2, save_p3)
+      match /profile/{docName} {
+        allow read: if isSignedInOwner(userId)
+          && docName.matches('^save(_p[2-9])?$');
+        allow create: if isSignedInOwner(userId)
+          && docName.matches('^save(_p[2-9])?$')
+          && isValidProfileSave(request.resource.data);
+        allow update: if isSignedInOwner(userId)
+          && docName.matches('^save(_p[2-9])?$')
+          && isValidProfileSave(request.resource.data)
+          && isMonotonicRevision()
+          && isValidGoldDelta()
+          && isValidLevelDelta();
+        allow delete: if isSignedInOwner(userId)
+          && docName.matches('^save(_p[2-9])?$');
+      }
+
+      // สถานะเควสและ Daily Bounties ทุกช่อง Profile (quests, quests_p2, quests_p3)
+      match /{questCol}/{questDoc} {
+        allow read: if isSignedInOwner(userId)
+          && questCol.matches('^quests(_p[2-9])?$');
+        allow create, update: if isSignedInOwner(userId)
+          && questCol.matches('^quests(_p[2-9])?$')
+          && request.resource.data.keys().size() <= 64;
+        allow delete: if isSignedInOwner(userId)
+          && questCol.matches('^quests(_p[2-9])?$');
+      }
+
+      // เวลาเซิร์ฟเวอร์สำหรับตรวจสอบ Daily Reset (ป้องกันโกงเปลี่ยนวันที่เครื่อง Windows)
+      match /serverClock/{docId} {
+        allow read: if isSignedInOwner(userId);
+        allow write: if isSignedInOwner(userId)
+          && request.resource.data.keys().hasOnly(['pingAt'])
+          && request.resource.data.pingAt == request.time;
+      }
+    }
+
+    // ปิดสิทธิ์เข้าถึง Collection อื่นทั้งหมดโดยปริยาย
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

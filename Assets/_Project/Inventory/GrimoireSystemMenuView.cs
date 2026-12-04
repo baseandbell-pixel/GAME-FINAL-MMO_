@@ -1132,11 +1132,16 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         {
             var qm = QuestSystemManager.Instance;
             NpcQuestConfig activeQuest = null;
+            int activeCount = qm != null ? qm.GetActiveQuestCount() : 0;
             bool hasQuest = qm != null && qm.HasActiveQuest(out activeQuest) && activeQuest != null;
             if (hasQuest)
             {
                 var prog = qm.GetProgress(activeQuest);
-                _sessionQuestText.text = GameLocalization.Tf("Quest: {0} ({1}/{2})", "ภารกิจ: {0} ({1}/{2})", activeQuest.questTitle, prog.currentKills, activeQuest.requiredKillCount);
+                string extra = activeCount > 1 ? $" (+{activeCount - 1})" : "";
+                _sessionQuestText.text = GameLocalization.Tf(
+                    "Quest [{0}/{1}]: {2} ({3}/{4}){5}",
+                    "ภารกิจ [{0}/{1}]: {2} ({3}/{4}){5}",
+                    activeCount, QuestSystemManager.MaxActiveQuests, activeQuest.questTitle, prog.currentKills, activeQuest.requiredKillCount, extra);
                 _sessionQuestText.color = prog.status == QuestStatus.ReadyToTurnIn ? GrimoireTheme.InkEmerald : GrimoireTheme.InkCrimson;
                 if (!_abandonQuestBtn.gameObject.activeSelf) _abandonQuestBtn.gameObject.SetActive(true);
             }

@@ -112,54 +112,67 @@ public class MonsterSpawnZone : MonoBehaviour
     private float _clientEstimatedRespawnAt = -1f;
     private LootChest _activeRewardChest;
     private MonsterSystemManager _parentManager;
-    private bool _heroicModeEnabled;
+    private int _difficultyTier; // 0 = Normal, 1 = Heroic (x1.55 HP), 2 = Mythic+ Endgame Lv.65-80 (x2.45 HP, +120% Gold)
 
     public int ZoneSignature => _zoneSignature;
 
-    public bool HeroicModeEnabled
+    public int DifficultyTier
     {
         get
         {
-            // ซิงก์สถานะ Heroic สดจากบอสที่มีชีวิตอยู่ในโซนนี้ด้วย (รองรับผู้เล่นที่เข้าห้องทีหลัง / Late-Joiner 100%)
             if (_zoneSignature != 0)
             {
                 for (int i = 0; i < EnemyNPC.All.Count; i++)
                 {
                     if (EnemyNPC.All[i] is MonsterEnemyNPC m && m.IsSpawned && m.IsAlive && m.IsBoss && m.ZoneSignature == _zoneSignature)
                     {
-                        _heroicModeEnabled = m.IsHeroicNet;
+                        _difficultyTier = Mathf.Clamp(m.BossDifficultyTierNet, 0, 2);
                         break;
                     }
                 }
             }
-            return _heroicModeEnabled;
+            return _difficultyTier;
         }
     }
 
-    public void SetHeroicMode(bool enabled)
+    public bool HeroicModeEnabled => DifficultyTier >= 1;
+    public bool MythicModeEnabled => DifficultyTier >= 2;
+
+    public void SetHeroicMode(bool enabled) => SetDifficultyTier(enabled ? 1 : 0);
+
+    public void SetDifficultyTier(int tier)
     {
-        _heroicModeEnabled = enabled;
+        _difficultyTier = Mathf.Clamp(tier, 0, 2);
         for (int i = 0; i < _slots.Count; i++)
         {
             if (_slots[i].ActiveInstance is MonsterEnemyNPC m && m.IsSpawned && m.IsAlive && m.IsBoss &&
                 m.Object != null && m.Object.HasStateAuthority &&
                 m.State != NpcState.Chasing && m.State != NpcState.Attacking)
             {
-                m.IsHeroicNet = enabled;
+                m.BossDifficultyTierNet = (byte)_difficultyTier;
+                m.IsHeroicNet = _difficultyTier >= 1;
+                int targetLv = _difficultyTier >= 2 ? Mathf.Clamp(Mathf.Max(65, zoneMaxLevel + 45), 65, PlayerCombat.MaxLevel) : ResolveSpawnLevel();
+                m.ScaledLevel = targetLv;
+                m.ApplyZoneLevel(targetLv);
             }
         }
     }
 
     /// <summary>ซิงก์สถานะโหมด Heroic จากหัวห้อง (Host RPC) มายังทุกเครื่องในห้อง Co-op</summary>
     public static void ApplyNetworkedHeroicState(int zoneSignature, bool enabled)
+        => ApplyNetworkedDifficultyTier(zoneSignature, enabled ? 1 : 0);
+
+    /// <summary>ซิงก์ระดับความยากบอส 3 ขั้น (Normal/Heroic/Mythic+) จากหัวห้องไปยังทุกเครื่องในห้อง Co-op</summary>
+    public static void ApplyNetworkedDifficultyTier(int zoneSignature, int tier)
     {
         if (zoneSignature == 0) return;
+        int clamped = Mathf.Clamp(tier, 0, 2);
         for (int i = 0; i < All.Count; i++)
         {
             MonsterSpawnZone z = All[i];
             if (z != null && z._zoneSignature == zoneSignature)
             {
-                z._heroicModeEnabled = enabled;
+                z._difficultyTier = clamped;
                 BossSummonPedestal.NotifyActiveModalRefreshIfMatches(zoneSignature);
             }
         }
@@ -1050,12 +1063,15 @@ public class MonsterSpawnZone : MonoBehaviour
             bool configuredBoss = monsterNpc != null && monsterNpc.IsConfiguredAsBoss;
 
             var npc = obj.GetComponent<EnemyNPC>();
+            int effectiveSpawnLv = (configuredBoss && _difficultyTier >= 2)
+                ? Mathf.Clamp(Mathf.Max(65, zoneMaxLevel + 45), 65, PlayerCombat.MaxLevel)
+                : scaleLvl;
             if (npc != null)
             {
                 npc.CampId = 0; // Individual solo-pull zone (no shared camp aggro)
                 npc.IsBoss = configuredBoss;
-                npc.ScaledLevel = scaleLvl;
-                npc.ApplyZoneLevel(scaleLvl);
+                npc.ScaledLevel = effectiveSpawnLv;
+                npc.ApplyZoneLevel(effectiveSpawnLv);
             }
             if (monsterNpc != null)
             {
@@ -1063,7 +1079,8 @@ public class MonsterSpawnZone : MonoBehaviour
                 monsterNpc.ZoneSlotIndex = slotIdx;
                 if (configuredBoss)
                 {
-                    monsterNpc.IsHeroicNet = _heroicModeEnabled;
+                    monsterNpc.BossDifficultyTierNet = (byte)_difficultyTier;
+                    monsterNpc.IsHeroicNet = _difficultyTier >= 1;
                     monsterNpc.SuppressBaseBossPrimitives();
                 }
                 else if (spawnCount >= 3)

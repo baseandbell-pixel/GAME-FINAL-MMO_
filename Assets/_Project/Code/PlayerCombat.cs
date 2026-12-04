@@ -27,7 +27,7 @@ public enum PlayerStatType
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Rigidbody))]
-public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInteractable
+public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInteractable
 {
     // ---- IWorldInteractable (รองรับการกด [G] ค้าง 2.5 วินาทีเพื่อชุบชีวิตเพื่อนที่ล้มกลางไฟต์ในโหมด Co-op) ----
     public InteractionChannel Channel => InteractionChannel.NpcTalk;
@@ -61,16 +61,16 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     }
     private const int DefaultMaxHealth = 100;
     private const float DefaultMaxStamina = 100f;
-    // เพดานเลเวลสูงสุดของแพตช์ปัจจุบัน (Lv.30 Cap)
-    public const int MaxLevel = 30;
+    // เพดานเลเวลสูงสุดของแพตช์ Endgame (Lv.80 Cap — Lv.1–30 คงเส้นเดิม + Lv.31–80 Soft-Cap ไม่ทำลายสมดุลผู้เล่นใหม่)
+    public const int MaxLevel = 80;
     // เพดานค่า Stamina สูงสุดที่เข้มงวด (ป้องกันการสแปมคอมโบและกลิ้งหลบไม่จำกัดในเลเวลสูง)
     public const float HardMaxStaminaCap = 150f;
     // เพดานโบนัสความเร็วเคลื่อนที่จากค่า AGI
     private const float MaxAgiMoveSpeedBonus = 1.60f;
     public const int StatPointsPerLevel = 3;
-    // เพดานค่าเงินและค่าสเตตัสต่อช่องสูงสุดที่ระบบเซฟอนุญาต (ป้องกันการแก้ไฟล์เซฟโกงค่า)
-    public const int MaxSafeGold = 9999999;
-    public const int MaxSingleStatValue = 30;
+    // เพดานค่าเงินและค่าสเตตัสต่อช่องสูงสุดที่ระบบเซฟอนุญาต (ตรงกับ firestore.rules 100%)
+    public const int MaxSafeGold = 200000000;
+    public const int MaxSingleStatValue = 50;
 
     // ------------------------------------------------------------------ inspector
 
@@ -282,6 +282,13 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     [Networked, OnChangedRender(nameof(OnProgressionNetChanged))]
     public float NetworkGearCritBonus { get; set; } = 0f;
 
+    // ---- Networked Authoritative Buff & Parry Crit State (ซิงก์จริงข้ามเครื่องเพื่อไม่ให้ EnemyNPC เดา +12 หรือเชื่อ isCrit ลอยๆ) ----
+    [Networked]
+    public int NetworkAttackBuffBonus { get; set; } = 0;
+
+    [Networked]
+    public NetworkBool NetworkParryCounterReady { get; set; }
+
     // ------------------------------------------------------------------ public API (Aggregated Stats)
 
     public int BaseMaxHealth => maxHealth;
@@ -291,20 +298,47 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public int ClampedLevel => _isSpawned ? Mathf.Clamp(NetworkLevel, 1, MaxLevel) : 1;
     // ตรวจสอบว่าผู้เล่นถึงเพดานเลเวลสูงสุด (Lv.30) แล้วหรือไม่
     public bool IsMaxLevel => _isSpawned && NetworkLevel >= MaxLevel;
-    // ตรวจสอบว่าผู้เล่นเพิ่งทำ Perfect Parry สำเร็จและพร้อมฟันสวนกลับแบบการันตี Critical Hit หรือไม่
-    public bool IsParryCounterReady => Time.time <= _parryCounterReadyUntil;
+    // ตรวจสอบว่าผู้เล่นเพิ่งทำ Perfect Parry สำเร็จและพร้อมฟันสวนกลับแบบการันตี Critical Hit หรือไม่ (ซิงก์ข้ามเครื่องจริง!)
+    public bool IsParryCounterReady => (_isSpawned && NetworkParryCounterReady) || Time.time <= _parryCounterReadyUntil;
 
     /// <summary>
     /// ค่า Max HP รวมแยกตามอัตลักษณ์คลาส:
     ///   - Aurelia (GreatSword Juggernaut): แกร่งและอึด (+25% Max HP)
     ///   - Elara (Glass-Cannon AoE Mage): เปราะบาง เอาตัวรอดยาก (0.78x Max HP)
     /// </summary>
+    /// <summary>โบนัส HP ตามเลเวลแบบ Soft-Cap (Lv.1–30 = +10 HP/lv, Lv.31–80 = +5 HP/lv เพื่อไม่ให้ห่างชั้นผู้เล่นใหม่เกินไป)</summary>
+    public static int GetLevelHealthBonus(int level)
+    {
+        int lv = Mathf.Clamp(level, 1, MaxLevel);
+        int baseTier = Mathf.Min(lv - 1, 29) * 10;
+        int endgameTier = Mathf.Max(0, lv - 30) * 5;
+        return baseTier + endgameTier;
+    }
+
+    /// <summary>โบนัส ATK ตามเลเวลแบบ Soft-Cap (Lv.1–30 = +1 ต่อ 2 เลเวล, Lv.31–80 = +1 ต่อ 4 เลเวล กัน Lv.80 ตบมอน/บอส Lv.30 ตายทีเดียว)</summary>
+    public static int GetLevelAttackBonus(int level)
+    {
+        int lv = Mathf.Clamp(level, 1, MaxLevel);
+        int baseTier = Mathf.Min(lv - 1, 29) / 2;
+        int endgameTier = Mathf.Max(0, lv - 30) / 4;
+        return baseTier + endgameTier;
+    }
+
+    /// <summary>โบนัส DEF ตามเลเวลแบบ Soft-Cap (Lv.1–30 = +1 ต่อ 3 เลเวล, Lv.31–80 = +1 ต่อ 6 เลเวล)</summary>
+    public static int GetLevelDefenseBonus(int level)
+    {
+        int lv = Mathf.Clamp(level, 1, MaxLevel);
+        int baseTier = Mathf.Min(lv - 1, 29) / 3;
+        int endgameTier = Mathf.Max(0, lv - 30) / 6;
+        return baseTier + endgameTier;
+    }
+
     public int MaxHealth
     {
         get
         {
             int raw = _isSpawned
-                ? maxHealth + (ClampedLevel - 1) * 10 + StatPointsVIT * 6 + NetworkGearMaxHealthBonus
+                ? maxHealth + GetLevelHealthBonus(ClampedLevel) + StatPointsVIT * 6 + NetworkGearMaxHealthBonus
                 : maxHealth;
             float classMult = IsMageCaster ? 0.78f : 1.25f;
             return Mathf.Max(50, Mathf.RoundToInt(raw * classMult));
@@ -330,10 +364,10 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public float EndStaminaCostMultiplier => 1f - (_isSpawned ? Mathf.Min(StatPointsEND, 20) * 0.015f : 0f);
 
     /// <summary>
-    /// ค่า ATK รวม = Base (14) + โบนัสเลเวล (+1 ATK ทุก 2 เลเวล รวม +14 ที่ Lv.30) + STR (+1 ATK/แต้ม) + อาวุธ/อุปกรณ์ + บัฟ
+    /// ค่า ATK รวม = Base (14) + โบนัสเลเวลแบบ Soft-Cap + STR (+1 ATK/แต้ม) + อาวุธ/อุปกรณ์ + บัฟ
     /// </summary>
     public int TotalAttackDamage => _isSpawned
-        ? attackDamage + ((ClampedLevel - 1) / 2) + StatPointsSTR * 1 + NetworkGearDamageBonus + ActiveBuffDamageBonus
+        ? attackDamage + GetLevelAttackBonus(ClampedLevel) + StatPointsSTR * 1 + NetworkGearDamageBonus + ActiveBuffDamageBonus
         : attackDamage;
 
     /// <summary>
@@ -343,7 +377,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     {
         get
         {
-            int baseDef = _isSpawned ? ((ClampedLevel - 1) / 3) + NetworkGearDefenseBonus : 0;
+            int baseDef = _isSpawned ? GetLevelDefenseBonus(ClampedLevel) + NetworkGearDefenseBonus : 0;
             return IsMageCaster ? Mathf.Max(0, Mathf.FloorToInt(baseDef * 0.80f)) : (baseDef + 4);
         }
     }
@@ -410,20 +444,36 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     ///   - T3 Epic Shield: 200 (+10/ตีบวก)
     ///   - T4 Legendary Shield: 270 (+14/ตีบวก)
     /// </summary>
+    public static float ComputeShieldBaseGuardDurability(int tier, int enhancementLevel, bool isMage = false)
+    {
+        int enh = Mathf.Clamp(enhancementLevel, 0, 10);
+        return tier switch
+        {
+            0 => 100f + enh * 5f,
+            1 => 145f + enh * 7f,
+            2 => 200f + enh * 10f,
+            3 => 270f + enh * 14f,
+            _ => isMage ? 60f : 80f
+        };
+    }
+
+    public static float ComputeShieldMitigation(int tier)
+    {
+        return tier switch
+        {
+            0 => 0.72f,
+            1 => 0.78f,
+            2 => 0.84f,
+            3 => 0.90f,
+            _ => 0.65f
+        };
+    }
+
     public float MaxGuardDurability
     {
         get
         {
-            int tier = EquippedShieldTier;
-            int enh = Mathf.Clamp(EquippedShieldEnhancement, 0, 10);
-            float baseCap = tier switch
-            {
-                0 => 100f + enh * 5f,
-                1 => 145f + enh * 7f,
-                2 => 200f + enh * 10f,
-                3 => 270f + enh * 14f,
-                _ => IsMageCaster ? 60f : 80f
-            };
+            float baseCap = ComputeShieldBaseGuardDurability(EquippedShieldTier, EquippedShieldEnhancement, IsMageCaster);
             float endBonus = _isSpawned ? Mathf.Min(StatPointsEND, 20) * 2f : 0f;
             return baseCap + endBonus;
         }
@@ -438,14 +488,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         _ => 14f
     };
 
-    public float EffectiveBlockDamageReduction => EquippedShieldTier switch
-    {
-        0 => 0.72f,
-        1 => 0.78f,
-        2 => 0.84f,
-        3 => 0.90f,
-        _ => 0.65f
-    };
+    public float EffectiveBlockDamageReduction => ComputeShieldMitigation(EquippedShieldTier);
 
     public string GuardTierDisplayName => EquippedShieldTier switch
     {
@@ -521,10 +564,16 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
             new Color(1.0f, 0.48f, 0.28f), 1.8f);
     }
 
-    // ---- GM System Hooks (ควบคุมจาก GMSystemManager เท่านั้น) ----
+    // ---- GM System Hooks (เปิดใช้เฉพาะ Editor / Development Build เท่านั้น — ถูกปิดถาวรใน Release Build!) ----
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
     public bool GmGodMode { get; set; }
     public bool GmInfiniteStamina { get; set; }
     public bool GmOneHitKill { get; set; }
+#else
+    public bool GmGodMode { get => false; set { } }
+    public bool GmInfiniteStamina { get => false; set { } }
+    public bool GmOneHitKill { get => false; set { } }
+#endif
 
     public Collider WeaponHitbox => weaponHitbox;
     public BladeSweepDetector BladeSweep => _bladeSweep;
@@ -640,13 +689,38 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         }
     }
 
-    /// <summary>Temporary attack buff from consumables (e.g. Reinforced GreatSword Oil).</summary>
-    public int ActiveBuffDamageBonus => Time.time < _attackBuffUntil ? _attackBuffBonus : 0;
+    /// <summary>Temporary attack buff from consumables (e.g. Reinforced GreatSword Oil) — ซิงก์ข้ามเครื่องผ่าน NetworkAttackBuffBonus</summary>
+    public int ActiveBuffDamageBonus => (_isSpawned && !Object.HasStateAuthority)
+        ? NetworkAttackBuffBonus
+        : (Time.time < _attackBuffUntil ? _attackBuffBonus : 0);
     public float ActiveBuffRemainingSeconds => Mathf.Max(0f, _attackBuffUntil - Time.time);
 
     public static int GetExpRequiredForNextLevel(int currentLevel)
     {
-        return 100 + Mathf.Max(0, currentLevel - 1) * 75;
+        int lv = Mathf.Clamp(currentLevel, 1, MaxLevel);
+        if (lv <= 30)
+            return 100 + (lv - 1) * 75;
+        int over = lv - 30;
+        return 2275 + over * 145 + over * over * 3;
+    }
+
+    /// <summary>
+    /// PvP Equalizer (ระบบปรับสมดุลดวล PvP ข้ามเลเวล):
+    /// เมื่อผู้โจมตีและเป้าหมายเลเวลต่างกันตั้งแต่ 5 เลเวลขึ้นไป จะปรับสเกลดาเมจให้ยุติธรรมและจำกัดดาเมจสูงสุดไม่เกิน 38% ของ MaxHP เป้าหมาย
+    /// ป้องกัน Lv.80 กดตี Lv.15 ตายในฮิตเดียว (One-Shot)
+    /// </summary>
+    public static int ComputeEqualizedPvpDamage(int rawDamage, int attackerLevel, int victimLevel, int attackerAtk, int victimAtk, int victimMaxHealth)
+    {
+        int clampedRaw = Mathf.Max(1, rawDamage);
+        int levelDiff = Mathf.Abs(attackerLevel - victimLevel);
+        float scaled = clampedRaw;
+        if (levelDiff >= 5 && attackerAtk > 0 && victimAtk > 0)
+        {
+            float ratio = Mathf.Clamp((float)victimAtk / attackerAtk, 0.45f, 1.35f);
+            scaled = clampedRaw * ratio;
+        }
+        int maxHitCap = Mathf.Max(12, Mathf.RoundToInt(Mathf.Max(50, victimMaxHealth) * 0.38f));
+        return Mathf.Clamp(Mathf.RoundToInt(scaled), 1, maxHitCap);
     }
 
     // ------------------------------------------------------------------ private state
@@ -1410,6 +1484,14 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
 
         if (!_isSpawned) return;
 
+        if (Object.HasStateAuthority)
+        {
+            int curBuff = Time.time < _attackBuffUntil ? _attackBuffBonus : 0;
+            if (NetworkAttackBuffBonus != curBuff) NetworkAttackBuffBonus = curBuff;
+            bool parryReady = Time.time <= _parryCounterReadyUntil;
+            if ((bool)NetworkParryCounterReady != parryReady) NetworkParryCounterReady = parryReady;
+        }
+
         if (Object.HasStateAuthority && IsHitWindowOpen && !IsDead)
         {
             PollActiveWeaponHits();
@@ -1738,10 +1820,12 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     public void ApplyAttackBuff(int bonusDamage, float durationSeconds)
     {
         if (bonusDamage <= 0 || durationSeconds <= 0f) return;
-        _attackBuffBonus = bonusDamage;
-        _attackBuffUntil = Time.time + durationSeconds;
+        _attackBuffBonus = Mathf.Clamp(bonusDamage, 1, 35);
+        _attackBuffUntil = Time.time + Mathf.Clamp(durationSeconds, 1f, 300f);
+        if (_isSpawned && Object.HasStateAuthority)
+            NetworkAttackBuffBonus = _attackBuffBonus;
         ProgressionChanged?.Invoke();
-        Debug.Log($"[PlayerCombat] Applied +{bonusDamage} Attack Buff for {durationSeconds:0}s.");
+        GameDebug.Log($"[PlayerCombat] Applied +{_attackBuffBonus} Attack Buff for {durationSeconds:0}s.");
     }
 
     /// <summary>
@@ -3299,15 +3383,18 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
     /// <summary>GM: เพิ่มแต้มสเตตัส (Stat Points) โดยตรง</summary>
     public void GmAddStatPoints(int amount)
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         if (!_isSpawned || !Object.HasStateAuthority || amount <= 0) return;
         NetworkUnspentStatPoints = Mathf.Clamp(NetworkUnspentStatPoints + amount, 0, 999);
         ProgressionChanged?.Invoke();
         PlayerSaveManager.RequestAutoSave("GM_AddStatPoints");
+#endif
     }
 
-    /// <summary>GM: ปรับเลเวลตัวละครตรงไปยังเป้าหมาย (1..MaxLevel)</summary>
+    /// <summary>GM: ปรับเลเวลตัวละครตรงไปยังเป้าหมาย (1..MaxLevel — เปิดเฉพาะ Editor / Development Build เท่านั้น)</summary>
     public void GmSetLevel(int targetLevel)
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         if (!_isSpawned || !Object.HasStateAuthority) return;
         int clamped = Mathf.Clamp(targetLevel, 1, MaxLevel);
         int delta = clamped - NetworkLevel;
@@ -3321,6 +3408,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         HealthChanged?.Invoke(NetworkHealth, MaxHealth);
         StaminaChanged?.Invoke(NetworkStamina, MaxStamina);
         PlayerSaveManager.RequestAutoSave("GM_SetLevel");
+#endif
     }
 
     // ------------------------------------------------------------------ 5. health, defense, timed parry & block stamina drain
@@ -3331,259 +3419,7 @@ public class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInterac
         ApplyIncomingDamageAuthority(damage, attackerNpc: null);
     }
 
-    // ------------------------------------------------------------------ Action-MMORPG PvP Flag, Combat & Kill Feed
-
-    /// <summary>
-    /// กฎ PvP มาตรฐานเกม MMORPG:
-    ///   1) ห้ามโจมตีผู้เล่นใน Safe Zone (ยกเว้นในวงลานฝึกซ้อม TrainingArenaZone ที่เปิดให้ประลองได้!)
-    ///   2) ต้องเปิดธง PvP (IsPvpFlagged) ทั้งผู้โจมตีและผู้รับ (กันเกรียนไล่ฆ่าสายฟาร์ม PvE!)
-    ///   3) ห้ามทำดาเมจเพื่อนในปาร์ตี้เดียวกันนอกลานฝึกซ้อม (Party Friendly-Fire Off)
-    /// </summary>
-    public static bool CanPvpDamage(PlayerCombat attacker, PlayerCombat victim)
-    {
-        if (attacker == null || victim == null || attacker == victim) return false;
-        if (!attacker.IsSpawned || !victim.IsSpawned || attacker.IsDead || victim.IsDead) return false;
-        if (!attacker.IsPvpFlagged || !victim.IsPvpFlagged) return false;
-        if (SafeZone.IsPlayerInAnySafeZone(attacker) || SafeZone.IsPlayerInAnySafeZone(victim)) return false;
-
-        // ห้ามตีเพื่อนในปาร์ตี้เดียวกัน (ยกเว้นเข้ามาซ้อมประลองในลานฝึก TrainingArenaZone)
-        bool inTrainingSpar = TrainingArenaZone.IsPointInTrainingArena(attacker.transform.position) &&
-                              TrainingArenaZone.IsPointInTrainingArena(victim.transform.position);
-        if (!inTrainingSpar && PartyManager.Instance != null && PartyManager.Instance.IsInParty)
-        {
-            PlayerRef aRef = PartyManager.GetPlayerRef(attacker);
-            PlayerRef vRef = PartyManager.GetPlayerRef(victim);
-            bool aIn = false, vIn = false;
-            var members = PartyManager.Instance.Members;
-            for (int i = 0; i < members.Count; i++)
-            {
-                if (members[i] == aRef) aIn = true;
-                if (members[i] == vRef) vIn = true;
-            }
-            if (aIn && vIn) return false;
-        }
-        return true;
-    }
-
-    /// <summary>กดสลับโหมด PvP (เปิดได้ทันที / ปิดใช้เวลานับถอยหลัง 5 วินาทีนอกเขตปลอดภัยเพื่อกันปิดหนีกลางไฟต์)</summary>
-    public void RequestTogglePvpFlag()
-    {
-        if (!_isSpawned || !IsLocallyControlled || IsDead) return;
-        if (!Object.HasStateAuthority) return;
-
-        if (!IsPvpFlagged)
-        {
-            IsPvpFlagged = true;
-            PvpDisableReadyAt = 0f;
-            // กันช่องโหว่ฟาร์มเกจ Valor/Resonance 100% จากหุ่นซ้อมในลานฝึกก่อนกดเปิด PvP!
-            if (TrainingArenaZone.IsPointInTrainingArena(transform.position))
-            {
-                if (_cachedSkillCtrl == null) _cachedSkillCtrl = GetComponent<PlayerSkillController>();
-                _cachedSkillCtrl?.ResetValorForFairPvp();
-            }
-            GameAudioManager.Play(GameSfxCue.UiClick);
-            PlayerStatusHud.Instance?.ShowToast(
-                GameLocalization.T("⚔ PvP Mode ENABLED! You can fight other PvP players (Safe Zone still protects).",
-                                   "⚔ เปิดโหมด PvP แล้ว! สามารถประลองกับผู้เล่นที่เปิด PvP ได้ (ในเมืองยังปลอดภัย)"),
-                new Color(1.0f, 0.34f, 0.24f), 3.4f);
-            FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 2.2f,
-                GameLocalization.T("PVP ON!", "เปิด PVP!"), new Color(1.0f, 0.24f, 0.18f, 1f), isBoss: false);
-        }
-        else if (PvpDisableReadyAt > 0.1f)
-        {
-            // กดซ้ำระหว่างนับถอยหลัง = ยกเลิกการปิด กลับมารบต่อทันที
-            PvpDisableReadyAt = 0f;
-            PlayerStatusHud.Instance?.ShowToast(
-                GameLocalization.T("PvP Disable Cancelled — Staying Flagged!", "ยกเลิกการปิด PvP — ยังอยู่ในโหมด PvP ต่อ"),
-                new Color(1.0f, 0.56f, 0.22f), 2.2f);
-        }
-        else if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position))
-        {
-            IsPvpFlagged = false;
-            PvpDisableReadyAt = 0f;
-            GameAudioManager.Play(GameSfxCue.UiClick);
-            PlayerStatusHud.Instance?.ShowToast(
-                GameLocalization.T("PvP Mode DISABLED", "ปิดโหมด PvP แล้ว"), UITheme.JadeAccent, 2.4f);
-        }
-        else
-        {
-            float sincePvp = Time.time - LastPvpCombatTime;
-            float waitSec = sincePvp < 5.0f ? (5.0f + (5.0f - sincePvp)) : 5.0f;
-            PvpDisableReadyAt = Time.time + waitSec;
-            GameAudioManager.Play(GameSfxCue.UiClick);
-            PlayerStatusHud.Instance?.ShowToast(
-                GameLocalization.Tf("Disabling PvP in {0}s... (Avoid PvP combat)", "กำลังปิดโหมด PvP ในอีก {0} วินาที...", Mathf.CeilToInt(waitSec)),
-                GrimoireTheme.BrassGoldBright, 2.6f);
-        }
-    }
-
-    private void PollPvpMeleeHitsAuthority()
-    {
-        if (!_isSpawned || !Object.HasStateAuthority || IsDead || !IsPvpFlagged) return;
-        Vector3 origin = transform.position;
-        Vector3 fwd = transform.forward; fwd.y = 0f;
-        if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
-        fwd.Normalize();
-        float reach = Mathf.Max(3.2f, maxHitDistance * 0.72f);
-
-        for (int i = 0; i < All.Count; i++)
-        {
-            PlayerCombat victim = All[i];
-            if (!CanPvpDamage(this, victim) || victim.Object == null || !victim.Object.IsValid) continue;
-
-            Vector3 toVictim = victim.transform.position - origin;
-            if (Mathf.Abs(toVictim.y) > 2.6f) continue;
-            Vector3 flat = new Vector3(toVictim.x, 0f, toVictim.z);
-            float dist = flat.magnitude;
-            if (dist > reach) continue;
-            if (dist > 1.0f && Vector3.Angle(fwd, flat / dist) > 78f) continue;
-
-            NetworkId vid = victim.Object.Id;
-            if (_lastPvpSwingHitSeq.TryGetValue(vid, out int lastSeq) && lastSeq == CurrentSequence) continue;
-            _lastPvpSwingHitSeq[vid] = CurrentSequence;
-
-            int raw = EvaluateSkillBasedStrike(TotalAttackDamage, CurrentAttackKind, ComboStep, false, false,
-                Time.time <= _parryCounterReadyUntil, out bool isCrit, out _, out _);
-            int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(raw * 0.60f));
-            Vector3 hitDir = dist > 0.01f ? (flat / dist) : fwd;
-            Vector3 hitPt = victim.transform.position + Vector3.up * 1.15f;
-
-            LastPvpCombatTime = Time.time;
-            if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
-            _lastCombatActivityTime = Time.time;
-
-            victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, isCrit, hitPt, hitDir);
-            if (IsLocallyControlled)
-                TriggerLocalDirectionalHitFeedback(hitDir, isCrit ? 0.06f : 0.042f, isCrit ? 0.28f : 0.16f, 0.12f, isCrit ? -1.8f : 0f);
-        }
-    }
-
-    private void ApplyArcaneBoltPvpHit(PlayerCombat victim, Vector3 hitPoint, Vector3 hitDir, int sequence, int comboStep, PlayerAttackKind kind)
-    {
-        if (!_isSpawned || !Object.HasStateAuthority || !CanPvpDamage(this, victim) || victim.Object == null) return;
-        NetworkId vid = victim.Object.Id;
-        if (_lastPvpSwingHitSeq.TryGetValue(vid, out int lastSeq) && lastSeq == sequence) return;
-        _lastPvpSwingHitSeq[vid] = sequence;
-
-        bool isHeavyCast = IsHeavyMageCastKind(kind);
-        bool isFinisher = !isHeavyCast && comboStep >= 3;
-        float mult = isHeavyCast
-            ? ElaraSkillCatalog.HeavyBoltDamageMultiplier
-            : (isFinisher ? ElaraSkillCatalog.BasicBoltFinisherMultiplier :
-              (comboStep == 2 ? ElaraSkillCatalog.BasicBoltStep2Multiplier : ElaraSkillCatalog.BasicBoltDamageMultiplier));
-        int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult * 0.55f));
-
-        LastPvpCombatTime = Time.time;
-        if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
-        _lastCombatActivityTime = Time.time;
-
-        victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, isFinisher || isHeavyCast, hitPoint, hitDir);
-    }
-
-    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_ReceivePvpDamage(NetworkId attackerId, int rawDamage, NetworkBool isCrit, Vector3 hitPoint, Vector3 hitDir, RpcInfo info = default)
-    {
-        if (!Object.HasStateAuthority || IsDead || Runner == null) return;
-        if (!Runner.TryFindObject(attackerId, out NetworkObject atkObj) || atkObj == null) return;
-        var attacker = atkObj.GetComponent<PlayerCombat>();
-        if (!CanPvpDamage(attacker, this)) return;
-
-        // ป้องกันการปลอม attackerId: ผู้ส่ง RPC ต้องเป็นเจ้าของ StateAuthority ของผู้โจมตีจริงเท่านั้น
-        if (info.Source != PlayerRef.None && atkObj.StateAuthority != PlayerRef.None && info.Source != atkObj.StateAuthority)
-            return;
-
-        // ตรวจระยะจริงฝั่งเหยื่อ (กันยิงแพ็กเก็ต PvP ข้ามแมป)
-        Vector3 delta = transform.position - attacker.transform.position;
-        if (Mathf.Abs(delta.y) > 6.5f) return;
-        delta.y = 0f;
-        float maxAllowedDist = attacker.IsMageCaster
-            ? (ElaraSkillCatalog.BasicBoltRange + 6.5f)
-            : Mathf.Max(7.0f, AureliaSkillCatalog.Skill2MaxLeapDistance + 2.5f);
-        if (delta.magnitude > maxAllowedDist) return;
-
-        LastPvpCombatTime = Time.time;
-        if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
-
-        int beforeHp = NetworkHealth;
-        int safeDmg = Mathf.Clamp(rawDamage, 1, Mathf.Max(15, Mathf.RoundToInt(attacker.TotalAttackDamage * 2.25f)));
-        ApplyIncomingDamageAuthority(safeDmg, attackerNpc: null);
-        int dealt = Mathf.Max(0, beforeHp - NetworkHealth);
-
-        if (dealt > 0)
-        {
-            RPC_BroadcastPvpHitVfx(hitPoint, dealt, isCrit);
-        }
-
-        if (IsDead && beforeHp > 0)
-        {
-            PvpDeaths++;
-            string killerName = PartyManager.GetDisplayName(attacker);
-            string victimName = PartyManager.GetDisplayName(this);
-            attacker.RPC_NotifyPvpKill(Object.Id, victimName);
-            RPC_BroadcastPvpKillFeed(killerName, victimName);
-        }
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BroadcastPvpHitVfx(Vector3 hitPoint, int dealtDamage, NetworkBool isCrit)
-    {
-        BossVfxFactory.SpawnWeaponClashSparks(hitPoint, isCrit ? new Color(1.0f, 0.84f, 0.22f, 1f) : new Color(1.0f, 0.35f, 0.25f, 1f), isCrit ? 26 : 16);
-        FloatingDamagePopup.SpawnWarning(hitPoint + Vector3.up * 0.45f,
-            isCrit ? $"CRIT -{dealtDamage}" : $"-{dealtDamage}",
-            isCrit ? new Color(1.0f, 0.85f, 0.20f, 1f) : new Color(1.0f, 0.32f, 0.25f, 1f), isBoss: false);
-    }
-
-    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_NotifyPvpKill(NetworkId victimId, NetworkString<_32> victimName, RpcInfo info = default)
-    {
-        if (!Object.HasStateAuthority || Runner == null) return;
-        // ยืนยันว่าผู้ส่ง RPC เป็นเหยื่อที่เพิ่งตายจริง (ป้องกันการส่ง RPC ปั๊มยอด PvP Kills ปลอม)
-        if (!Runner.TryFindObject(victimId, out NetworkObject vicObj) || vicObj == null) return;
-        if (info.Source != PlayerRef.None && vicObj.StateAuthority != PlayerRef.None && info.Source != vicObj.StateAuthority)
-            return;
-        var victim = vicObj.GetComponent<PlayerCombat>();
-        if (victim == null || !victim.IsDead) return;
-
-        PvpKills++;
-        if (IsLocallyControlled)
-        {
-            FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 2.4f,
-                GameLocalization.Tf("PVP VICTORY! ({0})", "ชนะ PvP! ({0})", victimName.ToString()),
-                GrimoireTheme.BrassGoldBright, isBoss: true);
-        }
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BroadcastPvpKillFeed(NetworkString<_32> killerName, NetworkString<_32> victimName)
-    {
-        PlayerStatusHud.Instance?.ShowToast(
-            GameLocalization.Tf("⚔ PvP: {0} defeated {1}!", "⚔ PvP: {0} เอาชนะ {1}!", killerName.ToString(), victimName.ToString()),
-            new Color(1.0f, 0.38f, 0.24f), 3.6f);
-    }
-
-    /// <summary>ซิงก์สถานะโหมด Heroic ของแท่นบูชาบอสจาก Host ไปยังเพื่อนทุกคนในห้อง Co-op</summary>
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BroadcastBossZoneHeroicState(int zoneSignature, NetworkBool heroicEnabled, NetworkString<_32> bossName)
-    {
-        MonsterSpawnZone.ApplyNetworkedHeroicState(zoneSignature, heroicEnabled);
-        string nameStr = bossName.ToString();
-        string msg = heroicEnabled
-            ? GameLocalization.Tf("{0}: HEROIC MODE ACTIVATED! (x1.55 HP, +50% Loot)", "{0}: เปิดโหมด HEROIC แล้ว! (เลือด x1.55, รางวัล +50%)", nameStr)
-            : GameLocalization.Tf("{0}: Normal Mode Restored.", "{0}: กลับสู่โหมดปกติแล้ว", nameStr);
-        PlayerStatusHud.Instance?.ShowToast(msg, heroicEnabled ? new Color(1.0f, 0.52f, 0.20f) : new Color(0.35f, 0.92f, 0.68f), 2.8f);
-    }
-
-    /// <summary>ซิงก์การอัญเชิญบอสด่วน (150G) จาก Host ไปยังเพื่อนทุกคนในห้อง Co-op พร้อมรีเซ็ตตัวนับเวลาและแสดง VFX</summary>
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BroadcastBossZoneInstantSummon(int zoneSignature, NetworkString<_32> bossName, Vector3 arenaCenter)
-    {
-        MonsterSpawnZone.ApplyNetworkedInstantSummon(zoneSignature);
-        if (!IsLocallyControlled && MultiplayerPerformanceManager.ShouldSpawnWorldVfx(arenaCenter, false, isBoss: true))
-            BossVfxFactory.SpawnImpactBurst(arenaCenter, 6.5f, new Color(1.0f, 0.64f, 0.20f, 1f), Color.white, 32);
-        PlayerStatusHud.Instance?.ShowToast(
-            GameLocalization.Tf("{0} has been summoned into the Arena!", "อัญเชิญ {0} เข้าสู่ลานประลองแล้ว!", bossName.ToString()),
-            GrimoireTheme.BrassGoldBright, 3.0f);
-    }
+    // (ระบบ PvP Flag, PvP Equalizer, Kill Feed และ Boss Altar RPCs ถูกแยกไปไว้ที่ PlayerCombat.Pvp.cs เพื่อความเป็นระเบียบ)
 
     /// <summary>
     /// ประมวลผลดาเมจขาเข้าฝั่ง State Authority: ตรวจสอบ i-frame, Perfect Parry, Sustained Block, Defense และสถานะตาย

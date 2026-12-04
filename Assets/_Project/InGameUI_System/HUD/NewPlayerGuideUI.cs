@@ -344,36 +344,36 @@ public sealed class NewPlayerGuideUI : MonoBehaviour
             case 4:
                 return new GuidePage
                 {
-                    titleEn = "5. Quests, Shop, Forge, Map & Treasure Chests",
-                    titleTh = "5. เควส, ร้านค้า, ตีบวก, แผนที่โลก และหีบสมบัติ",
+                    titleEn = "5. Quests, Daily Bounties, Shop [CRAFT] & Forge",
+                    titleTh = "5. เควสหลัก/รายวัน, ร้านค้า [ปรุงยา/หลอม] และตีบวก",
                     keysEn = "[G] Talk NPC   •   [E] Pickup / Chest / Waystone   •   [I] Bag   •   [M] World Map   •   [B] Bestiary",
                     keysTh = "[G] คุย NPC   •   [E] เก็บของ/เปิดหีบ/หินวาร์ป   •   [I] กระเป๋า   •   [M] แผนที่   •   [B] สารานุกรมบอส",
                     bodyEn =
-                        "• Follow the 11 Main Quests starting at Village Elder (!) -> Frontier Warden to progress from Lv.1 to the 5 World Bosses.\n" +
-                        "• Upgrade weapons & Shield Tiers (+0 to +10) at the Master Blacksmith [G] in town.\n" +
-                        "• Attune Waystones [E] to Fast Travel via [M] World Map, and open personal Reward Chests after clearing camps or bosses!",
+                        "• Complete 11 Main Quests + 5 Side Quests + 3 Daily Bounties at Village Elder & Frontier Warden to level up all the way to Lv.80!\n" +
+                        "• Open Town Merchant [G] -> [CRAFT] tab to turn Monster & Boss drops into Potions, Purify Elixirs & Forge Catalysts (+10%/+15% Enhance!).\n" +
+                        "• Upgrade gear (+0 to +10) at Master Blacksmith [G] and attune Waystones [E] for [M] Fast Travel.",
                     bodyTh =
-                        "• รับสายเควสหลัก 11 ขั้นเริ่มต้นที่ Village Elder (!) → ต่อด้วย Frontier Warden ไล่ระดับไปจนถึง 5 เวิลด์บอส\n" +
-                        "• นำทองและไอเทมไปซื้อของที่ Merchant และตีบวกอาวุธ/โล่ (+0 ถึง +10) ที่ Master Blacksmith [G] ในเมือง\n" +
-                        "• กด [E] ปลดล็อกหินวาร์ปเพื่อเดินทางไวผ่านแผนที่ [M] และเปิดหีบรางวัลส่วนตัวหลังเคลียร์แคมป์หรือปราบบอส!",
+                        "• ทำเควสหลัก 11 ขั้น + เควสย่อย 5 เควส + เควสรายวัน 3 เควสที่ Village Elder & Frontier Warden เพื่อปั้นตัวละครได้ถึง Lv.80!\n" +
+                        "• เปิดร้านค้า Town Merchant [G] → แท็บ [ปรุงยา/หลอม] ใช้วัตถุดิบมอนสเตอร์และบอส 10 ชิ้นคราฟต์ยา, Purify Elixir และหินตีบวก (+10%/+15%)!\n" +
+                        "• ตีบวกอุปกรณ์ (+0 ถึง +10) ที่ Master Blacksmith [G] และปลดล็อกหินวาร์ป [E] เพื่อวาร์ปไวผ่านแผนที่ [M]",
                     iconResource = "UI/Grimoire/Icons/Icon_TreasureChest"
                 };
 
             default:
                 return new GuidePage
                 {
-                    titleEn = "6. Co-op Party, Boss Altars & PvP",
-                    titleTh = "6. ระบบ Co-op ปาร์ตี้, แท่นบูชาบอส และ PvP",
+                    titleEn = "6. Co-op Party, Mythic+ Boss Altars & Fair PvP",
+                    titleTh = "6. ระบบ Co-op ปาร์ตี้, แท่นบอส Mythic+ และ PvP สมดุล",
                     keysEn = "[P] Party   •   Hold [G] Revive Ally   •   [V] PvP Toggle   •   [F2] Re-open Guide",
                     keysTh = "[P] ปาร์ตี้   •   กด [G] ค้างชุบเพื่อน   •   [V] เปิด/ปิด PvP   •   [F2] เปิดคู่มือนี้ใหม่",
                     bodyEn =
-                        "• Team up with friends via [P] Party and revive downed allies by holding [G] near them.\n" +
-                        "• At Boss Altars, the Host can toggle Heroic Mode (x1.55 HP, +50% Loot) or Instant Summon (150G).\n" +
-                        "• Want to duel friends? Toggle [V] PvP outside Safe Zone! Press [F2] anytime to review this guide.",
+                        "• Team up via [P] Party and revive downed allies by holding [G] near them. Carry Purify Elixir against Boss Curses!\n" +
+                        "• At Boss Altars, the Host can cycle Normal -> Heroic (+50% Loot) -> Mythic+ Lv.65-80 (2x Drops, +120% Gold) or Instant Summon (150G).\n" +
+                        "• PvP [V] has automatic Level Equalizer for fair duels! Press [F2] anytime to review this guide.",
                     bodyTh =
-                        "• ชวนเพื่อนลุยบอสด้วยกันผ่าน [P] ปาร์ตี้ และช่วยชุบเพื่อนที่ล้มได้โดยกด [G] ค้างใกล้ตัวเพื่อน\n" +
-                        "• ที่แท่นบูชาบอส Host สามารถเปิดโหมด Heroic (เลือด x1.55 / รางวัล +50%) หรืออัญเชิญบอสด่วน (150G) ได้\n" +
-                        "• อยากประลองกับเพื่อนกด [V] เปิด PvP นอกเขตปลอดภัย — และกด [F2] เพื่อเปิดคู่มือนี้ซ้ำได้ทุกเมื่อ!",
+                        "• ชวนเพื่อนลุยบอสผ่าน [P] ปาร์ตี้ และกด [G] ค้างใกล้เพื่อนเพื่อชุบชีวิต — พก Purify Elixir ติดแถบด่วนไว้ล้างคำสาปบอส!\n" +
+                        "• ที่แท่นบูชาบอส Host สลับความยากได้ 3 ระดับ: Normal → Heroic (+50% รางวัล) → Mythic+ Lv.65-80 (ดรอป x2, ทอง +120%) หรือเรียกบอสด่วน (150G)\n" +
+                        "• ระบบ PvP [V] มีตัวปรับสมดุลข้ามเลเวล (PvP Equalizer) ป้องกันการตีทีเดียวตาย — กด [F2] เปิดคู่มือนี้ซ้ำได้ทุกเมื่อ!",
                     iconResource = "UI/Grimoire/Icons/Icon_Crown"
                 };
         }

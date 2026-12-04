@@ -316,9 +316,9 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
         }
         if (_leftSummaryText != null)
             _leftSummaryText.text = GameLocalization.Tf(
-                "Active: {0}  •  Done: {1}/{2}",
-                "กำลังทำ: {0}  •  สำเร็จ: {1}/{2}",
-                activeCount, doneCount, entries.Count);
+                "Active: {0}/{1}  •  Done: {2}/{3}",
+                "กำลังทำ: {0}/{1}  •  สำเร็จ: {2}/{3}",
+                activeCount, QuestSystemManager.MaxActiveQuests, doneCount, entries.Count);
 
         entries.Sort((a, b) =>
         {
@@ -541,11 +541,9 @@ public sealed class GrimoireQuestJournalView : MonoBehaviour
     private void OnAbandonSelectedQuest()
     {
         var qm = QuestSystemManager.Instance;
-        if (qm != null && qm.TryAbandonActiveQuest(out string title))
+        if (qm == null || _selectedQuest == null) return;
+        if (qm.TryAbandonQuest(_selectedQuest, out _))
         {
-            PlayerStatusHud.Instance?.ShowToast(
-                GameLocalization.Tf("Abandoned quest: {0}", "ยกเลิกภารกิจ: {0}", title),
-                new Color(1f, 0.55f, 0.45f), 2.5f);
             Refresh();
         }
     }

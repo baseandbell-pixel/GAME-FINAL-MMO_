@@ -117,6 +117,9 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         CombatHud.SuppressLegacyComboDisplay = true;
         ArcaneProjectile.SuppressBuiltinVisuals = true;
         ArcaneProjectile.ProjectileSpawned += HandleArcaneProjectileSpawned;
+        PlayerSkillController.SuppressBuiltinMageSkillVfx = true;
+        PlayerSkillController.ElaraSkillVfxTriggered += HandleElaraSkillVfxBroadcasted;
+        BossVfxFactory.LegacyBossVfxCreated += YeenBossLegacyVFXReplacer.HandleBossVfxCreatedEvent;
         SceneManager.sceneLoaded += OnSceneLoaded;
         SceneManager.sceneUnloaded += OnSceneUnloaded;
     }
@@ -141,6 +144,9 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     {
         ArcaneProjectile.ProjectileSpawned -= HandleArcaneProjectileSpawned;
         ArcaneProjectile.SuppressBuiltinVisuals = false;
+        PlayerSkillController.ElaraSkillVfxTriggered -= HandleElaraSkillVfxBroadcasted;
+        PlayerSkillController.SuppressBuiltinMageSkillVfx = false;
+        BossVfxFactory.LegacyBossVfxCreated -= YeenBossLegacyVFXReplacer.HandleBossVfxCreatedEvent;
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SceneManager.sceneUnloaded -= OnSceneUnloaded;
         UnbindLocalPlayer();
@@ -178,12 +184,11 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         PollLootChests();
         PollRecentChestLootArcs();
 
-        // 7. เก็บตกกระสุนเวท (ArcaneProjectile.All — Zero-GC) + ปิดภาพเอฟเฟกต์เก่าของ Elara เพื่อให้ใช้เฉพาะ yeen VFX
+        // 7. เก็บตกกระสุนเวท (ArcaneProjectile.All — Zero-GC) — ลบ SuppressLegacyElaraMageVFX() ที่ยิง FindObjectsByType<MeshRenderer> ทุกเฟรมออก 100%!
         if (ArcaneProjectile.All.Count > 0)
             PollMageArcaneProjectilesToFireballVFX();
-        SuppressLegacyElaraMageVFX();
 
-        // 8. ปิดเอฟเฟกต์บอสเก่าจาก BossVfxFactory เพื่อให้บอสใช้เฉพาะเอฟเฟกต์จาก yeen VFX
+        // 8. จัดการเอฟเฟกต์บอสเก่าแบบ Event-Driven + Throttled fallback (แทน FindObjectsByType ทุกเฟรม)
         YeenBossLegacyVFXReplacer.TickReplaceLegacyBossVFX();
     }
 
@@ -275,21 +280,16 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
                 _mageAttackHandlers.Add(capturedPlayer, atkHandler);
             }
 
-            // F. เอฟเฟกต์จอมเวทย์สกิล Q (แท่นน้ำแข็ง) และสกิล X (อุกกาบาตหิน 1+4 ลูก) ผูก PlayerSkillController.SkillCastStarted ของ Elara
+            // F. ติดตั้งคอมโพเนนต์เอฟเฟกต์จอมเวทย์สกิล Q (แท่นน้ำแข็ง 4 เลเยอร์) และสกิล X (อุกกาบาตหิน 1+4 ลูก) ล่วงหน้า
+            // (การยิงเอฟเฟกต์จริงซิงก์ผ่าน Event PlayerSkillController.ElaraSkillVfxTriggered ครบทั้ง Local + Remote Co-op!)
             PlayerSkillController skillCtrl = player.GetComponent<PlayerSkillController>();
-            if (skillCtrl != null && !_mageSkillQHandlers.ContainsKey(skillCtrl))
+            if (skillCtrl != null && (skillCtrl.CharacterIdentity == CharacterIdentityId.Elara || player.ActiveClass == CombatClassType.Magic))
             {
                 MMOMageIceSpikesSkillVFX iceQ = player.GetComponent<MMOMageIceSpikesSkillVFX>() ?? player.gameObject.AddComponent<MMOMageIceSpikesSkillVFX>();
                 iceQ.ConfigureForLiveMageSkillQ(player.IsLocallyControlled);
 
                 MMOMageSkillXStoneMeteorVFX meteorX = player.GetComponent<MMOMageSkillXStoneMeteorVFX>() ?? player.gameObject.AddComponent<MMOMageSkillXStoneMeteorVFX>();
                 meteorX.ConfigureForLiveMageSkillX(player.IsLocallyControlled);
-
-                PlayerCombat capturedPlayer = player;
-                PlayerSkillController capturedSkill = skillCtrl;
-                Action<SkillSlotIndex, bool> skillHandler = (slot, empowered) => HandleMageSkillQCast(capturedPlayer, capturedSkill, slot, empowered);
-                capturedSkill.SkillCastStarted += skillHandler;
-                _mageSkillQHandlers.Add(capturedSkill, skillHandler);
             }
         }
         catch (Exception ex)
@@ -411,10 +411,37 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         {
             Debug.LogWarning($"[YeenVFXAutoIntegrator] Skinned ArcaneProjectile failed: {ex.Message}");
         }
+    }
 
-        // ปิดภาพเอฟเฟกต์เก่าทั้งหมดของ Elara (VFX_Elara_ArcaneBurst, VFX_Elara_AstralNova, VFX_Elara_ArcaneCometFall,
-        // VFX_Elara_CometImpact, VFX_Elara_CometAftershock) เพื่อให้เห็นเฉพาะเอฟเฟกต์จอมเวทย์จาก yeen VFX ล้วนๆ
-        SuppressLegacyElaraMageVFX();
+    /// <summary>
+    /// รับ Event จาก PlayerSkillController (RPC ทุกเครื่อง Local + Remote) เพื่อปล่อย Yeen Mage VFX สกิล [Q] น้ำแข็ง และ [X] อุกกาบาตหิน 1+4 ลูก
+    /// </summary>
+    private static void HandleElaraSkillVfxBroadcasted(PlayerCombat player, PlayerSkillController skillCtrl, SkillSlotIndex slot, bool empowered, Vector3 impactOrigin)
+    {
+        if (player == null || !player.IsSpawned) return;
+        if (skillCtrl != null && skillCtrl.CharacterIdentity != CharacterIdentityId.Elara && player.ActiveClass != CombatClassType.Magic) return;
+        if (!MultiplayerPerformanceManager.ShouldSpawnWorldVfx(impactOrigin, player.IsLocallyControlled, isBoss: false, maxDistanceOverride: 44f))
+            return;
+
+        try
+        {
+            if (slot == SkillSlotIndex.Skill1)
+            {
+                MMOMageIceSpikesSkillVFX iceQ = player.GetComponent<MMOMageIceSpikesSkillVFX>() ?? player.gameObject.AddComponent<MMOMageIceSpikesSkillVFX>();
+                iceQ.ConfigureForLiveMageSkillQ(player.IsLocallyControlled);
+                iceQ.CastIceSpikesSkillQ(empowered ? 1.18f : 1.0f);
+            }
+            else if (slot == SkillSlotIndex.Skill2)
+            {
+                MMOMageSkillXStoneMeteorVFX meteorX = player.GetComponent<MMOMageSkillXStoneMeteorVFX>() ?? player.gameObject.AddComponent<MMOMageSkillXStoneMeteorVFX>();
+                meteorX.ConfigureForLiveMageSkillX(player.IsLocallyControlled);
+                meteorX.CastStoneMeteorSkillX(impactOrigin, empowered ? 1.22f : 1.0f);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[YeenVFXAutoIntegrator] Elara Q/X Yeen VFX skipped: {ex.Message}");
+        }
     }
 
     private static void SuppressLegacyElaraMageVFX()

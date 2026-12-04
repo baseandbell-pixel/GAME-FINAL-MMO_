@@ -147,6 +147,14 @@ public static class BossVfxFactory
         return _sharedDecalBaseMat;
     }
 
+    public static event Action<GameObject> LegacyBossVfxCreated;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetVfxEvents()
+    {
+        LegacyBossVfxCreated = null;
+    }
+
     private static ParticleSystem CreateBaseParticle(string name, Vector3 pos, Transform parent = null)
     {
         var go = new GameObject(name);
@@ -165,6 +173,7 @@ public static class BossVfxFactory
         rend.sharedMaterial = GetSharedParticleMaterial();
         rend.shadowCastingMode = ShadowCastingMode.Off;
         rend.receiveShadows = false;
+        LegacyBossVfxCreated?.Invoke(go);
         return ps;
     }
 
@@ -542,6 +551,7 @@ public static class BossVfxFactory
             var fader = quad.AddComponent<GroundDecalAutoFade>();
             fader.Init(instMat, startCol, Mathf.Max(0.8f, lingerSeconds));
         }
+        LegacyBossVfxCreated?.Invoke(quad);
     }
 
     /// <summary>Attaches a sleek weapon slash TrailRenderer to a Boss weapon/claw bone (emitting toggled during swings).</summary>
@@ -562,6 +572,7 @@ public static class BossVfxFactory
         tr.shadowCastingMode = ShadowCastingMode.Off;
         tr.receiveShadows = false;
         tr.emitting = false;
+        LegacyBossVfxCreated?.Invoke(go);
         return tr;
     }
 

@@ -1,0 +1,365 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+/// <summary>
+/// ชุด Automated EditMode Unit Tests สำหรับระบบหลักของ GAME-FINAL-MMO
+/// ครอบคลุม: Anti-Arbitrage (Shop &amp; Craft), วัตถุดิบมอนสเตอร์/บอสทั้ง 10 ชิ้น, Forge Catalyst &amp; Blacksmith Pity,
+/// เส้นโค้ง Lv.1->80 Soft-Cap, PvP Equalizer, Shield Guard Durability T0-T4, Save SHA-256 Integrity และสมดุลอาวุธ 2 สาย
+/// </summary>
+[TestFixture]
+public class GameCoreSystemsTests
+{
+    private static readonly string[] AllTenDropMaterials =
+    {
+        "slime_gel",
+        "goblin_charm",
+        "turtle_carapace",
+        "orc_war_tusk",
+        "troll_blood_vial",
+        "golem_stone_core",
+        "boss_minotaur_horn",
+        "boss_void_core",
+        "boss_soul_essence",
+        "boss_ember_scale"
+    };
+
+    [Test]
+    public void ShopCatalog_HasNoBuySellArbitrage_AndIncludesPurifyElixir()
+    {
+        bool foundPurify = false;
+        foreach (var entry in ShopCatalog.Entries)
+        {
+            Assert.IsNotNull(entry, "Shop entry must not be null");
+            ItemData item = entry.ResolveItem();
+            Assert.IsNotNull(item, $"Shop entry itemId '{entry.itemId}' must resolve in ItemRegistry");
+            int sell = ShopCatalog.GetUnitSellPrice(item, 0);
+            Assert.Less(sell, entry.buyPrice, $"ARBITRAGE DETECTED on '{entry.itemId}': sell={sell} >= buy={entry.buyPrice}");
+            if (entry.itemId == "purify_elixir")
+                foundPurify = true;
+        }
+        Assert.IsTrue(foundPurify, "PurifyElixir must be purchasable in ShopCatalog!");
+    }
+
+    [Test]
+    public void CraftingCatalog_UsesAll10MonsterAndBossMaterials_WithNoArbitrage()
+    {
+        var usedMats = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var recipe in CraftingCatalog.Recipes)
+        {
+            ItemData result = recipe.ResolveResultItem();
+            Assert.IsNotNull(result, $"Recipe '{recipe.recipeId}' output '{recipe.resultItemId}' must exist in ItemRegistry");
+            Assert.Greater(recipe.resultQuantity, 0);
+
+            int totalInputValue = recipe.goldCost;
+            Assert.IsNotNull(recipe.ingredients);
+            Assert.Greater(recipe.ingredients.Length, 0);
+
+            foreach (var ing in recipe.ingredients)
+            {
+                usedMats.Add(ing.itemId);
+                ItemData mat = ItemRegistry.Get(ing.itemId);
+                Assert.IsNotNull(mat, $"Ingredient '{ing.itemId}' in recipe '{recipe.recipeId}' must exist in ItemRegistry");
+                totalInputValue += ShopCatalog.GetUnitSellPrice(mat, 0) * ing.quantity;
+            }
+
+            int outputSellValue = ShopCatalog.GetUnitSellPrice(result, 0) * recipe.resultQuantity;
+            Assert.LessOrEqual(outputSellValue, totalInputValue,
+                $"CRAFT ARBITRAGE on '{recipe.recipeId}': outputSell={outputSellValue} > inputCost={totalInputValue}");
+        }
+
+        foreach (string matId in AllTenDropMaterials)
+        {
+            Assert.IsTrue(usedMats.Contains(matId), $"Monster/Boss material '{matId}' is NOT used in any CraftingCatalog recipe!");
+            ItemData mat = ItemRegistry.Get(matId);
+            Assert.IsNotNull(mat, $"Material '{matId}' missing in ItemRegistry");
+            Assert.Greater(ShopCatalog.GetUnitSellPrice(mat, 0), 0, $"Material '{matId}' must have positive sell price");
+        }
+    }
+
+    [Test]
+    public void EnhancementSystem_CatalystsBoostBarsAndRate_AndDefensiveRoleCapHolds()
+    {
+        ItemData targetSword = ItemRegistry.Get("sovereign_greatsword_shard");
+        ItemData catalyst = ItemRegistry.Get("forge_catalyst");
+        ItemData bossCatalyst = ItemRegistry.Get("sovereign_forge_catalyst");
+        Assert.IsNotNull(targetSword);
+        Assert.IsNotNull(catalyst);
+        Assert.IsNotNull(bossCatalyst);
+
+        var catSlot = new InventorySlot { item = catalyst, quantity = 1, enhancementLevel = 0, instanceId = "cat1" };
+        var bossCatSlot = new InventorySlot { item = bossCatalyst, quantity = 1, enhancementLevel = 0, instanceId = "cat2" };
+
+        Assert.IsTrue(EnhancementSystem.IsEligibleFodder(targetSword, "target_sword", catSlot));
+        Assert.IsTrue(EnhancementSystem.IsEligibleFodder(targetSword, "target_sword", bossCatSlot));
+        Assert.AreEqual(2.50f, EnhancementSystem.GetFodderBarContribution(targetSword, catSlot), 0.001f);
+        Assert.AreEqual(4.00f, EnhancementSystem.GetFodderBarContribution(targetSword, bossCatSlot), 0.001f);
+
+        float rateWithCatalyst = EnhancementSystem.CalculateFiveBarSuccessRate(
+            targetSword, 9, new[] { bossCatSlot }, 0, out float bars, out float baseScaled, out float pity);
+        Assert.AreEqual(4.00f, bars, 0.001f);
+        Assert.Greater(rateWithCatalyst, baseScaled + 0.14f, "Sovereign Forge Catalyst must grant +15% flat rate bonus!");
+
+        // Pity bounds
+        Assert.AreEqual(6, EnhancementSystem.CalculatePityPointsGainOnFail(5.0f));
+        Assert.AreEqual(1, EnhancementSystem.CalculatePityPointsGainOnFail(0.25f));
+        Assert.AreEqual(0.60f, EnhancementSystem.GetFailstackBonus(999), 0.001f);
+
+        // Defensive gear ATK Role Cap
+        Assert.AreEqual(0, EnhancementSystem.ScaleAttackStat(5, 10, EquipmentSlotType.Shield, ItemTier.Normal));
+        Assert.AreEqual(0, EnhancementSystem.ScaleAttackStat(5, 10, EquipmentSlotType.Armor, ItemTier.Rare));
+        Assert.AreEqual(1, EnhancementSystem.ScaleAttackStat(5, 10, EquipmentSlotType.Shield, ItemTier.Epic));
+        Assert.AreEqual(2, EnhancementSystem.ScaleAttackStat(5, 10, EquipmentSlotType.Armor, ItemTier.Legendary));
+    }
+
+    [Test]
+    public void Level80Curve_IsMonotonic_AndEndgameSoftCapPreventsPowerExplosion()
+    {
+        Assert.AreEqual(80, PlayerCombat.MaxLevel);
+        int prevExp = 0;
+        for (int lv = 1; lv <= PlayerCombat.MaxLevel; lv++)
+        {
+            int req = PlayerCombat.GetExpRequiredForNextLevel(lv);
+            Assert.Greater(req, prevExp, $"EXP curve must be strictly increasing at Lv.{lv}");
+            prevExp = req;
+        }
+
+        // Verify Lv.1-30 exact baseline preserved
+        Assert.AreEqual(290, PlayerCombat.GetLevelHealthBonus(30));
+        Assert.AreEqual(14, PlayerCombat.GetLevelAttackBonus(30));
+
+        // Verify Lv.31-80 soft-cap prevents 1-shotting Lv.1-30 content
+        int atkLv80 = PlayerCombat.GetLevelAttackBonus(80);
+        Assert.Greater(atkLv80, PlayerCombat.GetLevelAttackBonus(30));
+        Assert.LessOrEqual(atkLv80, 28, "Lv.80 level ATK bonus must remain soft-capped (<=28)");
+    }
+
+    [Test]
+    public void PvpEqualizer_PreventsLevel80OneShottingLevel15()
+    {
+        int victimMaxHp = 220;
+        int equalized = PlayerCombat.ComputeEqualizedPvpDamage(
+            rawDamage: 300,
+            attackerLevel: 80,
+            victimLevel: 15,
+            attackerAtk: 140,
+            victimAtk: 45,
+            victimMaxHealth: victimMaxHp);
+
+        int maxAllowed = Mathf.RoundToInt(victimMaxHp * 0.38f);
+        Assert.LessOrEqual(equalized, maxAllowed, "PvP Equalizer must cap single hit to <= 38% of victim MaxHP!");
+        Assert.Greater(equalized, 0);
+    }
+
+    [Test]
+    public void ShieldGuardDurability_ScalesMonotonicallyAcrossTiersT0ToT4()
+    {
+        float t0 = PlayerCombat.ComputeShieldBaseGuardDurability(-1, 0, isMage: true);
+        float t1 = PlayerCombat.ComputeShieldBaseGuardDurability(0, 0);
+        float t2 = PlayerCombat.ComputeShieldBaseGuardDurability(1, 0);
+        float t3 = PlayerCombat.ComputeShieldBaseGuardDurability(2, 0);
+        float t4 = PlayerCombat.ComputeShieldBaseGuardDurability(3, 0);
+        float t4Plus10 = PlayerCombat.ComputeShieldBaseGuardDurability(3, 10);
+
+        Assert.AreEqual(60f, t0, 0.01f);
+        Assert.AreEqual(100f, t1, 0.01f);
+        Assert.AreEqual(145f, t2, 0.01f);
+        Assert.AreEqual(200f, t3, 0.01f);
+        Assert.AreEqual(270f, t4, 0.01f);
+        Assert.AreEqual(410f, t4Plus10, 0.01f);
+
+        Assert.Less(PlayerCombat.ComputeShieldMitigation(-1), PlayerCombat.ComputeShieldMitigation(0));
+        Assert.Less(PlayerCombat.ComputeShieldMitigation(0), PlayerCombat.ComputeShieldMitigation(1));
+        Assert.Less(PlayerCombat.ComputeShieldMitigation(1), PlayerCombat.ComputeShieldMitigation(2));
+        Assert.Less(PlayerCombat.ComputeShieldMitigation(2), PlayerCombat.ComputeShieldMitigation(3));
+        Assert.AreEqual(0.90f, PlayerCombat.ComputeShieldMitigation(3), 0.001f);
+    }
+
+    [Test]
+    public void SaveIntegrityHash_DetectsGoldLevelAndEnhancementTampering()
+    {
+        var data = new PlayerSaveData
+        {
+            schemaVersion = 3,
+            saveRevision = 5,
+            playerKey = "uid_unit_test",
+            hasInitializedOnce = true,
+            level = 25,
+            gold = 1200,
+            inventorySlots = new List<SavedInventorySlotData>
+            {
+                new SavedInventorySlotData { slotIndex = 0, itemId = "iron_sword", quantity = 1, enhancementLevel = 3, enhanceFailStacks = 4 }
+            }
+        };
+        data.integrityHash = PlayerSaveManager.ComputeIntegrityHash(data);
+
+        Assert.IsTrue(PlayerSaveManager.VerifyIntegrity(data, out bool isLegacy));
+        Assert.IsFalse(isLegacy);
+
+        // Tamper Gold
+        data.gold = 999999;
+        Assert.IsFalse(PlayerSaveManager.VerifyIntegrity(data, out _), "SHA-256 must detect Gold tampering!");
+        data.gold = 1200;
+
+        // Tamper Level
+        data.level = 80;
+        Assert.IsFalse(PlayerSaveManager.VerifyIntegrity(data, out _), "SHA-256 must detect Level tampering!");
+        data.level = 25;
+
+        // Tamper Enhancement
+        data.inventorySlots[0].enhancementLevel = 10;
+        Assert.IsFalse(PlayerSaveManager.VerifyIntegrity(data, out _), "SHA-256 must detect Enhancement tampering!");
+    }
+
+    [Test]
+    public void WeaponParity_GreatSword7_Mage7_AndMageIconsIntact()
+    {
+        string[] guids = AssetDatabase.FindAssets("t:ItemData", new[] { "Assets/_Project/Resources/Items" });
+        int gsCount = 0, mageCount = 0, mageIcons = 0, nonMageIcons = 0;
+        foreach (var g in guids)
+        {
+            var item = AssetDatabase.LoadAssetAtPath<ItemData>(AssetDatabase.GUIDToAssetPath(g));
+            if (item == null) continue;
+            if (item.GetEquipmentSlot() == EquipmentSlotType.Sword)
+            {
+                if (item.requiredClass == CombatClassType.Magic)
+                {
+                    mageCount++;
+                    if (item.icon != null) mageIcons++;
+                }
+                else
+                {
+                    gsCount++;
+                    if (item.icon != null) nonMageIcons++;
+                }
+            }
+            else if (item.icon != null)
+            {
+                nonMageIcons++;
+            }
+        }
+
+        Assert.AreEqual(7, gsCount, "GreatSword weapon count should be 7");
+        Assert.AreEqual(7, mageCount, "Mage weapon count should be 7");
+        Assert.AreEqual(7, mageIcons, "All 7 Mage weapons should keep their icons");
+        Assert.AreEqual(0, nonMageIcons, "All 39 non-Mage items should retain original icon=null");
+    }
+
+    [Test]
+    public void DailyBountyDate_ReturnsValidIsoUtcDate()
+    {
+        string dateStr = QuestSystemManager.ResolveVerifiedUtcDate();
+        Assert.IsTrue(DateTime.TryParseExact(dateStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _),
+            $"Expected yyyy-MM-dd UTC date, got '{dateStr}'");
+    }
+
+    [Test]
+    public void MultiQuestSystem_AllowsUpTo4ConcurrentQuests_Blocks5th_AndAbandonFreesSlot()
+    {
+        Assert.AreEqual(4, QuestSystemManager.MaxActiveQuests);
+
+        var go = new GameObject("TestQuestManager");
+        try
+        {
+            var qm = go.AddComponent<QuestSystemManager>();
+            var quests = new NpcQuestConfig[5];
+            for (int i = 0; i < 5; i++)
+            {
+                quests[i] = new NpcQuestConfig
+                {
+                    questId = i == 0 ? "mq_test_1" : (i == 1 ? "sq_test_2" : $"daily_test_{i}"),
+                    questTitle = i == 0 ? "Main Test" : (i == 1 ? "[Side] Side Test" : $"[DAILY] Daily {i}"),
+                    isDailyBounty = i >= 2,
+                    isRepeatable = i >= 2,
+                    requiredKillCount = 3
+                };
+            }
+
+            Assert.AreEqual(QuestCategory.Main, QuestSystemManager.ResolveQuestCategory(quests[0]));
+            Assert.AreEqual(QuestCategory.Side, QuestSystemManager.ResolveQuestCategory(quests[1]));
+            Assert.AreEqual(QuestCategory.Daily, QuestSystemManager.ResolveQuestCategory(quests[2]));
+
+            // รับพร้อมกันได้ 4 เควส (Main + Side + Daily)
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.IsTrue(qm.TryAcceptQuest(quests[i], out string err), $"Quest #{i + 1} should accept cleanly: {err}");
+            }
+            Assert.AreEqual(4, qm.GetActiveQuestCount());
+            Assert.IsFalse(qm.CanAcceptMoreQuests);
+
+            // เควสที่ 5 ต้องถูกบล็อกพร้อมข้อความแจ้งเตือน
+            Assert.IsFalse(qm.TryAcceptQuest(quests[4], out string fullErr), "5th concurrent quest must be rejected when log is full!");
+            Assert.IsFalse(string.IsNullOrEmpty(fullErr));
+
+            // ยกเลิกเควสเฉพาะอัน (#1) -> คืนช่องว่างและรับเควสที่ 5 ได้ทันที
+            Assert.IsTrue(qm.TryAbandonQuest(quests[1], out _));
+            Assert.AreEqual(3, qm.GetActiveQuestCount());
+            Assert.IsTrue(qm.CanAcceptMoreQuests);
+            Assert.IsTrue(qm.TryAcceptQuest(quests[4], out string err5), $"5th quest should succeed after freeing a slot: {err5}");
+            Assert.AreEqual(4, qm.GetActiveQuestCount());
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
+    [Test]
+    public void PurifyAndDragonfireElixirs_HaveValidCleanseAndHealDefinitions()
+    {
+        ItemData purify = ItemRegistry.Get("purify_elixir");
+        ItemData dragonfire = ItemRegistry.Get("dragonfire_elixir");
+        Assert.IsNotNull(purify, "purify_elixir must exist in ItemRegistry");
+        Assert.IsNotNull(dragonfire, "dragonfire_elixir must exist in ItemRegistry");
+        Assert.AreEqual(ItemType.Consumable, purify.type);
+        Assert.AreEqual(ItemType.Consumable, dragonfire.type);
+        Assert.Greater(purify.healAmount, 0, "purify_elixir must restore HP as well as cleanse");
+        Assert.Greater(dragonfire.healAmount, 0, "dragonfire_elixir must restore HP");
+        Assert.Greater(dragonfire.attackBuffBonus, 0, "dragonfire_elixir must grant ATK buff");
+    }
+
+    [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
+    public static string RunAllFromEditor()
+    {
+        var suite = new GameCoreSystemsTests();
+        var tests = new (string name, Action fn)[]
+        {
+            (nameof(ShopCatalog_HasNoBuySellArbitrage_AndIncludesPurifyElixir), suite.ShopCatalog_HasNoBuySellArbitrage_AndIncludesPurifyElixir),
+            (nameof(CraftingCatalog_UsesAll10MonsterAndBossMaterials_WithNoArbitrage), suite.CraftingCatalog_UsesAll10MonsterAndBossMaterials_WithNoArbitrage),
+            (nameof(EnhancementSystem_CatalystsBoostBarsAndRate_AndDefensiveRoleCapHolds), suite.EnhancementSystem_CatalystsBoostBarsAndRate_AndDefensiveRoleCapHolds),
+            (nameof(Level80Curve_IsMonotonic_AndEndgameSoftCapPreventsPowerExplosion), suite.Level80Curve_IsMonotonic_AndEndgameSoftCapPreventsPowerExplosion),
+            (nameof(PvpEqualizer_PreventsLevel80OneShottingLevel15), suite.PvpEqualizer_PreventsLevel80OneShottingLevel15),
+            (nameof(ShieldGuardDurability_ScalesMonotonicallyAcrossTiersT0ToT4), suite.ShieldGuardDurability_ScalesMonotonicallyAcrossTiersT0ToT4),
+            (nameof(SaveIntegrityHash_DetectsGoldLevelAndEnhancementTampering), suite.SaveIntegrityHash_DetectsGoldLevelAndEnhancementTampering),
+            (nameof(WeaponParity_GreatSword7_Mage7_AndMageIconsIntact), suite.WeaponParity_GreatSword7_Mage7_AndMageIconsIntact),
+            (nameof(DailyBountyDate_ReturnsValidIsoUtcDate), suite.DailyBountyDate_ReturnsValidIsoUtcDate),
+            (nameof(MultiQuestSystem_AllowsUpTo4ConcurrentQuests_Blocks5th_AndAbandonFreesSlot), suite.MultiQuestSystem_AllowsUpTo4ConcurrentQuests_Blocks5th_AndAbandonFreesSlot),
+            (nameof(PurifyAndDragonfireElixirs_HaveValidCleanseAndHealDefinitions), suite.PurifyAndDragonfireElixirs_HaveValidCleanseAndHealDefinitions),
+        };
+
+        int passed = 0, failed = 0;
+        var sb = new StringBuilder();
+        foreach (var t in tests)
+        {
+            try
+            {
+                t.fn();
+                passed++;
+                sb.AppendLine($"  [PASS] {t.name}");
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                sb.AppendLine($"  [FAIL] {t.name}: {ex.Message}");
+            }
+        }
+        sb.Insert(0, $"=== CORE UNIT TESTS: {passed}/{tests.Length} PASSED (failed={failed}) ===\n");
+        Debug.Log(sb.ToString());
+        return sb.ToString();
+    }
+}
