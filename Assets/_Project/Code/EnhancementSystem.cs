@@ -11,8 +11,10 @@ using UnityEngine;
 /// </summary>
 public static class EnhancementSystem
 {
-    // ระดับการตีบวกสูงสุด (+10)
-    public const int MaxEnhancementLevel = 10;
+    // ระดับการตีบวกสูงสุด (+15 โดย +11..+15 คือขั้นปลุกพลัง Awakening Endgame)
+    public const int MaxEnhancementLevel = 15;
+    public const int AwakeningStartLevel = 10;
+    public static bool IsAwakeningLevel(int level) => level > AwakeningStartLevel;
 
     // จำนวนช่องวัตถุดิบสไตล์ FC Online (ใส่ได้อิสระ 1 ถึง 5 ชิ้น) และขนาดหลอด Boost เต็ม 5.0 ขีด
     public const int MinFodderSlots = 1;
@@ -42,7 +44,7 @@ public static class EnhancementSystem
     public const float FailstackBonusPerFail = 0.06f;
     public const float MaxFailstackBonus = 0.60f;
 
-    // ตารางค่าใช้จ่าย Gold พื้นฐานที่ปรับสมดุลใหม่ (+1 ถึง +10) ลดความตึงช่วง +7..+10 ให้ฟาร์มได้สนุกไม่ท้อ
+    // ตารางค่าใช้จ่าย Gold พื้นฐาน (+1 ถึง +10 และขั้นปลุกพลัง Awakening +11 ถึง +15 เป็น Gold Sink Endgame)
     private static readonly int[] GoldCostTable =
     {
         40,    // +0 -> +1
@@ -54,10 +56,15 @@ public static class EnhancementSystem
         600,   // +6 -> +7
         820,   // +7 -> +8
         1100,  // +8 -> +9
-        1450   // +9 -> +10
+        1450,  // +9 -> +10
+        2200,  // +10 -> +11 (Awakening I)
+        3200,  // +11 -> +12 (Awakening II)
+        4600,  // +12 -> +13 (Awakening III)
+        6500,  // +13 -> +14 (Awakening IV)
+        9000   // +14 -> +15 (Awakening V)
     };
 
-    // ตารางโอกาสตีบวกสำเร็จพื้นฐานที่ปรับสมดุลใหม่ (22% ที่ +9->+10 พร้อมระบบ Pity Failstack +6%/ครั้ง)
+    // ตารางโอกาสตีบวกสำเร็จพื้นฐาน (+1..+10 และ Awakening +11..+15 พร้อมระบบ Pity Failstack)
     private static readonly float[] SuccessRateTable =
     {
         1.00f, // +0 -> +1 (100%)
@@ -69,12 +76,17 @@ public static class EnhancementSystem
         0.48f, // +6 -> +7 (48%)
         0.38f, // +7 -> +8 (38%)
         0.28f, // +8 -> +9 (28%)
-        0.22f  // +9 -> +10 (22%)
+        0.22f, // +9 -> +10 (22%)
+        0.18f, // +10 -> +11 (18% Awakening)
+        0.15f, // +11 -> +12 (15% Awakening)
+        0.12f, // +12 -> +13 (12% Awakening)
+        0.10f, // +13 -> +14 (10% Awakening)
+        0.08f  // +14 -> +15 (8% Awakening)
     };
 
     /// <summary>
     /// คืนค่าเพดาน ATK สูงสุดที่อนุญาตสำหรับอุปกรณ์ป้องกันตามระดับความหายาก (Role Separation Cap):
-    /// Normal/Rare = 0, Epic = 1, Legendary = 2
+    /// Normal/Rare = 0, Epic = 1, Legendary = 2, Mythic = 3
     /// </summary>
     public static int GetDefensiveGearMaxAtkCap(ItemTier tier)
     {
@@ -82,15 +94,17 @@ public static class EnhancementSystem
         {
             ItemTier.Epic => 1,
             ItemTier.Legendary => 2,
+            ItemTier.Mythic => 3,
             _ => 0
         };
     }
 
     /// <summary>
-    /// คืนค่าจำนวน ATK ที่เพิ่มต่อ 1 ขั้นตีบวกสำหรับอาวุธ (Normal/Rare = +1/ขั้น, Epic/Legendary = +2/ขั้น)
+    /// คืนค่าจำนวน ATK ที่เพิ่มต่อ 1 ขั้นตีบวกสำหรับอาวุธ (Normal/Rare = +1/ขั้น, Epic/Legendary = +2/ขั้น, Mythic = +3/ขั้น)
     /// </summary>
     public static int GetWeaponAtkPerLevel(ItemTier tier)
     {
+        if (tier >= ItemTier.Mythic) return 3;
         return tier >= ItemTier.Epic ? 2 : 1;
     }
 
@@ -295,17 +309,20 @@ public static class EnhancementSystem
         }
 
         if (baseValue <= 0 || clamped <= 0) return Mathf.Max(0, baseValue);
-        return baseValue + clamped * GetWeaponAtkPerLevel(tier);
+        int awakeningExtra = clamped > AwakeningStartLevel ? (clamped - AwakeningStartLevel) : 0;
+        return baseValue + clamped * GetWeaponAtkPerLevel(tier) + awakeningExtra;
     }
 
     /// <summary>
-    /// คำนวณ MaxHP หลังตีบวกแบบจำนวนเต็มคงที่: เพิ่ม +2 MaxHP ต่อ 1 ขั้นตีบวก (เฉพาะไอเทมที่มีค่า HP ตั้งต้น > 0)
+    /// คำนวณ MaxHP หลังตีบวกแบบจำนวนเต็มคงที่: เพิ่ม +2 MaxHP ต่อขั้น (+1..+10) และ +5 MaxHP ต่อขั้นช่วง Awakening (+11..+15)
     /// </summary>
     public static int ScaleHealthStat(int baseValue, int enhancementLevel)
     {
         int clamped = Mathf.Clamp(enhancementLevel, 0, MaxEnhancementLevel);
         if (baseValue <= 0 || clamped <= 0) return Mathf.Max(0, baseValue);
-        return baseValue + clamped * 2;
+        int baseLevels = Mathf.Min(clamped, AwakeningStartLevel);
+        int awakeLevels = Mathf.Max(0, clamped - AwakeningStartLevel);
+        return baseValue + baseLevels * 2 + awakeLevels * 5;
     }
 
     /// <summary>
@@ -384,6 +401,7 @@ public static class EnhancementSystem
         int enh = Mathf.Clamp(enhancementLevel, 0, MaxEnhancementLevel);
         int baseGold = item.tier switch
         {
+            ItemTier.Mythic => 220,
             ItemTier.Legendary => 140,
             ItemTier.Epic => 85,
             ItemTier.Rare => 45,
@@ -394,7 +412,7 @@ public static class EnhancementSystem
         if (item.tier >= ItemTier.Epic)
         {
             catalystId = "sovereign_forge_catalyst";
-            catalystQty = item.tier == ItemTier.Legendary ? 2 : 1;
+            catalystQty = item.tier >= ItemTier.Mythic ? 3 : (item.tier == ItemTier.Legendary ? 2 : 1);
         }
         else if (item.tier == ItemTier.Rare || enh >= 2)
         {

@@ -735,7 +735,7 @@ public sealed class PartyHudUI : MonoBehaviour
             GameLocalization.EnsureTmpThaiSupport(modalStatusText);
             modalStatusText.text = pm.IsInParty
                 ? GameLocalization.Tf("Party Active ({0}/{1})   •   Hold [G] near downed allies to Revive!", "อยู่ในปาร์ตี้ ({0}/{1})   •   กด [G ค้าง] ใกล้เพื่อนที่ล้มเพื่อชุบชีวิต!", pm.Members.Count, PartyManager.MaxPartySize)
-                : GameLocalization.T("Solo Mode   •   Invite players in this room to form a Co-op Party (Max 5)", "โหมดลุยเดี่ยว   •   ชวนผู้เล่นในห้องเพื่อสร้างปาร์ตี้ (สูงสุด 5 คน)");
+                : GameLocalization.Tf("Solo Mode   •   Invite players in this room to form a Co-op Party (Max {0})", "โหมดลุยเดี่ยว   •   ชวนผู้เล่นในห้องเพื่อสร้างปาร์ตี้ (สูงสุด {0} คน)", PartyManager.MaxPartySize);
         }
 
         if (roomPlayerContainer == null || roomPlayerRowTemplate == null) return;
@@ -780,7 +780,7 @@ public sealed class PartyHudUI : MonoBehaviour
                 var lrt = labelTmp.rectTransform;
                 if (lrt != null && lrt.anchorMax.x > lrt.anchorMin.x + 0.1f)
                 {
-                    float reserveRight = inMyParty ? (amLeader ? -300f : -210f) : -125f;
+                    float reserveRight = inMyParty ? (amLeader ? -395f : -305f) : -215f;
                     if (lrt.offsetMax.x > reserveRight)
                         lrt.offsetMax = new Vector2(reserveRight, lrt.offsetMax.y);
                 }
@@ -875,6 +875,34 @@ public sealed class PartyHudUI : MonoBehaviour
                             PlayerStatusHud.Instance?.ShowToast(fb, new Color(1f, 0.65f, 0.30f), 2.4f);
                         }
                         RebuildRoomPlayerList();
+                    });
+                }
+
+                // ปุ่ม Trade แลกเปลี่ยนไอเทมและทองกับผู้เล่นออนไลน์ในห้อง (ต่อยอด 2)
+                if (inviteBtn != null)
+                {
+                    var tradeGo = Instantiate(inviteBtn.gameObject, row.transform);
+                    tradeGo.name = "TradeButton";
+                    var trt = tradeGo.GetComponent<RectTransform>();
+                    var irt = inviteBtn.GetComponent<RectTransform>();
+                    float tradeShift = inMyParty ? (amLeader ? 3f : 2f) : 1f;
+                    if (trt != null && irt != null)
+                        trt.anchoredPosition = new Vector2(irt.anchoredPosition.x - (irt.sizeDelta.x + 8f) * tradeShift, irt.anchoredPosition.y);
+                    var tradeBtn = tradeGo.GetComponent<Button>();
+                    var tradeTmp = tradeGo.GetComponentInChildren<TMP_Text>();
+                    StyleWoodTmpButton(tradeBtn, GrimoireTheme.BrassGoldBright);
+                    tradeBtn.interactable = !pc.IsDead;
+                    if (tradeTmp != null)
+                    {
+                        GameLocalization.EnsureTmpThaiSupport(tradeTmp);
+                        tradeTmp.text = GameLocalization.T("TRADE", "เทรด");
+                    }
+                    PlayerCombat capturedTradeTarget = pc;
+                    tradeBtn.onClick.RemoveAllListeners();
+                    tradeBtn.onClick.AddListener(() =>
+                    {
+                        if (PlayerTradeUI.Instance != null && PlayerTradeUI.Instance.InitiateTradeWith(capturedTradeTarget))
+                            SetModalOpen(false);
                     });
                 }
             }

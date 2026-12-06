@@ -122,17 +122,9 @@ public sealed class NewPlayerGuideUI : MonoBehaviour
         var local = PlayerCombat.Local;
         bool playerReady = local != null && local.IsSpawned && !local.IsDead && !GrimoireLoadingScreenUI.IsVisible;
 
-        // เปิดอัตโนมัติครั้งแรกเมื่อผู้เล่นเกิดในฉากเรียบร้อย (จำไว้ใน PlayerPrefs ไม่เด้งซ้ำ)
-        if (!_autoShowTriggered && playerReady && PlayerPrefs.GetInt(PrefCompletedKey, 0) == 0)
-        {
-            if (_spawnReadyAt < 0f)
-                _spawnReadyAt = Time.unscaledTime + 1.25f;
-            else if (Time.unscaledTime >= _spawnReadyAt && !GameplayInput.IsBlocked)
-            {
-                _autoShowTriggered = true;
-                Open(startStep: 0);
-            }
-        }
+        // รวมระบบ Tutorial เหลือระบบเดียว: ใช้ OnboardingTutorialUI แบบไม่บล็อกจอเป็นระบบสอนอัตโนมัติหลัก
+        // ส่วน NewPlayerGuideUI ให้เปิดดูได้ทุกเมื่อผ่านปุ่ม [F2] โดยไม่เด้งซ้อนทับตอนเกิดครั้งแรก!
+        _autoShowTriggered = true;
 
         var kb = Keyboard.current;
         if (kb == null) return;

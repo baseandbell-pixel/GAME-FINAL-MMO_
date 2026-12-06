@@ -197,6 +197,35 @@ public class MonsterSpawnZone : MonoBehaviour
         }
     }
 
+    /// <summary>คืนเวลาคูลดาวน์เกิดใหม่ของบอสที่เหลืออยู่ (วินาที) เพื่อซิงก์จากหัวห้องไปยังเครื่อง Client ทั้งหมด</summary>
+    public float GetRespawnRemainingSeconds() => Mathf.Max(0f, NextRespawnRemainingSeconds);
+
+    /// <summary>รับ Snapshot คูลดาวน์บอสและระดับความยากจากหัวห้อง (รองรับ Late-Join และ Co-op Sync)</summary>
+    public static void ApplyNetworkedRespawnState(int zoneSignature, int difficultyTier, float respawnRemainingSeconds)
+    {
+        if (zoneSignature == 0) return;
+        int clamped = Mathf.Clamp(difficultyTier, 0, 2);
+        for (int i = 0; i < All.Count; i++)
+        {
+            MonsterSpawnZone z = All[i];
+            if (z != null && z._zoneSignature == zoneSignature)
+            {
+                z._difficultyTier = clamped;
+                if (respawnRemainingSeconds > 0.5f)
+                {
+                    z._everSawLivingMonster = true;
+                    z._zoneClearRewarded = true;
+                    z._clientEstimatedRespawnAt = Time.time + respawnRemainingSeconds;
+                }
+                else
+                {
+                    z._clientEstimatedRespawnAt = -1f;
+                }
+                BossSummonPedestal.NotifyActiveModalRefreshIfMatches(zoneSignature);
+            }
+        }
+    }
+
     public bool TryForceInstantRespawn()
     {
         _campWaveRespawnAt = Time.time;

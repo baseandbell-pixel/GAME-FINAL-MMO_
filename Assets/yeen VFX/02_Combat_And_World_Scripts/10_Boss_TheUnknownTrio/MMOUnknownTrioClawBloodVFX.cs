@@ -949,8 +949,14 @@ public class MMOUnknownTrioClawBloodVFX : MonoBehaviour
         return ps;
     }
 
+    private static readonly System.Collections.Generic.Dictionary<string, Material> s_rtParticleMatCache = new();
+
     private static Material CreateRuntimeParticleMat(bool additive, Color baseColor, Texture2D tex)
     {
+        string key = $"{additive}_{(int)(baseColor.r * 100f)}_{(int)(baseColor.g * 100f)}_{(int)(baseColor.b * 100f)}_{(int)(baseColor.a * 100f)}_{(tex != null ? tex.GetHashCode() : 0)}";
+        if (s_rtParticleMatCache.TryGetValue(key, out Material cached) && cached != null)
+            return cached;
+
         Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
                         ?? Shader.Find("Particles/Standard Unlit")
                         ?? Shader.Find("Sprites/Default");
@@ -971,6 +977,7 @@ public class MMOUnknownTrioClawBloodVFX : MonoBehaviour
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;
+        s_rtParticleMatCache[key] = mat;
         return mat;
     }
 

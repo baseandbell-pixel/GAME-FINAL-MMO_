@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 #if ENABLE_INPUT_SYSTEM
@@ -1296,7 +1296,6 @@ public class MMOMageFireballVFX : MonoBehaviour
         if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", (float)CullMode.Off);
 
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHATEST_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;

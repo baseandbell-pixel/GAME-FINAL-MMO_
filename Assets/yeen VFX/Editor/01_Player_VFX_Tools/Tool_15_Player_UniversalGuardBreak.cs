@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -908,7 +908,6 @@ public static class VFXUniversalGuardBreakGenerator
         if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", (float)CullMode.Off);
 
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHAMODULATE_ON");
         mat.DisableKeyword("_ALPHATEST_ON");

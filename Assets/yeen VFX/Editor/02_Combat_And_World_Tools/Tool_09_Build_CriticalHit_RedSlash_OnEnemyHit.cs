@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -292,7 +292,6 @@ public static class Tool_09_Build_CriticalHit_RedSlash_OnEnemyHit
 
         mat.SetOverrideTag("RenderType", "Transparent");
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHAMODULATE_ON");
         mat.DisableKeyword("_ALPHATEST_ON");

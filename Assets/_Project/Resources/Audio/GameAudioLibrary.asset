@@ -13,102 +13,271 @@ MonoBehaviour:
   m_Name: GameAudioLibrary
   m_EditorClassIdentifier: Assembly-CSharp::GameAudioLibrary
   uiClick:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: 765f61715ce51ae4b8ec03837c824dcd, type: 3}
+    variations: []
+    volume: 0.85
+    pitchMin: 0.97
+    pitchMax: 1.03
   uiOpen:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: 04dc22c702bebed4a848c8aeab870891, type: 3}
+    variations: []
+    volume: 0.8
+    pitchMin: 0.98
+    pitchMax: 1.02
   uiClose:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: ac24406e4bd7c304fbbb5541749da7ae, type: 3}
+    variations: []
+    volume: 0.8
+    pitchMin: 0.98
+    pitchMax: 1.02
   itemLock:
-    clip: {fileID: 0}
-    volume: 1
+    clip: {fileID: 8300000, guid: 628efa2c10a39e84bba1a21ea7d0c577, type: 3}
+    variations: []
+    volume: 0.85
     pitchMin: 0.96
     pitchMax: 1.04
   warning:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: 19aa9dea331fd9a4091d631732732c70, type: 3}
+    variations: []
+    volume: 0.9
+    pitchMin: 0.97
+    pitchMax: 1.03
   shopBuy:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: 42b057a384215ae49a98d081d0701570, type: 3}
+    variations: []
+    volume: 0.9
+    pitchMin: 0.97
+    pitchMax: 1.03
   shopSell:
-    clip: {fileID: 0}
-    volume: 1
+    clip: {fileID: 8300000, guid: 80a11d3611da4d54eb2360d74c9ea85a, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 80a11d3611da4d54eb2360d74c9ea85a, type: 3}
+    - {fileID: 8300000, guid: a91659324f629b546b9f212d2f7defa2, type: 3}
+    volume: 0.9
     pitchMin: 0.96
     pitchMax: 1.04
   shopBuyback:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: 2c14d99d67cad9e4fad7174039d42204, type: 3}
+    variations: []
+    volume: 0.9
+    pitchMin: 0.97
+    pitchMax: 1.03
   forgeAttempt:
-    clip: {fileID: 0}
-    volume: 1
+    clip: {fileID: 8300000, guid: ddd69543c897b404c94d7daada8a1599, type: 3}
+    variations: []
+    volume: 0.95
     pitchMin: 0.96
     pitchMax: 1.04
   forgeSuccess:
-    clip: {fileID: 0}
+    clip: {fileID: 8300000, guid: 7b0a20c1c73a08e4daeb58b111e05c5a, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 7b0a20c1c73a08e4daeb58b111e05c5a, type: 3}
+    - {fileID: 8300000, guid: 6f7a1794230067b43ac60133eb3b424e, type: 3}
+    - {fileID: 8300000, guid: 06dff20c159ff844b9df609ce502387b, type: 3}
     volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    pitchMin: 0.97
+    pitchMax: 1.03
   forgeFail:
-    clip: {fileID: 0}
-    volume: 1
+    clip: {fileID: 8300000, guid: ac9c028460ff5d341bf81e390cee3662, type: 3}
+    variations:
+    - {fileID: 8300000, guid: ac9c028460ff5d341bf81e390cee3662, type: 3}
+    - {fileID: 8300000, guid: 3817ff4dfadc44141adac1382cdb3d7e, type: 3}
+    volume: 0.95
     pitchMin: 0.96
     pitchMax: 1.04
   safeZoneWarp:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: 420fa4b4fad4983429fcf90df387c01c, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 420fa4b4fad4983429fcf90df387c01c, type: 3}
+    - {fileID: 8300000, guid: 46da93f3cce5f5d4698e1fd4a27dee7c, type: 3}
+    - {fileID: 8300000, guid: 32c388f9e8a42224db94809ed0e97df3, type: 3}
+    volume: 0.92
+    pitchMin: 0.97
+    pitchMax: 1.03
   swordSwing:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: e56b817f46211cc4da4d2b285018b78f, type: 3}
+    variations:
+    - {fileID: 8300000, guid: e56b817f46211cc4da4d2b285018b78f, type: 3}
+    - {fileID: 8300000, guid: ab0d6eaa59b3ca542a2fcab25cd611dc, type: 3}
+    - {fileID: 8300000, guid: b3809c4381d311e4189cfa773d2763ec, type: 3}
+    - {fileID: 8300000, guid: 26ed290a79f539b429aed8b87affaa22, type: 3}
+    - {fileID: 8300000, guid: 6ce9818de7912dc4196d65de836e033c, type: 3}
+    volume: 0.88
+    pitchMin: 0.94
+    pitchMax: 1.06
   swordHit:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: 420328f2cdad2c2428455b7dc840f5fc, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 420328f2cdad2c2428455b7dc840f5fc, type: 3}
+    - {fileID: 8300000, guid: a2ee9716ef02340419c9d394441cc580, type: 3}
+    - {fileID: 8300000, guid: 24ca74a40df46ed40a83a8edb9434393, type: 3}
+    volume: 0.95
+    pitchMin: 0.94
+    pitchMax: 1.06
   blockHit:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: c1f02122a62d67948ba60271d80c759b, type: 3}
+    variations:
+    - {fileID: 8300000, guid: c1f02122a62d67948ba60271d80c759b, type: 3}
+    - {fileID: 8300000, guid: ae47c4dd384f2d94c9319fcee97067de, type: 3}
+    volume: 0.92
+    pitchMin: 0.95
+    pitchMax: 1.05
   perfectParry:
-    clip: {fileID: 0}
+    clip: {fileID: 8300000, guid: 6a9c11d3c348489479fdf28187337dd7, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 6a9c11d3c348489479fdf28187337dd7, type: 3}
+    - {fileID: 8300000, guid: e179cba12c1bec7499bcd99162bb9ba3, type: 3}
     volume: 1
-    pitchMin: 0.96
+    pitchMin: 0.97
     pitchMax: 1.04
   dodgeRoll:
-    clip: {fileID: 0}
-    volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    clip: {fileID: 8300000, guid: 8303c019f2c8e7f46994a963657da998, type: 3}
+    variations: []
+    volume: 0.85
+    pitchMin: 0.95
+    pitchMax: 1.05
   levelUp:
-    clip: {fileID: 0}
+    clip: {fileID: 8300000, guid: 5ff038c544df3ab4aa5b74a2a601c4e0, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 5ff038c544df3ab4aa5b74a2a601c4e0, type: 3}
+    - {fileID: 8300000, guid: ebdae9a251bb62740a4e69df53f5e373, type: 3}
     volume: 1
-    pitchMin: 0.96
-    pitchMax: 1.04
+    pitchMin: 0.99
+    pitchMax: 1.02
   playerDeath:
-    clip: {fileID: 0}
+    clip: {fileID: 8300000, guid: 1942bdae3b9b8b647ba4ebeffe9a02e2, type: 3}
+    variations: []
+    volume: 1
+    pitchMin: 0.98
+    pitchMax: 1.02
+  skill1Swing:
+    clip: {fileID: 8300000, guid: 7c26c51fcacc8c5469deb55021948c67, type: 3}
+    variations: []
+    volume: 0.95
+    pitchMin: 0.96
+    pitchMax: 1.04
+  skill2Slam:
+    clip: {fileID: 8300000, guid: 22a6fc59ec492d04d94a9c9a60c30b06, type: 3}
+    variations: []
     volume: 1
     pitchMin: 0.96
     pitchMax: 1.04
+  skillEmpoweredCast:
+    clip: {fileID: 8300000, guid: 8e0eb172ebdcf2a478f75e894f984469, type: 3}
+    variations: []
+    volume: 1
+    pitchMin: 0.97
+    pitchMax: 1.03
+  valorFullReady:
+    clip: {fileID: 8300000, guid: 240f2222882554344b18094b84183c28, type: 3}
+    variations: []
+    volume: 0.95
+    pitchMin: 0.98
+    pitchMax: 1.02
+  sunderApply:
+    clip: {fileID: 8300000, guid: 7ec50126fab121842b798690e93ee15e, type: 3}
+    variations: []
+    volume: 0.92
+    pitchMin: 0.96
+    pitchMax: 1.04
+  mageBoltCast:
+    clip: {fileID: 8300000, guid: b936ce741990c724da779d8d2c369b38, type: 3}
+    variations:
+    - {fileID: 8300000, guid: b936ce741990c724da779d8d2c369b38, type: 3}
+    - {fileID: 8300000, guid: 0b847be3666477141a2c219527b23c6f, type: 3}
+    - {fileID: 8300000, guid: 1bd2eca9900a5264ea8118fd1bb0e8d2, type: 3}
+    - {fileID: 8300000, guid: d296397a6a0d6064ca3d3fd45774fd06, type: 3}
+    volume: 0.85
+    pitchMin: 0.95
+    pitchMax: 1.06
+  mageBoltHit:
+    clip: {fileID: 8300000, guid: 64d529cd7f9ec6d4f9bb6716a9f6db45, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 64d529cd7f9ec6d4f9bb6716a9f6db45, type: 3}
+    - {fileID: 8300000, guid: cf7c72096ac6ce44aafe8e388166906a, type: 3}
+    - {fileID: 8300000, guid: 29aaafc3b30c1c5439e3b110535f67f8, type: 3}
+    volume: 0.9
+    pitchMin: 0.95
+    pitchMax: 1.05
+  mageNovaCast:
+    clip: {fileID: 8300000, guid: 7b2eda620d3b37846ad82d92d5e8c8cb, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 7b2eda620d3b37846ad82d92d5e8c8cb, type: 3}
+    - {fileID: 8300000, guid: c8c84f100dac3a94ba701a7b9ada74dd, type: 3}
+    - {fileID: 8300000, guid: f649efed6f2b92b4c8fcf905e90d960a, type: 3}
+    - {fileID: 8300000, guid: 47ede4caeb0b7464a93aa1fb5169e9f7, type: 3}
+    volume: 0.95
+    pitchMin: 0.96
+    pitchMax: 1.04
+  mageCometCast:
+    clip: {fileID: 8300000, guid: 143ffa566529da9428a8db8c1f1ded91, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 143ffa566529da9428a8db8c1f1ded91, type: 3}
+    - {fileID: 8300000, guid: e1d1a658b36b1d84f84e34b156fc0f60, type: 3}
+    volume: 1
+    pitchMin: 0.96
+    pitchMax: 1.04
+  skill3Cast:
+    clip: {fileID: 8300000, guid: 1b4c1e3c6960d904aa0674a8c912d2d5, type: 3}
+    variations: []
+    volume: 0.95
+    pitchMin: 0.97
+    pitchMax: 1.03
+  footstep:
+    clip: {fileID: 8300000, guid: 4ca841e2e24fdc04387e3e1db73b115b, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 4ca841e2e24fdc04387e3e1db73b115b, type: 3}
+    - {fileID: 8300000, guid: 9dbd725401bec6c4391ebbbd0aedde05, type: 3}
+    - {fileID: 8300000, guid: 206d3ef68d6795849b04282cc71b4582, type: 3}
+    volume: 0.38
+    pitchMin: 0.92
+    pitchMax: 1.08
+  uiHover:
+    clip: {fileID: 8300000, guid: 2815298db9a75654493c15b54c3356ef, type: 3}
+    variations: []
+    volume: 0.6
+    pitchMin: 0.98
+    pitchMax: 1.03
+  skill3SolarBastion:
+    clip: {fileID: 8300000, guid: 1b4c1e3c6960d904aa0674a8c912d2d5, type: 3}
+    variations: []
+    volume: 0.95
+    pitchMin: 0.97
+    pitchMax: 1.03
+  skill3AstralBlink:
+    clip: {fileID: 8300000, guid: ef7028c3bee482b489e9e560c03c21b9, type: 3}
+    variations: []
+    volume: 0.95
+    pitchMin: 0.97
+    pitchMax: 1.03
+  cometImpact:
+    clip: {fileID: 8300000, guid: 4b810981c2b78b542bcf3d9ac7d6624f, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 4b810981c2b78b542bcf3d9ac7d6624f, type: 3}
+    - {fileID: 8300000, guid: 29bc9bb7674eb04468e477b85c91e364, type: 3}
+    - {fileID: 8300000, guid: e07a2d20bbb7ad0469e9d8f40066d1ca, type: 3}
+    - {fileID: 8300000, guid: a693b8d55431a104dbc076dc05a3777f, type: 3}
+    - {fileID: 8300000, guid: 71979f19feea10041a96293d3e2ec719, type: 3}
+    volume: 1
+    pitchMin: 0.93
+    pitchMax: 1.07
+  lowHpHeartbeat:
+    clip: {fileID: 8300000, guid: 985c29ee036b7b64c964515c27c9c1eb, type: 3}
+    variations:
+    - {fileID: 8300000, guid: 985c29ee036b7b64c964515c27c9c1eb, type: 3}
+    - {fileID: 8300000, guid: 7523cfef4b91d034a9cd407ed302e3d3, type: 3}
+    - {fileID: 8300000, guid: cc6baa7c4eacb4341ba878f1c24311c5, type: 3}
+    volume: 0.75
+    pitchMin: 0.97
+    pitchMax: 1.03
+  footstepSprint:
+    clip: {fileID: 8300000, guid: d0451252eb266b64f88a8f70332c3bc1, type: 3}
+    variations: []
+    volume: 0.42
+    pitchMin: 0.94
+    pitchMax: 1.06
   bgmLobby: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
   bgmTown: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
-  bgmField: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
-  bgmBoss: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
+  bgmField: {fileID: 8300000, guid: 159f9776e10866e4fa7888523cd473ef, type: 3}
+  bgmBoss: {fileID: 8300000, guid: 159f9776e10866e4fa7888523cd473ef, type: 3}
   bgmDefaultVolume: 0.45

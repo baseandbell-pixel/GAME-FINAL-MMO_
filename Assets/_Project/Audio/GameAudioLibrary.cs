@@ -52,13 +52,40 @@ public enum GameSfxCue
 public struct GameSfxEntry
 {
     public AudioClip clip;
+    public AudioClip[] variations;
     [Range(0f, 1.5f)] public float volume;
     [Range(0.5f, 1.5f)] public float pitchMin;
     [Range(0.5f, 1.5f)] public float pitchMax;
 
+    public AudioClip PickRandomClip()
+    {
+        if (variations != null && variations.Length > 0)
+        {
+            int start = UnityEngine.Random.Range(0, variations.Length);
+            for (int i = 0; i < variations.Length; i++)
+            {
+                AudioClip cand = variations[(start + i) % variations.Length];
+                if (cand != null) return cand;
+            }
+        }
+        return clip;
+    }
+
+    public bool HasAnyClip()
+    {
+        if (clip != null) return true;
+        if (variations != null)
+        {
+            for (int i = 0; i < variations.Length; i++)
+                if (variations[i] != null) return true;
+        }
+        return false;
+    }
+
     public static GameSfxEntry Default => new GameSfxEntry
     {
         clip = null,
+        variations = null,
         volume = 1f,
         pitchMin = 0.96f,
         pitchMax = 1.04f
@@ -112,6 +139,14 @@ public sealed class GameAudioLibrary : ScriptableObject
     public GameSfxEntry mageCometCast = GameSfxEntry.Default;
     public GameSfxEntry skill3Cast = GameSfxEntry.Default;
     public GameSfxEntry footstep = GameSfxEntry.Default;
+
+    [Header("3D. Extra Specialized SFX (Hover, Class Skill3, Comet Impact, Heartbeat, Sprint)")]
+    public GameSfxEntry uiHover = GameSfxEntry.Default;
+    public GameSfxEntry skill3SolarBastion = GameSfxEntry.Default;
+    public GameSfxEntry skill3AstralBlink = GameSfxEntry.Default;
+    public GameSfxEntry cometImpact = GameSfxEntry.Default;
+    public GameSfxEntry lowHpHeartbeat = GameSfxEntry.Default;
+    public GameSfxEntry footstepSprint = GameSfxEntry.Default;
 
     [Header("4. Zone Background Music — BGM (Controlled by BGM Volume × Master)")]
     public AudioClip bgmLobby;

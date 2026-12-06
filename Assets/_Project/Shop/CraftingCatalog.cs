@@ -160,6 +160,79 @@ public static class CraftingCatalog
                 new CraftIngredient("boss_soul_essence", 1),
                 new CraftIngredient("boss_ember_scale", 1)
             }
+        },
+        // ============================================================
+        // ENDGAME MYTHIC FORGING RECIPES (Lv.45-55 — Gold Sink + Boss Mats)
+        // ============================================================
+        new CraftingRecipe
+        {
+            recipeId = "craft_mythic_solar_greatsword",
+            displayNameEn = "Forge: Solar Sovereign Greatsword [Mythic]",
+            displayNameTh = "หลอมดาบใหญ่อัศวินสุริยัน [ระดับ Mythic]",
+            descriptionEn = "Endgame Mythic Knight Weapon (+30 ATK, +12 STA, Solar Sovereign Set).",
+            descriptionTh = "อาวุธระดับ Mythic สายอัศวิน (+30 ATK, +12 STA, เซ็ตอัศวินสุริยัน 2/4 ชิ้น)",
+            resultItemId = "mythic_solar_greatsword",
+            resultQuantity = 1,
+            goldCost = 3200,
+            requiredLevel = 45,
+            ingredients = new[]
+            {
+                new CraftIngredient("sovereign_forge_catalyst", 2),
+                new CraftIngredient("boss_ember_scale", 2),
+                new CraftIngredient("boss_minotaur_horn", 1)
+            }
+        },
+        new CraftingRecipe
+        {
+            recipeId = "craft_mythic_astral_scepter",
+            displayNameEn = "Forge: Astral Sovereign Scepter [Mythic]",
+            displayNameTh = "หลอมคทาจอมเวทดารา [ระดับ Mythic]",
+            descriptionEn = "Endgame Mythic Mage Weapon (+34 ATK, +18 STA, Astral Sovereign Set).",
+            descriptionTh = "อาวุธระดับ Mythic สายจอมเวท (+34 ATK, +18 STA, เซ็ตจอมเวทดารา 2/4 ชิ้น)",
+            resultItemId = "mythic_astral_scepter",
+            resultQuantity = 1,
+            goldCost = 3200,
+            requiredLevel = 45,
+            ingredients = new[]
+            {
+                new CraftIngredient("sovereign_forge_catalyst", 2),
+                new CraftIngredient("boss_soul_essence", 2),
+                new CraftIngredient("boss_void_core", 1)
+            }
+        },
+        new CraftingRecipe
+        {
+            recipeId = "craft_mythic_solar_plate",
+            displayNameEn = "Forge: Solar Sovereign Plate [Mythic]",
+            displayNameTh = "หลอมเกราะอัศวินสุริยัน [ระดับ Mythic]",
+            descriptionEn = "Endgame Mythic Armor (+62 HP, +14 STA, +10 DEF, Solar Sovereign Set).",
+            descriptionTh = "เกราะระดับ Mythic (+62 HP, +14 STA, +10 DEF, เซ็ตอัศวินสุริยัน 2/4 ชิ้น)",
+            resultItemId = "mythic_solar_plate",
+            resultQuantity = 1,
+            goldCost = 2600,
+            requiredLevel = 50,
+            ingredients = new[]
+            {
+                new CraftIngredient("sovereign_forge_catalyst", 2),
+                new CraftIngredient("boss_minotaur_horn", 2)
+            }
+        },
+        new CraftingRecipe
+        {
+            recipeId = "craft_mythic_astral_vestments",
+            displayNameEn = "Forge: Astral Sovereign Vestments [Mythic]",
+            displayNameTh = "หลอมเสื้อคลุมจอมเวทดารา [ระดับ Mythic]",
+            descriptionEn = "Endgame Mythic Mage Armor (+48 HP, +22 STA, +8 DEF, Astral Sovereign Set).",
+            descriptionTh = "เสื้อคลุมระดับ Mythic (+48 HP, +22 STA, +8 DEF, เซ็ตจอมเวทดารา 2/4 ชิ้น)",
+            resultItemId = "mythic_astral_vestments",
+            resultQuantity = 1,
+            goldCost = 2600,
+            requiredLevel = 50,
+            ingredients = new[]
+            {
+                new CraftIngredient("sovereign_forge_catalyst", 2),
+                new CraftIngredient("boss_void_core", 2)
+            }
         }
     };
 

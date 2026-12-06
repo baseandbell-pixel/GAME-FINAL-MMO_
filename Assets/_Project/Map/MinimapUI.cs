@@ -208,47 +208,39 @@ public class MinimapUI : MonoBehaviour
         srt.offsetMin = new Vector2(-(SideBarWidth + 12f), FooterHeight + 8f);
         srt.offsetMax = new Vector2(-12f, -(HeaderHeight + 8f));
 
-        MakeText(_sidePanel.transform, "ControlsHeader", "MAP CONTROLS & ZOOM", 14, FontStyle.Bold, TextAnchor.UpperLeft,
+        MakeText(_sidePanel.transform, "ControlsHeader", GameLocalization.T("MAP CONTROLS & ZOOM", "ควบคุมแผนที่และการซูม"), 14, FontStyle.Bold, TextAnchor.UpperLeft,
             UITheme.BrushedGoldBright, new Vector2(0f, 1f), new Vector2(16f, -14f), new Vector2(290f, 24f));
 
-        _zoomLabel = MakeText(_sidePanel.transform, "ZoomLabel", "Zoom: 1.0x", 14, FontStyle.Bold, TextAnchor.UpperLeft,
+        _zoomLabel = MakeText(_sidePanel.transform, "ZoomLabel", GameLocalization.T("Zoom: 1.0x", "ซูม: 1.0x"), 14, FontStyle.Bold, TextAnchor.UpperLeft,
             UITheme.JadeAccent, new Vector2(0f, 1f), new Vector2(16f, -44f), new Vector2(290f, 24f));
 
-        var zoomInBtn = MakeTabButton(_sidePanel.transform, "ZoomInBtn", "Zoom In (+)", 16f, 138f, false, () => _map?.AdjustWorldMapZoom(-0.18f));
+        var zoomInBtn = MakeTabButton(_sidePanel.transform, "ZoomInBtn", GameLocalization.T("Zoom In (+)", "ซูมเข้า (+)"), 16f, 138f, false, () => _map?.AdjustWorldMapZoom(-0.18f));
         ((RectTransform)zoomInBtn.transform).anchoredPosition = new Vector2(16f, -74f);
 
-        var zoomOutBtn = MakeTabButton(_sidePanel.transform, "ZoomOutBtn", "Zoom Out (-)", 164f, 138f, false, () => _map?.AdjustWorldMapZoom(0.18f));
+        var zoomOutBtn = MakeTabButton(_sidePanel.transform, "ZoomOutBtn", GameLocalization.T("Zoom Out (-)", "ซูมออก (-)"), 164f, 138f, false, () => _map?.AdjustWorldMapZoom(0.18f));
         ((RectTransform)zoomOutBtn.transform).anchoredPosition = new Vector2(164f, -74f);
 
-        var resetBtn = MakeTabButton(_sidePanel.transform, "ResetViewBtn", "Reset Center & Zoom", 16f, 286f, false, () => _map?.ResetWorldMapView());
+        var resetBtn = MakeTabButton(_sidePanel.transform, "ResetViewBtn", GameLocalization.T("Reset Center & Zoom", "รีเซ็ตมุมมองแผนที่"), 16f, 286f, false, () => _map?.ResetWorldMapView());
         ((RectTransform)resetBtn.transform).anchoredPosition = new Vector2(16f, -112f);
 
-        var clearGo = MakeTabButton(_sidePanel.transform, "ClearPinBtn", "Clear Waypoint Pin", 16f, 286f, false, () => _map?.ClearWaypoint());
+        var clearGo = MakeTabButton(_sidePanel.transform, "ClearPinBtn", GameLocalization.T("Clear Waypoint Pin", "ลบหมุดนำทาง"), 16f, 286f, false, () => _map?.ClearWaypoint());
         ((RectTransform)clearGo.transform).anchoredPosition = new Vector2(16f, -150f);
         _clearPinBtn = clearGo.GetComponent<Button>();
 
         MakeText(_sidePanel.transform, "UsageTips",
-            "• Mouse Wheel: Zoom In / Out\n" +
-            "• Left-Click & Drag: Pan Map\n" +
-            "• Left-Click: Pin 3D Waypoint\n" +
-            "• Right-Click: Clear Waypoint",
+            GameLocalization.T(
+                "• Mouse Wheel: Zoom In / Out\n• Left-Click & Drag: Pan Map\n• Left-Click: Pin 3D Waypoint\n• Right-Click: Clear Waypoint",
+                "• ลูกกลิ้งเมาส์: ซูมเข้า / ออก\n• คลิกซ้ายค้างลาก: เลื่อนแผนที่\n• คลิกซ้าย: ปักหมุดนำทาง 3D\n• คลิกขวา: ลบหมุดนำทาง"),
             13, FontStyle.Normal, TextAnchor.UpperLeft, UITheme.TextSecondary,
             new Vector2(0f, 1f), new Vector2(16f, -200f), new Vector2(290f, 96f));
 
-        MakeText(_sidePanel.transform, "LegendHeader", "MAP LEGEND", 14, FontStyle.Bold, TextAnchor.UpperLeft,
+        MakeText(_sidePanel.transform, "LegendHeader", GameLocalization.T("MAP LEGEND", "สัญลักษณ์บนแผนที่"), 14, FontStyle.Bold, TextAnchor.UpperLeft,
             UITheme.BrushedGoldBright, new Vector2(0f, 1f), new Vector2(16f, -312f), new Vector2(290f, 24f));
 
         MakeText(_sidePanel.transform, "LegendBody",
-            "White Arrow : You (Local Player)\n" +
-            "Cyan Circle : Other Players\n" +
-            "Emerald Shield : Comfort Safe Zone\n" +
-            "Gold-Jade Chest : NPC Merchant Shop\n" +
-            "Amber Sword : NPC Blacksmith Forge\n" +
-            "Orange Flame : Enemy Camps\n" +
-            "Crimson Crown : Boss Arena\n" +
-            "Gold Chest : Camp / Boss Rewards\n" +
-            "Gold Diamond : Your Personal Loot\n" +
-            "Mint Beacon : Active Waypoint",
+            GameLocalization.T(
+                "White Arrow : You (Local Player)\nCyan Circle : Other Players\nEmerald Shield : Comfort Safe Zone\nGold-Jade Chest : NPC Merchant Shop\nAmber Sword : NPC Blacksmith Forge\nOrange Flame : Enemy Camps\nCrimson Crown : Boss Arena\nGold Chest : Camp / Boss Rewards\nGold Diamond : Your Personal Loot\nMint Beacon : Active Waypoint",
+                "ลูกศรขาว : ตัวคุณ\nวงกลมฟ้า : เพื่อนในห้อง Co-op\nโล่มรกต : โซนปลอดภัย (Safe Zone)\nหีบทองหยก : ร้านค้า NPC\nดาบทองเหลือง : ช่างตีเหล็ก NPC\nเปลวไฟส้ม : แคมป์มอนสเตอร์\nมงกุฎแดง : ลานเวิลด์บอส\nหีบทอง : หีบรางวัลแคมป์ / บอส\nเพชรทอง : ไอเทมดรอปส่วนตัว / สัญญาณ Ping\nเสาแสงมิ้นต์ : หมุดนำทางที่ปักไว้"),
             13, FontStyle.Normal, TextAnchor.UpperLeft, UITheme.TextPrimary,
             new Vector2(0f, 1f), new Vector2(16f, -342f), new Vector2(290f, 250f));
 
@@ -269,7 +261,7 @@ public class MinimapUI : MonoBehaviour
         mfrt.pivot = new Vector2(0.5f, 0f);
         mfrt.anchoredPosition = Vector2.zero;
         mfrt.sizeDelta = new Vector2(204f, 24f);
-        _miniFooterText = MakeText(_miniFooter.transform, "MiniLabel", "[M] World Map", 11, FontStyle.Bold,
+        _miniFooterText = MakeText(_miniFooter.transform, "MiniLabel", GameLocalization.T("[M] World Map", "[M] แผนที่โลก"), 11, FontStyle.Bold,
             TextAnchor.MiddleCenter, _hasCircleBezel ? GrimoireTheme.BrassGoldBright : UITheme.TextSecondary,
             new Vector2(0.5f, 0.5f), new Vector2(0f, 1.5f), new Vector2(190f, 22f));
         if (_hasCircleBezel) UITheme.AddOutline(_miniFooterText.gameObject);
@@ -285,7 +277,7 @@ public class MinimapUI : MonoBehaviour
         frt.sizeDelta = new Vector2(0f, FooterHeight);
 
         _waypointText = MakeText(_footerBar.transform, "WaypointInfo",
-            "Left-Click on map to pin Waypoint  |  Drag to Pan  |  Scroll Wheel to Zoom",
+            GameLocalization.T("Left-Click on map to pin Waypoint  |  Drag to Pan  |  Scroll Wheel to Zoom", "คลิกซ้ายบนแผนที่เพื่อปักหมุด  |  ลากเพื่อเลื่อน  |  ลูกกลิ้งเมาส์เพื่อซูม"),
             14, FontStyle.Bold, TextAnchor.MiddleLeft, UITheme.JadeAccent,
             new Vector2(0f, 0.5f), new Vector2(16f, 0f), new Vector2(1020f, 30f));
 
@@ -819,6 +811,19 @@ public class MinimapUI : MonoBehaviour
                 irt.sizeDelta = new Vector2(sz, sz);
                 w.label.color = new Color(1f, 0.38f, 0.28f, 1f);
                 lrt.anchoredPosition = new Vector2(0f, -18f);
+                showLabel = true;
+                break;
+            }
+
+            case MarkerKind.CoopPing:
+            {
+                float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 9.5f);
+                w.icon.sprite = HudIcons.GetSprite("diamond");
+                w.icon.color = Color.Lerp(new Color(1f, 0.84f, 0.26f, 1f), Color.white, pulse * 0.45f);
+                float sz = (worldMode ? 22f : 15f) * (0.92f + pulse * 0.22f);
+                irt.sizeDelta = new Vector2(sz, sz);
+                w.label.color = new Color(1f, 0.90f, 0.42f, 1f);
+                lrt.anchoredPosition = new Vector2(0f, -17f);
                 showLabel = true;
                 break;
             }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -88,7 +88,7 @@ public class MMOToxicPoisonBreathVFX : MonoBehaviour
     };
 
     [Header("5. Test Controls (Hold P, Sweep Q/E) & Bottom-Left HUD")]
-    public bool enableTestHotkeys = true;
+    public bool enableTestHotkeys = false;
     public KeyCode testBreathHoldKey = KeyCode.P;
     public float testHeadSweepSpeedDeg = 75f;
     public float testHeadSweepMaxAngle = 55f;
@@ -1008,8 +1008,14 @@ public class MMOToxicPoisonBreathVFX : MonoBehaviour
         return ps;
     }
 
+    private static readonly System.Collections.Generic.Dictionary<string, Material> s_rtParticleMatCache = new();
+
     private static Material CreateRuntimeParticleMat(bool additive, Color baseColor, Texture2D tex)
     {
+        string key = $"{additive}_{(int)(baseColor.r * 100f)}_{(int)(baseColor.g * 100f)}_{(int)(baseColor.b * 100f)}_{(int)(baseColor.a * 100f)}_{(tex != null ? tex.GetHashCode() : 0)}";
+        if (s_rtParticleMatCache.TryGetValue(key, out Material cached) && cached != null)
+            return cached;
+
         Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
                         ?? Shader.Find("Particles/Standard Unlit")
                         ?? Shader.Find("Sprites/Default");
@@ -1030,6 +1036,7 @@ public class MMOToxicPoisonBreathVFX : MonoBehaviour
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;
+        s_rtParticleMatCache[key] = mat;
         return mat;
     }
 

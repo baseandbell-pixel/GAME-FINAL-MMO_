@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -105,7 +105,7 @@ public class MMODragonBreathVFX : MonoBehaviour
     };
 
     [Header("5. Test Controls (Hold T to Breathe, Q/E to Sweep Head)")]
-    public bool enableTestHotkeys = true;
+    public bool enableTestHotkeys = false;
     public KeyCode holdBreathKey = KeyCode.T;
     public KeyCode sweepHeadLeftKey = KeyCode.Q;
     public KeyCode sweepHeadRightKey = KeyCode.E;

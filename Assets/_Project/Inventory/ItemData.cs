@@ -23,14 +23,15 @@ public enum EquipmentSlotType
     Pants = 4   // ช่องกางเกง/เกราะขา
 }
 
-// ระดับความหายากของไอเทม 4 ระดับ
+// ระดับความหายากของไอเทม 5 ระดับ (รวมระดับ Mythic Endgame Lv.30-80)
 public enum ItemTier
 {
     Normal = 0,    // ระดับทั่วไป (สีเทา/ขาว)
     Common = 0,    // ชื่อรองสำหรับ Normal
     Rare = 1,      // ระดับหายาก (สีฟ้า)
     Epic = 2,      // ระดับมหากาพย์ (สีม่วง)
-    Legendary = 3  // ระดับตำนาน (สีทอง)
+    Legendary = 3, // ระดับตำนาน (สีทอง)
+    Mythic = 4     // ระดับมายา Endgame (สีแดงกุหลาบทอง)
 }
 
 /// <summary>
@@ -187,12 +188,13 @@ public class ItemData : ScriptableObject
             ItemTier.Rare => "Rare",
             ItemTier.Epic => "Epic",
             ItemTier.Legendary => "Legendary",
+            ItemTier.Mythic => "Mythic",
             _ => "Normal"
         };
     }
 
     /// <summary>
-    /// คืนค่าสีประจำระดับความหายาก (Normal=เทาเงิน, Rare=ฟ้า, Epic=ม่วง, Legendary=ทอง)
+    /// คืนค่าสีประจำระดับความหายาก (Normal=เทาเงิน, Rare=ฟ้า, Epic=ม่วง, Legendary=ทอง, Mythic=แดงกุหลาบ)
     /// </summary>
     public static Color GetTierColor(ItemTier tier)
     {
@@ -202,6 +204,7 @@ public class ItemData : ScriptableObject
             ItemTier.Rare => new Color(0.22f, 0.68f, 1.0f, 1f),
             ItemTier.Epic => new Color(0.75f, 0.32f, 0.98f, 1f),
             ItemTier.Legendary => new Color(1.0f, 0.76f, 0.12f, 1f),
+            ItemTier.Mythic => new Color(1.0f, 0.30f, 0.48f, 1f),
             _ => Color.white
         };
     }

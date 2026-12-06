@@ -2031,6 +2031,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         TargetId = p.Object.Id;
     }
 
+    /// <summary>เป้าหมายผู้เล่นที่บอสกำลังเล็ง (Aggro) อยู่ในปัจจุบัน (ซิงก์ผ่าน Networked TargetId)</summary>
+    public PlayerCombat CurrentAggroTarget => ResolveTarget();
+
     private PlayerCombat ResolveTarget()
     {
         if (!TargetId.IsValid) return null;

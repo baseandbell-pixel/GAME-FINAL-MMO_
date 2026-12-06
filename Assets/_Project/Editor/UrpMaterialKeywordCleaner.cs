@@ -1,4 +1,4 @@
-#if UNITY_EDITOR
+﻿#if UNITY_EDITOR
 using System;
 using UnityEditor;
 using UnityEngine;
@@ -81,7 +81,6 @@ public static class UrpMaterialKeywordCleaner
                 mat.shaderKeywords = Array.Empty<string>();
                 mat.shader = sh;
                 if (isTransparent) mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                if (isAdd) mat.EnableKeyword("_BLENDMODE_ADD");
                 EditorUtility.SetDirty(mat);
                 fixedCount++;
             }

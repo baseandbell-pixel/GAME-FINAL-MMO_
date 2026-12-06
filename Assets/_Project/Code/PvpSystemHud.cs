@@ -263,7 +263,7 @@ public class PvpSystemHud : MonoBehaviour
         txt.resizeTextMinSize = 12;
         txt.resizeTextMaxSize = 19;
         txt.color = GrimoireTheme.BrassGoldBright;
-        txt.text = "PVP";
+        txt.text = GameLocalization.T("PVP", "ประลอง");
         GameLocalization.EnsureThaiVerticalSafe(txt);
         UITheme.AddOutline(tGo);
 

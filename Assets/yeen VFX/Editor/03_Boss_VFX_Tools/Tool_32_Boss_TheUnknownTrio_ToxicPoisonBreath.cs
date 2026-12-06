@@ -1,4 +1,4 @@
-#if UNITY_EDITOR
+﻿#if UNITY_EDITOR
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
@@ -515,8 +515,7 @@ public static class VFXToxicPoisonBreathGenerator
         if (mat.HasProperty("_Cull")) mat.SetInt("_Cull", (int)CullMode.Off);
 
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        if (additive) mat.EnableKeyword("_BLENDMODE_ADD");
-        else mat.DisableKeyword("_BLENDMODE_ADD");
+        mat.DisableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHATEST_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;

@@ -2323,19 +2323,19 @@ public class InventoryUI : MonoBehaviour
             EquipmentSlotType.Sword => desc +
                 $"• Class Required: {(item.requiredClass == CombatClassType.Magic ? "Mage (Elara) ONLY" : "GreatSword (Aurelia) ONLY")}\n" +
                 "• Equip in the WEAPON slot (removed from bag grid while equipped).\n" +
-                "• Press [1] outside Safe Zone to Draw/Sheathe. [LMB] 3-Hit Combo, [R] Heavy Attack, [Q]/[X] Skills.\n" +
-                "• Enhances with flat ATK (+1 to +2 per level) up to +10 at the Town Blacksmith [G].",
+                "• Press [1] outside Safe Zone to Draw/Sheathe. [LMB] 3-Hit Combo, [R] Heavy Attack, [Q]/[Z]/[X] Skills.\n" +
+                "• Enhances with flat ATK (+1 to +3 per level) up to +15 (Awakening +11..+15) at the Town Blacksmith [G].",
             EquipmentSlotType.Shield => desc +
                 $"• Where Winds Meet Guard System ([F] Block — ZERO Stamina Cost!):\n" +
-                $"• {FormatShieldGuardTierLine(item, 0)} (At +10: {GetShieldMaxGuard(item, 10):0} Guard)\n" +
+                $"• {FormatShieldGuardTierLine(item, 0)} (At +15: {GetShieldMaxGuard(item, EnhancementSystem.MaxEnhancementLevel):0} Guard)\n" +
                 "• Tap [F] right on enemy flash for Perfect Parry: 0 damage, 0 Guard loss, +25% Guard restored & Counter CRIT!\n" +
-                "• Enhance (+Guard Durability, +2 HP/lv, +1 DEF every 2 levels) up to +10 at the Town Blacksmith [G].",
+                "• Enhance (+Guard Durability, +HP/lv, +1 DEF every 2 levels) up to +15 at the Town Blacksmith [G].",
             EquipmentSlotType.Armor => desc +
                 "• Equip in the ARMOR slot for flat Defense and Max HP survivability.\n" +
-                "• Enhance (+2 HP/lv, +1 DEF every 2 levels) at the Town Blacksmith [G] using any gear tier as Fodder.",
+                "• Enhance (+HP/lv, +1 DEF every 2 levels) up to +15 at the Town Blacksmith [G] using any gear tier as Fodder.",
             EquipmentSlotType.Pants => desc +
                 "• Equip in the PANTS slot for flat Max HP, Max Stamina (capped at 150 total), and Move Speed.\n" +
-                "• Enhance (+2 HP/lv, +1 STA every 2 levels, +0.02 SPD/lv) up to +10 at the Town Blacksmith [G].",
+                "• Enhance (+HP/lv, +1 STA every 2 levels, +0.02 SPD/lv) up to +15 at the Town Blacksmith [G].",
             _ => desc + "• Standard adventurer item."
         };
     }
@@ -2343,13 +2343,14 @@ public class InventoryUI : MonoBehaviour
     private static float GetShieldMaxGuard(ItemData item, int enhancementLevel)
     {
         if (item == null) return 80f;
-        int enh = Mathf.Clamp(enhancementLevel, 0, 10);
+        int enh = Mathf.Clamp(enhancementLevel, 0, EnhancementSystem.MaxEnhancementLevel);
         return item.tier switch
         {
             ItemTier.Normal => 100f + enh * 5f,
             ItemTier.Rare => 145f + enh * 7f,
             ItemTier.Epic => 200f + enh * 10f,
             ItemTier.Legendary => 270f + enh * 14f,
+            ItemTier.Mythic => 360f + enh * 18f,
             _ => 100f + enh * 5f
         };
     }
@@ -2363,6 +2364,7 @@ public class InventoryUI : MonoBehaviour
             ItemTier.Rare => 78,
             ItemTier.Epic => 84,
             ItemTier.Legendary => 90,
+            ItemTier.Mythic => 94,
             _ => 72
         };
     }

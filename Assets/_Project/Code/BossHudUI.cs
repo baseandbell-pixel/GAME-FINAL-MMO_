@@ -63,6 +63,11 @@ public class BossHudUI : MonoBehaviour
     private float _displayedTrailFrac = 1f;
     private GameObject _poiseRoot;
     private Image _poiseFill;
+    private Text _poiseLabelText;
+    private Text _aggroTargetText;
+    private string _lastAggroSummary;
+    private int _lastDiffTier = -1;
+    private bool _lastPhase2;
 
     // แคชค่าเดิมสำหรับ Zero-GC Dirty Check
     private string _lastBossName;
@@ -320,10 +325,19 @@ public class BossHudUI : MonoBehaviour
         _poiseFill.rectTransform.offsetMin = new Vector2(1f, 1f);
         _poiseFill.rectTransform.offsetMax = new Vector2(-1f, -1f);
 
-        var poiseLbl = MakeText(poiseRt, "PoiseLbl", "POISE", 8, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.96f, 0.82f, 0.92f));
-        FillWithPadding(poiseLbl.rectTransform, 0f);
-        UITheme.AddOutline(poiseLbl.gameObject, new Color(0.05f, 0.03f, 0.02f, 0.95f), 0.9f);
+        _poiseLabelText = MakeText(poiseRt, "PoiseLbl", GameLocalization.T("POISE", "ค่าทรงตัว"), 8, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.96f, 0.82f, 0.92f));
+        FillWithPadding(_poiseLabelText.rectTransform, 0f);
+        UITheme.AddOutline(_poiseLabelText.gameObject, new Color(0.05f, 0.03f, 0.02f, 0.95f), 0.9f);
         _poiseRoot.SetActive(false);
+
+        // ป้ายแสดงเป้าหมายที่บอสกำลังเล็ง (Boss Aggro Target HUD - ต่อยอด 2)
+        _aggroTargetText = MakeText(rootRt, "BossAggroTarget", string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.62f, 0.95f));
+        var aggroRt = _aggroTargetText.rectTransform;
+        aggroRt.anchorMin = aggroRt.anchorMax = aggroRt.pivot = new Vector2(0.5f, 1f);
+        aggroRt.anchoredPosition = new Vector2(0f, -(trackY + trackH + 17f));
+        aggroRt.sizeDelta = new Vector2(540f, 18f);
+        UITheme.AddOutline(_aggroTargetText.gameObject, new Color(0.06f, 0.02f, 0.02f, 0.96f), 1.1f);
+        _aggroTargetText.gameObject.SetActive(false);
 
         // เส้นแบ่งหลอดเลือด 5 ส่วน (4 ขีด) เพื่ออ่าน % เลือดได้ง่าย
         const int segments = 5;
@@ -784,17 +798,28 @@ public class BossHudUI : MonoBehaviour
         bool isStaggered = boss.IsStaggered;
         bool isRegen = boss.IsBossRegenerating;
         int resetSec = boss.BossResetCooldownRemaining > 0.05f ? Mathf.RoundToInt(boss.BossResetCooldownRemaining) : 0;
+        int diffTier = boss is MonsterEnemyNPC mn ? Mathf.Clamp(mn.BossDifficultyTierNet, 0, 2) : 0;
+        bool isPhase2 = boss.IsBossPhase2;
+
+        if (_poiseLabelText != null)
+            _poiseLabelText.text = GameLocalization.T("POISE", "ค่าทรงตัว");
 
         if (scaledLevel != _lastScaledLevel || coopMult != _lastCoopMult || isStaggered != _lastStaggered
-            || isRegen != _lastRegen || resetSec != _lastResetSec)
+            || isRegen != _lastRegen || resetSec != _lastResetSec || diffTier != _lastDiffTier || isPhase2 != _lastPhase2)
         {
             _lastScaledLevel = scaledLevel;
             _lastCoopMult = coopMult;
             _lastStaggered = isStaggered;
             _lastRegen = isRegen;
             _lastResetSec = resetSec;
+            _lastDiffTier = diffTier;
+            _lastPhase2 = isPhase2;
 
             int regenPerTick = EnemyNPC.ComputeBossRegenHealPerTick(maxHp, coopMult);
+            string diffPrefix = diffTier == 2
+                ? GameLocalization.T("[MYTHIC+] ", "[มายา+] ")
+                : (diffTier == 1 ? GameLocalization.T("[HEROIC] ", "[วีรบุรุษ] ") : string.Empty);
+            string phaseSuffix = isPhase2 ? GameLocalization.T("  •  PHASE 2", "  •  เฟส 2") : string.Empty;
             string staggerSuffix = isStaggered ? GameLocalization.T("  •  STAGGERED!", "  •  เสียหลัก!") : string.Empty;
             string coopSuffix = coopMult > 1 ? GameLocalization.Tf("  •  Co-op {0}x", "  •  ร่วมสู้ {0}x", coopMult) : string.Empty;
             string regenSuffix = isRegen
@@ -802,18 +827,50 @@ public class BossHudUI : MonoBehaviour
                 : (resetSec > 0 ? GameLocalization.Tf("  •  Reset {0}s", "  •  รีเซ็ต {0}วิ", resetSec) : string.Empty);
 
             string bossRoleTitle = ResolveBossTitleText(boss);
-            _bossSubtitleText.text = GameLocalization.Tf("Lv.{0} {1}{2}{3}{4}", "เลเวล {0} {1}{2}{3}{4}", scaledLevel, bossRoleTitle, coopSuffix, staggerSuffix, regenSuffix);
+            _bossSubtitleText.text = GameLocalization.Tf("{0}Lv.{1} {2}{3}{4}{5}{6}", "{0}เลเวล {1} {2}{3}{4}{5}{6}", diffPrefix, scaledLevel, bossRoleTitle, phaseSuffix, coopSuffix, staggerSuffix, regenSuffix);
             _bossSubtitleText.color = isStaggered
                 ? new Color(1f, 0.90f, 0.25f, 1f)
-                : (isRegen
-                    ? new Color(0.42f, 0.96f, 0.62f, 1f)
-                    : (coopMult > 1 ? new Color(1f, 0.58f, 0.30f, 1f) : new Color(0.95f, 0.78f, 0.42f, 1f)));
+                : (diffTier == 2
+                    ? new Color(0.90f, 0.48f, 1.0f, 1f)
+                    : (isRegen
+                        ? new Color(0.42f, 0.96f, 0.62f, 1f)
+                        : (coopMult > 1 ? new Color(1f, 0.58f, 0.30f, 1f) : new Color(0.95f, 0.78f, 0.42f, 1f))));
 
             _rightBadgeText.text = isRegen
                 ? GameLocalization.Tf("Regenerating (+{0}/3s)", "กำลังฟื้นฟูช้าๆ (+{0}/3วิ)", regenPerTick)
-                : (coopMult > 1
-                    ? GameLocalization.Tf("Co-op {0}x  •  Boss Chest", "ร่วมสู้ {0}x  •  หีบบอส", coopMult)
-                    : GameLocalization.T("Boss Reward Chest", "หีบรางวัลบอส"));
+                : (diffTier == 2
+                    ? GameLocalization.T("MYTHIC+  •  2x Drops", "มายา+  •  ดรอป x2")
+                    : (coopMult > 1
+                        ? GameLocalization.Tf("Co-op {0}x  •  Boss Chest", "ร่วมสู้ {0}x  •  หีบบอส", coopMult)
+                        : GameLocalization.T("Boss Reward Chest", "หีบรางวัลบอส")));
+        }
+
+        // อัปเดตป้ายเป้าหมายที่บอสกำลังเล็ง (Boss Aggro HUD)
+        if (_aggroTargetText != null)
+        {
+            PlayerCombat aggroTarget = boss.CurrentAggroTarget;
+            if (aggroTarget != null && !aggroTarget.IsDead)
+            {
+                bool targetingMe = aggroTarget == PlayerCombat.Local;
+                string targetName = PartyManager.GetDisplayName(aggroTarget);
+                string summary = targetingMe
+                    ? GameLocalization.T("⚠ BOSS AGGRO: TARGETING YOU!", "⚠ บอสกำลังเล็งโจมตีคุณ!")
+                    : GameLocalization.Tf("◎ Boss Target: {0}", "◎ เป้าหมายบอส: {0}", targetName);
+                if (!string.Equals(_lastAggroSummary, summary, System.StringComparison.Ordinal))
+                {
+                    _lastAggroSummary = summary;
+                    _aggroTargetText.text = summary;
+                }
+                _aggroTargetText.color = targetingMe
+                    ? Color.Lerp(new Color(1f, 0.30f, 0.24f, 1f), new Color(1f, 0.88f, 0.32f, 1f), 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 8f))
+                    : new Color(0.96f, 0.86f, 0.64f, 0.95f);
+                if (!_aggroTargetText.gameObject.activeSelf) _aggroTargetText.gameObject.SetActive(true);
+            }
+            else if (_aggroTargetText.gameObject.activeSelf)
+            {
+                _aggroTargetText.gameObject.SetActive(false);
+                _lastAggroSummary = null;
+            }
         }
 
         if (_lastBossName == null)

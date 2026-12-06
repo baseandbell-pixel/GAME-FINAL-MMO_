@@ -179,6 +179,14 @@ public static class LootDropSystem
         else
             rolledTier = ItemTier.Legendary;
 
+        // โปรโมตดรอปบอสระดับ Legendary เป็น Mythic สำหรับคอนเทนต์ Endgame Lv.30+ (คงผลลัพธ์เดิมเมื่อส่ง fixedRoll01 ใน Unit Test)
+        if (isBoss && !fixedRoll01.HasValue && rolledTier == ItemTier.Legendary)
+        {
+            var local = PlayerCombat.Local;
+            if (local != null && local.NetworkLevel >= 30 && Random.value < 0.30f)
+                rolledTier = ItemTier.Mythic;
+        }
+
         return ItemRegistry.GetRandomItemOfTier(rolledTier);
     }
 

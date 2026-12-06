@@ -373,34 +373,34 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         outline.effectColor = ColGold;
         outline.effectDistance = new Vector2(1.5f, -1.5f);
 
-        CreateLabel(_modalRoot.transform, font, "PERFORMANCE & GRAPHICS  [F8]", 18, FontStyle.Bold, ColGold, new Vector2(0f, 140f), new Vector2(420f, 30f));
+        CreateLabel(_modalRoot.transform, font, GameLocalization.T("PERFORMANCE & GRAPHICS  [F8]", "ตั้งค่ากราฟิกและประสิทธิภาพ  [F8]"), 18, FontStyle.Bold, ColGold, new Vector2(0f, 140f), new Vector2(420f, 30f));
 
         // Quality Row
-        CreateLabel(_modalRoot.transform, font, "Graphics Quality Preset", 14, FontStyle.Bold, Color.white, new Vector2(0f, 94f), new Vector2(420f, 22f));
-        _btnLow = CreateButton(_modalRoot.transform, font, "LOW", new Vector2(-135f, 56f), new Vector2(120f, 36f),
+        CreateLabel(_modalRoot.transform, font, GameLocalization.T("Graphics Quality Preset", "ระดับคุณภาพกราฟิก"), 14, FontStyle.Bold, Color.white, new Vector2(0f, 94f), new Vector2(420f, 22f));
+        _btnLow = CreateButton(_modalRoot.transform, font, GameLocalization.T("LOW", "ต่ำ"), new Vector2(-135f, 56f), new Vector2(120f, 36f),
             () => MultiplayerPerformanceManager.SetQualityPreset(PerformanceQualityPreset.Low));
-        _btnMed = CreateButton(_modalRoot.transform, font, "MEDIUM", new Vector2(0f, 56f), new Vector2(120f, 36f),
+        _btnMed = CreateButton(_modalRoot.transform, font, GameLocalization.T("MEDIUM", "กลาง"), new Vector2(0f, 56f), new Vector2(120f, 36f),
             () => MultiplayerPerformanceManager.SetQualityPreset(PerformanceQualityPreset.Medium));
-        _btnHigh = CreateButton(_modalRoot.transform, font, "HIGH", new Vector2(135f, 56f), new Vector2(120f, 36f),
+        _btnHigh = CreateButton(_modalRoot.transform, font, GameLocalization.T("HIGH", "สูง"), new Vector2(135f, 56f), new Vector2(120f, 36f),
             () => MultiplayerPerformanceManager.SetQualityPreset(PerformanceQualityPreset.High));
 
         _presetDetailText = CreateLabel(_modalRoot.transform, font, "", 12, FontStyle.Normal, new Color(0.78f, 0.82f, 0.88f, 1f), new Vector2(0f, 22f), new Vector2(420f, 22f));
 
         // Target FPS Row
-        CreateLabel(_modalRoot.transform, font, "Frame Rate Cap", 14, FontStyle.Bold, Color.white, new Vector2(0f, -14f), new Vector2(420f, 22f));
+        CreateLabel(_modalRoot.transform, font, GameLocalization.T("Frame Rate Cap", "จำกัดเฟรมเรต (FPS)"), 14, FontStyle.Bold, Color.white, new Vector2(0f, -14f), new Vector2(420f, 22f));
         _btnFps60 = CreateButton(_modalRoot.transform, font, "60 FPS", new Vector2(-135f, -52f), new Vector2(120f, 36f),
             () => MultiplayerPerformanceManager.SetTargetFps(60));
         _btnFps120 = CreateButton(_modalRoot.transform, font, "120 FPS", new Vector2(0f, -52f), new Vector2(120f, 36f),
             () => MultiplayerPerformanceManager.SetTargetFps(120));
-        _btnFpsUnlim = CreateButton(_modalRoot.transform, font, "UNLIMITED", new Vector2(135f, -52f), new Vector2(120f, 36f),
+        _btnFpsUnlim = CreateButton(_modalRoot.transform, font, GameLocalization.T("UNLIMITED", "ไม่จำกัด"), new Vector2(135f, -52f), new Vector2(120f, 36f),
             () => MultiplayerPerformanceManager.SetTargetFps(0));
 
         // FPS Counter Toggle + Close
-        _btnToggleFps = CreateButton(_modalRoot.transform, font, "FPS Counter: OFF", new Vector2(-95f, -122f), new Vector2(200f, 38f),
+        _btnToggleFps = CreateButton(_modalRoot.transform, font, GameLocalization.T("FPS Counter: OFF", "ตัวนับ FPS: ปิด"), new Vector2(-95f, -122f), new Vector2(200f, 38f),
             () => MultiplayerPerformanceManager.SetShowFpsCounter(!MultiplayerPerformanceManager.ShowFpsCounter));
         _btnToggleFpsLabel = _btnToggleFps.GetComponentInChildren<Text>();
 
-        _btnClose = CreateButton(_modalRoot.transform, font, "Close [F8 / Esc]", new Vector2(115f, -122f), new Vector2(170f, 38f),
+        _btnClose = CreateButton(_modalRoot.transform, font, GameLocalization.T("Close [F8 / Esc]", "ปิด [F8 / Esc]"), new Vector2(115f, -122f), new Vector2(170f, 38f),
             () => SetOpen(false));
 
         BindButtonListeners();
@@ -420,9 +420,9 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         {
             _presetDetailText.text = preset switch
             {
-                PerformanceQualityPreset.Low => "80% Scale • 1 Shadow Cascade • Remote Cloth OFF (Best for 8-10 Players)",
-                PerformanceQualityPreset.Medium => "90% Scale • 2 Shadow Cascades • Balanced 5-10 Players",
-                _ => "100% Scale • 2 Shadow Cascades • Full Local Detail + Smart Remote LOD"
+                PerformanceQualityPreset.Low => GameLocalization.T("80% Scale • 1 Shadow Cascade • Remote Cloth OFF (Best for 8-10 Players)", "ความละเอียด 80% • เงา 1 ชั้น • ปิดผ้าคลุมเพื่อน (ลื่นสุดสำหรับ 8-10 คน)"),
+                PerformanceQualityPreset.Medium => GameLocalization.T("90% Scale • 2 Shadow Cascades • Balanced 5-10 Players", "ความละเอียด 90% • เงา 2 ชั้น • สมดุลสำหรับห้อง 5-10 คน"),
+                _ => GameLocalization.T("100% Scale • 2 Shadow Cascades • Full Local Detail + Smart Remote LOD", "ความละเอียด 100% • เงา 2 ชั้น • รายละเอียดเต็ม + ปรับ LOD เพื่อนอัตโนมัติ")
             };
         }
 
@@ -434,7 +434,9 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         bool showFps = MultiplayerPerformanceManager.ShowFpsCounter;
         SetButtonHighlight(_btnToggleFps, showFps);
         if (_btnToggleFpsLabel != null)
-            _btnToggleFpsLabel.text = showFps ? "FPS Counter: ON" : "FPS Counter: OFF";
+            _btnToggleFpsLabel.text = showFps
+                ? GameLocalization.T("FPS Counter: ON", "ตัวนับ FPS: เปิด")
+                : GameLocalization.T("FPS Counter: OFF", "ตัวนับ FPS: ปิด");
     }
 
     private static void SetButtonHighlight(Button btn, bool active)

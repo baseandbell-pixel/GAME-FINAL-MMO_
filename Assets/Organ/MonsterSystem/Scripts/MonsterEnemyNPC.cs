@@ -4228,7 +4228,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             (currentTarget == null || bestThreatScore >= currentTargetScore * 1.15f))
         {
             TargetId = bestThreatPlayer.Object.Id;
-            RPC_MonsterSpeciesCallout("AGGRO SHIFT!", GetBossSkillVfxColor());
+            RPC_MonsterSpeciesCallout(GameLocalization.T("AGGRO SHIFT!", "บอสเปลี่ยนเป้าหมาย!"), GetBossSkillVfxColor());
         }
     }
 
@@ -5326,7 +5326,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
                     sib.AttackDamage = Mathf.RoundToInt(sib.AttackDamage * 1.15f);
                     sib._nextBossSlamAt = Mathf.Min(sib._nextBossSlamAt, Time.time + 2.0f);
                     sib.RPC_BossEnrageFeedback();
-                    sib.RPC_MonsterSpeciesCallout("SIBLING ENRAGE LINK!", new Color(0.28f, 0.92f, 1.0f, 1f));
+                    sib.RPC_MonsterSpeciesCallout(GameLocalization.T("SIBLING ENRAGE LINK!", "บอสเชื่อมพลังคลั่ง!"), new Color(0.28f, 0.92f, 1.0f, 1f));
                 }
             }
         }

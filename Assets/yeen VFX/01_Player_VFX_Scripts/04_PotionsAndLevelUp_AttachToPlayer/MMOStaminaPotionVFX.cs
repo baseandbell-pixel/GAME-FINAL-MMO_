@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -42,7 +42,7 @@ public class MMOStaminaPotionVFX : MonoBehaviour
     public float staminaEffectDuration = 2.8f;
 
     [Tooltip("เปิดให้กดปุ่ม V หรือหมายเลข 2 บนคีย์บอร์ดเพื่อทดสอบดื่มยาฟื้นสเตมิน่าได้ทันที")]
-    public bool enableTestHotkeys = true;
+    public bool enableTestHotkeys = false;
 
     [Tooltip("ความสว่างสูงสุดของไฟสีฟ้าครามเสริมรอบตัว")]
     public float maxStaminaLightIntensity = 3.4f;
@@ -438,7 +438,6 @@ public class MMOStaminaPotionVFX : MonoBehaviour
         if (mat.HasProperty("_DstBlendAlpha")) mat.SetInt("_DstBlendAlpha", (int)BlendMode.One);
         mat.SetOverrideTag("RenderType", "Transparent");
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHAMODULATE_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;

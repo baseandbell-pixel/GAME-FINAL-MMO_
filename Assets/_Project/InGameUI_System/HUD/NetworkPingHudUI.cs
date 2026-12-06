@@ -130,7 +130,7 @@ public sealed class NetworkPingHudUI : MonoBehaviour
             if (_dotImg != null) _dotImg.enabled = false;
             if (_pingText != null)
             {
-                _pingText.text = "● LOCAL";
+                _pingText.text = GameLocalization.T("● LOCAL", "● โลคอล");
                 _pingText.color = OfflineCol;
             }
             return;

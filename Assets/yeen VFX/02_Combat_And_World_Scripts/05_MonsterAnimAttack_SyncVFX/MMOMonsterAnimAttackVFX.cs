@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -1182,7 +1182,6 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
         if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", (float)CullMode.Off);
 
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHATEST_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;

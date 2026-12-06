@@ -177,6 +177,37 @@ public static class ShopCatalog
             requiredLevel = 8,
             allowBulkBuy = false,
             shopNote = "Mid-game Rare Greaves (+8 HP, +5 STA, +0.18 SPD)."
+        },
+
+        // ============================================================
+        // 4. ENDGAME GOLD SINKS (Lv.25-80 — หินตีบวกและโอสถล่าบอส Mythic+)
+        // ============================================================
+        new ShopEntry
+        {
+            itemId = "forge_catalyst",
+            category = ShopCategory.Consumables,
+            buyPrice = 450,
+            requiredLevel = 25,
+            allowBulkBuy = true,
+            shopNote = "Endgame Gold Sink: +2.5 Boost Bars & +10% Blacksmith rate (or +12 ATK temper)."
+        },
+        new ShopEntry
+        {
+            itemId = "dragonfire_elixir",
+            category = ShopCategory.Consumables,
+            buyPrice = 380,
+            requiredLevel = 30,
+            allowBulkBuy = true,
+            shopNote = "Endgame Raid Elixir: +90 HP, Full Curse Cleanse & +18 ATK (90s)."
+        },
+        new ShopEntry
+        {
+            itemId = "sovereign_forge_catalyst",
+            category = ShopCategory.Consumables,
+            buyPrice = 1400,
+            requiredLevel = 40,
+            allowBulkBuy = true,
+            shopNote = "Awakening Gold Sink: +4.0 Boost Bars & +15% Blacksmith rate (+11..+15)."
         }
     };
 
@@ -239,7 +270,16 @@ public static class ShopCatalog
         { "dragonscale_bulwark", 1000 },
         { "boss_soul_eater_bulwark", 1120 },
         { "dragon_slayer_relic", 1050 },
-        { "sovereign_war_greaves", 950 }
+        { "sovereign_war_greaves", 950 },
+        // Mythic Endgame Set Pieces (ตั้งราคาขายคืนต่ำกว่าต้นทุนคราฟต์ชัดเจนเพื่อกัน Arbitrage)
+        { "mythic_solar_greatsword", 1450 },
+        { "mythic_solar_aegis", 1320 },
+        { "mythic_solar_plate", 1380 },
+        { "mythic_solar_greaves", 1280 },
+        { "mythic_astral_scepter", 1450 },
+        { "mythic_astral_codex", 1320 },
+        { "mythic_astral_vestments", 1380 },
+        { "mythic_astral_boots", 1280 }
     };
 
     private static Dictionary<string, ShopEntry> s_entryById;

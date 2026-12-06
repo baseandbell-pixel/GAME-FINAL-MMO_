@@ -1498,13 +1498,14 @@ public class BlacksmithPanelUI : MonoBehaviour
                     "ตีบวกถึงระดับสูงสุด (+{0}) แล้ว!\n\nค่าสถานะปัจจุบัน:\n{1}",
                     EnhancementSystem.MaxEnhancementLevel, item.GetFormattedStatsSummary(curLvl));
                 SetTargetBoostBars(EnhancementSystem.MaxBoostBars);
-                _boostBarsLabel.text = GameLocalization.T("BOOST GAUGE:  MAX (+10)", "เกจเสริมโอกาส:  เต็มขั้น (+10)");
-                _successRateLabel.text = GameLocalization.T("★ FULLY ENHANCED +10! ★", "★ ตีบวกเต็มขั้น +10 แล้ว! ★");
+                int maxLv = EnhancementSystem.MaxEnhancementLevel;
+                _boostBarsLabel.text = GameLocalization.Tf("BOOST GAUGE:  MAX (+{0})", "เกจเสริมโอกาส:  เต็มขั้น (+{0})", maxLv);
+                _successRateLabel.text = GameLocalization.Tf("★ FULLY AWAKENED +{0}! ★", "★ ตีบวกปลุกพลังเต็มขั้น +{0} แล้ว! ★", maxLv);
                 _successRateLabel.color = GrimoireTheme.BrassGoldBright;
                 _pityInfoLabel.text = GameLocalization.T("This equipment has reached its maximum forge power.", "อุปกรณ์ชิ้นนี้มีพลังตีบวกสูงสุดแล้ว");
                 _goldCostText.text = GameLocalization.T("Forge Cost:  MAX", "ค่าตีบวก:  สูงสุดแล้ว");
                 _enhanceBtn.interactable = false;
-                _enhanceBtnText.text = GameLocalization.T("MAXIMUM +10 REACHED", "ถึงระดับสูงสุด +10 แล้ว");
+                _enhanceBtnText.text = GameLocalization.Tf("MAXIMUM +{0} REACHED", "ถึงระดับสูงสุด +{0} แล้ว", maxLv);
                 _enhanceBtnText.color = GrimoireTheme.BrassGoldBright;
             }
             else

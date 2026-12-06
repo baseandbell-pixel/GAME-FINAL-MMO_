@@ -698,16 +698,44 @@ public class BossBestiaryTracker : MonoBehaviour
             ui.mechText.text = mech;
             ui.dropsText.text = GameLocalization.Tf("Drops: {0}", "ของดรอป: {0}", drops);
 
-            string bestStr = (e.isBoss && bestSec > 0.1f)
-                ? GameLocalization.Tf("  •  Best {0}:{1:00}", "  •  เร็วสุด {0}:{1:00}", Mathf.FloorToInt(bestSec / 60f), Mathf.FloorToInt(bestSec % 60f))
-                : "";
+            string bestStr = string.Empty;
+            if (e.isBoss && bestSec > 0.1f)
+            {
+                string medal = bestSec <= 45f
+                    ? GameLocalization.T(" [GOLD]", " [เหรียญทอง]")
+                    : (bestSec <= 90f
+                        ? GameLocalization.T(" [SILVER]", " [เหรียญเงิน]")
+                        : (bestSec <= 180f ? GameLocalization.T(" [BRONZE]", " [เหรียญทองแดง]") : string.Empty));
+                bestStr = GameLocalization.Tf("  •  Best {0}:{1:00}{2}", "  •  เร็วสุด {0}:{1:00}{2}", Mathf.FloorToInt(bestSec / 60f), Mathf.FloorToInt(bestSec % 60f), medal);
+            }
+            string liveTimerTag = e.isBoss ? GetLiveBossZoneTimerBadge(e.id) : string.Empty;
             string dropTag = GetDropCollectionBadge(e.id);
 
             ui.statText.text = kills > 0
-                ? GameLocalization.Tf("Cleared: {0}{1}{2}", "พิชิต: {0}{1}{2}", kills, bestStr, dropTag)
-                : GameLocalization.T("Undiscovered", "ยังไม่เคยพิชิต");
+                ? GameLocalization.Tf("Cleared: {0}{1}{2}{3}", "พิชิต: {0}{1}{2}{3}", kills, bestStr, liveTimerTag, dropTag)
+                : GameLocalization.Tf("Undiscovered{0}", "ยังไม่เคยพิชิต{0}", liveTimerTag);
             ui.statText.color = kills > 0 ? GrimoireTheme.InkEmerald : GrimoireTheme.InkMuted;
         }
+    }
+
+    /// <summary>ดึงสถานะเกิดใหม่ของบอสแบบเรียลไทม์จาก MonsterSpawnZone (พร้อมสู้ / นับถอยหลัง)</summary>
+    private static string GetLiveBossZoneTimerBadge(string speciesId)
+    {
+        for (int i = 0; i < MonsterSpawnZone.All.Count; i++)
+        {
+            var z = MonsterSpawnZone.All[i];
+            if (z == null || !z.IsBossZone || z.MonsterPrefab == null) continue;
+            string pName = z.MonsterPrefab.name;
+            if (pName.IndexOf(speciesId, System.StringComparison.OrdinalIgnoreCase) < 0 &&
+                z.name.IndexOf(speciesId, System.StringComparison.OrdinalIgnoreCase) < 0)
+                continue;
+
+            float rem = z.GetRespawnRemainingSeconds();
+            if (rem > 0.5f)
+                return GameLocalization.Tf("  •  Respawn {0}", "  •  เกิดใหม่ {0}", z.GetFormattedRespawnTime());
+            return GameLocalization.T("  •  ALIVE", "  •  พร้อมสู้");
+        }
+        return string.Empty;
     }
 
     private static string GetDropCollectionBadge(string entryId)

@@ -646,7 +646,7 @@ public sealed class PartyManager : MonoBehaviour
 
     private void TryAutoFormRoomParty()
     {
-        if (_optedOutOfAutoParty || LocalPartyId != 0) return;
+        if (_optedOutOfAutoParty || LocalPartyId != 0 || HasPendingInvite) return;
         var local = PlayerCombat.Local;
         if (local == null || !local.IsSpawned || local.Runner == null || !local.Runner.IsRunning) return;
         if (PlayerCombat.All.Count < 2) return;
@@ -666,7 +666,7 @@ public sealed class PartyManager : MonoBehaviour
 
         int roomPartyId = existingPartyId != 0
             ? existingPartyId
-            : (Mathf.Abs((local.Runner.SessionInfo.IsValid ? local.Runner.SessionInfo.Name : "CoopRoom").GetHashCode()) % 899999 + 100000);
+            : ComputeDeterministicRoomPartyId(local.Runner.SessionInfo.IsValid ? local.Runner.SessionInfo.Name : "CoopRoom");
 
         LocalPartyId = roomPartyId;
         _members.Clear();
@@ -757,6 +757,22 @@ public sealed class PartyManager : MonoBehaviour
                 if (_members.Count >= MaxPartySize) break;
             }
             if (recovered) PartyChanged?.Invoke();
+        }
+    }
+
+    /// <summary>แฮชชื่อห้องแบบ Deterministic (FNV-1a 32-bit) ให้ทุกเครื่องคำนวณ roomPartyId ตรงกัน 100% แทน string.GetHashCode()</summary>
+    private static int ComputeDeterministicRoomPartyId(string roomName)
+    {
+        if (string.IsNullOrEmpty(roomName)) roomName = "CoopRoom";
+        unchecked
+        {
+            uint hash = 2166136261u;
+            for (int i = 0; i < roomName.Length; i++)
+            {
+                hash ^= roomName[i];
+                hash *= 16777619u;
+            }
+            return (int)(hash % 899999u) + 100000;
         }
     }
 }

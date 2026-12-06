@@ -231,6 +231,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             : customRoomName.Trim();
 
         string cleanPassword = isPrivate && !string.IsNullOrEmpty(password) ? password.Trim() : "";
+        string passwordHash = string.IsNullOrEmpty(cleanPassword) ? "" : ComputePasswordHash(cleanPassword);
         string uniqueSessionId = $"Room_{Guid.NewGuid().ToString("N").Substring(0, 6)}";
 
         var sessionProps = new Dictionary<string, SessionProperty>
@@ -238,7 +239,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             { "roomName", displayRoomName },
             { "hostName", hostName },
             { "isPrivate", isPrivate ? 1 : 0 },
-            { "password", cleanPassword },
+            { "passwordHash", passwordHash },
             { "inGame", 0 }
         };
 
@@ -300,6 +301,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
 
         string roomDisplay = null;
         bool roomInGame = false;
+        string expectedHash = null;
         if (Runner.SessionInfo.IsValid && Runner.SessionInfo.Properties != null)
         {
             if (Runner.SessionInfo.Properties.TryGetValue("roomName", out var rnProp))
@@ -308,6 +310,20 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 isPrivate = ((int)privProp) != 0;
             if (Runner.SessionInfo.Properties.TryGetValue("inGame", out var igProp))
                 roomInGame = ((int)igProp) != 0;
+            if (Runner.SessionInfo.Properties.TryGetValue("passwordHash", out var phProp))
+                expectedHash = (string)phProp;
+        }
+
+        // ตรวจสอบรหัสผ่านห้อง Private จริงก่อนอนุญาตให้เข้าเล่น
+        if (isPrivate && !string.IsNullOrEmpty(expectedHash))
+        {
+            string providedHash = ComputePasswordHash((password ?? "").Trim());
+            if (!string.Equals(providedHash, expectedHash, StringComparison.Ordinal))
+            {
+                await DestroyRunnerSafelyAsync(Runner);
+                SetState(State.Failed, "Incorrect room password.");
+                return false;
+            }
         }
 
         RecordCurrentSessionForReconnect(sessionName, displayRoomName: roomDisplay, isPrivate: isPrivate, password: password ?? "");
@@ -740,4 +756,12 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public void OnObjectEnterAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player) { }
     public void OnReliableDataReceived(NetworkRunner runner, PlayerRef player, ReliableKey key, ReadOnlySpan<byte> data) { }
     public void OnReliableDataProgress(NetworkRunner runner, PlayerRef player, ReliableKey key, float progress) { }
+
+    private static string ComputePasswordHash(string rawPassword)
+    {
+        if (string.IsNullOrEmpty(rawPassword)) return string.Empty;
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        byte[] bytes = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes("TMRKKxOG_RoomPw:" + rawPassword));
+        return Convert.ToBase64String(bytes);
+    }
 }

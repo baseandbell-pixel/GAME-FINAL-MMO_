@@ -38,6 +38,7 @@ public sealed class PlayerAudioHooks : MonoBehaviour
     private bool _wasDodging;
     private int _lastKnownLevel = -1;
     private float _nextFootstepAt;
+    private float _nextHeartbeatAt;
     private Vector3 _lastFootPos;
     private bool _hasFootPos;
 
@@ -103,7 +104,14 @@ public sealed class PlayerAudioHooks : MonoBehaviour
         if (_capsule != null && _capsule.IsGrounded && planarSpeed > 1.4f && !_combat.IsDead && !dodging && Time.time >= _nextFootstepAt)
         {
             _nextFootstepAt = Time.time + (_capsule.IsSprinting ? 0.33f : 0.46f);
-            GameAudioManager.Play(GameSfxCue.Footstep);
+            GameAudioManager.PlayFootstep(_capsule.IsSprinting);
+        }
+
+        // เสียงหัวใจเต้นเตือนเมื่อพลังชีวิตต่ำกว่า 28%
+        if (!_combat.IsDead && _combat.MaxHealth > 0 && ((float)_combat.NetworkHealth / _combat.MaxHealth) <= 0.28f && Time.time >= _nextHeartbeatAt)
+        {
+            _nextHeartbeatAt = Time.time + 0.95f;
+            GameAudioManager.PlayLowHpHeartbeat();
         }
     }
 
@@ -255,7 +263,7 @@ public sealed class PlayerAudioHooks : MonoBehaviour
         }
         else
         {
-            GameAudioManager.Play(GameSfxCue.Skill3Cast);
+            GameAudioManager.PlaySkill3(isMage);
         }
     }
 

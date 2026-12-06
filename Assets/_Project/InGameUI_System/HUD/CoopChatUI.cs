@@ -371,6 +371,10 @@ public sealed class CoopChatUI : MonoBehaviour
             _ => GameLocalization.T("Follow Me!", "ตามฉันมาเลย!")
         };
         BroadcastMessage(text, channel: 1);
+
+        var local = PlayerCombat.Local;
+        if (local != null && local.IsSpawned)
+            CoopWorldPingSystem.Instance?.SendWorldPing(local.transform.position, (byte)Mathf.Clamp(index, 0, 3));
     }
 
     private float _nextBroadcastAllowedAt;

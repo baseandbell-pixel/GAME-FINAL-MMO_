@@ -494,13 +494,14 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     /// </summary>
     public static float ComputeShieldBaseGuardDurability(int tier, int enhancementLevel, bool isMage = false)
     {
-        int enh = Mathf.Clamp(enhancementLevel, 0, 10);
+        int enh = Mathf.Clamp(enhancementLevel, 0, EnhancementSystem.MaxEnhancementLevel);
         return tier switch
         {
             0 => 100f + enh * 5f,
             1 => 145f + enh * 7f,
             2 => 200f + enh * 10f,
             3 => 270f + enh * 14f,
+            4 => 360f + enh * 18f, // T5 Mythic Shield
             _ => isMage ? 60f : 80f
         };
     }
@@ -513,6 +514,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             1 => 0.78f,
             2 => 0.84f,
             3 => 0.90f,
+            4 => 0.94f, // T5 Mythic Shield
             _ => 0.65f
         };
     }
@@ -1401,15 +1403,15 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         float prevMaxSta = MaxStamina;
         float prevMaxGuard = MaxGuardDurability;
 
-        // บีบเพดานโบนัสอุปกรณ์ฝั่ง State Authority ป้องกันค่าผิดปกติจากการยิง RPC โกงอุปกรณ์
-        NetworkGearDamageBonus = Mathf.Clamp(dmgBonus, 0, 250);
-        NetworkGearMaxHealthBonus = Mathf.Clamp(maxHpBonus, 0, 1500);
-        NetworkGearMaxStaminaBonus = Mathf.Clamp(maxStaBonus, 0, 100);
-        NetworkGearDefenseBonus = Mathf.Clamp(defBonus, 0, 250);
-        NetworkGearMoveSpeedBonus = Mathf.Clamp(moveSpeedBonus, 0f, 4f);
+        // บีบเพดานโบนัสอุปกรณ์ฝั่ง State Authority (ขยายรองรับ Mythic + Set Bonus + Awakening +15)
+        NetworkGearDamageBonus = Mathf.Clamp(dmgBonus, 0, 450);
+        NetworkGearMaxHealthBonus = Mathf.Clamp(maxHpBonus, 0, 3000);
+        NetworkGearMaxStaminaBonus = Mathf.Clamp(maxStaBonus, 0, 180);
+        NetworkGearDefenseBonus = Mathf.Clamp(defBonus, 0, 450);
+        NetworkGearMoveSpeedBonus = Mathf.Clamp(moveSpeedBonus, 0f, 5f);
         NetworkGearCritBonus = Mathf.Clamp(critBonus, 0f, 1f);
-        NetworkShieldTier = Mathf.Clamp(shieldTier, -1, 3);
-        NetworkShieldEnhancement = Mathf.Clamp(shieldEnhancement, 0, 10);
+        NetworkShieldTier = Mathf.Clamp(shieldTier, -1, 4);
+        NetworkShieldEnhancement = Mathf.Clamp(shieldEnhancement, 0, EnhancementSystem.MaxEnhancementLevel);
 
         float guardDiff = MaxGuardDurability - prevMaxGuard;
         if (guardDiff > 0f && !IsDead && !IsGuardBroken)

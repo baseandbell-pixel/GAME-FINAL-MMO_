@@ -447,30 +447,16 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
 
     private static void SuppressLegacyElaraMageVFX()
     {
-        // 1) ปิด Comet Fall เดิม (ArcaneCometFallRunner) — สกิล X ใช้ MMOMageSkillXStoneMeteorVFX แทน
-        ArcaneCometFallRunner[] oldComets = FindObjectsByType<ArcaneCometFallRunner>(FindObjectsSortMode.None);
-        for (int i = 0; i < oldComets.Length; i++)
+        // ปิด Comet Fall เดิมเฉพาะในโหนดลูกของผู้เล่นที่มีอยู่แทนการสแกนทั้งฉาก 3 รอบด้วย FindObjectsByType
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
         {
-            if (oldComets[i] != null) DisableAllRenderersOnHierarchy(oldComets[i].gameObject);
-        }
-
-        // 2) ปิด ParticleSystem / MeshRenderer / Trail ของเอฟเฟกต์เก่า VFX_Elara_* (ยกเว้นตัว ArcaneProjectile ที่สวมทับลูกไฟแล้ว)
-        ParticleSystem[] pss = FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None);
-        for (int i = 0; i < pss.Length; i++)
-        {
-            ParticleSystem ps = pss[i];
-            if (ps == null) continue;
-            Transform legacyRoot = FindLegacyElaraVfxRoot(ps.transform);
-            if (legacyRoot != null) DisableAllRenderersOnHierarchy(legacyRoot.gameObject);
-        }
-
-        MeshRenderer[] mrs = FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None);
-        for (int i = 0; i < mrs.Length; i++)
-        {
-            MeshRenderer mr = mrs[i];
-            if (mr == null || !mr.enabled) continue;
-            Transform legacyRoot = FindLegacyElaraVfxRoot(mr.transform);
-            if (legacyRoot != null) DisableAllRenderersOnHierarchy(legacyRoot.gameObject);
+            var pc = PlayerCombat.All[i];
+            if (pc == null) continue;
+            var comets = pc.GetComponentsInChildren<ArcaneCometFallRunner>(true);
+            for (int c = 0; c < comets.Length; c++)
+            {
+                if (comets[c] != null) DisableAllRenderersOnHierarchy(comets[c].gameObject);
+            }
         }
     }
 

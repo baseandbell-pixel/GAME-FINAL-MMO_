@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -42,7 +42,7 @@ public class MMOHealingPotionVFX : MonoBehaviour
     public float healEffectDuration = 2.8f;
 
     [Tooltip("เปิดให้กดปุ่ม H หรือหมายเลข 1 บนคีย์บอร์ดเพื่อทดสอบดื่มยารักษาได้ทันที")]
-    public bool enableTestHotkeys = true;
+    public bool enableTestHotkeys = false;
 
     [Tooltip("ความสว่างสูงสุดของไฟสีเขียวมรกตเสริมรอบตัว")]
     public float maxHealLightIntensity = 3.2f;
@@ -435,7 +435,6 @@ public class MMOHealingPotionVFX : MonoBehaviour
         if (mat.HasProperty("_DstBlendAlpha")) mat.SetInt("_DstBlendAlpha", (int)BlendMode.One);
         mat.SetOverrideTag("RenderType", "Transparent");
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHAMODULATE_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;

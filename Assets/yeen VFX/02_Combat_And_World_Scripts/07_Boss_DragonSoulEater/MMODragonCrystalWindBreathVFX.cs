@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -98,7 +98,7 @@ public class MMODragonCrystalWindBreathVFX : MonoBehaviour
     };
 
     [Header("5. Test Controls & OnGUI HUD")]
-    public bool enableTestHotkeys = true;
+    public bool enableTestHotkeys = false;
     public KeyCode fireOrbsKey = KeyCode.T;
     public KeyCode sweepHeadLeftKey = KeyCode.Q;
     public KeyCode sweepHeadRightKey = KeyCode.E;

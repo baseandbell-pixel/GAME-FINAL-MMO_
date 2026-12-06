@@ -18,6 +18,7 @@ public sealed class GameAudioManager : MonoBehaviour
     private const string PrefBgm = "MMO_Audio_Bgm";
     private const string DefaultLibraryResourcePath = "Audio/GameAudioLibrary";
     private const int SfxPoolSize = 4;
+    private const int SpatialSfxPoolSize = 4;
     private const float CueSpamCooldown = 0.045f;
 
     public static GameAudioManager Instance { get; private set; }
@@ -43,8 +44,10 @@ public sealed class GameAudioManager : MonoBehaviour
     [SerializeField] private AudioSource _bgmSource;
     [SerializeField] private AudioSource _uiSource;
     [SerializeField] private AudioSource[] _sfxPool;
+    private AudioSource[] _spatialSfxPool;
 
     private int _sfxCursor;
+    private int _spatialCursor;
     private readonly float[] _lastCuePlayTime = new float[Enum.GetValues(typeof(GameSfxCue)).Length];
 
     // สถานะ Crossfade BGM อย่างนุ่มนวล
@@ -230,6 +233,23 @@ public sealed class GameAudioManager : MonoBehaviour
                     _sfxPool[i] = FindOrCreate2DSource($"SFX_Pool_{i}", loop: false);
             }
         }
+
+        if (_spatialSfxPool == null || _spatialSfxPool.Length != SpatialSfxPoolSize)
+        {
+            _spatialSfxPool = new AudioSource[SpatialSfxPoolSize];
+            for (int i = 0; i < SpatialSfxPoolSize; i++)
+                _spatialSfxPool[i] = FindOrCreate3DSource($"SFX_Spatial_{i}");
+        }
+    }
+
+    private AudioSource FindOrCreate3DSource(string childName)
+    {
+        var src = FindOrCreate2DSource(childName, loop: false);
+        src.spatialBlend = 0.80f;
+        src.rolloffMode = AudioRolloffMode.Linear;
+        src.minDistance = 3f;
+        src.maxDistance = 34f;
+        return src;
     }
 
     private AudioSource FindOrCreate2DSource(string childName, bool loop)
@@ -255,6 +275,13 @@ public sealed class GameAudioManager : MonoBehaviour
             for (int i = 0; i < _sfxPool.Length; i++)
             {
                 if (_sfxPool[i] != null) _sfxPool[i].outputAudioMixerGroup = sfxMixerGroup;
+            }
+        }
+        if (_spatialSfxPool != null && sfxMixerGroup != null)
+        {
+            for (int i = 0; i < _spatialSfxPool.Length; i++)
+            {
+                if (_spatialSfxPool[i] != null) _spatialSfxPool[i].outputAudioMixerGroup = sfxMixerGroup;
             }
         }
     }
@@ -345,12 +372,13 @@ public sealed class GameAudioManager : MonoBehaviour
         }
 
         GameSfxEntry entry = mgr.library.GetEntry(cue);
-        AudioClip clipToPlay = entry.clip != null ? entry.clip : GetOrCreateProceduralClip(cue);
+        AudioClip realClip = entry.PickRandomClip();
+        AudioClip clipToPlay = realClip != null ? realClip : GetOrCreateProceduralClip(cue);
         if (clipToPlay == null) return;
 
         bool isUi = GameAudioLibrary.IsUiChannel(cue);
         float channelVol = isUi ? UiVolume : SfxVolume;
-        float fallbackScale = entry.clip != null ? 1f : 0.72f;
+        float fallbackScale = realClip != null ? 1f : 0.72f;
         float finalVol = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * channelVol * fallbackScale);
         if (finalVol <= 0.001f) return;
 
@@ -363,28 +391,144 @@ public sealed class GameAudioManager : MonoBehaviour
         src.PlayOneShot(clipToPlay, finalVol);
     }
 
-    /// <summary>เล่นเสียงโจมตีมอนสเตอร์แบบหนักแน่นสไตล์ MMORPG (แยกเสียงตีธรรมดา vs คริติคอลหนัก)</summary>
+    private float _lastUiHoverPlayTime = -10f;
+    private float _lastSpatialPlayTime = -10f;
+
+    /// <summary>เล่นเสียงแบบ 3D Spatial Audio ณ ตำแหน่งในโลกจริง (สำหรับระเบิด/การโจมตีระยะไกล/Co-op)</summary>
+    public static void PlayAtPoint(GameSfxCue cue, Vector3 worldPos, float spatialBlend = 0.80f, float volumeScale = 1f)
+    {
+        EnsureLoaded();
+        var mgr = Instance ?? EnsureExists();
+        if (mgr == null || mgr.library == null) return;
+
+        float now = Time.unscaledTime;
+        if (now - mgr._lastSpatialPlayTime < CueSpamCooldown) return;
+        mgr._lastSpatialPlayTime = now;
+
+        GameSfxEntry entry = mgr.library.GetEntry(cue);
+        AudioClip realClip = entry.PickRandomClip();
+        AudioClip clipToPlay = realClip != null ? realClip : GetOrCreateProceduralClip(cue);
+        if (clipToPlay == null) return;
+
+        PlayClipAtPointInternal(mgr, clipToPlay, entry, worldPos, spatialBlend, volumeScale);
+    }
+
+    public static void PlaySkill3(bool isMage)
+    {
+        EnsureLoaded();
+        var mgr = Instance ?? EnsureExists();
+        if (mgr == null || mgr.library == null) return;
+
+        GameSfxEntry specialized = isMage ? mgr.library.skill3AstralBlink : mgr.library.skill3SolarBastion;
+        AudioClip clip = specialized.PickRandomClip();
+        if (clip != null)
+        {
+            PlayEntry2D(mgr, specialized, clip, isUi: false);
+            return;
+        }
+        Play(GameSfxCue.Skill3Cast);
+    }
+
+    public static void PlayCometImpact(Vector3 worldPos)
+    {
+        EnsureLoaded();
+        var mgr = Instance ?? EnsureExists();
+        if (mgr == null || mgr.library == null) return;
+
+        GameSfxEntry entry = mgr.library.cometImpact;
+        AudioClip clip = entry.PickRandomClip();
+        if (clip != null)
+        {
+            PlayClipAtPointInternal(mgr, clip, entry, worldPos, 0.78f, 1.0f);
+            return;
+        }
+        PlayAtPoint(GameSfxCue.MageCometCast, worldPos, 0.78f, 0.90f);
+    }
+
+    public static void PlayFootstep(bool isSprinting)
+    {
+        EnsureLoaded();
+        var mgr = Instance ?? EnsureExists();
+        if (mgr == null || mgr.library == null) return;
+
+        if (isSprinting)
+        {
+            AudioClip runClip = mgr.library.footstepSprint.PickRandomClip();
+            if (runClip != null)
+            {
+                PlayEntry2D(mgr, mgr.library.footstepSprint, runClip, isUi: false, volumeScale: 1.0f);
+                return;
+            }
+        }
+        Play(GameSfxCue.Footstep);
+    }
+
+    public static void PlayLowHpHeartbeat()
+    {
+        EnsureLoaded();
+        var mgr = Instance ?? EnsureExists();
+        if (mgr == null || mgr.library == null) return;
+
+        AudioClip clip = mgr.library.lowHpHeartbeat.PickRandomClip();
+        if (clip != null)
+            PlayEntry2D(mgr, mgr.library.lowHpHeartbeat, clip, isUi: false, volumeScale: 1.0f);
+    }
+
+    private static void PlayEntry2D(GameAudioManager mgr, GameSfxEntry entry, AudioClip clip, bool isUi, float volumeScale = 1f)
+    {
+        if (mgr == null || clip == null) return;
+        float channelVol = isUi ? UiVolume : SfxVolume;
+        float finalVol = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * channelVol * volumeScale);
+        if (finalVol <= 0.001f) return;
+
+        AudioSource src = isUi ? mgr._uiSource : mgr.NextSfxSource();
+        if (src == null) return;
+
+        float minP = entry.pitchMin > 0.1f ? entry.pitchMin : 1f;
+        float maxP = entry.pitchMax >= minP ? entry.pitchMax : minP;
+        src.pitch = UnityEngine.Random.Range(minP, maxP);
+        src.PlayOneShot(clip, finalVol);
+    }
+
+    private static void PlayClipAtPointInternal(GameAudioManager mgr, AudioClip clip, GameSfxEntry entry, Vector3 worldPos, float spatialBlend, float volumeScale)
+    {
+        if (mgr == null || clip == null) return;
+        float finalVol = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * SfxVolume * volumeScale);
+        if (finalVol <= 0.001f) return;
+
+        AudioSource src = mgr.NextSpatialSfxSource();
+        if (src == null) return;
+        src.transform.position = worldPos;
+        src.spatialBlend = Mathf.Clamp01(spatialBlend);
+        float minP = entry.pitchMin > 0.1f ? entry.pitchMin : 1f;
+        float maxP = entry.pitchMax >= minP ? entry.pitchMax : minP;
+        src.pitch = UnityEngine.Random.Range(minP, maxP);
+        src.PlayOneShot(clip, finalVol);
+    }
+
+    /// <summary>เล่นเสียงโจมตีมอนสเตอร์แบบหนักแน่นสไตล์ MMORPG (แยกเสียงตีธรรมดา vs คริติคอลหนัก พร้อม Spam Guard)</summary>
     public static void PlayCombatHit(bool isCrit)
     {
         EnsureLoaded();
         var mgr = Instance ?? EnsureExists();
         if (mgr == null || mgr.library == null) return;
 
-        GameSfxEntry entry = mgr.library.GetEntry(GameSfxCue.SwordHit);
-        if (entry.clip != null)
-        {
-            AudioSource s = mgr.NextSfxSource();
-            if (s == null) return;
-            float v = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * SfxVolume);
-            if (v <= 0.001f) return;
-            s.pitch = isCrit ? UnityEngine.Random.Range(0.84f, 0.92f) : UnityEngine.Random.Range(0.95f, 1.05f);
-            s.PlayOneShot(entry.clip, v);
-            return;
-        }
-
         float now = Time.unscaledTime;
         if (now - mgr._lastCuePlayTime[(int)GameSfxCue.SwordHit] < CueSpamCooldown) return;
         mgr._lastCuePlayTime[(int)GameSfxCue.SwordHit] = now;
+
+        GameSfxEntry entry = mgr.library.GetEntry(GameSfxCue.SwordHit);
+        AudioClip realHit = entry.PickRandomClip();
+        if (realHit != null)
+        {
+            AudioSource s = mgr.NextSfxSource();
+            if (s == null) return;
+            float v = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * SfxVolume * (isCrit ? 1.12f : 0.95f));
+            if (v <= 0.001f) return;
+            s.pitch = isCrit ? UnityEngine.Random.Range(0.84f, 0.92f) : UnityEngine.Random.Range(0.95f, 1.05f);
+            s.PlayOneShot(realHit, v);
+            return;
+        }
 
         if (isCrit && s_critHitClip == null)
             s_critHitClip = BuildFleshSlashHitClip("Proc_CritHit", ProcSampleRate, 0.25f, 118f, 34f, 0.92f, true);
@@ -400,12 +544,24 @@ public sealed class GameAudioManager : MonoBehaviour
         src.PlayOneShot(clip, finalVol);
     }
 
-    /// <summary>เล่นเสียง Hover เมนูเบาๆ แบบนุ่มนวล</summary>
+    /// <summary>เล่นเสียง Hover เมนูเบาๆ แบบนุ่มนวล (พร้อม Spam Guard)</summary>
     public static void PlayUiHover()
     {
         EnsureLoaded();
         var mgr = Instance ?? EnsureExists();
         if (mgr == null || mgr._uiSource == null) return;
+
+        float now = Time.unscaledTime;
+        if (now - mgr._lastUiHoverPlayTime < 0.055f) return;
+        mgr._lastUiHoverPlayTime = now;
+
+        AudioClip realHover = mgr.library != null ? mgr.library.uiHover.PickRandomClip() : null;
+        if (realHover != null)
+        {
+            PlayEntry2D(mgr, mgr.library.uiHover, realHover, isUi: true, volumeScale: 1.0f);
+            return;
+        }
+
         float finalVol = Mathf.Clamp01(UiVolume * 0.22f);
         if (finalVol <= 0.001f) return;
 
@@ -817,6 +973,14 @@ public sealed class GameAudioManager : MonoBehaviour
         if (_sfxPool == null || _sfxPool.Length == 0) return _uiSource;
         var src = _sfxPool[_sfxCursor % _sfxPool.Length];
         _sfxCursor = (_sfxCursor + 1) % _sfxPool.Length;
+        return src;
+    }
+
+    private AudioSource NextSpatialSfxSource()
+    {
+        if (_spatialSfxPool == null || _spatialSfxPool.Length == 0) return NextSfxSource();
+        var src = _spatialSfxPool[_spatialCursor % _spatialSfxPool.Length];
+        _spatialCursor = (_spatialCursor + 1) % _spatialSfxPool.Length;
         return src;
     }
 }

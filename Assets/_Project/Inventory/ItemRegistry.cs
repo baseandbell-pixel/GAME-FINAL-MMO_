@@ -76,6 +76,19 @@ public static class ItemRegistry
         "sovereign_war_greaves"
     };
 
+    // รายชื่อไอเทมระดับ Mythic Endgame Lv.30-80 (เซ็ตอัศวินสุริยัน + เซ็ตจอมเวทดารา)
+    private static readonly string[] MythicIds =
+    {
+        "mythic_solar_greatsword",
+        "mythic_solar_aegis",
+        "mythic_solar_plate",
+        "mythic_solar_greaves",
+        "mythic_astral_scepter",
+        "mythic_astral_codex",
+        "mythic_astral_vestments",
+        "mythic_astral_boots"
+    };
+
     // รีเซ็ตแคชเมื่อเริ่ม Subsystem ใหม่ใน Unity Editor
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics() => _byId = null;
@@ -173,6 +186,7 @@ public static class ItemRegistry
         {
             string mageId = baseReward.tier switch
             {
+                ItemTier.Mythic => "mythic_astral_scepter",
                 ItemTier.Legendary => "skyfire_meteor_staff",
                 ItemTier.Epic => "sovereign_arcane_grimoire",
                 ItemTier.Rare => "astral_crystal_staff",
@@ -185,6 +199,7 @@ public static class ItemRegistry
         {
             string swordId = baseReward.tier switch
             {
+                ItemTier.Mythic => "mythic_solar_greatsword",
                 ItemTier.Legendary => "sovereign_greatsword_shard",
                 ItemTier.Epic => "runed_whetstone",
                 ItemTier.Rare => "steel_claymore",
@@ -221,6 +236,7 @@ public static class ItemRegistry
             ItemTier.Rare => RareIds,
             ItemTier.Epic => EpicIds,
             ItemTier.Legendary => LegendaryIds,
+            ItemTier.Mythic => MythicIds,
             _ => NormalIds
         };
         string chosenId = pool[Random.Range(0, pool.Length)];
@@ -441,6 +457,65 @@ public static class ItemRegistry
             "Craft at Safe Zone Merchant [G] -> [CRAFT] tab. Equip on Hotbar [2-7] for Heroic/Mythic World Boss raids.",
             ItemType.Consumable, ItemTier.Legendary, new Color(1.00f, 0.42f, 0.16f),
             stackable: true, maxStack: 10, healAmount: 90, atkBuffBonus: 18, atkBuffDuration: 90f);
+
+        // ============================================================
+        // 6. MYTHIC ENDGAME GEAR SETS (Lv.30-80 — ต่อยอด 3: Solar Sovereign + Astral Sovereign)
+        // ============================================================
+        RegisterOrUpdate("mythic_solar_greatsword", "Solar Sovereign Greatsword",
+            "Mythic Endgame blade (Solar Sovereign Set). +30 ATK, +12 Max Stamina. Pair 2/4 pieces for Solar Sovereign Set Bonus!",
+            "Drop from Mythic+ World Bosses or Forge at Safe Zone Merchant [G] -> [CRAFT]. (+3 ATK/level + Awakening +11..+15).",
+            ItemType.Weapon, ItemTier.Mythic, new Color(1.00f, 0.30f, 0.48f),
+            stackable: false, maxStack: 1, damageBonus: 30, maxStaBonus: 12,
+            reqClass: CombatClassType.GreatSword, archetype: WeaponArchetype.GreatSword, fallbackIconFromId: "sovereign_greatsword_shard");
+
+        RegisterOrUpdate("mythic_solar_aegis", "Solar Sovereign Aegis",
+            "Mythic Endgame tower shield (Solar Sovereign Set). +48 Max HP, +16 Max Stamina, +9 Defense, +3 ATK.",
+            "Drop from Mythic+ World Bosses. Pair 2/4 pieces for Solar Sovereign Set Bonus!",
+            ItemType.Shield, ItemTier.Mythic, new Color(1.00f, 0.34f, 0.50f),
+            stackable: false, maxStack: 1, damageBonus: 3, maxHpBonus: 48, maxStaBonus: 16, defBonus: 9,
+            fallbackIconFromId: "dragonscale_bulwark");
+
+        RegisterOrUpdate("mythic_solar_plate", "Solar Sovereign Plate",
+            "Mythic Endgame chestplate (Solar Sovereign Set). +62 Max HP, +14 Max Stamina, +10 Defense, +3 ATK.",
+            "Drop from Mythic+ World Bosses or Forge at Safe Zone Merchant [G] -> [CRAFT].",
+            ItemType.Armor, ItemTier.Mythic, new Color(1.00f, 0.30f, 0.48f),
+            stackable: false, maxStack: 1, damageBonus: 3, maxHpBonus: 62, maxStaBonus: 14, defBonus: 10,
+            fallbackIconFromId: "dragon_slayer_relic");
+
+        RegisterOrUpdate("mythic_solar_greaves", "Solar Sovereign Greaves",
+            "Mythic Endgame greaves (Solar Sovereign Set). +42 Max HP, +18 Max Stamina, +6 Defense, +0.50 Move Speed.",
+            "Drop from Mythic+ World Bosses. Pair 2/4 pieces for Solar Sovereign Set Bonus!",
+            ItemType.Pants, ItemTier.Mythic, new Color(1.00f, 0.34f, 0.50f),
+            stackable: false, maxStack: 1, maxHpBonus: 42, maxStaBonus: 18, defBonus: 6, speedBonus: 0.50f,
+            fallbackIconFromId: "sovereign_war_greaves");
+
+        RegisterOrUpdate("mythic_astral_scepter", "Astral Sovereign Scepter",
+            "Mythic Endgame arcane staff (Astral Sovereign Set). +34 ATK, +18 Max Stamina. Pair 2/4 pieces for Astral Sovereign Set Bonus!",
+            "Drop from Mythic+ World Bosses or Forge at Safe Zone Merchant [G] -> [CRAFT]. (+3 ATK/level + Awakening +11..+15).",
+            ItemType.Weapon, ItemTier.Mythic, new Color(0.92f, 0.30f, 1.00f),
+            stackable: false, maxStack: 1, damageBonus: 34, maxStaBonus: 18,
+            reqClass: CombatClassType.Magic, archetype: WeaponArchetype.MagicStaff, fallbackIconFromId: "skyfire_meteor_staff");
+
+        RegisterOrUpdate("mythic_astral_codex", "Astral Sovereign Codex",
+            "Mythic Endgame focus grimoire (Astral Sovereign Set). +36 Max HP, +22 Max Stamina, +7 Defense, +3 ATK.",
+            "Drop from Mythic+ World Bosses. Pair 2/4 pieces for Astral Sovereign Set Bonus!",
+            ItemType.Shield, ItemTier.Mythic, new Color(0.88f, 0.34f, 1.00f),
+            stackable: false, maxStack: 1, damageBonus: 3, maxHpBonus: 36, maxStaBonus: 22, defBonus: 7,
+            fallbackIconFromId: "dragonscale_bulwark");
+
+        RegisterOrUpdate("mythic_astral_vestments", "Astral Sovereign Vestments",
+            "Mythic Endgame mage robe (Astral Sovereign Set). +48 Max HP, +22 Max Stamina, +8 Defense, +3 ATK.",
+            "Drop from Mythic+ World Bosses or Forge at Safe Zone Merchant [G] -> [CRAFT].",
+            ItemType.Armor, ItemTier.Mythic, new Color(0.92f, 0.30f, 1.00f),
+            stackable: false, maxStack: 1, damageBonus: 3, maxHpBonus: 48, maxStaBonus: 22, defBonus: 8,
+            fallbackIconFromId: "dragon_slayer_relic");
+
+        RegisterOrUpdate("mythic_astral_boots", "Astral Sovereign Boots",
+            "Mythic Endgame arcane boots (Astral Sovereign Set). +34 Max HP, +24 Max Stamina, +5 Defense, +0.58 Move Speed.",
+            "Drop from Mythic+ World Bosses. Pair 2/4 pieces for Astral Sovereign Set Bonus!",
+            ItemType.Pants, ItemTier.Mythic, new Color(0.88f, 0.34f, 1.00f),
+            stackable: false, maxStack: 1, maxHpBonus: 34, maxStaBonus: 24, defBonus: 5, speedBonus: 0.58f,
+            fallbackIconFromId: "sovereign_war_greaves");
     }
 
     private static void RegisterOrUpdate(
@@ -462,7 +537,10 @@ public static class ItemRegistry
         int maxStaBonus = 0,
         int defBonus = 0,
         float speedBonus = 0f,
-        float critBonus = 0f)
+        float critBonus = 0f,
+        CombatClassType? reqClass = null,
+        WeaponArchetype? archetype = null,
+        string fallbackIconFromId = null)
     {
         if (!_byId.TryGetValue(id, out ItemData item) || item == null)
         {
@@ -492,5 +570,9 @@ public static class ItemRegistry
         item.moveSpeedBonus = speedBonus;
         item.critChanceBonus = critBonus;
         item.droppable = true;
+        if (reqClass.HasValue) item.requiredClass = reqClass.Value;
+        if (archetype.HasValue) item.weaponArchetype = archetype.Value;
+        if (item.icon == null && !string.IsNullOrEmpty(fallbackIconFromId) && _byId.TryGetValue(fallbackIconFromId, out var donor) && donor != null && donor.icon != null)
+            item.icon = donor.icon;
     }
 }

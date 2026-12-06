@@ -1931,10 +1931,13 @@ public class InventoryManager : MonoBehaviour
         return _slots[index];
     }
 
+    public string ActiveSetBonusSummary { get; private set; } = string.Empty;
+
     public void RecomputeBonus()
     {
         int dmg = 0, hp = 0, sta = 0, def = 0;
         float spd = 0f, crit = 0f;
+        var equippedList = new List<ItemData>(4);
 
         foreach (var kv in _equipped)
         {
@@ -1942,6 +1945,7 @@ public class InventoryManager : MonoBehaviour
             if (eq == null || eq.IsEmpty) continue;
             var item = eq.ResolveItem();
             if (item == null) continue;
+            equippedList.Add(item);
 
             int enh = eq.enhancementLevel;
             dmg += item.GetEnhancedDamage(enh);
@@ -1951,6 +1955,15 @@ public class InventoryManager : MonoBehaviour
             spd += item.GetEnhancedMoveSpeed(enh);
             crit += item.GetEnhancedCritChance(enh);
         }
+
+        // รวมโบนัสเซ็ตอุปกรณ์ 2 ชิ้น / 4 ชิ้น (Endgame Set Bonus)
+        var setBonus = EquipmentSetBonusSystem.Compute(equippedList);
+        dmg += setBonus.damageBonus;
+        hp += setBonus.maxHealthBonus;
+        sta += setBonus.maxStaminaBonus;
+        def += setBonus.defenseBonus;
+        spd += setBonus.moveSpeedBonus;
+        ActiveSetBonusSummary = setBonus.summaryText;
 
         GearDamageBonus = dmg;
         GearMaxHealthBonus = hp;
@@ -1967,7 +1980,7 @@ public class InventoryManager : MonoBehaviour
             if (shieldItem != null)
             {
                 shieldTier = (int)shieldItem.tier;
-                shieldEnh = Mathf.Clamp(shieldRef.enhancementLevel, 0, 10);
+                shieldEnh = Mathf.Clamp(shieldRef.enhancementLevel, 0, EnhancementSystem.MaxEnhancementLevel);
             }
         }
 

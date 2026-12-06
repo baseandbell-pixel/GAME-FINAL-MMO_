@@ -1648,7 +1648,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
 
             if (IsLocallyControlled)
             {
-                GameAudioManager.Play(empowered ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.Skill3Cast);
+                if (empowered) GameAudioManager.Play(GameSfxCue.SkillEmpoweredCast);
+                GameAudioManager.PlaySkill3(isMage: false);
                 PlayerFollowCamera.ShakeActiveDirectional(Vector3.up, empowered ? 0.45f : 0.30f, 0.22f, empowered ? 2.6f : 1.6f);
                 PlayerStatusHud.Instance?.ShowToast(
                     GameLocalization.T(
@@ -1726,7 +1727,10 @@ public sealed class PlayerSkillController : NetworkBehaviour
                 BossStatusEffectController.EnsureFor(_combat)?.CleanseAllStatuses(grantBonusHeal: false, silentIfEmpty: true);
             }
             if (IsLocallyControlled)
-                GameAudioManager.Play(empowered ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.Skill3Cast);
+            {
+                if (empowered) GameAudioManager.Play(GameSfxCue.SkillEmpoweredCast);
+                GameAudioManager.PlaySkill3(isMage: true);
+            }
 
             // ระเบิด Astral Singularity ณ จุดเดิมก่อนวาร์ปออก (ชะงักมอนระยะประชิด + ดาเมจสมดุล)
             float radius = empowered ? Mathf.Max(5.4f, spec.EmpoweredRadius) : Mathf.Max(4.2f, spec.BaseRadius);
@@ -2283,6 +2287,9 @@ public sealed class PlayerSkillController : NetworkBehaviour
         float radius = (bool)isSecondaryWave
             ? (empowered ? 3.15f : 2.45f)
             : (empowered ? ElaraSkillCatalog.ArcaneComet.EmpoweredRadius : ElaraSkillCatalog.ArcaneComet.BaseRadius);
+
+        // เสียงระเบิดอุกกาบาตแบบ 3D Spatial Audio ณ จุดตกจริงทุกเครื่อง
+        GameAudioManager.PlayCometImpact(impactOrigin);
 
         // จังหวะ Climax ลูกสุดท้ายของอันติ Elara: ปลดปล่อย Astral Supernova Pillar + Singularity Dome + Starburst + Camera Shake เสมอ!
         if (!isSecondaryWave)

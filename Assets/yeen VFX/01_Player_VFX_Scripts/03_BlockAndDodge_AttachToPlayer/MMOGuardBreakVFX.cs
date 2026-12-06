@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -290,7 +290,7 @@ public class MMOGuardBreakVFX : MonoBehaviour
             }
         }
 
-        MMOBlockParryController[] allControllers = FindObjectsByType<MMOBlockParryController>();
+        MMOBlockParryController[] allControllers = FindObjectsByType<MMOBlockParryController>(FindObjectsSortMode.None);
         MMOBlockParryController nearest = null;
         float bestSqrDist = maxRadius * maxRadius;
 
@@ -1042,7 +1042,6 @@ public class MMOGuardBreakVFX : MonoBehaviour
         if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", (float)CullMode.Off);
 
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHATEST_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;

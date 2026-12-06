@@ -1,4 +1,4 @@
-#if UNITY_EDITOR
+﻿#if UNITY_EDITOR
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -476,7 +476,6 @@ public static class VFXUnknownTrioClawBloodGenerator
         if (mat.HasProperty("_Cull")) mat.SetInt("_Cull", (int)CullMode.Off);
 
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHATEST_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;

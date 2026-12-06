@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -53,7 +53,7 @@ public class MMOCriticalHitVFX : MonoBehaviour
 
     [Header("=== 4. ปุ่มทดสอบเอฟเฟกต์ในโหมด Play (Test Controls) ===")]
     [Tooltip("เปิดให้กดปุ่ม T หรือคลิกกลางเมาส์เพื่อทดสอบเสกคริติคอลด้านหน้าตัวละครได้ทันที")]
-    public bool enableTestHotkeys = true;
+    public bool enableTestHotkeys = false;
 
     [Tooltip("ระยะห่างด้านหน้าตัวละครตอนกดปุ่มทดสอบ")]
     public float testSpawnDistance = 2.2f;
@@ -423,7 +423,6 @@ public class MMOCriticalHitVFX : MonoBehaviour
         if (mat.HasProperty("_DstBlendAlpha")) mat.SetInt("_DstBlendAlpha", (int)BlendMode.One);
         mat.SetOverrideTag("RenderType", "Transparent");
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.DisableKeyword("_ALPHAMODULATE_ON");
         mat.renderQueue = (int)RenderQueue.Transparent + 50;
