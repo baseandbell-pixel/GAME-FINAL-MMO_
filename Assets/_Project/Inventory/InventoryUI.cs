@@ -1960,10 +1960,14 @@ public class InventoryUI : MonoBehaviour
 
             float spd = capsule != null ? capsule.TotalMoveSpeed : 6f;
             float aspdPct = combat.TotalAttackSpeedMultiplier * 100f;
-            _totalStatsText.text = GameLocalization.Tf(
+            string baseStats = GameLocalization.Tf(
                 "ATK: {0}  •  DEF: {1}  •  SPD: {2:0.00} m/s  •  ASPD: {3:0}%  •  Cap STA: {4:0}\nCRIT: Skill-Based (Combo Finisher / Perfect Parry / Backstab)",
                 "โจมตี: {0}  •  ป้องกัน: {1}  •  เดิน: {2:0.00} ม./วิ  •  ตีไว: {3:0}%  •  STA สูงสุด: {4:0}\nคริติคอล: ตามฝีมือ (คอมโบปิดท้าย / ปัดป้องสมบูรณ์ / แทงข้างหลัง)",
                 combat.TotalAttackDamage, combat.TotalDefense, spd, aspdPct, PlayerCombat.HardMaxStaminaCap);
+            string setSummary = _inv != null ? _inv.ActiveSetBonusSummary : string.Empty;
+            _totalStatsText.text = string.IsNullOrEmpty(setSummary)
+                ? baseStats
+                : $"{baseStats}\n<color=#7A2B12>{setSummary.Replace("\n", "  |  ")}</color>";
 
             int pts = combat.NetworkUnspentStatPoints;
             _statPointsText.text = GameLocalization.Tf("Available Pts: {0}   •   {1:N0} G", "แต้มคงเหลือ: {0}   •   {1:N0} ทอง", pts, gold);

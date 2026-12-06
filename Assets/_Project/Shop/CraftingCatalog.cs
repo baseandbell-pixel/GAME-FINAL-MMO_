@@ -233,6 +233,76 @@ public static class CraftingCatalog
                 new CraftIngredient("sovereign_forge_catalyst", 2),
                 new CraftIngredient("boss_void_core", 2)
             }
+        },
+        new CraftingRecipe
+        {
+            recipeId = "craft_mythic_solar_aegis",
+            displayNameEn = "Forge: Solar Sovereign Aegis [Mythic]",
+            displayNameTh = "หลอมโล่อัศวินสุริยัน [ระดับ Mythic]",
+            descriptionEn = "Endgame Mythic Shield (+48 HP, +16 STA, +9 DEF, +3 ATK, Solar Sovereign Set).",
+            descriptionTh = "โล่ระดับ Mythic (+48 HP, +16 STA, +9 DEF, +3 ATK, เซ็ตอัศวินสุริยัน 2/4 ชิ้น)",
+            resultItemId = "mythic_solar_aegis",
+            resultQuantity = 1,
+            goldCost = 2400,
+            requiredLevel = 48,
+            ingredients = new[]
+            {
+                new CraftIngredient("sovereign_forge_catalyst", 2),
+                new CraftIngredient("boss_ember_scale", 1),
+                new CraftIngredient("boss_minotaur_horn", 1)
+            }
+        },
+        new CraftingRecipe
+        {
+            recipeId = "craft_mythic_solar_greaves",
+            displayNameEn = "Forge: Solar Sovereign Greaves [Mythic]",
+            displayNameTh = "หลอมสนับแข้งอัศวินสุริยัน [ระดับ Mythic]",
+            descriptionEn = "Endgame Mythic Greaves (+42 HP, +18 STA, +6 DEF, +0.50 SPD, Solar Sovereign Set).",
+            descriptionTh = "กางเกง/รองเท้าระดับ Mythic (+42 HP, +18 STA, +6 DEF, +0.50 SPD, เซ็ตอัศวินสุริยัน)",
+            resultItemId = "mythic_solar_greaves",
+            resultQuantity = 1,
+            goldCost = 2200,
+            requiredLevel = 48,
+            ingredients = new[]
+            {
+                new CraftIngredient("sovereign_forge_catalyst", 2),
+                new CraftIngredient("boss_ember_scale", 2)
+            }
+        },
+        new CraftingRecipe
+        {
+            recipeId = "craft_mythic_astral_codex",
+            displayNameEn = "Forge: Astral Sovereign Codex [Mythic]",
+            displayNameTh = "หลอมคัมภีร์จอมเวทดารา [ระดับ Mythic]",
+            descriptionEn = "Endgame Mythic Focus (+36 HP, +22 STA, +7 DEF, +3 ATK, Astral Sovereign Set).",
+            descriptionTh = "คัมภีร์/โล่เวทระดับ Mythic (+36 HP, +22 STA, +7 DEF, +3 ATK, เซ็ตจอมเวทดารา)",
+            resultItemId = "mythic_astral_codex",
+            resultQuantity = 1,
+            goldCost = 2400,
+            requiredLevel = 48,
+            ingredients = new[]
+            {
+                new CraftIngredient("sovereign_forge_catalyst", 2),
+                new CraftIngredient("boss_soul_essence", 1),
+                new CraftIngredient("boss_void_core", 1)
+            }
+        },
+        new CraftingRecipe
+        {
+            recipeId = "craft_mythic_astral_boots",
+            displayNameEn = "Forge: Astral Sovereign Boots [Mythic]",
+            displayNameTh = "หลอมรองเท้าจอมเวทดารา [ระดับ Mythic]",
+            descriptionEn = "Endgame Mythic Boots (+34 HP, +24 STA, +5 DEF, +0.58 SPD, Astral Sovereign Set).",
+            descriptionTh = "รองเท้าเวทระดับ Mythic (+34 HP, +24 STA, +5 DEF, +0.58 SPD, เซ็ตจอมเวทดารา)",
+            resultItemId = "mythic_astral_boots",
+            resultQuantity = 1,
+            goldCost = 2200,
+            requiredLevel = 48,
+            ingredients = new[]
+            {
+                new CraftIngredient("sovereign_forge_catalyst", 2),
+                new CraftIngredient("boss_soul_essence", 2)
+            }
         }
     };
 

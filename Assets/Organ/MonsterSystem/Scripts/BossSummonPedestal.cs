@@ -802,11 +802,11 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
 
     private static void RefreshLocalizedModeCards()
     {
-        if (s_normalCardTitle != null) s_normalCardTitle.text = GameLocalization.T("NORMAL MODE", "โหมดปกติ (Normal)");
+        if (s_normalCardTitle != null) s_normalCardTitle.text = "   " + GameLocalization.T("NORMAL MODE", "โหมดปกติ (Normal)");
         if (s_normalCardBody != null) s_normalCardBody.text = GameLocalization.T("• Boss HP: 1.0x\n• Boss ATK: 1.0x\n• Standard Boss Loot & Gold", "• พลังชีวิตบอส: 1.0x\n• พลังโจมตีบอส: 1.0x\n• เงินและของดรอปมาตรฐาน");
-        if (s_heroicCardTitle != null) s_heroicCardTitle.text = GameLocalization.T("HEROIC MODE", "โหมดฮีโรอิค (HEROIC)");
+        if (s_heroicCardTitle != null) s_heroicCardTitle.text = "   " + GameLocalization.T("HEROIC MODE", "โหมดฮีโรอิค (HEROIC)");
         if (s_heroicCardBody != null) s_heroicCardBody.text = GameLocalization.T("• Boss HP: 1.55x | ATK: 1.25x\n• Boss Poise: 1.25x\n• +50% Gold & Drop Rate!", "• เลือดบอส: ×1.55 | ตีแรง: ×1.25\n• ค่าทรงตัว: ×1.25\n• +50% Gold & โอกาสดรอปตำนาน!");
-        if (s_mythicCardTitle != null) s_mythicCardTitle.text = GameLocalization.T("MYTHIC+ (Lv.65-80)", "มายา+ (Lv.65-80)");
+        if (s_mythicCardTitle != null) s_mythicCardTitle.text = "   " + GameLocalization.T("MYTHIC+ (Lv.65-80)", "มายา+ (Lv.65-80)");
         if (s_mythicCardBody != null) s_mythicCardBody.text = GameLocalization.T("• Boss HP: 2.45x | ATK: 1.45x\n• +120% Gold & 2x Drops\n• Drops MYTHIC Set Gear!", "• เลือดบอส: ×2.45 | ตีแรง: ×1.45\n• +120% Gold & ดรอป x2\n• มีโอกาสดรอปเซ็ต MYTHIC!");
     }
 

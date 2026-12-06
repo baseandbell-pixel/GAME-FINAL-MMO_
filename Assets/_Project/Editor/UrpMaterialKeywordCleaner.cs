@@ -6,25 +6,10 @@ using UnityEngine;
 /// <summary>
 /// ล้าง Keyword เก่าที่ค้างในไฟล์ Material (เช่น _FLIPBOOKBLENDING_OFF หลังอัปเกรด URP / Unity 6)
 /// เพื่อยุติ Error "State comes from an incompatible keyword space / Keyword state size mismatch (29 vs 50 keywords)".
-/// ทำงานครั้งเดียวต่อ Session และเรียกซ้ำได้ผ่าน Tools/TogetherWeStrong/Clean Stale VFX Material Keywords.
+/// เรียกใช้ผ่านเมนู Tools/TogetherWeStrong/Clean Stale VFX Material Keywords (ไม่ auto-save ทับ .mat ตอนเปิดโปรเจกต์เพื่อลด Git diff noise).
 /// </summary>
-[InitializeOnLoad]
 public static class UrpMaterialKeywordCleaner
 {
-    private const string SessionKey = "TWS_UrpMatKeywordCleaned_v1";
-
-    static UrpMaterialKeywordCleaner()
-    {
-        EditorApplication.delayCall += RunAutomaticPassOnce;
-    }
-
-    private static void RunAutomaticPassOnce()
-    {
-        if (SessionState.GetBool(SessionKey, false)) return;
-        SessionState.SetBool(SessionKey, true);
-        CleanAllVfxMaterialKeywords(interactive: false);
-    }
-
     [MenuItem("Tools/TogetherWeStrong/Clean Stale VFX Material Keywords")]
     public static void CleanFromMenu()
     {

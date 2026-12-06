@@ -54,10 +54,8 @@ public partial class PlayerCombat
             if (z == null || !z.IsBossZone || z.ZoneSignature == 0) continue;
             float remain = z.GetRespawnRemainingSeconds();
             byte tier = (byte)Mathf.Clamp(z.DifficultyTier, 0, 2);
-            if (remain > 0.5f || tier > 0)
-            {
-                RPC_SyncBossZoneState(z.ZoneSignature, tier, remain);
-            }
+            // Always sync boss zone state (including Normal tier == 0) so reverting from Heroic/Mythic+ propagates to all peers.
+            RPC_SyncBossZoneState(z.ZoneSignature, tier, remain);
         }
 
         if (SandboxWorldSpawner.Instance != null && SandboxWorldSpawner.Instance.IsBossRespawning)

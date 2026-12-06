@@ -728,7 +728,7 @@ public sealed class GMSystemManager : MonoBehaviour
         }
         if (item == null) return;
 
-        int enh = item.IsEquippable ? Mathf.Clamp(enhanceLevel, 0, 10) : 0;
+        int enh = item.IsEquippable ? Mathf.Clamp(enhanceLevel, 0, EnhancementSystem.MaxEnhancementLevel) : 0;
         int actualQty = Mathf.Max(1, qty);
         int leftover = inv.AddItem(item, actualQty, enh);
         int added = actualQty - leftover;

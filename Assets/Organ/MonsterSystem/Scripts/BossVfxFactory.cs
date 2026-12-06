@@ -479,18 +479,34 @@ public static class BossVfxFactory
         float dist = Mathf.Max(0.5f, Vector3.Distance(startPos, targetPos));
         float dur = Mathf.Clamp(dist / Mathf.Max(4f, speed), 0.18f, 1.45f);
         float t = 0f;
+        Vector3 prevPos = startPos;
+        Vector3 impactPos = targetPos;
         while (t < dur && orb != null)
         {
             t += Time.deltaTime;
             float u = Mathf.Clamp01(t / dur);
             Vector3 p = Vector3.Lerp(startPos, targetPos, u);
             p.y += Mathf.Sin(u * Mathf.PI) * arcHeight;
+            Vector3 seg = p - prevPos;
+            float segLen = seg.magnitude;
+            if (segLen > 0.01f && Physics.Raycast(prevPos, seg / segLen, out RaycastHit wallHit, segLen, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (wallHit.collider != null &&
+                    wallHit.collider.GetComponentInParent<PlayerCombat>() == null &&
+                    wallHit.collider.GetComponentInParent<EnemyNPC>() == null)
+                {
+                    impactPos = wallHit.point;
+                    orb.transform.position = impactPos;
+                    break;
+                }
+            }
+            prevPos = p;
             orb.transform.position = p;
             yield return null;
         }
 
         if (orb != null) UnityEngine.Object.Destroy(orb);
-        SpawnImpactBurst(targetPos, 1.4f, Color.Lerp(color, Color.white, 0.35f), color, particleCount: 18);
+        SpawnImpactBurst(impactPos, 1.4f, Color.Lerp(color, Color.white, 0.35f), color, particleCount: 18);
         onImpact?.Invoke();
     }
 

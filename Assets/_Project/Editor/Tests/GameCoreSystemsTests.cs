@@ -630,6 +630,60 @@ public class GameCoreSystemsTests
         }
     }
 
+    [Test]
+    public void CraftingCatalog_IncludesAll8MythicSetPieces()
+    {
+        string[] expectedMythicIds =
+        {
+            "mythic_solar_greatsword", "mythic_solar_aegis", "mythic_solar_plate", "mythic_solar_greaves",
+            "mythic_astral_scepter", "mythic_astral_codex", "mythic_astral_vestments", "mythic_astral_boots"
+        };
+        var craftedIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var r in CraftingCatalog.Recipes)
+            if (r != null && !string.IsNullOrEmpty(r.resultItemId))
+                craftedIds.Add(r.resultItemId);
+
+        foreach (var id in expectedMythicIds)
+        {
+            Assert.IsNotNull(ItemRegistry.Get(id), $"Mythic item '{id}' must exist in ItemRegistry");
+            Assert.IsTrue(craftedIds.Contains(id), $"CraftingCatalog must contain a recipe for Mythic item '{id}'");
+        }
+    }
+
+    [Test]
+    public void EquipmentSetBonus_Computes2And4PieceSolarAndAstralBonuses()
+    {
+        var solar2 = EquipmentSetBonusSystem.Compute(new[]
+        {
+            ItemRegistry.Get("mythic_solar_greatsword"),
+            ItemRegistry.Get("mythic_solar_plate")
+        });
+        Assert.AreEqual(18, solar2.damageBonus);
+        Assert.AreEqual(160, solar2.maxHealthBonus);
+        Assert.IsFalse(string.IsNullOrEmpty(solar2.summaryText));
+
+        var solar4 = EquipmentSetBonusSystem.Compute(new[]
+        {
+            ItemRegistry.Get("mythic_solar_greatsword"),
+            ItemRegistry.Get("mythic_solar_aegis"),
+            ItemRegistry.Get("mythic_solar_plate"),
+            ItemRegistry.Get("mythic_solar_greaves")
+        });
+        Assert.AreEqual(40, solar4.damageBonus);
+        Assert.AreEqual(360, solar4.maxHealthBonus);
+        Assert.AreEqual(18, solar4.defenseBonus);
+
+        var astral4 = EquipmentSetBonusSystem.Compute(new[]
+        {
+            ItemRegistry.Get("mythic_astral_scepter"),
+            ItemRegistry.Get("mythic_astral_codex"),
+            ItemRegistry.Get("mythic_astral_vestments"),
+            ItemRegistry.Get("mythic_astral_boots")
+        });
+        Assert.AreEqual(52, astral4.damageBonus);
+        Assert.AreEqual(40, astral4.maxStaminaBonus);
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -660,6 +714,8 @@ public class GameCoreSystemsTests
             (nameof(LegacyLocalQuestSave_MigratesAutomaticallyToScopedAccountFile), suite.LegacyLocalQuestSave_MigratesAutomaticallyToScopedAccountFile),
             (nameof(CampPartialClearReset_TriggersAfter3MinutesOfInactivity_OnlyWhenNotEngaged), suite.CampPartialClearReset_TriggersAfter3MinutesOfInactivity_OnlyWhenNotEngaged),
             (nameof(LootChest_BlocksUnconfiguredAndZeroDamagePlayers_NeverGrantsFalseTopDps), suite.LootChest_BlocksUnconfiguredAndZeroDamagePlayers_NeverGrantsFalseTopDps),
+            (nameof(CraftingCatalog_IncludesAll8MythicSetPieces), suite.CraftingCatalog_IncludesAll8MythicSetPieces),
+            (nameof(EquipmentSetBonus_Computes2And4PieceSolarAndAstralBonuses), suite.EquipmentSetBonus_Computes2And4PieceSolarAndAstralBonuses),
         };
 
         int passed = 0, failed = 0;
