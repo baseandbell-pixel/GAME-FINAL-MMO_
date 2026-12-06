@@ -265,7 +265,7 @@ public class TrainingDummyNPC : EnemyNPC
             _dpsCanvas.gameObject.SetActive(visible);
         if (!visible) return;
 
-        Camera cam = Camera.main;
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null)
             _dpsCanvas.transform.rotation = Quaternion.LookRotation(_dpsCanvas.transform.position - cam.transform.position, Vector3.up);
 

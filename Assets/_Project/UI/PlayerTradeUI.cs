@@ -26,6 +26,7 @@ public class PlayerTradeUI : MonoBehaviour
     }
 
     public static PlayerTradeUI Instance { get; private set; }
+    public static bool IsTradeOpen => Instance != null && Instance._tradeOpen;
     private const string BlockerKey = "PlayerTradeUI";
     private const int MaxOfferSlots = 4;
     private const float MaxTradeDistance = 12f;

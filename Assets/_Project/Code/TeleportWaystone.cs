@@ -341,6 +341,15 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
             return false;
         }
 
+        if (PlayerTradeUI.IsTradeOpen)
+        {
+            message = GameLocalization.T(
+                "Cannot Fast Travel while trading! Finish or cancel your trade first.",
+                "ไม่สามารถวาร์ประหว่างแลกเปลี่ยนได้! กรุณาปิดหน้าต่างแลกเปลี่ยนก่อน");
+            PlayerStatusHud.Instance?.ShowToast(message, new Color(1f, 0.58f, 0.28f), 2.6f);
+            return false;
+        }
+
         if (BossArenaBarrier.IsPointInsideAnyActiveBarrier(player.transform.position))
         {
             message = GameLocalization.T(

@@ -1043,6 +1043,71 @@ public class GameCoreSystemsTests
             "Soak arena radius must stay within RPC_ReceiveNpcDamage BossNpcDamageMaxRange so hits are never silently dropped");
     }
 
+    [Test]
+    public void MythicDailyQuest_RequiresMythicPlusTier2_AndLevel50()
+    {
+        Assert.IsTrue(NpcQuestConfig.MatchesBossDifficultyRequirement(requiredTier: 0, isBoss: false, actualBossTier: 0));
+        Assert.IsFalse(NpcQuestConfig.MatchesBossDifficultyRequirement(requiredTier: 2, isBoss: false, actualBossTier: 2), "Non-boss must never satisfy Mythic+ quest");
+        Assert.IsFalse(NpcQuestConfig.MatchesBossDifficultyRequirement(requiredTier: 2, isBoss: true, actualBossTier: 0), "Normal boss must NOT satisfy Mythic+ daily quest");
+        Assert.IsFalse(NpcQuestConfig.MatchesBossDifficultyRequirement(requiredTier: 2, isBoss: true, actualBossTier: 1), "Heroic boss must NOT satisfy Mythic+ daily quest");
+        Assert.IsTrue(NpcQuestConfig.MatchesBossDifficultyRequirement(requiredTier: 2, isBoss: true, actualBossTier: 2));
+
+        Assert.IsTrue(NpcQuestConfig.MeetsAcceptLevelRequirement(requiredMinLevel: 0, playerLevel: 1));
+        Assert.IsFalse(NpcQuestConfig.MeetsAcceptLevelRequirement(requiredMinLevel: 50, playerLevel: 15), "Lv.15 must NOT accept Lv.50 Mythic+ daily quest");
+        Assert.IsFalse(NpcQuestConfig.MeetsAcceptLevelRequirement(requiredMinLevel: 50, playerLevel: 49));
+        Assert.IsTrue(NpcQuestConfig.MeetsAcceptLevelRequirement(requiredMinLevel: 50, playerLevel: 50));
+    }
+
+    [Test]
+    public void BossInstantSummon_BlocksActiveBoss_AndImminentRespawn()
+    {
+        Assert.IsFalse(MonsterSpawnZone.CanTriggerInstantBossRespawn(livingCount: 1, remainingRespawnSeconds: 60f), "Cannot instant-summon while boss is alive");
+        Assert.IsFalse(MonsterSpawnZone.CanTriggerInstantBossRespawn(livingCount: 0, remainingRespawnSeconds: 0f), "Cannot charge gold when boss is ready to spawn");
+        Assert.IsFalse(MonsterSpawnZone.CanTriggerInstantBossRespawn(livingCount: 0, remainingRespawnSeconds: 1.2f), "Cannot charge gold when respawn is <= 1.5s away");
+        Assert.IsTrue(MonsterSpawnZone.CanTriggerInstantBossRespawn(livingCount: 0, remainingRespawnSeconds: 10f));
+    }
+
+    [Test]
+    public void PostBossMvpSummary_FormatsEnglishAndThaiCleanly_WithSupportAndTime()
+    {
+        string en = MonsterEnemyNPC.FormatPostBossMvpSummary("Minotaur", bossTier: 2, "Aurelia", 14200, 62, "Elara", 38, "Elara", 3, 95, thai: false);
+        Assert.IsTrue(en.Contains("Minotaur") && en.Contains("[MYTHIC+]") && en.Contains("1:35"));
+        Assert.IsTrue(en.Contains("MVP: Aurelia") && en.Contains("62%") && en.Contains("#2 Elara (38%)"));
+        Assert.IsTrue(en.Contains("Support: Elara (3 heal/revive)"));
+
+        string th = MonsterEnemyNPC.FormatPostBossMvpSummary("BossOgre", bossTier: 0, "Aurelia", 5000, 100, "", 0, "", 0, 42, thai: true);
+        Assert.IsTrue(th.Contains("BossOgre") && th.Contains("42วิ") && th.Contains("MVP: Aurelia (100%"));
+        Assert.IsFalse(th.Contains("#2"), "Solo clear should not show runner-up");
+        Assert.IsFalse(th.Contains("ซัพพอร์ต"), "Zero support actions should omit support badge");
+    }
+
+    [Test]
+    public void QuestSystemManager_PrunesDestroyedSubscribedEnemies()
+    {
+        var mgrGo = new GameObject("TestQuestMgrPrune");
+        var enemyGo = new GameObject("TestDestroyedEnemy");
+        try
+        {
+            var mgr = mgrGo.AddComponent<QuestSystemManager>();
+            var enemy = enemyGo.AddComponent<EnemyNPC>();
+            var field = typeof(QuestSystemManager).GetField("_subscribedEnemies", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(field);
+            var set = (HashSet<EnemyNPC>)field.GetValue(mgr);
+            set.Add(enemy);
+            Assert.AreEqual(1, set.Count);
+
+            UnityEngine.Object.DestroyImmediate(enemyGo);
+            int removed = mgr.PruneDestroyedSubscribedEnemies();
+            Assert.AreEqual(1, removed);
+            Assert.AreEqual(0, set.Count);
+        }
+        finally
+        {
+            if (enemyGo != null) UnityEngine.Object.DestroyImmediate(enemyGo);
+            UnityEngine.Object.DestroyImmediate(mgrGo);
+        }
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -1089,6 +1154,10 @@ public class GameCoreSystemsTests
             (nameof(BossCoopSoak_NeverTriggersSolo_RespectsHpThresholdCooldownAndStates), suite.BossCoopSoak_NeverTriggersSolo_RespectsHpThresholdCooldownAndStates),
             (nameof(BossCoopSoak_OutcomeSplitsDamageAndCracksPoiseOnSuccess_PunishesSafelyOnFail), suite.BossCoopSoak_OutcomeSplitsDamageAndCracksPoiseOnSuccess_PunishesSafelyOnFail),
             (nameof(BossCoopSoak_InvariantsMatchNpcDamageRangeAndHumanReactionTime), suite.BossCoopSoak_InvariantsMatchNpcDamageRangeAndHumanReactionTime),
+            (nameof(MythicDailyQuest_RequiresMythicPlusTier2_AndLevel50), suite.MythicDailyQuest_RequiresMythicPlusTier2_AndLevel50),
+            (nameof(BossInstantSummon_BlocksActiveBoss_AndImminentRespawn), suite.BossInstantSummon_BlocksActiveBoss_AndImminentRespawn),
+            (nameof(PostBossMvpSummary_FormatsEnglishAndThaiCleanly_WithSupportAndTime), suite.PostBossMvpSummary_FormatsEnglishAndThaiCleanly_WithSupportAndTime),
+            (nameof(QuestSystemManager_PrunesDestroyedSubscribedEnemies), suite.QuestSystemManager_PrunesDestroyedSubscribedEnemies),
         };
 
         int passed = 0, failed = 0;

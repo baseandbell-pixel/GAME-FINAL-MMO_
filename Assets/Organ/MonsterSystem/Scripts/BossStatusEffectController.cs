@@ -622,8 +622,9 @@ public class BossStatusEffectController : MonoBehaviour
         }
 
         // หมุนป้าย Co-op Teammate Aggro Badge เข้าหากล้องตลอดเวลา
-        if (_coopAggroBeacon != null && _coopAggroBeacon.activeSelf && Camera.main != null)
-            _coopAggroBeacon.transform.rotation = Quaternion.LookRotation(_coopAggroBeacon.transform.position - Camera.main.transform.position, Vector3.up);
+        Camera cachedCam = MultiplayerPerformanceManager.CachedMainCamera;
+        if (_coopAggroBeacon != null && _coopAggroBeacon.activeSelf && cachedCam != null)
+            _coopAggroBeacon.transform.rotation = Quaternion.LookRotation(_coopAggroBeacon.transform.position - cachedCam.transform.position, Vector3.up);
 
         if (Time.unscaledTime < _nextAggroScanAt) return;
         _nextAggroScanAt = Time.unscaledTime + 0.18f;

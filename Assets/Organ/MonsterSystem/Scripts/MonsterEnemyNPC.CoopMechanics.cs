@@ -476,7 +476,7 @@ public partial class MonsterEnemyNPC
                 ? GameLocalization.Tf("✓ READY {0}/{1}\n{2:0.0}s", "✓ ครบแล้ว {0}/{1}\n{2:0.0}วิ", inside, requiredAllies, rem)
                 : GameLocalization.Tf("STACK {0}/{1}\n{2:0.0}s", "รวมกลุ่ม {0}/{1}\n{2:0.0}วิ", inside, requiredAllies, rem);
 
-            Camera cam = Camera.main;
+            Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
             if (cam != null)
                 lblGo.transform.rotation = cam.transform.rotation;
 
@@ -486,5 +486,199 @@ public partial class MonsterEnemyNPC
         if (_coopSoakVfxRoot == root) _coopSoakVfxRoot = null;
         if (root != null) Destroy(root);
         _coopSoakVfxRoutine = null;
+    }
+
+    // =========================================================================
+    // Post-Boss MVP Summary (Co-op Chat + Toast — ไม่แก้ไข Layout UI ของเพื่อน)
+    // =========================================================================
+
+    private readonly Dictionary<int, int> _bossSupportBaselineByPlayer = new Dictionary<int, int>();
+    private bool _bossSupportBaselineCaptured;
+
+    private void ResetBossMvpSupportBaseline()
+    {
+        _bossSupportBaselineByPlayer.Clear();
+        _bossSupportBaselineCaptured = false;
+    }
+
+    private void CaptureBossSupportBaselineIfNeeded()
+    {
+        if (_bossSupportBaselineCaptured || !IsSpawned || !IsBoss) return;
+        _bossSupportBaselineCaptured = true;
+        _bossSupportBaselineByPlayer.Clear();
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            var p = PlayerCombat.All[i];
+            if (p == null || !p.IsSpawned || p.Object == null || !p.Object.IsValid) continue;
+            PlayerRef pRef = PartyManager.GetPlayerRef(p);
+            if (pRef == PlayerRef.None) continue;
+            _bossSupportBaselineByPlayer[pRef.RawEncoded] = p.NetworkSupportActions;
+        }
+    }
+
+    private static string TruncateSafe(string value, int maxChars)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        string trimmed = value.Trim();
+        return trimmed.Length <= maxChars ? trimmed : trimmed.Substring(0, maxChars);
+    }
+
+    /// <summary>จัดรูปแบบข้อความสรุป Post-Boss MVP (Pure helper — ทดสอบด้วย EditMode Unit Test ได้โดยตรง)</summary>
+    public static string FormatPostBossMvpSummary(
+        string bossName,
+        int bossTier,
+        string mvpName,
+        int mvpDamage,
+        int mvpPct,
+        string runnerUpName,
+        int runnerUpPct,
+        string supportName,
+        int supportCount,
+        int clearSeconds,
+        bool thai)
+    {
+        string safeBoss = string.IsNullOrWhiteSpace(bossName) ? (thai ? "บอส" : "Boss") : bossName.Trim();
+        string tierTag = bossTier >= 2
+            ? (thai ? " [มายา+]" : " [MYTHIC+]")
+            : (bossTier == 1 ? (thai ? " [วีรบุรุษ]" : " [HEROIC]") : string.Empty);
+
+        string timePart = clearSeconds > 0
+            ? (clearSeconds >= 60
+                ? $" ({clearSeconds / 60}:{clearSeconds % 60:00})"
+                : (thai ? $" ({clearSeconds}วิ)" : $" ({clearSeconds}s)"))
+            : string.Empty;
+
+        var sb = new System.Text.StringBuilder(160);
+        sb.Append(thai ? "🏆 ปราบบอส: " : "🏆 DEFEATED: ")
+          .Append(safeBoss).Append(tierTag).Append(timePart);
+
+        if (!string.IsNullOrWhiteSpace(mvpName))
+        {
+            int pct = Mathf.Clamp(mvpPct, 0, 100);
+            int dmg = Mathf.Max(0, mvpDamage);
+            sb.Append(thai
+                ? $"  •  MVP: {mvpName.Trim()} ({pct}% / {dmg:N0} DMG)"
+                : $"  •  MVP: {mvpName.Trim()} ({pct}% / {dmg:N0} DMG)");
+        }
+
+        if (!string.IsNullOrWhiteSpace(runnerUpName) && runnerUpPct > 0)
+        {
+            sb.Append($"  •  #2 {runnerUpName.Trim()} ({Mathf.Clamp(runnerUpPct, 0, 100)}%)");
+        }
+
+        if (!string.IsNullOrWhiteSpace(supportName) && supportCount > 0)
+        {
+            sb.Append(thai
+                ? $"  •  ซัพพอร์ต: {supportName.Trim()} (ช่วย {supportCount} ครั้ง)"
+                : $"  •  Support: {supportName.Trim()} ({supportCount} heal/revive)");
+        }
+
+        return sb.ToString();
+    }
+
+    private void BroadcastPostBossMvpSummaryAuthority(PlayerCombat fallbackKiller)
+    {
+        if (!IsSpawned || Object == null || !Object.IsValid || !Object.HasStateAuthority || !IsBoss)
+            return;
+
+        var ranked = new List<(string name, float dmg)>(4);
+        float totalDmg = 0f;
+        var dmgMap = DamageDealtMap;
+        if (dmgMap != null && dmgMap.Count > 0)
+        {
+            foreach (var kv in dmgMap)
+            {
+                if (kv.Key == PlayerRef.None || kv.Value <= 0f) continue;
+                var pc = PartyManager.FindCombatByRef(kv.Key);
+                string pName = pc != null ? PartyManager.GetDisplayName(pc) : $"P{kv.Key.PlayerId}";
+                ranked.Add((pName, kv.Value));
+                totalDmg += kv.Value;
+            }
+        }
+        if (ranked.Count == 0 && fallbackKiller != null && fallbackKiller.IsSpawned)
+        {
+            float fallbackDmg = Mathf.Max(1f, ScaledMaxHealth);
+            ranked.Add((PartyManager.GetDisplayName(fallbackKiller), fallbackDmg));
+            totalDmg = fallbackDmg;
+        }
+        if (ranked.Count == 0 || totalDmg <= 0f) return;
+
+        ranked.Sort((a, b) => b.dmg.CompareTo(a.dmg));
+        string mvpName = TruncateSafe(ranked[0].name, 16);
+        int mvpDamage = Mathf.Max(1, Mathf.RoundToInt(ranked[0].dmg));
+        byte mvpPct = (byte)Mathf.Clamp(Mathf.RoundToInt((ranked[0].dmg / totalDmg) * 100f), 1, 100);
+
+        string runnerName = ranked.Count >= 2 ? TruncateSafe(ranked[1].name, 16) : string.Empty;
+        byte runnerPct = ranked.Count >= 2
+            ? (byte)Mathf.Clamp(Mathf.RoundToInt((ranked[1].dmg / totalDmg) * 100f), 0, 100)
+            : (byte)0;
+
+        string bestSupportName = string.Empty;
+        int bestSupportDelta = 0;
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            var p = PlayerCombat.All[i];
+            if (p == null || !p.IsSpawned) continue;
+            PlayerRef pRef = PartyManager.GetPlayerRef(p);
+            if (pRef == PlayerRef.None) continue;
+            int baseCount = _bossSupportBaselineByPlayer.TryGetValue(pRef.RawEncoded, out int b) ? b : p.NetworkSupportActions;
+            int delta = Mathf.Max(0, p.NetworkSupportActions - baseCount);
+            if (delta > bestSupportDelta)
+            {
+                bestSupportDelta = delta;
+                bestSupportName = TruncateSafe(PartyManager.GetDisplayName(p), 16);
+            }
+        }
+
+        string bossTitle = animatorBridge?.Config != null && !string.IsNullOrWhiteSpace(animatorBridge.Config.monsterName)
+            ? animatorBridge.Config.monsterName
+            : gameObject.name.Replace("(Clone)", "").Trim();
+        byte tier = (byte)Mathf.Clamp(Mathf.Max(BossDifficultyTierNet, IsHeroicNet ? 1 : 0), 0, 2);
+        int clearSec = (_bossFightStartStamp > 0.1f) ? Mathf.Clamp(Mathf.RoundToInt(Time.time - _bossFightStartStamp), 1, 36000) : 0;
+
+        ResetBossMvpSupportBaseline();
+        // Payload: 132 + 68*3 + 12 = ~348 bytes (well under Photon Fusion 2's 512-byte RPC limit)
+        RPC_BroadcastBossMvpSummary(
+            TruncateSafe(bossTitle, 32),
+            tier,
+            mvpName,
+            mvpDamage,
+            mvpPct,
+            runnerName,
+            runnerPct,
+            bestSupportName,
+            (byte)Mathf.Clamp(bestSupportDelta, 0, 255),
+            clearSec);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastBossMvpSummary(
+        NetworkString<_32> bossName,
+        byte bossTier,
+        NetworkString<_16> mvpName,
+        int mvpDamage,
+        byte mvpPct,
+        NetworkString<_16> runnerUpName,
+        byte runnerUpPct,
+        NetworkString<_16> supportName,
+        byte supportCount,
+        int clearSeconds)
+    {
+        string en = FormatPostBossMvpSummary(
+            bossName.ToString(), bossTier,
+            mvpName.ToString(), mvpDamage, mvpPct,
+            runnerUpName.ToString(), runnerUpPct,
+            supportName.ToString(), supportCount,
+            clearSeconds, thai: false);
+        string th = FormatPostBossMvpSummary(
+            bossName.ToString(), bossTier,
+            mvpName.ToString(), mvpDamage, mvpPct,
+            runnerUpName.ToString(), runnerUpPct,
+            supportName.ToString(), supportCount,
+            clearSeconds, thai: true);
+        string summary = GameLocalization.T(en, th);
+
+        CoopChatUI.ReceiveNetworkMessage("MVP", summary, 0, PlayerRef.None);
+        PlayerStatusHud.Instance?.ShowToast(summary, GrimoireTheme.BrassGoldBright, 5.2f);
     }
 }

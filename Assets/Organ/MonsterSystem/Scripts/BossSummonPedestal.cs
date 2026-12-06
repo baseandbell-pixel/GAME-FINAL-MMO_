@@ -340,7 +340,7 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         }
 
         // World plaque billboard & visibility
-        Camera cam = Camera.main;
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (_worldPlaqueCanvas != null && cam != null)
             _worldPlaqueCanvas.transform.rotation = Quaternion.LookRotation(_worldPlaqueCanvas.transform.position - cam.transform.position, Vector3.up);
 
@@ -555,12 +555,21 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         RefreshModalContents();
     }
 
+    private float _nextInstantSummonClickAt;
+
     private void OnClickInstantSummon()
     {
+        if (Time.unscaledTime < _nextInstantSummonClickAt) return;
         GameAudioManager.Play(GameSfxCue.UiClick);
         PlayerCombat local = PlayerCombat.Local;
         if (local == null || _cachedZone == null) return;
-        if (_cachedZone.GetNetworkLivingCount() > 0) return;
+        if (!MonsterSpawnZone.CanTriggerInstantBossRespawn(_cachedZone.GetNetworkLivingCount(), _cachedZone.GetRespawnRemainingSeconds()))
+        {
+            ShowModalFeedback(
+                GameLocalization.T("Boss is already active or about to spawn!", "บอสอยู่ในลานแล้วหรือกำลังจะเกิดในอีกสักครู่!"),
+                UITheme.CrimsonDanger);
+            return;
+        }
         if (!CheckHostPermission(local)) return;
 
         int effectiveCost = GetEffectiveSummonCost(_cachedZone.DifficultyTier);
@@ -572,9 +581,18 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
             return;
         }
 
+        _nextInstantSummonClickAt = Time.unscaledTime + 2.0f;
         if (local.TrySpendGold(effectiveCost))
         {
-            _cachedZone.TryForceInstantRespawn();
+            if (!_cachedZone.TryForceInstantRespawn())
+            {
+                // คืนเงินทันทีหากบอสเพิ่งเกิดพอดีหรือสั่งเกิดไม่สำเร็จ
+                local.AddGold(effectiveCost, "SummonRefund");
+                ShowModalFeedback(
+                    GameLocalization.T("Boss is already spawning — Gold refunded.", "บอสกำลังเกิดพอดี — คืนเงินเรียบร้อยแล้ว"),
+                    GrimoireTheme.BrassGoldBright);
+                return;
+            }
             if (local.Object != null && local.Object.IsValid && local.Object.HasStateAuthority)
                 local.RPC_BroadcastBossZoneInstantSummon(_cachedZone.ZoneSignature, bossDisplayName, _cachedZone.transform.position + Vector3.up * 0.6f);
             BossVfxFactory.SpawnImpactBurst(_cachedZone.transform.position + Vector3.up * 0.6f, 6.5f, accentColor, Color.white, 42);

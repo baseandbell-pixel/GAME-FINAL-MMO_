@@ -750,6 +750,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
                 if (BossPoiseMax > 0f && BossPoiseCurrent < BossPoiseMax) BossPoiseCurrent = BossPoiseMax;
                 CancelCoopSoakLocalAndRoutine(broadcastCancelIfAuthority: true);
                 ResetCoopSoakCooldown(CoopSoakInitialDelaySeconds);
+                ResetBossMvpSupportBaseline();
             }
         }
 
@@ -766,6 +767,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
                 TickBossThreatTableAuthority();
             }
 
+            if ((State == NpcState.Chasing || State == NpcState.Attacking))
+                CaptureBossSupportBaselineIfNeeded();
             TickCoopSoakMechanicAuthority();
         }
 
@@ -3137,6 +3140,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             DespawnSummonedMinionsAuthority();
             RollAndSpawnConfiguredLoot();
             RecordAndCheckZoneClearOnAuthority(killer);
+            if (IsBoss) BroadcastPostBossMvpSummaryAuthority(killer);
         }
 
         SetGuardVfxVisible(false);

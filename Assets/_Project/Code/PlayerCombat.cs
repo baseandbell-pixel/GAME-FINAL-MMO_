@@ -85,11 +85,21 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         _activeReviveProgressExpiresAt = Time.unscaledTime + 0.65f;
     }
 
+    [Networked]
+    public ushort NetworkSupportActions { get; set; }
+
+    public void RecordLocalSupportAction(int delta)
+    {
+        if (!_isSpawned || Object == null || !Object.HasStateAuthority || delta == 0) return;
+        NetworkSupportActions = (ushort)Mathf.Clamp(NetworkSupportActions + delta, 0, 65000);
+    }
+
     public void ExecuteInteraction(PlayerCombat rescuer)
     {
         if (!CanInteractNow(rescuer)) return;
         string rescuerName = PartyManager.GetDisplayName(rescuer);
         RPC_ReviveByAlly(rescuerName);
+        rescuer.RecordLocalSupportAction(1);
         PlayerStatusHud.Instance?.ShowToast($"Revived {PartyManager.GetDisplayName(this)}!", new Color(0.32f, 0.98f, 0.72f), 2.5f);
     }
     private const int DefaultMaxHealth = 100;
@@ -3918,6 +3928,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         var inv = InventoryManager.Local;
         if (inv == null || !inv.TryRefundSharedPotionFromAlly(info.Source.RawEncoded))
             return;
+        RecordLocalSupportAction(-1);
 
         string who = string.IsNullOrWhiteSpace(allyName.ToString()) ? GameLocalization.T("your ally", "เพื่อน") : allyName.ToString();
         string reasonText = (SharedPotionRejectReason)reasonCode switch

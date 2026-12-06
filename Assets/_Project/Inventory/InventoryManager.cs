@@ -961,6 +961,8 @@ public class InventoryManager : MonoBehaviour
     /// </summary>
     public ShopTransactionResult TryBuybackFromShop(int buybackIndex)
     {
+        if (PlayerTradeUI.IsTradeOpen)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Finish or cancel trading first.", "กรุณาปิดหน้าต่างแลกเปลี่ยนก่อน") };
         if (_combat == null || !_combat.IsSpawned)
             return new ShopTransactionResult { succeeded = false, message = "Player is not ready." };
         if (buybackIndex < 0 || buybackIndex >= _buybackHistory.Count)
@@ -1044,6 +1046,8 @@ public class InventoryManager : MonoBehaviour
     /// </summary>
     public ShopTransactionResult TryBuyFromShop(string itemId, int quantity = 1)
     {
+        if (PlayerTradeUI.IsTradeOpen)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Finish or cancel trading first.", "กรุณาปิดหน้าต่างแลกเปลี่ยนก่อน") };
         if (quantity <= 0)
             return new ShopTransactionResult { succeeded = false, message = "Invalid purchase quantity." };
         if (_combat == null || !_combat.IsSpawned)
@@ -1129,6 +1133,8 @@ public class InventoryManager : MonoBehaviour
     /// </summary>
     public ShopTransactionResult TrySellSlotToShop(int slotIndex, int quantity = 1)
     {
+        if (PlayerTradeUI.IsTradeOpen)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Finish or cancel trading first.", "กรุณาปิดหน้าต่างแลกเปลี่ยนก่อน") };
         if (quantity <= 0)
             return new ShopTransactionResult { succeeded = false, message = "Invalid sell quantity." };
         if (_combat == null || !_combat.IsSpawned)
@@ -1196,6 +1202,8 @@ public class InventoryManager : MonoBehaviour
     /// </summary>
     public ShopTransactionResult SellAllUnenhancedNormalItems()
     {
+        if (PlayerTradeUI.IsTradeOpen)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Finish or cancel trading first.", "กรุณาปิดหน้าต่างแลกเปลี่ยนก่อน") };
         if (_combat == null || !_combat.IsSpawned)
             return new ShopTransactionResult { succeeded = false, message = "Player is not ready." };
 
@@ -1376,6 +1384,7 @@ public class InventoryManager : MonoBehaviour
         int healAmt = pot != null ? Mathf.Max(pot.healAmount, Mathf.RoundToInt(targetAlly.MaxHealth * 0.28f)) : 60;
         if (targetAlly.Object != null && targetAlly.Object.StateAuthority != PlayerRef.None)
             RecordPendingSharedPotion(targetAlly.Object.StateAuthority.RawEncoded);
+        _combat.RecordLocalSupportAction(1);
         targetAlly.RPC_ReceiveSharedPotion(PartyManager.GetDisplayName(_combat), healAmt);
         ValidateHotbarBindings();
         Changed?.Invoke();
@@ -1389,6 +1398,8 @@ public class InventoryManager : MonoBehaviour
     /// </summary>
     public ShopTransactionResult TrySalvageSlot(int slotIndex)
     {
+        if (PlayerTradeUI.IsTradeOpen)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Finish or cancel trading first.", "กรุณาปิดหน้าต่างแลกเปลี่ยนก่อน") };
         var s = GetSlot(slotIndex);
         if (s == null || s.IsEmpty || s.item == null || !s.item.IsEquippable)
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Select a spare equipment piece to salvage.", "เลือกอุปกรณ์สำรองที่ต้องการย่อย") };
@@ -1419,6 +1430,8 @@ public class InventoryManager : MonoBehaviour
     /// <summary>ปรุงยา / หลอมหินตีบวกจากวัตถุดิบมอนสเตอร์และบอสทั้ง 10 ชิ้น พร้อมเซฟทันที</summary>
     public ShopTransactionResult TryCraftRecipe(string recipeId)
     {
+        if (PlayerTradeUI.IsTradeOpen)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Finish or cancel trading first.", "กรุณาปิดหน้าต่างแลกเปลี่ยนก่อน") };
         if (_combat == null || !_combat.IsSpawned)
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Player is not ready.", "ตัวละครยังไม่พร้อม") };
 

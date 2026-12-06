@@ -24,6 +24,12 @@ public class NpcQuestConfig
     public string prerequisiteQuestId = "";
     [Min(1)]
     public int recommendedLevel = 1;
+    [Tooltip("เลเวลขั้นต่ำที่บังคับก่อนกดรับเควสต์นี้ได้ (0 = ไม่บังคับเลเวล)")]
+    [Min(0)]
+    public int minAcceptLevel = 0;
+    [Tooltip("ระดับความยากบอสขั้นต่ำที่ต้องกำจัด (0 = ทุกระดับ, 1 = Heroic+, 2 = Mythic+ เท่านั้น)")]
+    [Range(0, 2)]
+    public int minBossDifficultyTier = 0;
     public string targetZoneHint = "";
     [Tooltip("ติ๊กถูกหากต้องการให้รับเควสต์นี้ทำซ้ำได้เรื่อยๆ หลังส่งเควสต์แล้ว")]
     public bool isRepeatable = false;
@@ -81,9 +87,32 @@ public class NpcQuestConfig
         "ขอบคุณที่ช่วยเหลือหมู่บ้านของเราอีกครั้งนะนักรบ!"
     };
 
+    public static bool MatchesBossDifficultyRequirement(int requiredTier, bool isBoss, int actualBossTier)
+    {
+        if (requiredTier <= 0) return true;
+        return isBoss && actualBossTier >= requiredTier;
+    }
+
+    public static bool MeetsAcceptLevelRequirement(int requiredMinLevel, int playerLevel)
+    {
+        if (requiredMinLevel <= 0) return true;
+        return playerLevel >= requiredMinLevel;
+    }
+
     public bool MatchesEnemy(EnemyNPC enemy)
     {
         if (enemy == null) return false;
+
+        if (minBossDifficultyTier > 0)
+        {
+            bool spawned = enemy.IsSpawned && enemy.Object != null && enemy.Object.IsValid;
+            bool isBoss = spawned && enemy.IsBoss;
+            int tier = (spawned && enemy is MonsterEnemyNPC mn)
+                ? Mathf.Max(mn.BossDifficultyTierNet, mn.IsHeroicNet ? 1 : 0)
+                : 0;
+            if (!MatchesBossDifficultyRequirement(minBossDifficultyTier, isBoss, tier))
+                return false;
+        }
 
         string cleanSceneName = enemy.gameObject.name.Replace("(Clone)", "").Trim();
         string lockName = (enemy.Object != null && enemy.Object.IsValid) ? (enemy.LockName ?? "") : "";
@@ -512,6 +541,8 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 questTitle = "[DAILY] Mythic+ Titan Hunt (Lv.50+)",
                 prerequisiteQuestId = "mq_06_boss_ogre",
                 recommendedLevel = 50,
+                minAcceptLevel = 50,
+                minBossDifficultyTier = 2,
                 targetZoneHint = "Mythic+ World Boss Altar (Lv.65-80)",
                 isRepeatable = true,
                 isDailyBounty = true,
@@ -981,16 +1012,34 @@ public class QuestSystemManager : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
+    private float _nextEnemySubScanAt;
+    private float _nextEnemySubPruneAt;
+
+    public int PruneDestroyedSubscribedEnemies()
+    {
+        return _subscribedEnemies.RemoveWhere(e => e == null);
+    }
+
     private void Update()
     {
-        for (int i = 0; i < EnemyNPC.All.Count; i++)
+        float unscaledNow = Time.unscaledTime;
+        if (unscaledNow >= _nextEnemySubScanAt)
         {
-            var enemy = EnemyNPC.All[i];
-            if (enemy != null && !_subscribedEnemies.Contains(enemy))
+            _nextEnemySubScanAt = unscaledNow + 0.5f;
+            for (int i = 0; i < EnemyNPC.All.Count; i++)
             {
-                enemy.Died += OnEnemyDied;
-                _subscribedEnemies.Add(enemy);
+                var enemy = EnemyNPC.All[i];
+                if (enemy != null && !_subscribedEnemies.Contains(enemy))
+                {
+                    enemy.Died += OnEnemyDied;
+                    _subscribedEnemies.Add(enemy);
+                }
             }
+        }
+        if (unscaledNow >= _nextEnemySubPruneAt)
+        {
+            _nextEnemySubPruneAt = unscaledNow + 5.0f;
+            PruneDestroyedSubscribedEnemies();
         }
 
         // แยกเซฟเควสต์ตาม Profile Slot อัตโนมัติ (Profile #1 Aurelia กับ Profile #2 Elara แยกกัน 100%)
@@ -1309,6 +1358,21 @@ public class QuestSystemManager : MonoBehaviour
         {
             failReason = GameLocalization.T("Complete the previous main quest first.", "กรุณาทำภารกิจหลักก่อนหน้าให้สำเร็จก่อน");
             return false;
+        }
+
+        if (config.minAcceptLevel > 0)
+        {
+            int curLvl = (PlayerCombat.Local != null && PlayerCombat.Local.IsSpawned)
+                ? PlayerCombat.Local.ClampedLevel
+                : 1;
+            if (!NpcQuestConfig.MeetsAcceptLevelRequirement(config.minAcceptLevel, curLvl))
+            {
+                failReason = GameLocalization.Tf(
+                    "Requires Lv.{0} to accept this quest (current: Lv.{1}).",
+                    "ต้องมีเลเวล {0} ขึ้นไปจึงจะรับเควสต์นี้ได้ (ปัจจุบัน Lv.{1})",
+                    config.minAcceptLevel, curLvl);
+                return false;
+            }
         }
 
         if (config.isDailyBounty && IsDailyBountyCompletedToday(config))

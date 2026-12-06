@@ -237,8 +237,18 @@ public class MonsterSpawnZone : MonoBehaviour
         }
     }
 
+    public const float MinRemainingSecondsForInstantSummon = 1.5f;
+
+    public static bool CanTriggerInstantBossRespawn(int livingCount, float remainingRespawnSeconds)
+    {
+        return livingCount <= 0 && remainingRespawnSeconds > MinRemainingSecondsForInstantSummon;
+    }
+
     public bool TryForceInstantRespawn()
     {
+        if (!CanTriggerInstantBossRespawn(GetNetworkLivingCount(), GetRespawnRemainingSeconds()))
+            return false;
+
         _campWaveRespawnAt = Time.time;
         _clientEstimatedRespawnAt = Time.time;
         for (int i = 0; i < _slots.Count; i++)
