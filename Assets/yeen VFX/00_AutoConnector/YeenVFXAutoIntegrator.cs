@@ -989,7 +989,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             _sceneAnimatorScanDoneForCurrentScene = true;
             if (!isLiveGameSession)
             {
-                Animator[] sceneAnims = FindObjectsByType<Animator>(FindObjectsSortMode.None);
+                Animator[] sceneAnims = FindObjectsByType<Animator>();
                 for (int i = 0; i < sceneAnims.Length; i++)
                 {
                     Animator anim = sceneAnims[i];

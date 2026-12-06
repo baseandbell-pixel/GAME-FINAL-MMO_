@@ -116,7 +116,7 @@ public class MMOMinotaurStompShockwaveVFX : MonoBehaviour
 
     private static void AttachToMinotaursInActiveScene()
     {
-        Animator[] animators = UnityEngine.Object.FindObjectsByType<Animator>(FindObjectsSortMode.None);
+        Animator[] animators = UnityEngine.Object.FindObjectsByType<Animator>();
         for (int i = 0; i < animators.Length; i++)
         {
             Animator anim = animators[i];

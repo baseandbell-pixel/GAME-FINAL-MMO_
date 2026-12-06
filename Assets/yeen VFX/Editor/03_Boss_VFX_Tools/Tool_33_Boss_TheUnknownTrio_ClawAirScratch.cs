@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR
+#if UNITY_EDITOR
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -381,7 +381,7 @@ public static class VFXUnknownTrioClawBloodGenerator
         if (selected != null && selected.scene.IsValid())
             return selected;
 
-        Animator[] anims = Object.FindObjectsByType<Animator>(FindObjectsSortMode.None);
+        Animator[] anims = Object.FindObjectsByType<Animator>();
         for (int i = 0; i < anims.Length; i++)
         {
             if (anims[i] == null) continue;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -141,7 +141,7 @@ public class MMODragonCrystalWindBreathVFX : MonoBehaviour
 
     private static void AttachToSoulEatersInActiveScene()
     {
-        Animator[] animators = UnityEngine.Object.FindObjectsByType<Animator>(FindObjectsSortMode.None);
+        Animator[] animators = UnityEngine.Object.FindObjectsByType<Animator>();
         for (int i = 0; i < animators.Length; i++)
         {
             Animator anim = animators[i];

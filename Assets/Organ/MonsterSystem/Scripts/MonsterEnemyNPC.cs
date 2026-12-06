@@ -333,6 +333,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
         DisconnectBaseAnimatorAndRenderer();
         EnsureBridgeAndListeners();
         EnsureAudioSource();
+        ResetCoopSoakCooldown(CoopSoakInitialDelaySeconds);
         BuildCombatVfx();
     }
 
@@ -351,6 +352,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
         DisconnectBaseAnimatorAndRenderer();
         EnsureBridgeAndListeners();
         EnsureAudioSource();
+        ResetCoopSoakCooldown(CoopSoakInitialDelaySeconds);
         BuildCombatVfx();
 
         _speciesStatsApplied = false;
@@ -516,6 +518,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
         _isSwinging = false;
         _isBossSlamming = false;
         ClearActiveSlamTelegraph();
+        CancelCoopSoakLocalAndRoutine();
     }
 
     /// <summary>
@@ -745,6 +748,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
             {
                 if (IsEnragedNet) IsEnragedNet = false;
                 if (BossPoiseMax > 0f && BossPoiseCurrent < BossPoiseMax) BossPoiseCurrent = BossPoiseMax;
+                CancelCoopSoakLocalAndRoutine(broadcastCancelIfAuthority: true);
+                ResetCoopSoakCooldown(CoopSoakInitialDelaySeconds);
             }
         }
 
@@ -760,6 +765,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
                 _nextThreatEvalAt = Time.time + 3.5f;
                 TickBossThreatTableAuthority();
             }
+
+            TickCoopSoakMechanicAuthority();
         }
 
         // 1. Staggered (from Friend's Perfect Parry -> NpcState.Staggered)
@@ -2992,7 +2999,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             int rawHit = Mathf.Max(1, hpBeforeThisHit - CurrentHealth);
             if (State == NpcState.Staggered)
             {
-                int exposedBonus = Mathf.Max(10, Mathf.RoundToInt(rawHit * 0.45f));
+                int exposedBonus = Mathf.Max(10, Mathf.RoundToInt(rawHit * BossExposedStaggerBonusRatio));
                 CurrentHealth = Mathf.Max(1, CurrentHealth - exposedBonus);
                 RPC_WeaponClashSparkAndHitStop(transform.position + Vector3.up * 1.4f, true);
                 RPC_MonsterSpeciesCallout($"EXPOSED +{exposedBonus}!", new Color(1.0f, 0.88f, 0.24f, 1f));
@@ -3019,16 +3026,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
         if (IsBoss && BossPoiseMax > 0f && State != NpcState.Staggered)
         {
             float poiseDmg = IsGuardBreakingAttack(attacker) ? 28f : 10f;
-            BossPoiseCurrent = Mathf.Max(0f, BossPoiseCurrent - poiseDmg);
-            if (BossPoiseCurrent <= 0.01f)
-            {
-                BossPoiseCurrent = BossPoiseMax;
-                StopAllCombatRoutines();
-                State = NpcState.Staggered;
-                BaseStaggerEndTimeField?.SetValue(this, Time.time + 4.0f);
-                RPC_BossPoiseBreakFeedback();
+            if (ApplyBossPoiseDamageAuthority(poiseDmg))
                 return;
-            }
         }
 
         // Boss Phase 2 Enrage check (< 50% HP while alive)
@@ -4357,12 +4356,19 @@ public partial class MonsterEnemyNPC : EnemyNPC
         ClearActiveSlamTelegraph();
         animatorBridge?.SetStunned(true);
         Color gold = new Color(1.0f, 0.86f, 0.22f, 1f);
-        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.6f, "POISE BROKEN!", gold, isBoss: true);
+        FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.6f, "POISE BROKEN! +45%", gold, isBoss: true);
         BossVfxFactory.SpawnImpactBurst(transform.position, 4.2f, gold, Color.white, 36);
         // Visual-Only Hit-Stop + Clash Sparks on Poise Break!
         animatorBridge?.TriggerVisualHitStop(0.065f);
         BossVfxFactory.SpawnWeaponClashSparks(transform.position + Vector3.up * 1.4f, gold, 34);
         TriggerLocalBossCameraShake(0.42f, 0.32f, 2.8f);
+        if (CombatHud.IsWithinCombatVisualRange(transform.position, true))
+        {
+            BossStatusEffectController.ShowCinematicBannerLocal(
+                GameLocalization.T("⚡ POISE BROKEN  —  +45% TEAM DMG!", "⚡ บอสเสียหลัก!  ทั้งทีมตีแรงขึ้น +45%"),
+                GameLocalization.T("4.0s Burst Window — Unleash team skills now!", "ช่วงรุมโจมตี 4.0 วิ — ระดมสกิลพร้อมกันได้เลย!"),
+                gold, 2.4f);
+        }
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
@@ -4486,6 +4492,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
     {
         base.StateAuthorityChanged();
         if (!IsSpawned || Object == null || !Object.IsValid) return;
+        CancelCoopSoakLocalAndRoutine();
+        ResetCoopSoakCooldown(CoopSoakInitialDelaySeconds);
 
         // ปิด NavMeshAgent เสมอสำหรับ MonsterEnemyNPC (ป้องกันสไลด์/จมพื้นหลังรับช่วง StateAuthority)
         var nav = GetComponent<UnityEngine.AI.NavMeshAgent>();

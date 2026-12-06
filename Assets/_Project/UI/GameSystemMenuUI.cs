@@ -538,7 +538,17 @@ public sealed class GameSystemMenuUI : MonoBehaviour
                 : GameLocalization.T("Checking internet connection and rejoining friends' room...\nYour progress is safe.", "กำลังตรวจสอบอินเทอร์เน็ตและกลับเข้าห้องเพื่อน...\nข้อมูลตัวละครของคุณถูกบันทึกไว้ครบถ้วน");
         }
 
-        var (ok, statusMsg) = await GameStabilityManager.EnsureExists().TryReconnectAfterDisconnectAsync(allowCreateFallbackRoom);
+        bool ok = false;
+        string statusMsg = GameLocalization.T("Connection error — please try again.", "เกิดข้อผิดพลาดในการเชื่อมต่อ — กรุณาลองใหม่");
+        try
+        {
+            (ok, statusMsg) = await GameStabilityManager.EnsureExists().TryReconnectAfterDisconnectAsync(allowCreateFallbackRoom);
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogError($"[GameSystemMenuUI] Disconnect recovery failed: {ex.Message}");
+            ok = false;
+        }
         if (this == null) return;
 
         if (!ok)

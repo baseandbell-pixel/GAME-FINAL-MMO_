@@ -822,10 +822,21 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         api.username = newName;
         api.avatarId = newAvatar;
 
-        bool ok = await api.SaveProfileAsync();
+        bool ok = false;
+        try
+        {
+            ok = await api.SaveProfileAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[CharacterSelectPopupUI] SaveProfileAsync threw: {ex.Message}");
+            ok = false;
+        }
+        finally
+        {
+            _isSavingAccountProfile = false;
+        }
         if (this == null) return;
-
-        _isSavingAccountProfile = false;
 
         if (!ok)
         {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -290,7 +290,7 @@ public class MMOGuardBreakVFX : MonoBehaviour
             }
         }
 
-        MMOBlockParryController[] allControllers = FindObjectsByType<MMOBlockParryController>(FindObjectsSortMode.None);
+        MMOBlockParryController[] allControllers = FindObjectsByType<MMOBlockParryController>();
         MMOBlockParryController nearest = null;
         float bestSqrDist = maxRadius * maxRadius;
 

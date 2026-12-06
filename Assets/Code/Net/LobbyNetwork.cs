@@ -440,21 +440,40 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     {
         if (_isLeaving) return;
         _isLeaving = true;
-
-        var oldRunner = Runner;
-        if (oldRunner != null)
+        try
         {
-            oldRunner.RemoveCallbacks(this);
-            Runner = null;
-            await oldRunner.Shutdown();
-            await DestroyRunnerSafelyAsync(oldRunner);
+            var oldRunner = Runner;
+            if (oldRunner != null)
+            {
+                oldRunner.RemoveCallbacks(this);
+                Runner = null;
+                await oldRunner.Shutdown();
+                await DestroyRunnerSafelyAsync(oldRunner);
+            }
+
+            ResetLocalLobbyCache();
+            SetState(State.Idle, "Left the room.");
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[LobbyNetwork] LeaveLobby error: {ex.Message}");
+            ResetLocalLobbyCache();
+            SetState(State.Failed, "Left room with connection error.");
+        }
+        finally
+        {
+            _isLeaving = false;
         }
 
-        ResetLocalLobbyCache();
-        _isLeaving = false;
-
-        SetState(State.Idle, "Left the room.");
-        await ConnectToPhotonAsync();
+        try
+        {
+            if (this != null)
+                await ConnectToPhotonAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[LobbyNetwork] Post-leave reconnect failed: {ex.Message}");
+        }
     }
 
     void ResetLocalLobbyCache()
@@ -734,7 +753,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         if (IsFirstPlayer)
         {
             SetState(State.Starting, "Loading realm...");
-            Runner.LoadScene(targetScene, LoadSceneMode.Single);
+            _ = Runner.LoadScene(targetScene, LoadSceneMode.Single);
         }
         else
         {

@@ -964,6 +964,85 @@ public class GameCoreSystemsTests
         }
     }
 
+    [Test]
+    public void BossCoopSoak_NeverTriggersSolo_RespectsHpThresholdCooldownAndStates()
+    {
+        // Valid 2-player boss below 85% HP & past cooldown -> triggers
+        Assert.IsTrue(MonsterEnemyNPC.ShouldStartCoopSoak(
+            isBoss: true, isAlive: true, isStaggered: false, isStunned: false, isGuarding: false,
+            isSlamming: false, isSoakActive: false, isEngagedState: true,
+            currentHp: 850, maxHp: 1000, livingArenaPlayers: 2, nowSeconds: 50f, nextAllowedAt: 40f));
+
+        // Solo player (0 or 1) must NEVER trigger soak
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, false, false, false, false, false, true, 500, 1000, 1, 50f, 40f),
+            "Solo player must never receive Co-op Shared Soak");
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, false, false, false, false, false, true, 500, 1000, 0, 50f, 40f));
+
+        // Non-boss, dead, staggered, stunned, guarding, slamming, active soak, not engaged -> blocked
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(false, true, false, false, false, false, false, true, 500, 1000, 3, 50f, 40f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, false, false, false, false, false, false, true, 0, 1000, 3, 50f, 40f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, true, false, false, false, false, true, 500, 1000, 3, 50f, 40f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, false, true, false, false, false, true, 500, 1000, 3, 50f, 40f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, false, false, true, false, false, true, 500, 1000, 3, 50f, 40f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, false, false, false, true, false, true, 500, 1000, 3, 50f, 40f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, false, false, false, false, true, true, 500, 1000, 3, 50f, 40f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, false, false, false, false, false, false, 500, 1000, 3, 50f, 40f));
+
+        // Above 85% HP or before cooldown -> blocked
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, false, false, false, false, false, true, 900, 1000, 2, 50f, 40f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldStartCoopSoak(true, true, false, false, false, false, false, true, 500, 1000, 2, 39.9f, 40f));
+    }
+
+    [Test]
+    public void BossCoopSoak_OutcomeSplitsDamageAndCracksPoiseOnSuccess_PunishesSafelyOnFail()
+    {
+        // Solo -> not triggered
+        var solo = MonsterEnemyNPC.ComputeCoopSoakOutcome(livingArenaPlayers: 1, playersInsideRing: 1, bossAttackDamage: 100, bossPoiseMax: 200f);
+        Assert.IsFalse(solo.Triggered);
+        Assert.AreEqual(0, solo.DamagePerTarget);
+        Assert.AreEqual(0f, solo.BossPoisePenalty);
+
+        // 2-player success: reduced split damage + 28% poise penalty
+        var ok2 = MonsterEnemyNPC.ComputeCoopSoakOutcome(livingArenaPlayers: 2, playersInsideRing: 2, bossAttackDamage: 100, bossPoiseMax: 200f);
+        Assert.IsTrue(ok2.Triggered);
+        Assert.IsTrue(ok2.Succeeded);
+        Assert.IsFalse(ok2.HitWholeArena);
+        Assert.AreEqual(2, ok2.RequiredAllies);
+        Assert.AreEqual(21, ok2.DamagePerTarget);
+        Assert.AreEqual(56f, ok2.BossPoisePenalty, 0.5f);
+
+        // 4-player full stack splits damage even further than 2-player stack
+        var ok4 = MonsterEnemyNPC.ComputeCoopSoakOutcome(livingArenaPlayers: 4, playersInsideRing: 4, bossAttackDamage: 100, bossPoiseMax: 300f);
+        Assert.IsTrue(ok4.Succeeded);
+        Assert.Less(ok4.DamagePerTarget, ok2.DamagePerTarget, "More allies stacking in soak ring must reduce per-player damage");
+        Assert.AreEqual(84f, ok4.BossPoisePenalty, 0.5f);
+
+        // Fail (only 1 of 3 inside): arena punish > baseAtk, stays <= 2x baseAtk (within RPC_ReceiveNpcDamage maxAllowed clamp)
+        var fail = MonsterEnemyNPC.ComputeCoopSoakOutcome(livingArenaPlayers: 3, playersInsideRing: 1, bossAttackDamage: 100, bossPoiseMax: 200f);
+        Assert.IsTrue(fail.Triggered);
+        Assert.IsFalse(fail.Succeeded);
+        Assert.IsTrue(fail.HitWholeArena);
+        Assert.Greater(fail.DamagePerTarget, 100);
+        Assert.LessOrEqual(fail.DamagePerTarget, 200, "Punish damage must not exceed RPC_ReceiveNpcDamage maxAllowed (2x ScaledAttackDamage)");
+        Assert.AreEqual(0f, fail.BossPoisePenalty);
+
+        // Boundary safety: 0 atk, 0 poise, oversized inside count never throws or yields negative
+        var edge = MonsterEnemyNPC.ComputeCoopSoakOutcome(livingArenaPlayers: 2, playersInsideRing: 999, bossAttackDamage: 0, bossPoiseMax: 0f);
+        Assert.IsTrue(edge.Succeeded);
+        Assert.GreaterOrEqual(edge.DamagePerTarget, 8);
+        Assert.AreEqual(0f, edge.BossPoisePenalty);
+    }
+
+    [Test]
+    public void BossCoopSoak_InvariantsMatchNpcDamageRangeAndHumanReactionTime()
+    {
+        Assert.AreEqual(0.45f, MonsterEnemyNPC.BossExposedStaggerBonusRatio, 0.001f);
+        Assert.GreaterOrEqual(MonsterEnemyNPC.CoopSoakTelegraphSeconds, 2.5f, "Players need >= 2.5s to react and stack");
+        Assert.GreaterOrEqual(MonsterEnemyNPC.CoopSoakRingRadius, 3.5f, "Soak ring must comfortably fit 2-4 players");
+        Assert.LessOrEqual(MonsterEnemyNPC.CoopSoakMaxArenaRadius, PlayerCombat.BossNpcDamageMaxRange,
+            "Soak arena radius must stay within RPC_ReceiveNpcDamage BossNpcDamageMaxRange so hits are never silently dropped");
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -1007,6 +1086,9 @@ public class GameCoreSystemsTests
             (nameof(PvpKillCredit_DeduplicatesSameVictimDeath_AndCooldownSpam), suite.PvpKillCredit_DeduplicatesSameVictimDeath_AndCooldownSpam),
             (nameof(ShopCatalog_HasNoBuyToSalvageArbitrage), suite.ShopCatalog_HasNoBuyToSalvageArbitrage),
             (nameof(AssetHealth_NoDuplicateFinalTestFbx_NoCommittedOAuthSecret_AndTgaBudget), suite.AssetHealth_NoDuplicateFinalTestFbx_NoCommittedOAuthSecret_AndTgaBudget),
+            (nameof(BossCoopSoak_NeverTriggersSolo_RespectsHpThresholdCooldownAndStates), suite.BossCoopSoak_NeverTriggersSolo_RespectsHpThresholdCooldownAndStates),
+            (nameof(BossCoopSoak_OutcomeSplitsDamageAndCracksPoiseOnSuccess_PunishesSafelyOnFail), suite.BossCoopSoak_OutcomeSplitsDamageAndCracksPoiseOnSuccess_PunishesSafelyOnFail),
+            (nameof(BossCoopSoak_InvariantsMatchNpcDamageRangeAndHumanReactionTime), suite.BossCoopSoak_InvariantsMatchNpcDamageRangeAndHumanReactionTime),
         };
 
         int passed = 0, failed = 0;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -156,7 +156,7 @@ public class MMODragonBreathVFX : MonoBehaviour
 
     private static void AttachToDragonsInActiveScene()
     {
-        Animator[] animators = UnityEngine.Object.FindObjectsByType<Animator>(FindObjectsSortMode.None);
+        Animator[] animators = UnityEngine.Object.FindObjectsByType<Animator>();
         for (int i = 0; i < animators.Length; i++)
         {
             Animator anim = animators[i];

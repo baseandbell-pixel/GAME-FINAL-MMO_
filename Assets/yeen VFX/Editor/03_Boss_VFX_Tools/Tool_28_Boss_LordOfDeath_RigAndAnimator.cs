@@ -376,7 +376,7 @@ public static class Tool_RigAndAnimate_LordOfDeath
     private static int WireLordInstancesInScene(AnimatorController controller, Avatar avatar)
     {
         int count = 0;
-        Animator[] all = Object.FindObjectsByType<Animator>(FindObjectsSortMode.None);
+        Animator[] all = Object.FindObjectsByType<Animator>();
         for (int i = 0; i < all.Length; i++)
         {
             Animator a = all[i];

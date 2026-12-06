@@ -741,7 +741,7 @@ public static class VFXLeapClawRockGenerator
             return parentAnim != null ? parentAnim.gameObject : currentSelection;
         }
 
-        Animator[] animators = Object.FindObjectsByType<Animator>(FindObjectsSortMode.None);
+        Animator[] animators = Object.FindObjectsByType<Animator>();
         for (int i = 0; i < animators.Length; i++)
         {
             Animator a = animators[i];

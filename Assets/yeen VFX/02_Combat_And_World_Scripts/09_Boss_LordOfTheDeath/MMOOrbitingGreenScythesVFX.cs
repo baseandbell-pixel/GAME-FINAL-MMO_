@@ -128,7 +128,7 @@ public class MMOOrbitingGreenScythesVFX : MonoBehaviour
 
     private static void AttachToLordsInScene()
     {
-        Animator[] animators = UnityEngine.Object.FindObjectsByType<Animator>(FindObjectsSortMode.None);
+        Animator[] animators = UnityEngine.Object.FindObjectsByType<Animator>();
         for (int i = 0; i < animators.Length; i++)
         {
             Animator anim = animators[i];

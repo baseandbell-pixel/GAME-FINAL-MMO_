@@ -141,23 +141,35 @@ public class EditPlayerPanelUI : MonoBehaviour
         api.username = newName;
         api.avatarId = _avatarIndex;
 
-        bool ok = await api.SaveProfileAsync();
+        bool ok = false;
+        try
+        {
+            ok = await api.SaveProfileAsync();
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogError($"[EditPlayerPanelUI] SaveProfileAsync threw: {ex.Message}");
+            ok = false;
+        }
+        finally
+        {
+            _saving = false;
+            if (this != null) SetInteractable(true);
+        }
+
+        if (this == null) return;
 
         if (!ok)
         {
             // Keep the local state honest with what Firestore actually holds.
             api.username = previousName;
             api.avatarId = previousAvatar;
-            _saving = false;
-            SetInteractable(true);
             SetStatus("Save failed. Try again.");
             return;
         }
 
         if (LobbyPlayer.Local != null) LobbyPlayer.Local.ApplyProfile(newName, _avatarIndex);
 
-        _saving = false;
-        SetInteractable(true);
         SetStatus("");
         if (panelRoot) panelRoot.SetActive(false);
     }

@@ -449,12 +449,20 @@ public class CreateRoomPanelUI : MonoBehaviour
     private async void OnClickRefreshRooms()
     {
         if (_isRequesting) return;
-        GameAudioManager.Play(GameSfxCue.UiClick);
-        var net = LobbyNetwork.Instance;
-        if (net == null) return;
-        if (net.CurrentState == LobbyNetwork.State.Idle || net.CurrentState == LobbyNetwork.State.Failed)
-            await net.ConnectToPhotonAsync();
-        RefreshRoomList(net.CachedSessions);
+        try
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            var net = LobbyNetwork.Instance;
+            if (net == null) return;
+            if (net.CurrentState == LobbyNetwork.State.Idle || net.CurrentState == LobbyNetwork.State.Failed)
+                await net.ConnectToPhotonAsync();
+            if (this == null) return;
+            RefreshRoomList(net.CachedSessions);
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogWarning($"[CreateRoomPanelUI] RefreshRooms failed: {ex.Message}");
+        }
     }
 
     /// <summary>เปิด/ปิด ช่องกรอกรหัสผ่านตามสถานะของ Toggle Private</summary>
@@ -505,16 +513,32 @@ public class CreateRoomPanelUI : MonoBehaviour
             GameLocalization.T("Connecting to Photon Fusion server...", "กำลังเชื่อมต่อเซิร์ฟเวอร์ Photon Fusion..."),
             autoHideOnSceneLoad: false, maxTimeoutSec: 12f);
 
-        string customName = roomNameInput ? roomNameInput.text : null;
-        bool ok = await net.CreateRoomAsync(customName, isPrivate, password);
-
-        _isRequesting = false;
-        GrimoireLoadingScreenUI.Hide(0.20f);
-        if (!ok)
+        bool ok = false;
+        try
         {
-            SetInteractable(true);
-            return;
+            string customName = roomNameInput ? roomNameInput.text : null;
+            ok = await net.CreateRoomAsync(customName, isPrivate, password);
         }
+        catch (System.Exception ex)
+        {
+            Debug.LogError($"[CreateRoomPanelUI] CreateRoomAsync threw: {ex.Message}");
+            if (warningText)
+            {
+                GameLocalization.EnsureTmpThaiSupport(warningText);
+                warningText.text = GameLocalization.T(
+                    "Connection failed while creating room. Please try again.",
+                    "เชื่อมต่อไม่สำเร็จระหว่างสร้างห้อง กรุณาลองใหม่อีกครั้ง");
+            }
+        }
+        finally
+        {
+            _isRequesting = false;
+            GrimoireLoadingScreenUI.Hide(0.20f);
+            if (!ok && this != null)
+                SetInteractable(true);
+        }
+
+        if (!ok || this == null) return;
 
         if (Gui != null) Gui.OpenLobbyPanel();
     }

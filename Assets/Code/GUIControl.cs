@@ -754,7 +754,24 @@ public class GUIControl : MonoBehaviour
         }
 
         SetStatus("Connecting to Photon...");
-        bool ok = await lobbyNetwork.ConnectToPhotonAsync();
+        bool ok = false;
+        try
+        {
+            ok = await lobbyNetwork.ConnectToPhotonAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[GUIControl] ShowMenuAfterLogin connect threw: {ex.Message}");
+            if (this != null) SetStatus("Connection failed — click button to retry.");
+        }
+        finally
+        {
+            if (this != null)
+            {
+                if (startGameButton) startGameButton.interactable = true;
+                if (quickJoinButton) quickJoinButton.interactable = true;
+            }
+        }
         if (this == null) return;
 
         // เน€เธเธดเธ”เนเธซเนเธเธ”เธเธธเนเธกเนเธ”เนเน€เธชเธกเธญเธซเธฅเธฑเธเธเธเธฃเธญเธเน€เธเธทเนเธญเธกเธ•เนเธญ เน€เธเธทเนเธญเธฃเธญเธเธฃเธฑเธเธเธฒเธฃเธเธ” Retry เธซเธฒเธ Photon เธซเธฅเธธเธ”เธเธฑเนเธงเธเธฃเธฒเธง
@@ -1189,10 +1206,21 @@ public class GUIControl : MonoBehaviour
             lobbyNetwork.CurrentState == LobbyNetwork.State.Failed)
         {
             if (startGameButton) startGameButton.interactable = false;
-            bool ok = await lobbyNetwork.ConnectToPhotonAsync();
-            if (this == null) return;
-            if (startGameButton) startGameButton.interactable = true;
-            if (!ok) return;
+            bool ok = false;
+            try
+            {
+                ok = await lobbyNetwork.ConnectToPhotonAsync();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[GUIControl] OpenCreateRoom connect threw: {ex.Message}");
+                if (this != null) SetStatus("Failed to connect to server.");
+            }
+            finally
+            {
+                if (this != null && startGameButton) startGameButton.interactable = true;
+            }
+            if (this == null || !ok) return;
         }
 
         if (menuPanel) menuPanel.SetActive(false);
@@ -1221,7 +1249,16 @@ public class GUIControl : MonoBehaviour
         if (quickJoinButton != null) quickJoinButton.interactable = false;
         SetStatus("Joining Lobby...");
 
-        bool ok = await lobbyNetwork.QuickJoinAsync();
+        bool ok = false;
+        try
+        {
+            ok = await lobbyNetwork.QuickJoinAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[GUIControl] QuickJoinAsync threw: {ex.Message}");
+            if (this != null) SetStatus("Quick Join failed — please try again.");
+        }
         if (this == null) return;
 
         if (ok)
