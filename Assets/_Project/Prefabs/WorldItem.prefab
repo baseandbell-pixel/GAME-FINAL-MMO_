@@ -78,7 +78,7 @@ MonoBehaviour:
     RawValue: 0
   pickupRadius: 2.5
   validationSlack: 2
-  despawnDelay: 0.75
+  despawnDelay: 2.5
   droppedDespawnSeconds: 30
   visual: {fileID: 1055822403618782975}
   visualRenderer: {fileID: 8487343686251855133}

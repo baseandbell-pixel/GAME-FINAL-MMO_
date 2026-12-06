@@ -401,14 +401,27 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
             _deathGroup.alpha = Mathf.MoveTowards(_deathGroup.alpha, 1f, udt * 3.5f);
 
         int remainSec = Mathf.Max(0, Mathf.CeilToInt(_deadDuration - _deadElapsed));
+        var localDowned = PlayerCombat.Local;
+        bool beingRevived = localDowned != null && localDowned.IsBeingRevivedNow;
+        int revivePct = beingRevived ? Mathf.RoundToInt(localDowned.ActiveReviveProgress01 * 100f) : -1;
+        string reviverName = beingRevived ? localDowned.ActiveReviverName : null;
         string nearbyHelper = _deadCoopMode ? FindNearbyLivingAllyName(4.8f) : null;
-        if (_deathSubText != null && (remainSec != _lastDeadCountdownSec || !string.Equals(nearbyHelper, _lastNearbyHelper, System.StringComparison.Ordinal)))
+        string helperKey = beingRevived ? $"REV:{reviverName}:{revivePct}" : nearbyHelper;
+        if (_deathSubText != null && (remainSec != _lastDeadCountdownSec || !string.Equals(helperKey, _lastNearbyHelper, System.StringComparison.Ordinal)))
         {
             _lastDeadCountdownSec = remainSec;
-            _lastNearbyHelper = nearbyHelper;
+            _lastNearbyHelper = helperKey;
             if (_deadCoopMode)
             {
-                if (!string.IsNullOrEmpty(nearbyHelper))
+                if (beingRevived)
+                {
+                    _deathSubText.text = GameLocalization.Tf(
+                        "♥ {0} IS REVIVING YOU... {1}%  ({2}s)",
+                        "♥ {0} กำลังชุบชีวิตคุณ... {1}%  ({2} วิ)",
+                        reviverName, revivePct, remainSec);
+                    _deathSubText.color = new Color(0.28f, 1.0f, 0.62f, 1f);
+                }
+                else if (!string.IsNullOrEmpty(nearbyHelper))
                 {
                     _deathSubText.text = GameLocalization.Tf(
                         "♥ {0} is right beside you — Hold on for Revive! ({1}s)  •  [R] Respawn",

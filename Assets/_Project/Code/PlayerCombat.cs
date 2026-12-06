@@ -56,6 +56,35 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         return new Color(0.32f, 0.98f, 0.72f, 1f);
     }
 
+    public string ActiveReviverName { get; private set; }
+    public float ActiveReviveProgress01 { get; private set; }
+    private float _activeReviveProgressExpiresAt;
+
+    public bool IsBeingRevivedNow => IsDead && !string.IsNullOrEmpty(ActiveReviverName) && Time.unscaledTime < _activeReviveProgressExpiresAt;
+
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_NotifyReviveProgress(NetworkString<_32> rescuerName, float progress01, RpcInfo info = default)
+    {
+        if (!_isSpawned || !Object.HasStateAuthority || !IsDead) return;
+        if (info.Source != PlayerRef.None)
+        {
+            PlayerCombat rescuer = PartyManager.FindCombatByRef(info.Source);
+            if (rescuer == null || rescuer.IsDead || !PartyManager.AreSamePartyAllies(rescuer, this)) return;
+        }
+        float clamped = Mathf.Clamp01(progress01);
+        if (clamped <= 0.001f)
+        {
+            ActiveReviverName = null;
+            ActiveReviveProgress01 = 0f;
+            _activeReviveProgressExpiresAt = 0f;
+            return;
+        }
+        string n = rescuerName.ToString();
+        ActiveReviverName = string.IsNullOrWhiteSpace(n) ? "Ally" : n;
+        ActiveReviveProgress01 = clamped;
+        _activeReviveProgressExpiresAt = Time.unscaledTime + 0.65f;
+    }
+
     public void ExecuteInteraction(PlayerCombat rescuer)
     {
         if (!CanInteractNow(rescuer)) return;

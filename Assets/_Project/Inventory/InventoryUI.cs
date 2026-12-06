@@ -581,12 +581,16 @@ public class InventoryUI : MonoBehaviour
         var statsWell = MakeImage(root.transform, "TotalStatsLedger", Color.white);
         GrimoireTheme.ApplySliced(statsWell, GrimoireTheme.GetParchmentInsetSprite(), Color.white);
         statsWell.raycastTarget = false;
-        Place(statsWell.rectTransform, 6f, 344f, 468f, 50f);
+        Place(statsWell.rectTransform, 6f, 338f, 468f, 60f);
 
         _totalStatsText = MakeLabel(statsWell.transform, "TotalBody", "", 11, FontStyle.Bold, TextAnchor.MiddleLeft,
-            GrimoireTheme.InkPrimary, 12f, 4f, 444f, 42f);
+            GrimoireTheme.InkPrimary, 12f, 4f, 444f, 52f);
+        _totalStatsText.resizeTextForBestFit = true;
+        _totalStatsText.resizeTextMinSize = 8;
+        _totalStatsText.resizeTextMaxSize = 11;
+        _totalStatsText.verticalOverflow = VerticalWrapMode.Truncate;
 
-        MakeParchmentDivider(root.transform, 6f, 402f, 468f);
+        MakeParchmentDivider(root.transform, 6f, 403f, 468f);
 
         // 4. โซนอัปเกรดสเตตัส 4 ค่า (STR / VIT / END / AGI — จบที่ y=594 เหนือเส้นขอบทองด้านล่าง!)
         MakeLabel(root.transform, "AllocTitle", "ATTRIBUTES & UPGRADE", 13, FontStyle.Bold, TextAnchor.MiddleLeft,

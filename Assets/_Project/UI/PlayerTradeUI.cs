@@ -744,7 +744,11 @@ public class PlayerTradeUI : MonoBehaviour
         }
 
         GameAudioManager.Play(GameSfxCue.ShopBuy);
-        PlayerSaveManager.RequestAutoSave("PlayerTradeCompleted");
+        // บันทึกลงดิสก์ + คิว Cloud ทันทีแบบ Synchronous เพื่อกันการกด Alt+F4 หลังจบเทรดแล้วเซฟย้อนกลับ
+        if (PlayerSaveManager.Instance != null)
+            PlayerSaveManager.Instance.SaveNow("PlayerTradeCompleted");
+        else
+            PlayerSaveManager.RequestAutoSave("PlayerTradeCompleted");
         CloseTradeLocal(GameLocalization.Tf("Trade with {0} completed!", "แลกเปลี่ยนกับ {0} สำเร็จแล้ว!", _partnerName));
     }
 

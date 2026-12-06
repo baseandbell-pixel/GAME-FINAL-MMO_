@@ -160,6 +160,47 @@ public partial class MonsterEnemyNPC : EnemyNPC
     [Networked]
     public byte BossDifficultyTierNet { get; set; } // 0=Normal, 1=Heroic, 2=Mythic+ Endgame (Lv.65-80)
 
+    /// <summary>Deterministic mechanical affix active on Mythic+ (Tier 2) World Bosses.</summary>
+    public enum MythicAffixKind
+    {
+        None = 0,
+        Molten = 1,   // +12% ATK
+        Ironclad = 2, // +18% DEF
+        Vampiric = 3  // Melee hits leech min(120, 2% MaxHP)
+    }
+
+    public static MythicAffixKind GetMythicAffix(int zoneSignature, int bossTier)
+    {
+        if (bossTier < 2) return MythicAffixKind.None;
+        uint bucket = unchecked((uint)zoneSignature) % 3u;
+        return bucket switch
+        {
+            0u => MythicAffixKind.Molten,
+            1u => MythicAffixKind.Ironclad,
+            _ => MythicAffixKind.Vampiric
+        };
+    }
+
+    public static string GetMythicAffixLabel(MythicAffixKind affix)
+    {
+        return affix switch
+        {
+            MythicAffixKind.Molten => GameLocalization.T("MOLTEN (+12% ATK)", "หลอมละลาย (+12% ATK)"),
+            MythicAffixKind.Ironclad => GameLocalization.T("IRONCLAD (+18% DEF)", "เกราะเหล็ก (+18% DEF)"),
+            MythicAffixKind.Vampiric => GameLocalization.T("VAMPIRIC (Leech)", "ดูดเลือด (Leech)"),
+            _ => string.Empty
+        };
+    }
+
+    public static int ComputeVampiricHealAmount(int maxHealth)
+    {
+        if (maxHealth <= 0) return 0;
+        return Mathf.Clamp(Mathf.RoundToInt(maxHealth * 0.02f), 1, 120);
+    }
+
+    public MythicAffixKind ActiveMythicAffix =>
+        (IsBoss && IsSpawned) ? GetMythicAffix(ZoneSignature, BossDifficultyTierNet) : MythicAffixKind.None;
+
     // ---- Cached Base Field Reflection (isolates EnemyNPC private fields without editing EnemyNPC.cs) ----
     private static readonly FieldInfo BaseAnimatorField =
         typeof(EnemyNPC).GetField("animator", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -549,9 +590,16 @@ public partial class MonsterEnemyNPC : EnemyNPC
         float softenFactor = (IsBoss && (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite)) ? 0.45f : 1.0f;
         SetBossDifficultyMultipliers(heroicHpMult, heroicDmgMult, softenFactor);
 
+        MythicAffixKind mythicAffix = (IsBoss && bossTier >= 2)
+            ? GetMythicAffix(IsSpawned ? ZoneSignature : 0, bossTier)
+            : MythicAffixKind.None;
+        float affixAtkMult = mythicAffix == MythicAffixKind.Molten ? 1.12f : 1.0f;
+        float affixDefMult = mythicAffix == MythicAffixKind.Ironclad ? 1.18f : 1.0f;
+
         MaxHealth = Mathf.Max(20, Mathf.RoundToInt(baseHp * hpMult * coopHp * championHpMult * heroicHpMult));
-        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(baseAtk * dmgMult * coopAtk * championDmgMult * heroicDmgMult));
-        Defense = Mathf.Max(0, Mathf.RoundToInt(baseDef * coopDef) + defBonus + ((!IsBoss && IsChampionNet) ? 2 : 0));
+        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(baseAtk * dmgMult * coopAtk * championDmgMult * heroicDmgMult * affixAtkMult));
+        int rawDef = Mathf.RoundToInt(baseDef * coopDef) + defBonus + ((!IsBoss && IsChampionNet) ? 2 : 0);
+        Defense = Mathf.Max(0, Mathf.RoundToInt(rawDef * affixDefMult));
 
         // Co-op Boss Poise Scaling so 3-4 players cannot stunlock a Boss endlessly!
         if (IsBoss && Object != null && Object.HasStateAuthority)
@@ -2799,6 +2847,17 @@ public partial class MonsterEnemyNPC : EnemyNPC
                         hitThisSwing.Add(p);
                         _lastDamageDealtToPlayerStamp = Time.time;
                         p.RPC_ReceiveNpcDamage(Object.Id, dmg);
+                        if (IsBoss && IsSpawned && Object != null && Object.HasStateAuthority
+                            && GetMythicAffix(ZoneSignature, BossDifficultyTierNet) == MythicAffixKind.Vampiric
+                            && MaxHealth > 0 && CurrentHealth > 0 && CurrentHealth < MaxHealth)
+                        {
+                            int leech = ComputeVampiricHealAmount(MaxHealth);
+                            if (leech > 0)
+                            {
+                                CurrentHealth = Mathf.Min(MaxHealth, CurrentHealth + leech);
+                                _lastValidArenaHp = CurrentHealth;
+                            }
+                        }
                         if (isHeavyBrute || isCounter || IsBoss)
                             RPC_WeaponClashSparkAndHitStop(p.transform.position + Vector3.up * 1.0f, isHeavyBrute || IsBoss);
                     }

@@ -684,6 +684,90 @@ public class GameCoreSystemsTests
         Assert.AreEqual(40, astral4.maxStaminaBonus);
     }
 
+    [Test]
+    public void WorldItemPrefab_HasHighPingSafeDespawnDelay()
+    {
+        var go = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/WorldItem.prefab");
+        Assert.IsNotNull(go, "WorldItem.prefab must exist");
+        var wi = go.GetComponent<WorldItem>();
+        Assert.IsNotNull(wi, "WorldItem.prefab must have WorldItem component");
+        var so = new SerializedObject(wi);
+        var prop = so.FindProperty("despawnDelay");
+        Assert.IsNotNull(prop, "WorldItem must serialize despawnDelay");
+        Assert.GreaterOrEqual(prop.floatValue, 2.0f,
+            $"WorldItem despawnDelay should be >= 2.0s for high-ping pickups (actual: {prop.floatValue})");
+    }
+
+    [Test]
+    public void LocalQuestSaveIntegrityHash_DetectsTampering_AndAllowsLegacyUnsigned()
+    {
+        var env = new QuestSystemManager.LocalQuestSaveEnvelope
+        {
+            schemaVersion = 2,
+            profileSlot = 0,
+            profileCreatedUtcTicks = 638000000000000000L,
+            quests = new List<QuestProgress>
+            {
+                new QuestProgress
+                {
+                    questId = "daily_04_mythic_titan_hunt",
+                    status = QuestStatus.InProgress,
+                    currentKills = 1,
+                    completedCount = 0,
+                    lastCompletedUtcDate = ""
+                }
+            }
+        };
+        env.integrityHash = QuestSystemManager.ComputeQuestSaveHash(env);
+        Assert.IsFalse(string.IsNullOrEmpty(env.integrityHash));
+        Assert.IsTrue(QuestSystemManager.VerifyQuestSaveIntegrity(env, out bool wasLegacyValid));
+        Assert.IsFalse(wasLegacyValid);
+
+        // Tampering kills or status must fail integrity check
+        env.quests[0].currentKills = 2;
+        Assert.IsFalse(QuestSystemManager.VerifyQuestSaveIntegrity(env, out _), "Tampered kill count must be rejected");
+        env.quests[0].currentKills = 1;
+        env.quests[0].completedCount = 5;
+        Assert.IsFalse(QuestSystemManager.VerifyQuestSaveIntegrity(env, out _), "Tampered completedCount must be rejected");
+
+        // Unsigned schemaVersion >= 2 must be rejected
+        var unsignedV2 = new QuestSystemManager.LocalQuestSaveEnvelope { schemaVersion = 2, integrityHash = "" };
+        Assert.IsFalse(QuestSystemManager.VerifyQuestSaveIntegrity(unsignedV2, out _), "Unsigned v2 save must be rejected");
+
+        // Legacy unsigned JSON (no schemaVersion field) must deserialize as < 2 and be accepted
+        var legacy = JsonUtility.FromJson<QuestSystemManager.LocalQuestSaveEnvelope>("{\"profileSlot\":0,\"quests\":[]}");
+        Assert.Less(legacy.schemaVersion, 2, "Legacy JSON without schemaVersion must deserialize with schemaVersion < 2");
+        Assert.IsTrue(QuestSystemManager.VerifyQuestSaveIntegrity(legacy, out bool isLegacy));
+        Assert.IsTrue(isLegacy);
+    }
+
+    [Test]
+    public void MythicPlusBossAffix_AssignsDeterministically_AndAppliesOnlyOnTier2()
+    {
+        Assert.AreEqual(MonsterEnemyNPC.MythicAffixKind.None, MonsterEnemyNPC.GetMythicAffix(12345, bossTier: 0));
+        Assert.AreEqual(MonsterEnemyNPC.MythicAffixKind.None, MonsterEnemyNPC.GetMythicAffix(12345, bossTier: 1));
+
+        var seen = new HashSet<MonsterEnemyNPC.MythicAffixKind>();
+        for (int sig = 0; sig < 3; sig++)
+        {
+            var a1 = MonsterEnemyNPC.GetMythicAffix(sig, bossTier: 2);
+            var a2 = MonsterEnemyNPC.GetMythicAffix(sig, bossTier: 2);
+            Assert.AreEqual(a1, a2, "Affix must be deterministic for a given zoneSignature");
+            Assert.AreNotEqual(MonsterEnemyNPC.MythicAffixKind.None, a1);
+            Assert.IsFalse(string.IsNullOrEmpty(MonsterEnemyNPC.GetMythicAffixLabel(a1)));
+            seen.Add(a1);
+        }
+        Assert.AreEqual(3, seen.Count, "All 3 Mythic+ affixes (Molten, Ironclad, Vampiric) should be reachable");
+
+        // Negative / int.MinValue signatures must not throw OverflowException
+        Assert.AreNotEqual(MonsterEnemyNPC.MythicAffixKind.None, MonsterEnemyNPC.GetMythicAffix(int.MinValue, bossTier: 2));
+
+        // Vampiric heal scales at 2% MaxHP, capped at 120
+        Assert.AreEqual(0, MonsterEnemyNPC.ComputeVampiricHealAmount(0));
+        Assert.AreEqual(40, MonsterEnemyNPC.ComputeVampiricHealAmount(2000));
+        Assert.AreEqual(120, MonsterEnemyNPC.ComputeVampiricHealAmount(50000));
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -716,6 +800,9 @@ public class GameCoreSystemsTests
             (nameof(LootChest_BlocksUnconfiguredAndZeroDamagePlayers_NeverGrantsFalseTopDps), suite.LootChest_BlocksUnconfiguredAndZeroDamagePlayers_NeverGrantsFalseTopDps),
             (nameof(CraftingCatalog_IncludesAll8MythicSetPieces), suite.CraftingCatalog_IncludesAll8MythicSetPieces),
             (nameof(EquipmentSetBonus_Computes2And4PieceSolarAndAstralBonuses), suite.EquipmentSetBonus_Computes2And4PieceSolarAndAstralBonuses),
+            (nameof(WorldItemPrefab_HasHighPingSafeDespawnDelay), suite.WorldItemPrefab_HasHighPingSafeDespawnDelay),
+            (nameof(LocalQuestSaveIntegrityHash_DetectsTampering_AndAllowsLegacyUnsigned), suite.LocalQuestSaveIntegrityHash_DetectsTampering_AndAllowsLegacyUnsigned),
+            (nameof(MythicPlusBossAffix_AssignsDeterministically_AndAppliesOnlyOnTier2), suite.MythicPlusBossAffix_AssignsDeterministically_AndAppliesOnlyOnTier2),
         };
 
         int passed = 0, failed = 0;

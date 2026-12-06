@@ -60,13 +60,16 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     // ระบุว่าเป็นไอเทมที่ผู้เล่นกดทิ้งลงพื้นเองหรือไม่ (ใช้เปิดระบบนับถอยหลัง 30 วินาที)
     [Networked] public NetworkBool IsPlayerDropped { get; set; }
 
+    // เวลาหมดอายุ (Runner.SimulationTime) ที่ซิงก์ข้ามเครือข่ายให้ทุกคนเห็นเวลากะพริบ/สลายตัวตรงกัน
+    [Networked] public float DespawnAtSimTime { get; set; }
+
     [Header("Interaction")]
     // ระยะกดเก็บไอเทมด้วยปุ่ม E
     [Min(0.5f)] [SerializeField] private float pickupRadius = 2.6f;
     // ระยะเผื่อความหน่วงของเครือข่าย (Lag Compensation Slack)
     [SerializeField] private float validationSlack = 2.5f;
-    // เวลาหน่วงก่อนลบ Object หลังเก็บสำเร็จ
-    [SerializeField] private float despawnDelay = 0.5f;
+    // เวลาหน่วงก่อนลบ Object หลังเก็บสำเร็จ (2.5s เพื่อกันผู้เล่น Ping สูงรับ RPC_ConfirmPickup ไม่ทัน)
+    [SerializeField] private float despawnDelay = 2.5f;
     // เวลาสลายตัวอัตโนมัติเมื่อผู้เล่นทิ้งลงพื้น (30 วินาที)
     [SerializeField] private float droppedDespawnSeconds = DefaultDroppedDespawnSeconds;
 
@@ -154,6 +157,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
             wi.AllowedLooter = allowedLooter;
             wi.IsPlayerDropped = isPlayerDropped;
             wi._despawnTimerRemaining = wi.droppedDespawnSeconds;
+            wi.DespawnAtSimTime = isPlayerDropped ? (r.SimulationTime + wi.droppedDespawnSeconds) : 0f;
         });
     }
 
@@ -166,7 +170,9 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
         if (visualRenderer == null) visualRenderer = GetComponentInChildren<Renderer>();
         if (visual == null && visualRenderer != null) visual = visualRenderer.transform;
         if (visual != null) _visualBase = visual.localPosition;
-        _despawnTimerRemaining = droppedDespawnSeconds;
+        _despawnTimerRemaining = (IsPlayerDropped && DespawnAtSimTime > 0.01f && Runner != null && Runner.IsRunning)
+            ? Mathf.Max(0f, DespawnAtSimTime - Runner.SimulationTime)
+            : droppedDespawnSeconds;
     }
 
     public override void Spawned()
@@ -174,7 +180,9 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
         IsSpawned = true;
         if (!All.Contains(this)) All.Add(this);
         InteractionManager.Register(this);
-        _despawnTimerRemaining = droppedDespawnSeconds;
+        _despawnTimerRemaining = (IsPlayerDropped && DespawnAtSimTime > 0.01f && Runner != null && Runner.IsRunning)
+            ? Mathf.Max(0f, DespawnAtSimTime - Runner.SimulationTime)
+            : droppedDespawnSeconds;
 
         var data = Data;
         // หากเป็นไอเทมขยะที่ถูกตัดออก ให้ลบออกจากฉากทันที
@@ -288,10 +296,12 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
             return;
         }
 
-        // 2. กรณีเป็นไอเทมที่ผู้เล่นกดทิ้งลงพื้น นับถอยหลัง 30 วินาทีแล้วลบอัตโนมัติ
+        // 2. กรณีเป็นไอเทมที่ผู้เล่นกดทิ้งลงพื้น นับถอยหลัง 30 วินาทีแล้วลบอัตโนมัติ (อิง DespawnAtSimTime ข้ามเครื่อง)
         if (IsPlayerDropped)
         {
-            _despawnTimerRemaining -= Runner.DeltaTime;
+            if (DespawnAtSimTime <= 0.01f)
+                DespawnAtSimTime = Runner.SimulationTime + Mathf.Max(0.1f, _despawnTimerRemaining);
+            _despawnTimerRemaining = Mathf.Max(0f, DespawnAtSimTime - Runner.SimulationTime);
             if (_despawnTimerRemaining <= 0f)
             {
                 Debug.Log($"[WorldItem] Player-dropped item '{ItemId}' expired after {droppedDespawnSeconds:0}s - despawning.");
@@ -306,10 +316,13 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     {
         if (!IsSpawned) return;
 
-        // นับเวลาถอยหลังฝั่ง Client ด้วยเพื่อให้จังหวะกะพริบ 5 วินาทีสุดท้ายตรงกันทุกเครื่อง
+        // นับเวลาถอยหลังฝั่ง Client ด้วย SimulationTime ที่ซิงก์มาจาก Authority เพื่อให้จังหวะกะพริบ 5 วินาทีสุดท้ายตรงกันทุกเครื่อง
         if (IsPlayerDropped && !Claimed && (Object == null || !Object.HasStateAuthority))
         {
-            _despawnTimerRemaining = Mathf.Max(0f, _despawnTimerRemaining - Time.deltaTime);
+            if (DespawnAtSimTime > 0.01f && Runner != null && Runner.IsRunning)
+                _despawnTimerRemaining = Mathf.Max(0f, DespawnAtSimTime - Runner.SimulationTime);
+            else
+                _despawnTimerRemaining = Mathf.Max(0f, _despawnTimerRemaining - Time.deltaTime);
         }
 
         // กู้คืน StateAuthority อัตโนมัติ (แบบมีคูลดาวน์ 1.5s) หากเจ้าของที่ดรอปไอเทมหลุดออกจากห้อง

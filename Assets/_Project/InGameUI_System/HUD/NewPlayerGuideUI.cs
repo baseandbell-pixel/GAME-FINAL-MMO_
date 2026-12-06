@@ -284,33 +284,33 @@ public sealed class NewPlayerGuideUI : MonoBehaviour
                 return isMage
                     ? new GuidePage
                     {
-                        titleEn = "3. Skills [Q] / [X] & Meteor Rain Cataclysm",
-                        titleTh = "3. สกิล [Q] / [X] และสายฝนอุกกาบาต (Meteor Rain)",
-                        keysEn = "[Q] Astral Nova (360° Push)   •   [X] 4–6 Meteor Rain   •   100 Resonance = Empowered!",
-                        keysTh = "[Q] ระเบิดรอบตัวผลักศัตรู   •   [X] สายฝนอุกกาบาต 4–6 ก้อน   •   Resonance เต็ม = เสริมพลัง!",
+                        titleEn = "3. Skills [Q] / [Z] / [X] & Meteor Rain Cataclysm",
+                        titleTh = "3. สกิล [Q] / [Z] / [X] และสายฝนอุกกาบาต",
+                        keysEn = "[Q] Astral Nova   •   [Z] Astral Blink (i-Frame)   •   [X] 4–6 Meteor Rain (ULT)",
+                        keysTh = "[Q] ระเบิดรอบตัว   •   [Z] วาร์ปอมตะ+ล้างสถานะ   •   [X] อุกกาบาต 4–6 ก้อน (ULT)",
                         bodyEn =
-                            "• [Q] Astral Nova blasts all nearby enemies away (great self-defense when surrounded!).\n" +
-                            "• [X] Arcane Comet summons 4 Meteors raining down across the target zone!\n" +
-                            "• Finish a 3-Hit Combo (Both Hands) then press [X] within 6.5s to unleash COMBO CATACLYSM: 6 Meteors, +30% Radius, +35% AoE Damage!",
+                            "• [Q] Astral Nova blasts nearby enemies away (great when surrounded).\n" +
+                            "• [Z] Astral Blink teleports forward through enemies with 0.42s i-Frames, cleanses debuffs & leaves an Astral Singularity!\n" +
+                            "• [X] Arcane Comet rains 4 Meteors (6 Meteors +35% DMG when cast within 6.5s of a 3-Hit Combo or 100 Resonance!).",
                         bodyTh =
-                            "• [Q] Astral Nova ระเบิดพลังรอบตัว 360° ผลักศัตรูถอยหลัง (เหมาะไว้เอาตัวรอดตอนโดนรุม)\n" +
-                            "• [X] เรียกสายฝนอุกกาบาตตกลงมาถล่มพื้นที่ 4 ก้อนพร้อมกัน!\n" +
-                            "• เคล็ดลับเด็ด: จบคอมโบ 3 (2 มือ) แล้วรีบกด [X] ภายใน 6.5 วิ จะกลายเป็น COMBO CATACLYSM อุกกาบาต 6 ก้อน กว้างขึ้น +30% แรงขึ้น +35%!",
+                            "• [Q] Astral Nova ระเบิดพลังรอบตัว 360° ผลักศัตรูถอยหลัง\n" +
+                            "• [Z] Astral Blink วาร์ปทะลุศัตรูพร้อมอมตะ 0.42 วิ ล้างดีบัฟ และทิ้งระเบิด Astral Singularity!\n" +
+                            "• [X] เรียกอุกกาบาต 4 ก้อน (จบคอมโบ 3 แล้วกด [X] ใน 6.5 วิ หรือ Resonance 100 จะเพิ่มเป็น 6 ก้อน แรงขึ้น +35%!)",
                         iconResource = "UI/Grimoire/Icons/Icon_Fireball"
                     }
                     : new GuidePage
                     {
-                        titleEn = "3. Skills [Q] / [X] & Valor Overdrive",
-                        titleTh = "3. สกิล [Q] / [X] และเกจ Valor Overdrive",
-                        keysEn = "[Q] Crimson Cyclone   •   [X] Sovereign Breaker   •   100 Valor = Empowered CRIT!",
-                        keysTh = "[Q] พายุดาบ 360°   •   [X] ทะยานผ่าปฐพี   •   Valor เต็ม 100 = เสริมพลัง CRIT!",
+                        titleEn = "3. Skills [Q] / [Z] / [X] & Valor Overdrive",
+                        titleTh = "3. สกิล [Q] / [Z] / [X] และเกจ Valor Overdrive",
+                        keysEn = "[Q] Crimson Cyclone   •   [Z] Solar Bastion (Shield)   •   [X] Sovereign Breaker (ULT)",
+                        keysTh = "[Q] พายุดาบ 360°   •   [Z] โล่สุริยัน (-35% DMG)   •   [X] ทะยานผ่าปฐพี (ULT)",
                         bodyEn =
-                            "• Landing attacks and Perfect Parries builds your Valor gauge (0–100).\n" +
-                            "• [Q] Crimson Cyclone spins your GreatSword through packs of enemies and restores HP when Empowered.\n" +
-                            "• [X] Sovereign Breaker leaps onto your target for massive Slam + Sunder (+15% extra damage taken) and Boss Stagger!",
+                            "• [Q] Crimson Cyclone spins your GreatSword through packs and restores HP when Valor is 100.\n" +
+                            "• [Z] Solar Bastion raises a Solar Dome reducing damage by 35%, cleanses debuffs, and restores STA/HP/Valor!\n" +
+                            "• [X] Sovereign Breaker leaps for a massive Slam + Sunder (+15% extra damage taken) and Boss Stagger!",
                         bodyTh =
-                            "• การฟันโจมตีและ Perfect Parry จะสะสมเกจ Valor (0–100)\n" +
-                            "• [Q] Crimson Cyclone หมุนดาบใหญ่กวาดศัตรูรอบตัว และดูดเลือดเพิ่มเมื่อเกจ Valor เต็ม 100\n" +
+                            "• [Q] Crimson Cyclone หมุนดาบใหญ่กวาดรอบตัว และดูดเลือดเพิ่มเมื่อเกจ Valor เต็ม 100\n" +
+                            "• [Z] Solar Bastion กางโดมโล่สุริยันลดดาเมจ 35% ล้างดีบัฟ และฟื้น STA/HP/Valor!\n" +
                             "• [X] Sovereign Breaker พุ่งฟาดลงเป้าอย่างรุนแรง ติด Sunder (+15% ดาเมจ) และสตันบอสได้!",
                         iconResource = "UI/Grimoire/Icons/Icon_Battleaxe"
                     };
@@ -341,13 +341,13 @@ public sealed class NewPlayerGuideUI : MonoBehaviour
                     keysEn = "[G] Talk NPC   •   [E] Pickup / Chest / Waystone   •   [I] Bag   •   [M] World Map   •   [B] Bestiary",
                     keysTh = "[G] คุย NPC   •   [E] เก็บของ/เปิดหีบ/หินวาร์ป   •   [I] กระเป๋า   •   [M] แผนที่   •   [B] สารานุกรมบอส",
                     bodyEn =
-                        "• Complete 11 Main Quests + 5 Side Quests + 3 Daily Bounties at Village Elder & Frontier Warden to level up all the way to Lv.80!\n" +
-                        "• Open Town Merchant [G] -> [CRAFT] tab to turn Monster & Boss drops into Potions, Purify Elixirs & Forge Catalysts (+10%/+15% Enhance!).\n" +
-                        "• Upgrade gear (+0 to +10) at Master Blacksmith [G] and attune Waystones [E] for [M] Fast Travel.",
+                        "• Complete 11 Main Quests + 5 Side Quests + 4 Daily Bounties (incl. Mythic+ Lv.50+) to level up to Lv.80!\n" +
+                        "• Town Merchant [G] -> [CRAFT]: forge Potions, Purify Elixirs, Catalysts & all 8 Mythic Set pieces (2/4 Set Bonus!).\n" +
+                        "• Enhance & Awaken gear (+0 to +15!) at Master Blacksmith [G] and attune Waystones [E] for [M] Fast Travel.",
                     bodyTh =
-                        "• ทำเควสหลัก 11 ขั้น + เควสย่อย 5 เควส + เควสรายวัน 3 เควสที่ Village Elder & Frontier Warden เพื่อปั้นตัวละครได้ถึง Lv.80!\n" +
-                        "• เปิดร้านค้า Town Merchant [G] → แท็บ [ปรุงยา/หลอม] ใช้วัตถุดิบมอนสเตอร์และบอส 10 ชิ้นคราฟต์ยา, Purify Elixir และหินตีบวก (+10%/+15%)!\n" +
-                        "• ตีบวกอุปกรณ์ (+0 ถึง +10) ที่ Master Blacksmith [G] และปลดล็อกหินวาร์ป [E] เพื่อวาร์ปไวผ่านแผนที่ [M]",
+                        "• ทำเควสหลัก 11 ขั้น + เควสย่อย 5 เควส + เควสรายวัน 4 เควส (รวม Mythic+ Lv.50+) เพื่อปั้นตัวละครถึง Lv.80!\n" +
+                        "• ร้านค้า Town Merchant [G] → [ปรุงยา/หลอม]: คราฟต์ยา, Purify Elixir, หินตีบวก และชุดเซ็ต Mythic ครบ 8 ชิ้น (โบนัสเซ็ต 2/4 ชิ้น!)\n" +
+                        "• ตีบวก & Awakening (+0 ถึง +15!) ที่ Master Blacksmith [G] และปลดล็อกหินวาร์ป [E] เพื่อวาร์ปไวผ่านแผนที่ [M]",
                     iconResource = "UI/Grimoire/Icons/Icon_TreasureChest"
                 };
 

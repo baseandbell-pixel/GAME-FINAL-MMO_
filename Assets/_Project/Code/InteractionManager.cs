@@ -205,8 +205,10 @@ public sealed class InteractionManager : MonoBehaviour
                 }
                 _holdElapsed += Time.deltaTime;
                 CurrentHoldProgress01 = Mathf.Clamp01(_holdElapsed / target.HoldDurationSeconds);
+                NotifyReviveHoldProgress(target, player, CurrentHoldProgress01, force: false);
                 if (_holdElapsed >= target.HoldDurationSeconds)
                 {
+                    NotifyReviveHoldProgress(target, player, 0f, force: true);
                     ResetHoldState();
                     target.ExecuteInteraction(player);
                     ResolveTargetsForCurrentFrame(force: true);
@@ -216,6 +218,7 @@ public sealed class InteractionManager : MonoBehaviour
             }
             else if (ReferenceEquals(HoldingTarget, target))
             {
+                NotifyReviveHoldProgress(target, player, 0f, force: true);
                 ResetHoldState();
             }
             return false;
@@ -229,6 +232,20 @@ public sealed class InteractionManager : MonoBehaviour
             return true;
         }
         return false;
+    }
+
+    private float _nextReviveProgressPingAt;
+
+    private void NotifyReviveHoldProgress(IWorldInteractable target, PlayerCombat rescuer, float progress01, bool force)
+    {
+        if (target is PlayerCombat downed && downed != null && downed.IsSpawned && downed.IsDead && rescuer != null)
+        {
+            if (force || Time.unscaledTime >= _nextReviveProgressPingAt)
+            {
+                _nextReviveProgressPingAt = Time.unscaledTime + 0.22f;
+                downed.RPC_NotifyReviveProgress(PartyManager.GetDisplayName(rescuer), progress01);
+            }
+        }
     }
 
     private void ResetHoldState()

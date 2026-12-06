@@ -506,6 +506,24 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 offerDialogLines = new[] { "[ล่าค่าหัวบอสรายวัน] ปราบเวิลด์บอสตัวใดก็ได้ 1 ตัว (รองรับทั้ง Normal / Heroic / Mythic+) รับ EXP มหาศาล + Sovereign Catalyst!" },
                 readyToTurnInDialogLines = new[] { "ตำนานแห่งชายแดน! รับรางวัลล่าบอสรายวันไปเลย (รีเซ็ตพรุ่งนี้ 00:00 UTC)" }
             });
+            AddIfMissing(new NpcQuestConfig
+            {
+                questId = "daily_04_mythic_titan_hunt",
+                questTitle = "[DAILY] Mythic+ Titan Hunt (Lv.50+)",
+                prerequisiteQuestId = "mq_06_boss_ogre",
+                recommendedLevel = 50,
+                targetZoneHint = "Mythic+ World Boss Altar (Lv.65-80)",
+                isRepeatable = true,
+                isDailyBounty = true,
+                targetMonsterNameContains = "Boss,Ogre,Minotaur,Unknown,PurpleEater,DragonFly,LordOfDeath,Demon",
+                requiredKillCount = 2,
+                rewardItem = ItemRegistry.Get("sovereign_forge_catalyst"),
+                rewardItemAmount = 2,
+                rewardExp = 12000,
+                rewardGold = 3500,
+                offerDialogLines = new[] { "[ล่าไททันรายวัน — Endgame Lv.50+] โค่นเวิลด์บอสครบ 2 ตัว รับ EXP 12,000 + 3,500 G + Sovereign Catalyst x2 สำหรับหลอมเซ็ต Mythic และตีบวก +15!" },
+                readyToTurnInDialogLines = new[] { "ยอดนักรบแห่งยุค! รับ Sovereign Catalyst x2 และรางวัล Endgame ไปได้เลย!" }
+            });
         }
     }
 
@@ -873,11 +891,60 @@ public class QuestSystemManager : MonoBehaviour
     private bool _isLoadingFirestore;
 
     [Serializable]
-    private class LocalQuestSaveEnvelope
+    public class LocalQuestSaveEnvelope
     {
+        // Default 0 so legacy JSON files missing "schemaVersion" deserialize as legacy (< 2)
+        public int schemaVersion = 0;
         public int profileSlot;
         public long profileCreatedUtcTicks;
         public List<QuestProgress> quests = new List<QuestProgress>();
+        public string integrityHash;
+    }
+
+    private const string QuestIntegritySalt = "TWS_QuestSig_v2_9f3c";
+
+    public static string ComputeQuestSaveHash(LocalQuestSaveEnvelope env)
+    {
+        if (env == null) return string.Empty;
+        var sb = new System.Text.StringBuilder(256);
+        sb.Append(QuestIntegritySalt).Append('|')
+          .Append(env.schemaVersion).Append('|')
+          .Append(env.profileSlot).Append('|')
+          .Append(env.profileCreatedUtcTicks).Append('|');
+        if (env.quests != null)
+        {
+            var sorted = new List<QuestProgress>(env.quests);
+            sorted.Sort((a, b) => string.CompareOrdinal(a?.questId ?? "", b?.questId ?? ""));
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                var q = sorted[i];
+                if (q == null || string.IsNullOrEmpty(q.questId)) continue;
+                sb.Append(q.questId).Append(':')
+                  .Append((int)q.status).Append(':')
+                  .Append(q.currentKills).Append(':')
+                  .Append(q.completedCount).Append(':')
+                  .Append(q.lastCompletedUtcDate ?? "").Append(';');
+            }
+        }
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        byte[] bytes = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(sb.ToString()));
+        return Convert.ToBase64String(bytes);
+    }
+
+    public static bool VerifyQuestSaveIntegrity(LocalQuestSaveEnvelope env, out bool isLegacyUnsigned)
+    {
+        isLegacyUnsigned = false;
+        if (env == null) return false;
+        if (string.IsNullOrEmpty(env.integrityHash))
+        {
+            if (env.schemaVersion < 2)
+            {
+                isLegacyUnsigned = true;
+                return true;
+            }
+            return false;
+        }
+        return string.Equals(env.integrityHash, ComputeQuestSaveHash(env), StringComparison.Ordinal);
     }
 
     public static QuestSystemManager EnsureExists()
@@ -1055,6 +1122,11 @@ public class QuestSystemManager : MonoBehaviour
             try
             {
                 var env = JsonUtility.FromJson<LocalQuestSaveEnvelope>(File.ReadAllText(path));
+                if (env != null && !VerifyQuestSaveIntegrity(env, out bool isLegacyUnsigned))
+                {
+                    Debug.LogWarning($"[Quest] Local quest save rejected due to integrity hash mismatch: {Path.GetFileName(path)}");
+                    env = null;
+                }
                 bool ticksMatch = env != null &&
                                   (_loadedProfileTicks <= 0 || env.profileCreatedUtcTicks <= 0 || env.profileCreatedUtcTicks == _loadedProfileTicks);
                 if (ticksMatch && env.quests != null)
@@ -1083,6 +1155,7 @@ public class QuestSystemManager : MonoBehaviour
         {
             var env = new LocalQuestSaveEnvelope
             {
+                schemaVersion = 2,
                 profileSlot = _loadedProfileSlot,
                 profileCreatedUtcTicks = _loadedProfileTicks
             };
@@ -1091,6 +1164,7 @@ public class QuestSystemManager : MonoBehaviour
                 if (kv.Value != null && !string.IsNullOrEmpty(kv.Value.questId))
                     env.quests.Add(kv.Value);
             }
+            env.integrityHash = ComputeQuestSaveHash(env);
             string path = GetLocalQuestSavePath(_loadedProfileSlot);
             string tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonUtility.ToJson(env, true));

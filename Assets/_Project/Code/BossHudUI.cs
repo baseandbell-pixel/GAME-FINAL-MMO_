@@ -67,6 +67,7 @@ public class BossHudUI : MonoBehaviour
     private Text _aggroTargetText;
     private string _lastAggroSummary;
     private int _lastDiffTier = -1;
+    private MonsterEnemyNPC.MythicAffixKind _lastMythicAffix = MonsterEnemyNPC.MythicAffixKind.None;
     private bool _lastPhase2;
 
     // แคชค่าเดิมสำหรับ Zero-GC Dirty Check
@@ -799,13 +800,17 @@ public class BossHudUI : MonoBehaviour
         bool isRegen = boss.IsBossRegenerating;
         int resetSec = boss.BossResetCooldownRemaining > 0.05f ? Mathf.RoundToInt(boss.BossResetCooldownRemaining) : 0;
         int diffTier = boss is MonsterEnemyNPC mn ? Mathf.Clamp(mn.BossDifficultyTierNet, 0, 2) : 0;
+        var mythicAffix = (boss is MonsterEnemyNPC mnAffix && diffTier == 2)
+            ? mnAffix.ActiveMythicAffix
+            : MonsterEnemyNPC.MythicAffixKind.None;
         bool isPhase2 = boss.IsBossPhase2;
 
         if (_poiseLabelText != null)
             _poiseLabelText.text = GameLocalization.T("POISE", "ค่าทรงตัว");
 
         if (scaledLevel != _lastScaledLevel || coopMult != _lastCoopMult || isStaggered != _lastStaggered
-            || isRegen != _lastRegen || resetSec != _lastResetSec || diffTier != _lastDiffTier || isPhase2 != _lastPhase2)
+            || isRegen != _lastRegen || resetSec != _lastResetSec || diffTier != _lastDiffTier
+            || mythicAffix != _lastMythicAffix || isPhase2 != _lastPhase2)
         {
             _lastScaledLevel = scaledLevel;
             _lastCoopMult = coopMult;
@@ -813,12 +818,16 @@ public class BossHudUI : MonoBehaviour
             _lastRegen = isRegen;
             _lastResetSec = resetSec;
             _lastDiffTier = diffTier;
+            _lastMythicAffix = mythicAffix;
             _lastPhase2 = isPhase2;
 
             int regenPerTick = EnemyNPC.ComputeBossRegenHealPerTick(maxHp, coopMult);
             string diffPrefix = diffTier == 2
                 ? GameLocalization.T("[MYTHIC+] ", "[มายา+] ")
                 : (diffTier == 1 ? GameLocalization.T("[HEROIC] ", "[วีรบุรุษ] ") : string.Empty);
+            string affixLabel = mythicAffix != MonsterEnemyNPC.MythicAffixKind.None
+                ? MonsterEnemyNPC.GetMythicAffixLabel(mythicAffix)
+                : string.Empty;
             string phaseSuffix = isPhase2 ? GameLocalization.T("  •  PHASE 2", "  •  เฟส 2") : string.Empty;
             string staggerSuffix = isStaggered ? GameLocalization.T("  •  STAGGERED!", "  •  เสียหลัก!") : string.Empty;
             string coopSuffix = coopMult > 1 ? GameLocalization.Tf("  •  Co-op {0}x", "  •  ร่วมสู้ {0}x", coopMult) : string.Empty;
@@ -827,7 +836,8 @@ public class BossHudUI : MonoBehaviour
                 : (resetSec > 0 ? GameLocalization.Tf("  •  Reset {0}s", "  •  รีเซ็ต {0}วิ", resetSec) : string.Empty);
 
             string bossRoleTitle = ResolveBossTitleText(boss);
-            _bossSubtitleText.text = GameLocalization.Tf("{0}Lv.{1} {2}{3}{4}{5}{6}", "{0}เลเวล {1} {2}{3}{4}{5}{6}", diffPrefix, scaledLevel, bossRoleTitle, phaseSuffix, coopSuffix, staggerSuffix, regenSuffix);
+            string affixSuffix = string.IsNullOrEmpty(affixLabel) ? string.Empty : $"  •  {affixLabel}";
+            _bossSubtitleText.text = GameLocalization.Tf("{0}Lv.{1} {2}{3}{4}{5}{6}{7}", "{0}เลเวล {1} {2}{3}{4}{5}{6}{7}", diffPrefix, scaledLevel, bossRoleTitle, affixSuffix, phaseSuffix, coopSuffix, staggerSuffix, regenSuffix);
             _bossSubtitleText.color = isStaggered
                 ? new Color(1f, 0.90f, 0.25f, 1f)
                 : (diffTier == 2
@@ -839,7 +849,9 @@ public class BossHudUI : MonoBehaviour
             _rightBadgeText.text = isRegen
                 ? GameLocalization.Tf("Regenerating (+{0}/3s)", "กำลังฟื้นฟูช้าๆ (+{0}/3วิ)", regenPerTick)
                 : (diffTier == 2
-                    ? GameLocalization.T("MYTHIC+  •  2x Drops", "มายา+  •  ดรอป x2")
+                    ? (!string.IsNullOrEmpty(affixLabel)
+                        ? GameLocalization.Tf("MYTHIC+  •  {0}", "มายา+  •  {0}", affixLabel)
+                        : GameLocalization.T("MYTHIC+  •  2x Drops", "มายา+  •  ดรอป x2"))
                     : (coopMult > 1
                         ? GameLocalization.Tf("Co-op {0}x  •  Boss Chest", "ร่วมสู้ {0}x  •  หีบบอส", coopMult)
                         : GameLocalization.T("Boss Reward Chest", "หีบรางวัลบอส")));
