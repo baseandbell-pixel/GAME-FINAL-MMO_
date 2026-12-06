@@ -529,13 +529,13 @@ public class CreateRoomPanelUI : MonoBehaviour
             if (isPrivate)
             {
                 string displayName = GetDisplayName(session);
-                string expectedPassword = GetPassword(session);
+                string expectedSecret = GetPasswordSecret(session, out bool isHashed);
 
                 if (passwordPopup != null)
                 {
-                    passwordPopup.Open(displayName, expectedPassword, () =>
+                    passwordPopup.Open(displayName, expectedSecret, isHashed, (typedPassword) =>
                     {
-                        _ = ExecuteJoinRoomAsync(sessionName, isPrivate: true, password: expectedPassword);
+                        _ = ExecuteJoinRoomAsync(sessionName, isPrivate: true, password: typedPassword);
                     });
                     return;
                 }
@@ -694,13 +694,24 @@ public class CreateRoomPanelUI : MonoBehaviour
         return false;
     }
 
-    string GetPassword(SessionInfo session)
+    string GetPasswordSecret(SessionInfo session, out bool isHashed)
     {
-        if (session.Properties != null &&
-            session.Properties.TryGetValue("password", out var passProp) &&
-            passProp.IsString)
+        isHashed = false;
+        if (session.Properties != null)
         {
-            return (string)passProp;
+            if (session.Properties.TryGetValue("passwordHash", out var hashProp) && hashProp.IsString)
+            {
+                string h = (string)hashProp;
+                if (!string.IsNullOrEmpty(h))
+                {
+                    isHashed = true;
+                    return h;
+                }
+            }
+            if (session.Properties.TryGetValue("password", out var passProp) && passProp.IsString)
+            {
+                return (string)passProp;
+            }
         }
         return "";
     }

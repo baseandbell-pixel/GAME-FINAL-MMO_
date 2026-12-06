@@ -476,6 +476,74 @@ public class GameCoreSystemsTests
         }
     }
 
+    [Test]
+    public void PrivateRoomPasswordHash_VerifiesCorrectPassword_RejectsWrong_AndSupportsLegacy()
+    {
+        string hash = LobbyNetwork.ComputePasswordHash("Secret123");
+        Assert.IsFalse(string.IsNullOrEmpty(hash));
+        Assert.AreNotEqual("Secret123", hash, "Password hash must never equal plaintext");
+        Assert.IsTrue(LobbyNetwork.VerifyRoomPassword("Secret123", hash, isHashed: true));
+        Assert.IsTrue(LobbyNetwork.VerifyRoomPassword("  Secret123  ", hash, isHashed: true));
+        Assert.IsFalse(LobbyNetwork.VerifyRoomPassword("WrongPass", hash, isHashed: true));
+        Assert.IsFalse(LobbyNetwork.VerifyRoomPassword("", hash, isHashed: true));
+        Assert.IsTrue(LobbyNetwork.VerifyRoomPassword("LegacyPw", "LegacyPw", isHashed: false));
+        Assert.IsFalse(LobbyNetwork.VerifyRoomPassword("OtherPw", "LegacyPw", isHashed: false));
+    }
+
+    [Test]
+    public void PlayerTrade_SanitizesIncomingOffers_AndCanonicalDigestPreventsVersionCollision()
+    {
+        var hp = ItemRegistry.Get("health_potion");
+        var sword = ItemRegistry.Get("iron_sword");
+        Assert.IsNotNull(hp);
+        Assert.IsNotNull(sword);
+
+        // Reject unknown item, negative quantity, clamp stack size & enhancement level
+        Assert.IsFalse(PlayerTradeUI.SanitizeIncomingOfferSlot("nonexistent_item_xyz", 5, 0).IsValid);
+        Assert.IsFalse(PlayerTradeUI.SanitizeIncomingOfferSlot("health_potion", -10, 0).IsValid);
+
+        var clampedHp = PlayerTradeUI.SanitizeIncomingOfferSlot("health_potion", 99999, 15);
+        Assert.IsTrue(clampedHp.IsValid);
+        Assert.AreEqual(hp.MaxStackSize, clampedHp.quantity);
+        Assert.AreEqual(0, clampedHp.enhancementLevel, "Consumable must never keep enhancement level");
+
+        var clampedSword = PlayerTradeUI.SanitizeIncomingOfferSlot("iron_sword", 10, 999);
+        Assert.IsTrue(clampedSword.IsValid);
+        Assert.AreEqual(EnhancementSystem.MaxEnhancementLevel, clampedSword.enhancementLevel);
+
+        Assert.AreEqual(250, PlayerTradeUI.SanitizeIncomingGold(999999, partnerKnownMaxGold: 250));
+        Assert.AreEqual(0, PlayerTradeUI.SanitizeIncomingGold(-50, partnerKnownMaxGold: 250));
+
+        // Canonical digest must be identical regardless of perspective (A vs B) and change on any mutation
+        var offersA = new PlayerTradeUI.OfferSlot[4];
+        offersA[0] = clampedSword;
+        var offersB = new PlayerTradeUI.OfferSlot[4];
+        offersB[0] = new PlayerTradeUI.OfferSlot { itemId = "health_potion", quantity = 3, enhancementLevel = 0 };
+
+        int digestFromA = PlayerTradeUI.ComputeCanonicalOfferDigest(101, offersA, 500, 202, offersB, 100);
+        int digestFromB = PlayerTradeUI.ComputeCanonicalOfferDigest(202, offersB, 100, 101, offersA, 500);
+        Assert.AreEqual(digestFromA, digestFromB, "Canonical digest must match across both peers");
+
+        int digestMutatedGold = PlayerTradeUI.ComputeCanonicalOfferDigest(101, offersA, 499, 202, offersB, 100);
+        Assert.AreNotEqual(digestFromA, digestMutatedGold, "Changing gold must invalidate locked digest");
+
+        var offersBMutated = (PlayerTradeUI.OfferSlot[])offersB.Clone();
+        offersBMutated[0].quantity = 2;
+        int digestMutatedQty = PlayerTradeUI.ComputeCanonicalOfferDigest(101, offersA, 500, 202, offersBMutated, 100);
+        Assert.AreNotEqual(digestFromA, digestMutatedQty, "Changing item quantity must invalidate locked digest");
+    }
+
+    [Test]
+    public void WorldItemPrefab_HasAllowStateAuthorityOverrideFlagEnabled()
+    {
+        var go = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/WorldItem.prefab");
+        Assert.IsNotNull(go, "WorldItem.prefab must exist");
+        var no = go.GetComponent<Fusion.NetworkObject>();
+        Assert.IsNotNull(no, "WorldItem.prefab must have NetworkObject");
+        Assert.IsTrue((no.Flags & Fusion.NetworkObjectFlags.AllowStateAuthorityOverride) != 0,
+            $"WorldItem.prefab must enable AllowStateAuthorityOverride (actual: {no.Flags})");
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -499,6 +567,9 @@ public class GameCoreSystemsTests
             (nameof(EnhancementSystem_ComputeSalvageYield_ReturnsValidGoldAndCatalysts), suite.EnhancementSystem_ComputeSalvageYield_ReturnsValidGoldAndCatalysts),
             (nameof(Skill3AndAudioCues_AreDefinedForBothHeroes), suite.Skill3AndAudioCues_AreDefinedForBothHeroes),
             (nameof(InventoryStackMatching_AutoMerge_HotbarAssign_AndReviveGuard), suite.InventoryStackMatching_AutoMerge_HotbarAssign_AndReviveGuard),
+            (nameof(PrivateRoomPasswordHash_VerifiesCorrectPassword_RejectsWrong_AndSupportsLegacy), suite.PrivateRoomPasswordHash_VerifiesCorrectPassword_RejectsWrong_AndSupportsLegacy),
+            (nameof(PlayerTrade_SanitizesIncomingOffers_AndCanonicalDigestPreventsVersionCollision), suite.PlayerTrade_SanitizesIncomingOffers_AndCanonicalDigestPreventsVersionCollision),
+            (nameof(WorldItemPrefab_HasAllowStateAuthorityOverrideFlagEnabled), suite.WorldItemPrefab_HasAllowStateAuthorityOverrideFlagEnabled),
         };
 
         int passed = 0, failed = 0;

@@ -33,7 +33,9 @@ public class PlayerTradeUI : MonoBehaviour
     private static int s_nextSessionId = 1001;
 
     private int _sessionId;
-    private int _offerVersion;
+    private int _myOfferSeq;
+    private int _partnerOfferSeq;
+    private int _lockedDigest;
     private PlayerRef _partnerRef = PlayerRef.None;
     private string _partnerName = string.Empty;
     private bool _tradeOpen;
@@ -225,30 +227,118 @@ public class PlayerTradeUI : MonoBehaviour
         OpenTradeModal();
     }
 
-    public void OnReceivePartnerSlot(int sessionId, PlayerRef senderRef, int offerVersion, byte slotIndex, string itemId, int qty, int enh)
+    public static OfferSlot SanitizeIncomingOfferSlot(string itemId, int qty, int enh)
+    {
+        if (string.IsNullOrWhiteSpace(itemId) || qty <= 0) return default;
+        var itemData = ItemRegistry.Get(itemId.Trim());
+        if (itemData == null || !itemData.droppable || itemData.type == ItemType.QuestItem)
+            return default;
+        int safeQty = Mathf.Clamp(qty, 1, Mathf.Max(1, itemData.MaxStackSize));
+        int maxEnh = itemData.IsEquippable ? EnhancementSystem.MaxEnhancementLevel : 0;
+        int safeEnh = Mathf.Clamp(enh, 0, maxEnh);
+        return new OfferSlot
+        {
+            localBagIndex = -1,
+            itemId = itemData.itemId,
+            quantity = safeQty,
+            enhancementLevel = safeEnh
+        };
+    }
+
+    public static int SanitizeIncomingGold(int offerGold, int partnerKnownMaxGold)
+    {
+        int cap = Mathf.Max(0, partnerKnownMaxGold);
+        return Mathf.Clamp(offerGold, 0, cap);
+    }
+
+    /// <summary>
+    /// คำนวณ FNV-1a Digest แบบ Canonical จากข้อเสนอของทั้ง 2 ฝั่ง (เรียงตาม PlayerRef.RawEncoded)
+    /// เพื่อให้ฝั่ง A และ B ได้ค่าเดียวกันเป๊ะ 100% — ป้องกันเลข _offerVersion ชนกันเมื่อแก้ข้อเสนอพร้อมกัน!
+    /// </summary>
+    public static int ComputeCanonicalOfferDigest(
+        int playerAEncoded, OfferSlot[] offersA, int goldA,
+        int playerBEncoded, OfferSlot[] offersB, int goldB)
+    {
+        bool swap = playerAEncoded > playerBEncoded;
+        int firstId = swap ? playerBEncoded : playerAEncoded;
+        OfferSlot[] firstOffers = swap ? offersB : offersA;
+        int firstGold = swap ? goldB : goldA;
+        int secondId = swap ? playerAEncoded : playerBEncoded;
+        OfferSlot[] secondOffers = swap ? offersA : offersB;
+        int secondGold = swap ? goldA : goldB;
+
+        unchecked
+        {
+            uint h = 2166136261u;
+            HashSide(ref h, firstId, firstOffers, firstGold);
+            HashSide(ref h, secondId, secondOffers, secondGold);
+            return (int)h;
+        }
+    }
+
+    private static void HashSide(ref uint h, int playerEncoded, OfferSlot[] slots, int gold)
+    {
+        unchecked
+        {
+            h = (h ^ (uint)playerEncoded) * 16777619u;
+            h = (h ^ (uint)Mathf.Max(0, gold)) * 16777619u;
+            if (slots == null) return;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                var s = slots[i];
+                h = (h ^ (uint)i) * 16777619u;
+                if (!s.IsValid)
+                {
+                    h = (h ^ 0xFFu) * 16777619u;
+                    continue;
+                }
+                string id = s.itemId ?? string.Empty;
+                for (int c = 0; c < id.Length; c++)
+                    h = (h ^ id[c]) * 16777619u;
+                h = (h ^ (uint)s.quantity) * 16777619u;
+                h = (h ^ (uint)s.enhancementLevel) * 16777619u;
+            }
+        }
+    }
+
+    private int GetCurrentOfferDigest()
+    {
+        var local = PlayerCombat.Local;
+        int localEnc = (local != null && local.Object != null && local.Object.IsValid) ? local.Object.InputAuthority.RawEncoded : 0;
+        return ComputeCanonicalOfferDigest(localEnc, _myOffers, _myGold, _partnerRef.RawEncoded, _partnerOffers, _partnerGold);
+    }
+
+    public void OnReceivePartnerSlot(int sessionId, PlayerRef senderRef, int offerSeq, byte slotIndex, string itemId, int qty, int enh)
     {
         if (!_tradeOpen || sessionId != _sessionId || senderRef != _partnerRef || slotIndex >= MaxOfferSlots) return;
-        _offerVersion = Mathf.Max(_offerVersion, offerVersion);
-        _partnerOffers[slotIndex] = new OfferSlot { localBagIndex = -1, itemId = itemId, quantity = qty, enhancementLevel = enh };
+        if (offerSeq < _partnerOfferSeq) return; // ป้องกันแพ็กเก็ตเก่าย้อนทับข้อเสนอล่าสุด
+        _partnerOfferSeq = offerSeq;
+        _partnerOffers[slotIndex] = SanitizeIncomingOfferSlot(itemId, qty, enh);
         ResetLocksForVersionChange();
         RefreshUi();
     }
 
-    public void OnReceivePartnerGold(int sessionId, PlayerRef senderRef, int offerVersion, int offerGold)
+    public void OnReceivePartnerGold(int sessionId, PlayerRef senderRef, int offerSeq, int offerGold)
     {
         if (!_tradeOpen || sessionId != _sessionId || senderRef != _partnerRef) return;
-        _offerVersion = Mathf.Max(_offerVersion, offerVersion);
-        _partnerGold = Mathf.Max(0, offerGold);
+        if (offerSeq < _partnerOfferSeq) return;
+        _partnerOfferSeq = offerSeq;
+        var partner = FindPlayerByRef(_partnerRef);
+        int partnerMaxGold = (partner != null && partner.IsSpawned) ? Mathf.Max(0, partner.NetworkGold) : 0;
+        _partnerGold = SanitizeIncomingGold(offerGold, partnerMaxGold);
         ResetLocksForVersionChange();
         RefreshUi();
     }
 
-    public void OnReceivePartnerLock(int sessionId, PlayerRef senderRef, int offerVersion, bool isLocked)
+    public void OnReceivePartnerLock(int sessionId, PlayerRef senderRef, int offerDigest, bool isLocked)
     {
         if (!_tradeOpen || sessionId != _sessionId || senderRef != _partnerRef) return;
-        if (offerVersion != _offerVersion) return; // ป้องกัน Lock จากเวอร์ชันเก่า
+        int currentDigest = GetCurrentOfferDigest();
+        if (isLocked && offerDigest != currentDigest) return; // ป้องกัน Lock จากข้อเสนอที่ไม่ตรงกันทั้งสองฝั่ง
         _partnerLocked = isLocked;
-        if (!isLocked)
+        if (isLocked)
+            _lockedDigest = currentDigest;
+        else
         {
             _myCommitAck = false;
             _partnerCommitAck = false;
@@ -256,7 +346,7 @@ public class PlayerTradeUI : MonoBehaviour
         RefreshUi();
     }
 
-    public void OnReceivePartnerCommitAck(int sessionId, PlayerRef senderRef, int offerVersion, bool validatedOk)
+    public void OnReceivePartnerCommitAck(int sessionId, PlayerRef senderRef, int offerDigest, bool validatedOk)
     {
         if (!_tradeOpen || sessionId != _sessionId || senderRef != _partnerRef) return;
         if (!validatedOk)
@@ -264,7 +354,8 @@ public class PlayerTradeUI : MonoBehaviour
             CloseTradeLocal(GameLocalization.T("Trade aborted: partner validation failed.", "ยกเลิกการเทรด: ฝั่งเพื่อนตรวจสอบกระเป๋าไม่ผ่าน"));
             return;
         }
-        if (offerVersion != _offerVersion || !_myLocked || !_partnerLocked) return;
+        int currentDigest = GetCurrentOfferDigest();
+        if (offerDigest != currentDigest || !_myLocked || !_partnerLocked || _lockedDigest != currentDigest) return;
 
         _partnerCommitAck = true;
         if (_myCommitAck && _partnerCommitAck && !_tradeExecuted)
@@ -287,6 +378,7 @@ public class PlayerTradeUI : MonoBehaviour
         _partnerLocked = false;
         _myCommitAck = false;
         _partnerCommitAck = false;
+        _lockedDigest = 0;
     }
 
     private void AcceptPendingRequest()
@@ -364,7 +456,9 @@ public class PlayerTradeUI : MonoBehaviour
 
     private void ResetOfferState()
     {
-        _offerVersion = 1;
+        _myOfferSeq = 0;
+        _partnerOfferSeq = 0;
+        _lockedDigest = 0;
         for (int i = 0; i < MaxOfferSlots; i++)
         {
             _myOffers[i] = default;
@@ -429,28 +523,29 @@ public class PlayerTradeUI : MonoBehaviour
         if (_myCommitAck) return;
         var inv = InventoryManager.Local;
         int maxGold = inv != null ? Mathf.Max(0, inv.Gold) : 0;
-        int next = delta == int.MinValue ? 0 : Mathf.Clamp(_myGold + delta, 0, maxGold);
+        long sum = (long)_myGold + delta;
+        int next = delta == int.MinValue ? 0 : (int)System.Math.Clamp(sum, 0L, maxGold);
         if (next == _myGold) return;
         _myGold = next;
-        _offerVersion++;
+        _myOfferSeq++;
         ResetLocksForVersionChange();
         var partner = FindPlayerByRef(_partnerRef);
         var local = PlayerCombat.Local;
         if (partner != null && local != null && local.IsSpawned)
-            partner.RPC_TradeSetGold(_sessionId, local.Object.InputAuthority, _offerVersion, _myGold);
+            partner.RPC_TradeSetGold(_sessionId, local.Object.InputAuthority, _myOfferSeq, _myGold);
         RefreshUi();
     }
 
     private void SendSlotUpdate(byte slotIdx)
     {
-        _offerVersion++;
+        _myOfferSeq++;
         ResetLocksForVersionChange();
         var partner = FindPlayerByRef(_partnerRef);
         var local = PlayerCombat.Local;
         if (partner != null && local != null && local.IsSpawned)
         {
             var o = _myOffers[slotIdx];
-            partner.RPC_TradeSetSlot(_sessionId, local.Object.InputAuthority, _offerVersion, slotIdx, o.itemId ?? "", o.quantity, o.enhancementLevel);
+            partner.RPC_TradeSetSlot(_sessionId, local.Object.InputAuthority, _myOfferSeq, slotIdx, o.itemId ?? "", o.quantity, o.enhancementLevel);
         }
         RefreshUi();
     }
@@ -459,10 +554,12 @@ public class PlayerTradeUI : MonoBehaviour
     {
         if (!_tradeOpen || _myCommitAck) return;
         _myLocked = !_myLocked;
+        int digest = GetCurrentOfferDigest();
+        if (_myLocked) _lockedDigest = digest;
         var partner = FindPlayerByRef(_partnerRef);
         var local = PlayerCombat.Local;
         if (partner != null && local != null && local.IsSpawned)
-            partner.RPC_TradeSetLock(_sessionId, local.Object.InputAuthority, _offerVersion, _myLocked);
+            partner.RPC_TradeSetLock(_sessionId, local.Object.InputAuthority, digest, _myLocked);
         RefreshUi();
     }
 
@@ -473,15 +570,23 @@ public class PlayerTradeUI : MonoBehaviour
         var local = PlayerCombat.Local;
         if (partner == null || local == null || !local.IsSpawned) return;
 
+        int digest = GetCurrentOfferDigest();
+        if (digest != _lockedDigest)
+        {
+            ResetLocksForVersionChange();
+            RefreshUi();
+            return;
+        }
+
         if (!ValidateLocalSideBeforeTrade(out string err))
         {
-            partner.RPC_TradeCommitAck(_sessionId, local.Object.InputAuthority, _offerVersion, false);
+            partner.RPC_TradeCommitAck(_sessionId, local.Object.InputAuthority, digest, false);
             CloseTradeLocal(err);
             return;
         }
 
         _myCommitAck = true;
-        partner.RPC_TradeCommitAck(_sessionId, local.Object.InputAuthority, _offerVersion, true);
+        partner.RPC_TradeCommitAck(_sessionId, local.Object.InputAuthority, digest, true);
         if (_myCommitAck && _partnerCommitAck && !_tradeExecuted)
         {
             ExecuteLocalTradeTransfer();
@@ -500,20 +605,44 @@ public class PlayerTradeUI : MonoBehaviour
             error = GameLocalization.T("Inventory not ready.", "กระเป๋ายังไม่พร้อมใช้งาน");
             return false;
         }
-        if (_myGold > inv.Gold)
+        var partner = FindPlayerByRef(_partnerRef);
+        if (partner == null || !partner.IsSpawned || partner.IsDead)
+        {
+            error = GameLocalization.T("Trade partner unavailable.", "คู่เทรดไม่อยู่หรือไม่พร้อมแลกเปลี่ยน");
+            return false;
+        }
+        if (Vector3.Distance(local.transform.position, partner.transform.position) > MaxTradeDistance + 2f)
+        {
+            error = GameLocalization.T("Trade partner is too far away.", "คู่เทรดอยู่ห่างเกินไป");
+            return false;
+        }
+        if (_myGold < 0 || _myGold > inv.Gold)
         {
             error = GameLocalization.T("Not enough Gold.", "ทองไม่เพียงพอ");
+            return false;
+        }
+        if (_partnerGold < 0 || _partnerGold > partner.NetworkGold)
+        {
+            error = GameLocalization.T("Partner does not have enough Gold.", "คู่เทรดมีทองไม่เพียงพอ");
             return false;
         }
 
         int incomingSlotsNeeded = 0;
         for (int i = 0; i < MaxOfferSlots; i++)
         {
-            if (_partnerOffers[i].IsValid)
+            var po = _partnerOffers[i];
+            if (po.IsValid)
             {
-                if (ItemRegistry.Get(_partnerOffers[i].itemId) == null)
+                var pItem = ItemRegistry.Get(po.itemId);
+                if (pItem == null || !pItem.droppable || pItem.type == ItemType.QuestItem)
                 {
-                    error = GameLocalization.T("Unknown item in trade offer.", "พบไอเทมไม่รู้จักในข้อเสนอเทรด");
+                    error = GameLocalization.T("Invalid item in trade offer.", "พบไอเทมไม่ถูกต้องในข้อเสนอเทรด");
+                    return false;
+                }
+                int maxEnh = pItem.IsEquippable ? EnhancementSystem.MaxEnhancementLevel : 0;
+                if (po.quantity <= 0 || po.quantity > Mathf.Max(1, pItem.MaxStackSize) || po.enhancementLevel < 0 || po.enhancementLevel > maxEnh)
+                {
+                    error = GameLocalization.T("Invalid item stack or enhancement level in trade.", "จำนวนหรือระดับตีบวกของไอเทมไม่ถูกต้อง");
                     return false;
                 }
                 incomingSlotsNeeded++;
@@ -521,12 +650,20 @@ public class PlayerTradeUI : MonoBehaviour
         }
 
         int outgoingSlotsFreed = 0;
+        var seenBagIndices = new HashSet<int>();
         for (int i = 0; i < MaxOfferSlots; i++)
         {
             var o = _myOffers[i];
             if (!o.IsValid) continue;
+            if (!seenBagIndices.Add(o.localBagIndex))
+            {
+                error = GameLocalization.T("Duplicate bag slot in trade offer.", "พบช่องกระเป๋าซ้ำในข้อเสนอเทรด");
+                return false;
+            }
             var slot = inv.GetSlot(o.localBagIndex);
-            if (slot == null || slot.item == null || slot.item.itemId != o.itemId || slot.quantity < o.quantity || inv.IsSlotEquipped(o.localBagIndex) || inv.IsSlotLocked(o.localBagIndex))
+            if (slot == null || slot.item == null || slot.item.itemId != o.itemId ||
+                slot.quantity < o.quantity || slot.enhancementLevel != o.enhancementLevel ||
+                inv.IsSlotEquipped(o.localBagIndex) || inv.IsSlotLocked(o.localBagIndex))
             {
                 error = GameLocalization.T("One of your offered items changed or is locked.", "ไอเทมที่เสนอมีการเปลี่ยนแปลงหรือถูกล็อกอยู่");
                 return false;
@@ -557,22 +694,49 @@ public class PlayerTradeUI : MonoBehaviour
         var inv = InventoryManager.Local;
         var local = PlayerCombat.Local;
 
-        if (_myGold > 0)
-            local.TrySpendGold(_myGold);
+        if (_myGold > 0 && !local.TrySpendGold(_myGold))
+        {
+            _tradeExecuted = false;
+            CancelTrade(GameLocalization.T("Not enough Gold.", "ทองไม่เพียงพอ"));
+            return;
+        }
 
         var indices = new List<OfferSlot>();
         for (int i = 0; i < MaxOfferSlots; i++)
             if (_myOffers[i].IsValid) indices.Add(_myOffers[i]);
         indices.Sort((a, b) => b.localBagIndex.CompareTo(a.localBagIndex));
+
+        var consumed = new List<OfferSlot>(indices.Count);
         for (int i = 0; i < indices.Count; i++)
-            inv.ConsumeSlotAtExactIndex(indices[i].localBagIndex, indices[i].quantity);
+        {
+            int taken = inv.ConsumeSlotAtExactIndex(indices[i].localBagIndex, indices[i].quantity);
+            if (taken < indices[i].quantity)
+            {
+                // Rollback partially consumed items and gold safely
+                if (taken > 0)
+                {
+                    var partialData = ItemRegistry.Get(indices[i].itemId);
+                    if (partialData != null) inv.AddItem(partialData, taken, indices[i].enhancementLevel);
+                }
+                for (int r = 0; r < consumed.Count; r++)
+                {
+                    var rd = ItemRegistry.Get(consumed[r].itemId);
+                    if (rd != null) inv.AddItem(rd, consumed[r].quantity, consumed[r].enhancementLevel);
+                }
+                if (_myGold > 0) local.AddGold(_myGold, "TradeRollback");
+                _tradeExecuted = false;
+                CancelTrade(GameLocalization.T("Trade aborted: item state changed.", "ยกเลิกการเทรด: สถานะไอเทมเปลี่ยนแปลง"));
+                return;
+            }
+            consumed.Add(indices[i]);
+        }
 
         if (_partnerGold > 0)
             local.AddGold(_partnerGold, "Trade");
 
         for (int i = 0; i < MaxOfferSlots; i++)
         {
-            var po = _partnerOffers[i];
+            var po = SanitizeIncomingOfferSlot(_partnerOffers[i].itemId, _partnerOffers[i].quantity, _partnerOffers[i].enhancementLevel);
             if (!po.IsValid) continue;
             var itemData = ItemRegistry.Get(po.itemId);
             if (itemData != null)

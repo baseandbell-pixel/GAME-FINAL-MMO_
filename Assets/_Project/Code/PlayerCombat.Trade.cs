@@ -58,7 +58,7 @@ public partial class PlayerCombat
     }
 
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_TradeCancel(int sessionId, PlayerRef senderRef, NetworkString<_32> reason, RpcInfo info = default)
+    public void RPC_TradeCancel(int sessionId, PlayerRef senderRef, NetworkString<_64> reason, RpcInfo info = default)
     {
         if (info.Source != PlayerRef.None && info.Source != senderRef) return;
         if (!IsLocallyControlled) return;

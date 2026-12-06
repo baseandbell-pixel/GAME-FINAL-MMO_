@@ -18,7 +18,9 @@ public class PasswordPopupUI : MonoBehaviour
     public TMP_Text errorText;
 
     string _expectedPassword;
+    bool _expectedIsHashed;
     Action _onPasswordVerified;
+    Action<string> _onPasswordVerifiedWithInput;
     bool _themeApplied;
 
     void Awake()
@@ -93,14 +95,27 @@ public class PasswordPopupUI : MonoBehaviour
         }
     }
 
-    /// <summary>เปิดหน้าต่างกรอกรหัสผ่านสำหรับห้อง Private</summary>
+    /// <summary>เปิดหน้าต่างกรอกรหัสผ่านสำหรับห้อง Private (Legacy overload)</summary>
     public void Open(string roomDisplayName, string expectedPassword, Action onPasswordVerified)
+    {
+        OpenInternal(roomDisplayName, expectedPassword, isHashed: false, onPasswordVerified, null);
+    }
+
+    /// <summary>เปิดหน้าต่างกรอกรหัสผ่านสำหรับห้อง Private (รองรับ SHA-256 passwordHash และส่งรหัสที่ผู้ใช้กรอกกลับให้ JoinRoomAsync)</summary>
+    public void Open(string roomDisplayName, string expectedSecret, bool isHashed, Action<string> onPasswordVerified)
+    {
+        OpenInternal(roomDisplayName, expectedSecret, isHashed, null, onPasswordVerified);
+    }
+
+    void OpenInternal(string roomDisplayName, string expectedSecret, bool isHashed, Action onVerified, Action<string> onVerifiedWithInput)
     {
         ApplyDarkFantasyStyle();
         RefreshButtonLabels();
 
-        _expectedPassword = expectedPassword ?? "";
-        _onPasswordVerified = onPasswordVerified;
+        _expectedPassword = expectedSecret ?? "";
+        _expectedIsHashed = isHashed;
+        _onPasswordVerified = onVerified;
+        _onPasswordVerifiedWithInput = onVerifiedWithInput;
 
         if (titleText)
         {
@@ -133,7 +148,7 @@ public class PasswordPopupUI : MonoBehaviour
             return;
         }
 
-        if (typed != _expectedPassword)
+        if (!LobbyNetwork.VerifyRoomPassword(typed, _expectedPassword, _expectedIsHashed))
         {
             if (errorText) errorText.text = GameLocalization.T("Incorrect password!", "รหัสผ่านไม่ถูกต้อง!");
             if (passwordInput)
@@ -145,7 +160,9 @@ public class PasswordPopupUI : MonoBehaviour
         }
 
         var callback = _onPasswordVerified;
+        var callbackWithInput = _onPasswordVerifiedWithInput;
         Close();
         callback?.Invoke();
+        callbackWithInput?.Invoke(typed);
     }
 }

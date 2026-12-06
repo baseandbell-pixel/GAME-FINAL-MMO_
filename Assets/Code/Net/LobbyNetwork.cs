@@ -302,6 +302,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         string roomDisplay = null;
         bool roomInGame = false;
         string expectedHash = null;
+        string legacyPlainPassword = null;
         if (Runner.SessionInfo.IsValid && Runner.SessionInfo.Properties != null)
         {
             if (Runner.SessionInfo.Properties.TryGetValue("roomName", out var rnProp))
@@ -310,15 +311,19 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 isPrivate = ((int)privProp) != 0;
             if (Runner.SessionInfo.Properties.TryGetValue("inGame", out var igProp))
                 roomInGame = ((int)igProp) != 0;
-            if (Runner.SessionInfo.Properties.TryGetValue("passwordHash", out var phProp))
+            if (Runner.SessionInfo.Properties.TryGetValue("passwordHash", out var phProp) && phProp.IsString)
                 expectedHash = (string)phProp;
+            else if (Runner.SessionInfo.Properties.TryGetValue("password", out var pwProp) && pwProp.IsString)
+                legacyPlainPassword = (string)pwProp;
         }
 
-        // ตรวจสอบรหัสผ่านห้อง Private จริงก่อนอนุญาตให้เข้าเล่น
-        if (isPrivate && !string.IsNullOrEmpty(expectedHash))
+        // ตรวจสอบรหัสผ่านห้อง Private จริงก่อนอนุญาตให้เข้าเล่น (รองรับทั้ง passwordHash และห้องเก่าที่เป็น plaintext)
+        if (isPrivate && (!string.IsNullOrEmpty(expectedHash) || !string.IsNullOrEmpty(legacyPlainPassword)))
         {
-            string providedHash = ComputePasswordHash((password ?? "").Trim());
-            if (!string.Equals(providedHash, expectedHash, StringComparison.Ordinal))
+            bool passwordOk = !string.IsNullOrEmpty(expectedHash)
+                ? VerifyRoomPassword(password, expectedHash, isHashed: true)
+                : VerifyRoomPassword(password, legacyPlainPassword, isHashed: false);
+            if (!passwordOk)
             {
                 await DestroyRunnerSafelyAsync(Runner);
                 SetState(State.Failed, "Incorrect room password.");
@@ -648,12 +653,14 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 : "Player";
             string roomName = !string.IsNullOrEmpty(LastRoomDisplayName) ? LastRoomDisplayName : $"{hostName}'s Room";
             string sessionId = $"Room_{Guid.NewGuid().ToString("N").Substring(0, 6)}";
+            string reconnectPw = LastRoomIsPrivate && !string.IsNullOrEmpty(LastRoomPassword) ? LastRoomPassword.Trim() : "";
+            string reconnectPwHash = string.IsNullOrEmpty(reconnectPw) ? "" : ComputePasswordHash(reconnectPw);
             var sessionProps = new Dictionary<string, SessionProperty>
             {
                 { "roomName", roomName },
                 { "hostName", hostName },
                 { "isPrivate", LastRoomIsPrivate ? 1 : 0 },
-                { "password", LastRoomPassword ?? "" },
+                { "passwordHash", reconnectPwHash },
                 { "inGame", 1 }
             };
 
@@ -757,11 +764,20 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public void OnReliableDataReceived(NetworkRunner runner, PlayerRef player, ReliableKey key, ReadOnlySpan<byte> data) { }
     public void OnReliableDataProgress(NetworkRunner runner, PlayerRef player, ReliableKey key, float progress) { }
 
-    private static string ComputePasswordHash(string rawPassword)
+    public static string ComputePasswordHash(string rawPassword)
     {
         if (string.IsNullOrEmpty(rawPassword)) return string.Empty;
         using var sha = System.Security.Cryptography.SHA256.Create();
         byte[] bytes = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes("TMRKKxOG_RoomPw:" + rawPassword));
         return Convert.ToBase64String(bytes);
+    }
+
+    public static bool VerifyRoomPassword(string rawPassword, string expectedSecret, bool isHashed)
+    {
+        if (string.IsNullOrEmpty(expectedSecret)) return true;
+        string clean = (rawPassword ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(clean)) return false;
+        string actual = isHashed ? ComputePasswordHash(clean) : clean;
+        return string.Equals(actual, expectedSecret, StringComparison.Ordinal);
     }
 }
