@@ -19,6 +19,7 @@ public class PasswordPopupUI : MonoBehaviour
 
     string _expectedPassword;
     bool _expectedIsHashed;
+    string _expectedSessionId;
     Action _onPasswordVerified;
     Action<string> _onPasswordVerifiedWithInput;
     bool _themeApplied;
@@ -98,22 +99,23 @@ public class PasswordPopupUI : MonoBehaviour
     /// <summary>เปิดหน้าต่างกรอกรหัสผ่านสำหรับห้อง Private (Legacy overload)</summary>
     public void Open(string roomDisplayName, string expectedPassword, Action onPasswordVerified)
     {
-        OpenInternal(roomDisplayName, expectedPassword, isHashed: false, onPasswordVerified, null);
+        OpenInternal(roomDisplayName, expectedPassword, isHashed: false, sessionId: null, onPasswordVerified, null);
     }
 
-    /// <summary>เปิดหน้าต่างกรอกรหัสผ่านสำหรับห้อง Private (รองรับ SHA-256 passwordHash และส่งรหัสที่ผู้ใช้กรอกกลับให้ JoinRoomAsync)</summary>
-    public void Open(string roomDisplayName, string expectedSecret, bool isHashed, Action<string> onPasswordVerified)
+    /// <summary>เปิดหน้าต่างกรอกรหัสผ่านสำหรับห้อง Private (รองรับ SHA-256 passwordHash แบบผูก sessionId และส่งรหัสที่ผู้ใช้กรอกกลับให้ JoinRoomAsync)</summary>
+    public void Open(string roomDisplayName, string expectedSecret, bool isHashed, Action<string> onPasswordVerified, string sessionId = null)
     {
-        OpenInternal(roomDisplayName, expectedSecret, isHashed, null, onPasswordVerified);
+        OpenInternal(roomDisplayName, expectedSecret, isHashed, sessionId, null, onPasswordVerified);
     }
 
-    void OpenInternal(string roomDisplayName, string expectedSecret, bool isHashed, Action onVerified, Action<string> onVerifiedWithInput)
+    void OpenInternal(string roomDisplayName, string expectedSecret, bool isHashed, string sessionId, Action onVerified, Action<string> onVerifiedWithInput)
     {
         ApplyDarkFantasyStyle();
         RefreshButtonLabels();
 
         _expectedPassword = expectedSecret ?? "";
         _expectedIsHashed = isHashed;
+        _expectedSessionId = sessionId ?? "";
         _onPasswordVerified = onVerified;
         _onPasswordVerifiedWithInput = onVerifiedWithInput;
 
@@ -148,7 +150,7 @@ public class PasswordPopupUI : MonoBehaviour
             return;
         }
 
-        if (!LobbyNetwork.VerifyRoomPassword(typed, _expectedPassword, _expectedIsHashed))
+        if (!LobbyNetwork.VerifyRoomPassword(typed, _expectedPassword, _expectedIsHashed, _expectedSessionId))
         {
             if (errorText) errorText.text = GameLocalization.T("Incorrect password!", "รหัสผ่านไม่ถูกต้อง!");
             if (passwordInput)

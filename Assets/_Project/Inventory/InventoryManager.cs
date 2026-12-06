@@ -1271,6 +1271,65 @@ public class InventoryManager : MonoBehaviour
         return remaining == 0;
     }
 
+    public const float PendingPotionRefundWindowSeconds = 8f;
+    private readonly List<(int targetRawEncoded, float expiresAt)> _pendingSharedPotions = new List<(int, float)>();
+
+    /// <summary>บันทึกตั๋วการแบ่งยาที่กำลังส่งไปหาเพื่อน เพื่อกันคนยิง RPC_RefundSharedPotion ปลอมเพื่อปั๊มยา</summary>
+    public void RecordPendingSharedPotion(int targetRawEncoded, float nowSeconds = -1f)
+    {
+        if (targetRawEncoded == 0) return;
+        float now = nowSeconds >= 0f ? nowSeconds : Time.realtimeSinceStartup;
+        PruneExpiredPendingSharedPotions(now);
+        _pendingSharedPotions.Add((targetRawEncoded, now + PendingPotionRefundWindowSeconds));
+    }
+
+    /// <summary>ตัดตั๋วแบ่งยาที่ยังไม่หมดอายุสำหรับเพื่อนที่ส่ง Refund กลับมา (ใช้ได้ครั้งเดียวต่อขวด)</summary>
+    public bool TryConsumePendingSharedPotion(int fromTargetRawEncoded, float nowSeconds = -1f)
+    {
+        float now = nowSeconds >= 0f ? nowSeconds : Time.realtimeSinceStartup;
+        PruneExpiredPendingSharedPotions(now);
+        for (int i = 0; i < _pendingSharedPotions.Count; i++)
+        {
+            if (_pendingSharedPotions[i].targetRawEncoded == fromTargetRawEncoded)
+            {
+                _pendingSharedPotions.RemoveAt(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>คืน Healing Potion 1 ขวดเข้ากระเป๋าเมื่อเพื่อนรับยาไม่สำเร็จ (เลือดเต็ม / ล้ม / เกินระยะ 20m)</summary>
+    public bool TryRefundSharedPotionFromAlly(int fromTargetRawEncoded, string itemId = "health_potion", float nowSeconds = -1f, bool triggerAutoSave = true)
+    {
+        if (!TryConsumePendingSharedPotion(fromTargetRawEncoded, nowSeconds))
+            return false;
+
+        EnsureSlotsInitialized();
+        ItemData pot = ItemRegistry.Get(string.IsNullOrEmpty(itemId) ? "health_potion" : itemId);
+        if (pot == null) return false;
+
+        int leftover = AddItem(pot, 1);
+        if (leftover > 0 && _combat != null && _combat.IsSpawned)
+            LocalPersonalLoot.SpawnLocalById(_combat.transform.position, pot.itemId, leftover, 0, LocalPersonalLoot.DefaultLifetimeSeconds, "PotionRefund");
+
+        ValidateHotbarBindings();
+        AutoMergeStackablesInBag(silent: true);
+        Changed?.Invoke();
+        if (triggerAutoSave)
+            PlayerSaveManager.RequestAutoSave("SharePotionRefund");
+        return true;
+    }
+
+    private void PruneExpiredPendingSharedPotions(float now)
+    {
+        for (int i = _pendingSharedPotions.Count - 1; i >= 0; i--)
+        {
+            if (_pendingSharedPotions[i].expiresAt < now)
+                _pendingSharedPotions.RemoveAt(i);
+        }
+    }
+
     /// <summary>
     /// แบ่งปัน Healing Potion จากกระเป๋าตัวเอง 1 ขวดเพื่อรักษาเพื่อนร่วมปาร์ตี้ที่อยู่ในระยะ 18m
     /// </summary>
@@ -1309,6 +1368,8 @@ public class InventoryManager : MonoBehaviour
 
         ItemData pot = ItemRegistry.Get("health_potion");
         int healAmt = pot != null ? Mathf.Max(pot.healAmount, Mathf.RoundToInt(targetAlly.MaxHealth * 0.28f)) : 60;
+        if (targetAlly.Object != null && targetAlly.Object.StateAuthority != PlayerRef.None)
+            RecordPendingSharedPotion(targetAlly.Object.StateAuthority.RawEncoded);
         targetAlly.RPC_ReceiveSharedPotion(PartyManager.GetDisplayName(_combat), healAmt);
         ValidateHotbarBindings();
         Changed?.Invoke();

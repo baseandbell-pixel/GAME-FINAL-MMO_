@@ -3812,26 +3812,59 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         CoopChatUI.ReceiveNetworkMessage(sender, message.ToString(), channelType, Object.StateAuthority);
     }
 
+    public enum SharedPotionRejectReason : byte
+    {
+        None = 0,
+        TargetDead = 1,
+        TargetFullHp = 2,
+        OutOfRange = 3,
+        NotInParty = 4,
+        SenderDead = 5
+    }
+
     /// <summary>
     /// รับยาฟื้นพลังชีวิต (Healing Potion) ที่เพื่อนร่วมปาร์ตี้แบ่งปันให้จากระยะใกล้ (<= 20m) บนฝั่ง StateAuthority
+    /// หากรับไม่สำเร็จ (เลือดเต็ม / ล้ม / เกินระยะ / หลุดปาร์ตี้) จะยิง RPC คืนยาให้ผู้ส่งอัตโนมัติ
     /// </summary>
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
     public void RPC_ReceiveSharedPotion(NetworkString<_32> senderName, int healAmount, RpcInfo info = default)
     {
-        if (!_isSpawned || !Object.HasStateAuthority || IsDead) return;
-        if (NetworkHealth >= MaxHealth) return;
+        if (!_isSpawned || !Object.HasStateAuthority) return;
 
         PlayerCombat sender = info.Source != PlayerRef.None ? PartyManager.FindCombatByRef(info.Source) : null;
         if (Runner != null && Runner.IsRunning && sender == null) return;
+
+        if (IsDead)
+        {
+            SendSharedPotionRefund(sender, SharedPotionRejectReason.TargetDead);
+            return;
+        }
+        if (NetworkHealth >= MaxHealth)
+        {
+            SendSharedPotionRefund(sender, SharedPotionRejectReason.TargetFullHp);
+            return;
+        }
         if (sender != null)
         {
-            if (sender.IsDead) return;
+            if (sender.IsDead)
+            {
+                SendSharedPotionRefund(sender, SharedPotionRejectReason.SenderDead);
+                return;
+            }
             Vector3 delta = sender.transform.position - transform.position;
             delta.y = 0f;
-            if (delta.magnitude > 20f) return;
+            if (delta.magnitude > 20f)
+            {
+                SendSharedPotionRefund(sender, SharedPotionRejectReason.OutOfRange);
+                return;
+            }
             bool sameParty = (NetworkPartyId != 0 && sender.NetworkPartyId == NetworkPartyId) ||
                              (PartyManager.Instance != null && PartyManager.Instance.IsInParty && PartyManager.Instance.IsPartyMember(info.Source));
-            if (!sameParty) return;
+            if (!sameParty)
+            {
+                SendSharedPotionRefund(sender, SharedPotionRejectReason.NotInParty);
+                return;
+            }
         }
 
         int healed = Mathf.Clamp(healAmount, 15, Mathf.Max(40, MaxHealth));
@@ -3841,6 +3874,37 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         PlayerStatusHud.Instance?.ShowToast(
             GameLocalization.Tf("♥ {0} shared a Healing Potion with you! (+{1} HP)", "♥ {0} แบ่งยาฟื้นพลังให้คุณ! (+{1} HP)", from, healed),
             new Color(0.35f, 0.96f, 0.65f), 2.8f);
+    }
+
+    private void SendSharedPotionRefund(PlayerCombat sender, SharedPotionRejectReason reason)
+    {
+        if (sender == null || !sender.IsSpawned) return;
+        sender.RPC_RefundSharedPotion(PartyManager.GetDisplayName(this), (byte)reason);
+    }
+
+    /// <summary>
+    /// คืน Healing Potion 1 ขวดให้ผู้ส่งเมื่อเพื่อนรับยาไม่สำเร็จ (ตรวจตั๋ว pending share เพื่อกันการปั๊มยา)
+    /// </summary>
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_RefundSharedPotion(NetworkString<_32> allyName, byte reasonCode, RpcInfo info = default)
+    {
+        if (!_isSpawned || !Object.HasStateAuthority || !IsLocallyControlled) return;
+        if (info.Source == PlayerRef.None) return;
+
+        var inv = InventoryManager.Local;
+        if (inv == null || !inv.TryRefundSharedPotionFromAlly(info.Source.RawEncoded))
+            return;
+
+        string who = string.IsNullOrWhiteSpace(allyName.ToString()) ? GameLocalization.T("your ally", "เพื่อน") : allyName.ToString();
+        string reasonText = (SharedPotionRejectReason)reasonCode switch
+        {
+            SharedPotionRejectReason.TargetFullHp => GameLocalization.Tf("↩ Returned Healing Potion — {0}'s HP is already full.", "↩ คืนยาฟื้นพลังแล้ว — เลือดของ {0} เต็มอยู่แล้ว", who),
+            SharedPotionRejectReason.TargetDead => GameLocalization.Tf("↩ Returned Healing Potion — {0} went down.", "↩ คืนยาฟื้นพลังแล้ว — {0} ล้มลงก่อนได้รับยา", who),
+            SharedPotionRejectReason.OutOfRange => GameLocalization.Tf("↩ Returned Healing Potion — {0} moved out of range (20m).", "↩ คืนยาฟื้นพลังแล้ว — {0} อยู่นอกระยะ 20 ม.", who),
+            SharedPotionRejectReason.NotInParty => GameLocalization.T("↩ Returned Healing Potion — no longer in the same party.", "↩ คืนยาฟื้นพลังแล้ว — ไม่ได้อยู่ในปาร์ตี้เดียวกัน"),
+            _ => GameLocalization.T("↩ Returned Healing Potion — share could not complete.", "↩ คืนยาฟื้นพลังแล้ว — ไม่สามารถส่งยาให้เพื่อนได้")
+        };
+        PlayerStatusHud.Instance?.ShowToast(reasonText, new Color(0.95f, 0.82f, 0.42f), 2.8f);
     }
 
     public void TeleportTo(Vector3 targetPosition)

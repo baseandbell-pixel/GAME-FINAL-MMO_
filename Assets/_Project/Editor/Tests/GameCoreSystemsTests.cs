@@ -768,6 +768,104 @@ public class GameCoreSystemsTests
         Assert.AreEqual(120, MonsterEnemyNPC.ComputeVampiricHealAmount(50000));
     }
 
+    [Test]
+    public void MonsterSpawnZone_AuthoritativeResetAndDestroy_ClearDamageLedgerAndTimestamp()
+    {
+        const int testSig = 77123459;
+        var attacker = Fusion.PlayerRef.FromEncoded(7);
+        try
+        {
+            MonsterSpawnZone.ClearZoneDamageLedger(testSig);
+            MonsterSpawnZone.RecordZoneDamageFromAuthority(testSig, attacker, 250f);
+            Assert.IsTrue(MonsterSpawnZone.TryGetZoneLastDamageTime(testSig, out _), "Damage timestamp should be recorded");
+            Assert.IsFalse(string.IsNullOrEmpty(MonsterSpawnZone.BuildZoneContributorPayload(testSig)), "Contributor payload should exist before reset");
+
+            MonsterSpawnZone.HandleAuthoritativeZoneReset(testSig);
+            Assert.IsFalse(MonsterSpawnZone.TryGetZoneLastDamageTime(testSig, out _), "Reset must remove timestamp from s_zoneLastDamageAt");
+            Assert.IsTrue(string.IsNullOrEmpty(MonsterSpawnZone.BuildZoneContributorPayload(testSig)), "Reset must clear damage ledger");
+
+            // Also verify OnDisable/OnDestroy cleans s_zoneLastDamageAt for that zone's signature
+            var go = new GameObject("TestCampZoneCleanup");
+            go.SetActive(false);
+            var zone = go.AddComponent<MonsterSpawnZone>();
+            var sigField = typeof(MonsterSpawnZone).GetField("_zoneSignature", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(sigField);
+            sigField.SetValue(zone, testSig);
+            MonsterSpawnZone.RecordZoneDamageFromAuthority(testSig, attacker, 100f);
+            Assert.IsTrue(MonsterSpawnZone.TryGetZoneLastDamageTime(testSig, out _));
+            // Unity skips OnDestroy on never-awakened inactive objects in EditMode, so invoke lifecycle method directly
+            var onDestroy = typeof(MonsterSpawnZone).GetMethod("OnDestroy", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(onDestroy, "MonsterSpawnZone must define OnDestroy() for static tracking cleanup");
+            onDestroy.Invoke(zone, null);
+            UnityEngine.Object.DestroyImmediate(go);
+            Assert.IsFalse(MonsterSpawnZone.TryGetZoneLastDamageTime(testSig, out _), "OnDestroy must remove _zoneSignature from s_zoneLastDamageAt");
+        }
+        finally
+        {
+            MonsterSpawnZone.ClearZoneDamageLedger(testSig);
+        }
+    }
+
+    [Test]
+    public void SharedPotionRefund_RefundsValidPendingShare_RejectsForgedDuplicateAndExpired()
+    {
+        var go = new GameObject("TestPotionRefundInv");
+        try
+        {
+            var inv = go.AddComponent<InventoryManager>();
+            inv.EnsureSlotsInitialized();
+            const int allyA = 11;
+            const int allyB = 22;
+
+            // Forged refund without pending share ticket must be rejected
+            Assert.IsFalse(inv.TryRefundSharedPotionFromAlly(allyA, "health_potion", nowSeconds: 100f, triggerAutoSave: false));
+            Assert.AreEqual(0, inv.CountAvailableItemById("health_potion"));
+
+            // Valid share ticket to allyA: wrong ally rejected, right ally refunds exactly 1, duplicate rejected
+            inv.RecordPendingSharedPotion(allyA, nowSeconds: 100f);
+            Assert.IsFalse(inv.TryRefundSharedPotionFromAlly(allyB, "health_potion", nowSeconds: 101f, triggerAutoSave: false));
+            Assert.IsTrue(inv.TryRefundSharedPotionFromAlly(allyA, "health_potion", nowSeconds: 101f, triggerAutoSave: false));
+            Assert.AreEqual(1, inv.CountAvailableItemById("health_potion"));
+            Assert.IsFalse(inv.TryRefundSharedPotionFromAlly(allyA, "health_potion", nowSeconds: 101.2f, triggerAutoSave: false),
+                "Duplicate refund for the same shared potion must be rejected");
+            Assert.AreEqual(1, inv.CountAvailableItemById("health_potion"));
+
+            // Expired ticket must be rejected
+            inv.RecordPendingSharedPotion(allyA, nowSeconds: 200f);
+            float expiredTime = 200f + InventoryManager.PendingPotionRefundWindowSeconds + 0.5f;
+            Assert.IsFalse(inv.TryRefundSharedPotionFromAlly(allyA, "health_potion", nowSeconds: expiredTime, triggerAutoSave: false));
+            Assert.AreEqual(1, inv.CountAvailableItemById("health_potion"));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
+    [Test]
+    public void PrivateRoomPasswordHash_BindsSessionIdToSalt_PreventsCrossRoomCollision()
+    {
+        string hashRoomA = LobbyNetwork.ComputePasswordHash("1234", "Room_AAA111");
+        string hashRoomB = LobbyNetwork.ComputePasswordHash("1234", "Room_BBB222");
+        string legacyV1 = LobbyNetwork.ComputePasswordHash("1234");
+
+        Assert.IsTrue(hashRoomA.StartsWith("v2:", StringComparison.Ordinal));
+        Assert.IsTrue(hashRoomB.StartsWith("v2:", StringComparison.Ordinal));
+        Assert.AreNotEqual(hashRoomA, hashRoomB, "Same password in two different rooms must produce distinct salted hashes");
+        Assert.AreNotEqual(hashRoomA, legacyV1);
+
+        Assert.IsTrue(LobbyNetwork.VerifyRoomPassword("1234", hashRoomA, isHashed: true, sessionId: "Room_AAA111"));
+        Assert.IsTrue(LobbyNetwork.VerifyRoomPassword("  1234  ", hashRoomA, isHashed: true, sessionId: "Room_AAA111"));
+        Assert.IsFalse(LobbyNetwork.VerifyRoomPassword("1234", hashRoomA, isHashed: true, sessionId: "Room_BBB222"),
+            "v2 room hash must reject verification against a different sessionId");
+        Assert.IsFalse(LobbyNetwork.VerifyRoomPassword("1234", hashRoomA, isHashed: true, sessionId: null),
+            "v2 room hash must reject verification when sessionId is missing");
+        Assert.IsFalse(LobbyNetwork.VerifyRoomPassword("9999", hashRoomA, isHashed: true, sessionId: "Room_AAA111"));
+
+        // Legacy v1 fixed-salt hash remains backwards-compatible
+        Assert.IsTrue(LobbyNetwork.VerifyRoomPassword("1234", legacyV1, isHashed: true, sessionId: "Room_AAA111"));
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -803,6 +901,9 @@ public class GameCoreSystemsTests
             (nameof(WorldItemPrefab_HasHighPingSafeDespawnDelay), suite.WorldItemPrefab_HasHighPingSafeDespawnDelay),
             (nameof(LocalQuestSaveIntegrityHash_DetectsTampering_AndAllowsLegacyUnsigned), suite.LocalQuestSaveIntegrityHash_DetectsTampering_AndAllowsLegacyUnsigned),
             (nameof(MythicPlusBossAffix_AssignsDeterministically_AndAppliesOnlyOnTier2), suite.MythicPlusBossAffix_AssignsDeterministically_AndAppliesOnlyOnTier2),
+            (nameof(MonsterSpawnZone_AuthoritativeResetAndDestroy_ClearDamageLedgerAndTimestamp), suite.MonsterSpawnZone_AuthoritativeResetAndDestroy_ClearDamageLedgerAndTimestamp),
+            (nameof(SharedPotionRefund_RefundsValidPendingShare_RejectsForgedDuplicateAndExpired), suite.SharedPotionRefund_RefundsValidPendingShare_RejectsForgedDuplicateAndExpired),
+            (nameof(PrivateRoomPasswordHash_BindsSessionIdToSalt_PreventsCrossRoomCollision), suite.PrivateRoomPasswordHash_BindsSessionIdToSalt_PreventsCrossRoomCollision),
         };
 
         int passed = 0, failed = 0;

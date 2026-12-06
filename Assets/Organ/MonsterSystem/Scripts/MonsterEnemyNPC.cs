@@ -4467,6 +4467,12 @@ public partial class MonsterEnemyNPC : EnemyNPC
         MonsterSpawnZone.HandleAuthoritativeZoneCleared(clearedZoneSignature, contributorPayload.ToString());
     }
 
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_NotifyMonsterZoneReset(int resetZoneSignature)
+    {
+        MonsterSpawnZone.HandleAuthoritativeZoneReset(resetZoneSignature);
+    }
+
     protected override void OnRemoteDamageContributionSynced(PlayerRef attacker, float delta)
     {
         // ซิงก์ดาเมจสะสมรายโซนบนทุกเครื่องแบบเรียลไทม์ (ป้องกันข้อมูลขาดตอนหากเกิด Host Migration หรือ RPC แคมป์เคลียร์ล่าช้า)

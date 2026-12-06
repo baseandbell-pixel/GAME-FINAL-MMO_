@@ -536,7 +536,7 @@ public class CreateRoomPanelUI : MonoBehaviour
                     passwordPopup.Open(displayName, expectedSecret, isHashed, (typedPassword) =>
                     {
                         _ = ExecuteJoinRoomAsync(sessionName, isPrivate: true, password: typedPassword);
-                    });
+                    }, sessionId: sessionName);
                     return;
                 }
                 else

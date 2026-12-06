@@ -500,8 +500,40 @@ public class MonsterSpawnZone : MonoBehaviour
     private void OnDisable()
     {
         All.Remove(this);
-        if (_zoneSignature != 0)
-            s_zoneDamageLedgers.Remove(_zoneSignature);
+        RemoveZoneStaticTracking(_zoneSignature);
+    }
+
+    private void OnDestroy()
+    {
+        All.Remove(this);
+        RemoveZoneStaticTracking(_zoneSignature);
+    }
+
+    private static void RemoveZoneStaticTracking(int zoneSignature)
+    {
+        if (zoneSignature == 0) return;
+        s_zoneDamageLedgers.Remove(zoneSignature);
+        s_zoneLastDamageAt.Remove(zoneSignature);
+    }
+
+    public static bool TryGetZoneLastDamageTime(int zoneSignature, out float timestamp)
+    {
+        return s_zoneLastDamageAt.TryGetValue(zoneSignature, out timestamp);
+    }
+
+    public static void HandleAuthoritativeZoneReset(int resetZoneSignature)
+    {
+        if (resetZoneSignature == 0) return;
+        ClearZoneDamageLedger(resetZoneSignature);
+        for (int i = 0; i < All.Count; i++)
+        {
+            var z = All[i];
+            if (z != null && z._zoneSignature == resetZoneSignature)
+            {
+                z._partialClearIdleSeconds = 0f;
+                break;
+            }
+        }
     }
 
     private void Awake()
@@ -1242,6 +1274,8 @@ public class MonsterSpawnZone : MonoBehaviour
                     if (ShouldResetPartiallyClearedCamp(living, _slots.Count, anyEngaged: false, _partialClearIdleSeconds))
                     {
                         int respawnedMissing = 0;
+                        int healedSurvivors = 0;
+                        MonsterEnemyNPC rpcCarrier = null;
                         for (int i = 0; i < _slots.Count; i++)
                         {
                             var inst = _slots[i].ActiveInstance;
@@ -1249,14 +1283,33 @@ public class MonsterSpawnZone : MonoBehaviour
                             {
                                 _slots[i].ActiveInstance = null;
                                 if (TrySpawnIntoSlot(runner, _slots[i], ignoreAntiPopIn: true))
+                                {
                                     respawnedMissing++;
+                                    if (rpcCarrier == null && _slots[i].ActiveInstance is MonsterEnemyNPC spawnedMn)
+                                        rpcCarrier = spawnedMn;
+                                }
+                            }
+                            else
+                            {
+                                if (inst.Object != null && inst.Object.HasStateAuthority)
+                                {
+                                    if (inst.CurrentHealth < inst.MaxHealth)
+                                    {
+                                        inst.CurrentHealth = inst.MaxHealth;
+                                        healedSurvivors++;
+                                    }
+                                    if (rpcCarrier == null && inst is MonsterEnemyNPC livingMn)
+                                        rpcCarrier = livingMn;
+                                }
                             }
                         }
-                        if (respawnedMissing > 0)
+                        if (respawnedMissing > 0 || healedSurvivors > 0)
                         {
                             ClearZoneDamageLedger(_zoneSignature);
+                            if (rpcCarrier != null && rpcCarrier.IsSpawned && rpcCarrier.Object != null && rpcCarrier.Object.HasStateAuthority)
+                                rpcCarrier.RPC_NotifyMonsterZoneReset(_zoneSignature);
                             _partialClearIdleSeconds = 0f;
-                            Debug.Log($"[MonsterSpawnZone] '{name}' abandoned partial clear for {PartialClearResetSeconds:0}s -> reset camp (+{respawnedMissing} monsters, cleared damage ledger).");
+                            Debug.Log($"[MonsterSpawnZone] '{name}' abandoned partial clear for {PartialClearResetSeconds:0}s -> reset camp (+{respawnedMissing} respawned, {healedSurvivors} healed to full, synced ledger clear).");
                         }
                     }
                 }

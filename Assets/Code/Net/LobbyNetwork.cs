@@ -230,9 +230,9 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             ? $"{hostName}'s Room"
             : customRoomName.Trim();
 
-        string cleanPassword = isPrivate && !string.IsNullOrEmpty(password) ? password.Trim() : "";
-        string passwordHash = string.IsNullOrEmpty(cleanPassword) ? "" : ComputePasswordHash(cleanPassword);
         string uniqueSessionId = $"Room_{Guid.NewGuid().ToString("N").Substring(0, 6)}";
+        string cleanPassword = isPrivate && !string.IsNullOrEmpty(password) ? password.Trim() : "";
+        string passwordHash = string.IsNullOrEmpty(cleanPassword) ? "" : ComputePasswordHash(cleanPassword, uniqueSessionId);
 
         var sessionProps = new Dictionary<string, SessionProperty>
         {
@@ -317,12 +317,15 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 legacyPlainPassword = (string)pwProp;
         }
 
-        // ตรวจสอบรหัสผ่านห้อง Private จริงก่อนอนุญาตให้เข้าเล่น (รองรับทั้ง passwordHash และห้องเก่าที่เป็น plaintext)
+        // ตรวจสอบรหัสผ่านห้อง Private จริงก่อนอนุญาตให้เข้าเล่น (รองรับทั้ง v2 per-room salted hash, v1 fixed-salt และ plaintext เดิม)
         if (isPrivate && (!string.IsNullOrEmpty(expectedHash) || !string.IsNullOrEmpty(legacyPlainPassword)))
         {
+            string activeSessionId = (Runner.SessionInfo.IsValid && !string.IsNullOrEmpty(Runner.SessionInfo.Name))
+                ? Runner.SessionInfo.Name
+                : sessionName;
             bool passwordOk = !string.IsNullOrEmpty(expectedHash)
-                ? VerifyRoomPassword(password, expectedHash, isHashed: true)
-                : VerifyRoomPassword(password, legacyPlainPassword, isHashed: false);
+                ? VerifyRoomPassword(password, expectedHash, isHashed: true, sessionId: activeSessionId)
+                : VerifyRoomPassword(password, legacyPlainPassword, isHashed: false, sessionId: activeSessionId);
             if (!passwordOk)
             {
                 await DestroyRunnerSafelyAsync(Runner);
@@ -654,7 +657,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             string roomName = !string.IsNullOrEmpty(LastRoomDisplayName) ? LastRoomDisplayName : $"{hostName}'s Room";
             string sessionId = $"Room_{Guid.NewGuid().ToString("N").Substring(0, 6)}";
             string reconnectPw = LastRoomIsPrivate && !string.IsNullOrEmpty(LastRoomPassword) ? LastRoomPassword.Trim() : "";
-            string reconnectPwHash = string.IsNullOrEmpty(reconnectPw) ? "" : ComputePasswordHash(reconnectPw);
+            string reconnectPwHash = string.IsNullOrEmpty(reconnectPw) ? "" : ComputePasswordHash(reconnectPw, sessionId);
             var sessionProps = new Dictionary<string, SessionProperty>
             {
                 { "roomName", roomName },
@@ -764,20 +767,64 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public void OnReliableDataReceived(NetworkRunner runner, PlayerRef player, ReliableKey key, ReadOnlySpan<byte> data) { }
     public void OnReliableDataProgress(NetworkRunner runner, PlayerRef player, ReliableKey key, float progress) { }
 
+    private const string RoomPwSaltPrefix = "TMRKKxOG_RoomPw:";
+    private const string RoomPwHashV2Prefix = "v2:";
+
     public static string ComputePasswordHash(string rawPassword)
     {
-        if (string.IsNullOrEmpty(rawPassword)) return string.Empty;
-        using var sha = System.Security.Cryptography.SHA256.Create();
-        byte[] bytes = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes("TMRKKxOG_RoomPw:" + rawPassword));
-        return Convert.ToBase64String(bytes);
+        return ComputePasswordHash(rawPassword, sessionId: null);
     }
 
-    public static bool VerifyRoomPassword(string rawPassword, string expectedSecret, bool isHashed)
+    /// <summary>
+    /// แฮชรหัสผ่านห้อง Private ด้วย SHA-256: หากระบุ sessionId จะผูกเข้ากับ Salt เฉพาะห้อง (รูปแบบ "v2:&lt;base64&gt;")
+    /// เพื่อไม่ให้สองห้องที่ตั้งรหัสเดียวกันมีค่าแฮชซ้ำกัน; หากไม่ระบุ sessionId จะคืนรูปแบบ v1 เดิมเพื่อรองรับห้องเก่า
+    /// </summary>
+    public static string ComputePasswordHash(string rawPassword, string sessionId)
+    {
+        string cleanPw = (rawPassword ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(cleanPw)) return string.Empty;
+        string cleanSession = (sessionId ?? string.Empty).Trim();
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        if (!string.IsNullOrEmpty(cleanSession))
+        {
+            byte[] bytes = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"{RoomPwSaltPrefix}{cleanSession}:{cleanPw}"));
+            return RoomPwHashV2Prefix + Convert.ToBase64String(bytes);
+        }
+        byte[] legacyBytes = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(RoomPwSaltPrefix + cleanPw));
+        return Convert.ToBase64String(legacyBytes);
+    }
+
+    public static bool VerifyRoomPassword(string rawPassword, string expectedSecret, bool isHashed, string sessionId = null)
     {
         if (string.IsNullOrEmpty(expectedSecret)) return true;
         string clean = (rawPassword ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(clean)) return false;
-        string actual = isHashed ? ComputePasswordHash(clean) : clean;
-        return string.Equals(actual, expectedSecret, StringComparison.Ordinal);
+
+        string actual;
+        if (!isHashed)
+        {
+            actual = clean;
+        }
+        else if (expectedSecret.StartsWith(RoomPwHashV2Prefix, StringComparison.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(sessionId)) return false;
+            actual = ComputePasswordHash(clean, sessionId);
+        }
+        else
+        {
+            // Backwards-compatible verification for v1 fixed-salt rooms hosted by older client builds
+            actual = ComputePasswordHash(clean, sessionId: null);
+        }
+
+        return FixedTimeEquals(actual, expectedSecret);
+    }
+
+    private static bool FixedTimeEquals(string a, string b)
+    {
+        if (a == null || b == null || a.Length != b.Length) return false;
+        int diff = 0;
+        for (int i = 0; i < a.Length; i++)
+            diff |= a[i] ^ b[i];
+        return diff == 0;
     }
 }
