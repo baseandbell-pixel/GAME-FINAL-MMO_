@@ -11,7 +11,8 @@ public enum GameKeyAction
     PartyMenu = 4,
     PvpToggle = 5,
     QuickPing = 6,
-    CornerHints = 7
+    CornerHints = 7,
+    Skill3 = 8
 }
 
 /// <summary>
@@ -21,7 +22,7 @@ public enum GameKeyAction
 /// </summary>
 public static class GameUserSettings
 {
-    private const int KeyActionCount = 8;
+    public const int KeyActionCount = 9;
     private static readonly Key[] DefaultKeys =
     {
         Key.Digit1, // DrawWeapon
@@ -31,7 +32,8 @@ public static class GameUserSettings
         Key.P,      // PartyMenu
         Key.V,      // PvpToggle
         Key.T,      // QuickPing
-        Key.F1      // CornerHints
+        Key.F1,     // CornerHints
+        Key.Z       // Skill3
     };
     private static readonly Key[] CurrentKeys = new Key[KeyActionCount];
     private const string PrefMouseSens = "GameOpt_MouseSensMult";

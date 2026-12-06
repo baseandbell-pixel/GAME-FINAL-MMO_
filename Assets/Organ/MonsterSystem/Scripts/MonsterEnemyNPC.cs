@@ -3727,6 +3727,72 @@ public partial class MonsterEnemyNPC : EnemyNPC
         return go;
     }
 
+    private static readonly Color TelegraphDangerRingRed = new Color(1.00f, 0.12f, 0.10f, 0.96f);
+    private static readonly Color TelegraphDangerOuterRed = new Color(0.95f, 0.14f, 0.12f, 0.28f);
+    private static readonly Color TelegraphDangerInnerRed = new Color(1.00f, 0.26f, 0.14f, 0.56f);
+
+    private static void AttachRedDangerRingOutline(Transform parent, Vector3 localCenter, float radius, float lineWidth = 0.22f)
+    {
+        if (parent == null || radius <= 0.05f) return;
+        var ringGo = new GameObject("RedDangerBorderRing");
+        ringGo.transform.SetParent(parent, false);
+        ringGo.transform.localPosition = localCenter + new Vector3(0f, 0.045f, 0f);
+        ringGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+        var lr = ringGo.AddComponent<LineRenderer>();
+        lr.useWorldSpace = false;
+        lr.loop = true;
+        lr.alignment = LineAlignment.TransformZ;
+        lr.startWidth = lineWidth;
+        lr.endWidth = lineWidth;
+        lr.numCornerVertices = 2;
+        lr.shadowCastingMode = ShadowCastingMode.Off;
+        lr.receiveShadows = false;
+        Material ringMat = UrpMaterialHelper.GetUnlitTransparentMaterial();
+        if (ringMat != null) lr.sharedMaterial = ringMat;
+        lr.startColor = TelegraphDangerRingRed;
+        lr.endColor = TelegraphDangerRingRed;
+
+        const int segs = 48;
+        lr.positionCount = segs;
+        for (int i = 0; i < segs; i++)
+        {
+            float a = (i / (float)segs) * Mathf.PI * 2f;
+            lr.SetPosition(i, new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, 0f));
+        }
+    }
+
+    private static void AttachRedDangerRectOutline(Transform parent, Vector3 localCenter, float width, float length, float lineWidth = 0.20f)
+    {
+        if (parent == null || width <= 0.05f || length <= 0.05f) return;
+        var outlineGo = new GameObject("RedDangerBorderRect");
+        outlineGo.transform.SetParent(parent, false);
+        outlineGo.transform.localPosition = localCenter + new Vector3(0f, 0.045f, 0f);
+        outlineGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+        var lr = outlineGo.AddComponent<LineRenderer>();
+        lr.useWorldSpace = false;
+        lr.loop = true;
+        lr.alignment = LineAlignment.TransformZ;
+        lr.startWidth = lineWidth;
+        lr.endWidth = lineWidth;
+        lr.numCornerVertices = 2;
+        lr.shadowCastingMode = ShadowCastingMode.Off;
+        lr.receiveShadows = false;
+        Material ringMat = UrpMaterialHelper.GetUnlitTransparentMaterial();
+        if (ringMat != null) lr.sharedMaterial = ringMat;
+        lr.startColor = TelegraphDangerRingRed;
+        lr.endColor = TelegraphDangerRingRed;
+
+        float hw = width * 0.5f;
+        float hl = length * 0.5f;
+        lr.positionCount = 4;
+        lr.SetPosition(0, new Vector3(-hw, -hl, 0f));
+        lr.SetPosition(1, new Vector3(hw, -hl, 0f));
+        lr.SetPosition(2, new Vector3(hw, hl, 0f));
+        lr.SetPosition(3, new Vector3(-hw, hl, 0f));
+    }
+
     private IEnumerator BossColoredDiscTelegraphVfxRoutine(Vector3 groundCenter, float radius, float duration, Color accent)
     {
         ClearActiveSlamTelegraph();
@@ -3735,13 +3801,16 @@ public partial class MonsterEnemyNPC : EnemyNPC
         AlignTelegraphToGroundSlope(root.transform, groundCenter);
         _activeSlamTelegraphGo = root;
 
-        Color outerCol = new Color(accent.r, accent.g, accent.b, 0.34f);
-        Color innerCol = new Color(Mathf.Min(1f, accent.r + 0.18f), Mathf.Min(1f, accent.g + 0.18f), Mathf.Min(1f, accent.b + 0.18f), 0.56f);
+        Color outerCol = Color.Lerp(TelegraphDangerOuterRed, accent, 0.22f);
+        outerCol.a = 0.30f;
+        Color innerCol = Color.Lerp(TelegraphDangerInnerRed, new Color(1.0f, 0.22f, 0.14f, 0.58f), 0.45f);
+        innerCol.a = 0.58f;
         GameObject outer = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "Outer", root.transform, outerCol);
         outer.transform.localScale = new Vector3(radius * 2f, 0.015f, radius * 2f);
         GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "Inner", root.transform, innerCol);
         inner.transform.localPosition = new Vector3(0f, 0.02f, 0f);
         inner.transform.localScale = new Vector3(0.3f, 0.02f, 0.3f);
+        AttachRedDangerRingOutline(root.transform, Vector3.zero, radius, 0.24f);
         BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         float start = Time.time;
@@ -3767,20 +3836,24 @@ public partial class MonsterEnemyNPC : EnemyNPC
         Vector3[] pts = { p0, p1, p2, p3 };
         int n = Mathf.Clamp(count, 1, 4);
         var inners = new Transform[n];
-        Color outerCol = new Color(accent.r, accent.g, accent.b, 0.32f);
-        Color innerCol = new Color(Mathf.Min(1f, accent.r + 0.22f), Mathf.Min(1f, accent.g + 0.22f), Mathf.Min(1f, accent.b + 0.22f), 0.58f);
+        Color outerCol = Color.Lerp(TelegraphDangerOuterRed, accent, 0.22f);
+        outerCol.a = 0.30f;
+        Color innerCol = Color.Lerp(TelegraphDangerInnerRed, new Color(1.0f, 0.22f, 0.14f, 0.58f), 0.45f);
+        innerCol.a = 0.58f;
 
         for (int i = 0; i < n; i++)
         {
             GameObject slot = new GameObject($"Point_{i}");
             slot.transform.SetParent(root.transform, false);
             slot.transform.position = new Vector3(pts[i].x, pts[i].y + 0.06f, pts[i].z);
+            AlignTelegraphToGroundSlope(slot.transform, pts[i]);
 
             GameObject outer = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "Outer", slot.transform, outerCol);
             outer.transform.localScale = new Vector3(radius * 2f, 0.015f, radius * 2f);
             GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "Inner", slot.transform, innerCol);
             inner.transform.localPosition = new Vector3(0f, 0.02f, 0f);
             inner.transform.localScale = new Vector3(0.3f, 0.02f, 0.3f);
+            AttachRedDangerRingOutline(slot.transform, Vector3.zero, radius, 0.24f);
             inners[i] = inner.transform;
         }
         BossVfxFactory.NotifyLegacyBossVfxCreated(root);
@@ -3885,13 +3958,14 @@ public partial class MonsterEnemyNPC : EnemyNPC
         root.transform.rotation = Quaternion.LookRotation(flatDir, Vector3.up);
         _activeSlamTelegraphGo = root;
 
-        GameObject outer = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "LaneOuter", root.transform, new Color(accent.r, accent.g, accent.b, 0.32f));
+        GameObject outer = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "LaneOuter", root.transform, new Color(0.95f, 0.14f, 0.12f, 0.30f));
         outer.transform.localPosition = new Vector3(0f, 0f, length * 0.5f);
         outer.transform.localScale = new Vector3(width, 0.03f, length);
 
-        GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "LaneInner", root.transform, new Color(Mathf.Min(1f, accent.r + 0.22f), Mathf.Min(1f, accent.g + 0.22f), Mathf.Min(1f, accent.b + 0.22f), 0.60f));
+        GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "LaneInner", root.transform, new Color(1.0f, 0.24f, 0.14f, 0.58f));
         inner.transform.localPosition = new Vector3(0f, 0.02f, 0.2f);
         inner.transform.localScale = new Vector3(width * 0.90f, 0.03f, 0.4f);
+        AttachRedDangerRectOutline(root.transform, new Vector3(0f, 0f, length * 0.5f), width, length, 0.20f);
         BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         float start = Time.time;
@@ -3922,8 +3996,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
         // Build a crisp 5-ray fan cone out of flat URP bars so players immediately read the 90° breath zone!
         const int rays = 5;
         var fills = new Transform[rays];
-        Color outerCol = new Color(accent.r, accent.g, accent.b, 0.34f);
-        Color innerCol = new Color(1.0f, 0.56f, 0.16f, 0.62f);
+        Color outerCol = new Color(0.95f, 0.14f, 0.12f, 0.32f);
+        Color innerCol = new Color(1.0f, 0.28f, 0.14f, 0.60f);
         for (int i = 0; i < rays; i++)
         {
             float frac = (i / (float)(rays - 1)) * 2f - 1f;
@@ -3939,6 +4013,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             GameObject inner = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "Inner", rayPivot.transform, innerCol);
             inner.transform.localPosition = new Vector3(0f, 0.02f, 0.25f);
             inner.transform.localScale = new Vector3(1.9f, 0.03f, 0.5f);
+            AttachRedDangerRectOutline(rayPivot.transform, new Vector3(0f, 0f, range * 0.5f), 2.4f, range, 0.16f);
             fills[i] = inner.transform;
         }
         BossVfxFactory.NotifyLegacyBossVfxCreated(root);
@@ -4453,6 +4528,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             ir.receiveShadows = false;
             if (s_slamInnerFillMat != null) ir.sharedMaterial = s_slamInnerFillMat;
         }
+        AttachRedDangerRingOutline(root.transform, Vector3.zero, radius, 0.24f);
         BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
         float start = Time.time;

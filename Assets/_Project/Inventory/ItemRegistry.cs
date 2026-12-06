@@ -425,14 +425,14 @@ public static class ItemRegistry
         // 5. ALCHEMY & FORGE CRAFTING EXCLUSIVES (ปลดล็อกคุณค่าวัตถุดิบมอนสเตอร์และบอสทั้ง 10 ชิ้น!)
         // ============================================================
         RegisterOrUpdate("forge_catalyst", "Forge Catalyst Stone",
-            "Alchemical enhancement catalyst forged from Golem Stone Core & Orc War Tusk. Fills +2.50 Boost Bars & adds +10% flat Enhance rate at Blacksmith!",
-            "Craft at Safe Zone Merchant [G] -> [CRAFT] tab. Use as Fodder in Blacksmith Enhancement (+0..+10).",
+            "Alchemical catalyst: fills +2.50 Boost Bars & +10% Enhance rate at Blacksmith [G], OR click [Use] in bag for +12 ATK (180s) & +20 STA temper buff!",
+            "Craft at Town Merchant [G] or Salvage gear. Attach in Blacksmith [G] Forge list or press [Use] for a 3-min ATK temper.",
             ItemType.CraftingMaterial, ItemTier.Epic, new Color(0.76f, 0.36f, 1.00f),
             stackable: true, maxStack: 20);
 
         RegisterOrUpdate("sovereign_forge_catalyst", "Sovereign Forge Catalyst",
-            "Mythic enhancement catalyst forged from Minotaur Horn & Frost Void Core. Fills +4.00 Boost Bars & adds +15% flat Enhance rate at Blacksmith!",
-            "Craft at Safe Zone Merchant [G] -> [CRAFT] tab. Use as Fodder in Blacksmith Enhancement (+0..+10).",
+            "Mythic catalyst: fills +4.00 Boost Bars & +15% Enhance rate at Blacksmith [G], OR click [Use] in bag for +24 ATK (240s), +40 STA & +35% HP heal!",
+            "Craft at Town Merchant [G] or Salvage Epic/Legendary gear. Attach in Blacksmith [G] Forge list or press [Use] for a 4-min Sovereign temper.",
             ItemType.CraftingMaterial, ItemTier.Legendary, new Color(1.00f, 0.76f, 0.18f),
             stackable: true, maxStack: 20);
 

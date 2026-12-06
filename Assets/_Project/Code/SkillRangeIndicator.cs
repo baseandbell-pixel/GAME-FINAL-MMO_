@@ -146,8 +146,7 @@ public class SkillRangeIndicator : MonoBehaviour
 
     private static Material CreateIndicatorMaterial(Color color)
     {
-        Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                        ?? Shader.Find("Universal Render Pipeline/Unlit")
+        Shader shader = Shader.Find("Universal Render Pipeline/Unlit")
                         ?? Shader.Find("Sprites/Default");
         var mat = new Material(shader);
         mat.color = color;
@@ -156,6 +155,8 @@ public class SkillRangeIndicator : MonoBehaviour
         if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 2f); // Additive
         if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);
         if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.SetOverrideTag("RenderType", "Transparent");
         mat.renderQueue = 3020;
         return mat;
     }

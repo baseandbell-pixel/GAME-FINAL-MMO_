@@ -32,14 +32,19 @@ public sealed class PlayerAudioHooks : MonoBehaviour
     public AudioSource PlayerSfxSource => playerSfxSource;
 
     private PlayerCombat _combat;
+    private PlayerCapsule _capsule;
     private PlayerSkillController _skills;
     private bool _boundToLocal;
     private bool _wasDodging;
     private int _lastKnownLevel = -1;
+    private float _nextFootstepAt;
+    private Vector3 _lastFootPos;
+    private bool _hasFootPos;
 
     private void Awake()
     {
         _combat = GetComponent<PlayerCombat>();
+        _capsule = GetComponent<PlayerCapsule>();
         _skills = GetComponent<PlayerSkillController>();
         EnsureAudioSource();
         SyncVolumeFromSettings();
@@ -81,6 +86,25 @@ public sealed class PlayerAudioHooks : MonoBehaviour
             PlayActionClip(overrideDodgeRoll, GameSfxCue.DodgeRoll);
         }
         _wasDodging = dodging;
+
+        // เสียงฝีเท้าตามจังหวะเดิน/วิ่งเมื่อยืนบนพื้น (0 Allocation)
+        Vector3 curPos = transform.position;
+        float dt = Mathf.Max(0.001f, Time.deltaTime);
+        float planarSpeed = 0f;
+        if (_hasFootPos)
+        {
+            Vector3 d = curPos - _lastFootPos;
+            d.y = 0f;
+            planarSpeed = d.magnitude / dt;
+        }
+        _lastFootPos = curPos;
+        _hasFootPos = true;
+
+        if (_capsule != null && _capsule.IsGrounded && planarSpeed > 1.4f && !_combat.IsDead && !dodging && Time.time >= _nextFootstepAt)
+        {
+            _nextFootstepAt = Time.time + (_capsule.IsSprinting ? 0.33f : 0.46f);
+            GameAudioManager.Play(GameSfxCue.Footstep);
+        }
     }
 
     public void EnsureAudioSource()
@@ -157,11 +181,21 @@ public sealed class PlayerAudioHooks : MonoBehaviour
 
     private void OnAttackPerformed(PlayerAttackKind kind, int comboStep)
     {
+        if (_combat != null && _combat.IsMageCaster)
+        {
+            GameAudioManager.Play(GameSfxCue.MageBoltCast);
+            return;
+        }
         PlayActionClip(overrideSwordSwing, GameSfxCue.SwordSwing);
     }
 
     private void OnHitLanded(EnemyNPC target, int damage, bool isCrit)
     {
+        if (_combat != null && _combat.IsMageCaster)
+        {
+            GameAudioManager.Play(GameSfxCue.MageBoltHit);
+            return;
+        }
         if (overrideSwordHit != null && playerSfxSource != null)
         {
             if (GameAudioManager.SfxVolume <= 0.001f) return;
@@ -208,13 +242,20 @@ public sealed class PlayerAudioHooks : MonoBehaviour
         {
             PlayActionClip(overrideSkillEmpoweredCast, GameSfxCue.SkillEmpoweredCast);
         }
+        bool isMage = _combat != null && _combat.IsMageCaster;
         if (slot == SkillSlotIndex.Skill1)
         {
-            PlayActionClip(overrideSkill1Swing, GameSfxCue.Skill1Swing);
+            if (isMage) GameAudioManager.Play(GameSfxCue.MageNovaCast);
+            else PlayActionClip(overrideSkill1Swing, GameSfxCue.Skill1Swing);
+        }
+        else if (slot == SkillSlotIndex.Skill2)
+        {
+            if (isMage) GameAudioManager.Play(GameSfxCue.MageCometCast);
+            else PlayActionClip(overrideSkill2Slam, GameSfxCue.Skill2Slam);
         }
         else
         {
-            PlayActionClip(overrideSkill2Slam, GameSfxCue.Skill2Slam);
+            GameAudioManager.Play(GameSfxCue.Skill3Cast);
         }
     }
 

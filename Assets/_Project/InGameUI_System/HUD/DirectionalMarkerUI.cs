@@ -183,11 +183,12 @@ public sealed class DirectionalMarkerUI : MonoBehaviour
         _targets.Clear();
         Vector3 playerPos = local.transform.position;
 
-        // 1. เพื่อนร่วมทีมที่ล้มอยู่ (สำคัญสูงสุด)
+        // 1. เพื่อนร่วมทีมในปาร์ตี้ที่ล้มอยู่ (สำคัญสูงสุด — ไม่แสดงเป้าหมายชุบให้ศัตรูที่ถูกฆ่าในโหมด PvP)
         for (int i = 0; i < PlayerCombat.All.Count && _targets.Count < PoolSize; i++)
         {
             var pc = PlayerCombat.All[i];
             if (pc == null || pc == local || !pc.IsSpawned || !pc.IsDead) continue;
+            if (!PartyManager.AreSamePartyAllies(local, pc)) continue;
             int dist = Mathf.RoundToInt(Vector3.Distance(playerPos, pc.transform.position));
             _targets.Add(new TrackedTarget
             {

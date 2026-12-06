@@ -12,6 +12,49 @@ public partial class EnemyNPC
     private static Material s_parryGlintGoldMat;
     private static Material s_parryGlintRedMat;
 
+    private bool IsRangedCasterMob =>
+        !IsBoss && (
+            gameObject.name.IndexOf("Shaman", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+            gameObject.name.IndexOf("Mage", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+            gameObject.name.IndexOf("Witch", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+            gameObject.name.IndexOf("Warlock", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+            gameObject.name.IndexOf("Caster", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+            gameObject.name.IndexOf("Frost", System.StringComparison.OrdinalIgnoreCase) >= 0);
+
+    private void StartRangedCasterAttack(PlayerCombat target)
+    {
+        if (_normalMobAttackRoutine != null) StopCoroutine(_normalMobAttackRoutine);
+        _normalMobAttackRoutine = StartCoroutine(ExecuteRangedCasterRoutine(target));
+    }
+
+    private IEnumerator ExecuteRangedCasterRoutine(PlayerCombat target)
+    {
+        const float windup = 0.48f;
+        _isTelegraphing = true;
+        _nextAttackTime = Time.time + windup + AttackCooldown * 1.15f;
+        RPC_NormalMobParryTelegraph(windup);
+
+        yield return new WaitForSeconds(windup);
+
+        _isTelegraphing = false;
+        _normalMobAttackRoutine = null;
+
+        if (!IsAlive || !IsSpawned || !Object.HasStateAuthority || State == NpcState.Staggered) yield break;
+        if (target == null || !target.IsSpawned || target.IsDead || SafeZone.IsPlayerInAnySafeZone(target)) yield break;
+
+        Vector3 aimDir = target.transform.position - transform.position;
+        aimDir.y = 0f;
+        aimDir = aimDir.sqrMagnitude > 0.001f ? aimDir.normalized : transform.forward;
+        FaceDirection(aimDir, 1f);
+        RPC_SpawnEnemyCasterBolt(transform.position + Vector3.up * 1.2f, aimDir, Mathf.Max(1, AttackDamage));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_SpawnEnemyCasterBolt(Vector3 origin, Vector3 aimDir, int damage)
+    {
+        BossDarkProjectile.Spawn(this, origin, aimDir, damage);
+    }
+
     private void StartNormalMobTelegraphAttack(PlayerCombat target)
     {
         if (_normalMobAttackRoutine != null) StopCoroutine(_normalMobAttackRoutine);
@@ -69,8 +112,7 @@ public partial class EnemyNPC
 
     private static Material BuildParryGlintMat(Color col)
     {
-        Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                    ?? Shader.Find("Universal Render Pipeline/Unlit")
+        Shader sh = Shader.Find("Universal Render Pipeline/Unlit")
                     ?? Shader.Find("Sprites/Default");
         var mat = new Material(sh);
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);

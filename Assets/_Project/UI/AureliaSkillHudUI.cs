@@ -88,6 +88,11 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
     private Image _guardGlyphImg;
     private Text _guardKeyText;
 
+    // ◄▼ Skill 3 Tactical Medallion ([C] Solar Bastion / Astral Blink)
+    private DiamondSkillNode _skill3Node;
+    private int _lastCd3Tenths = -999;
+    private int _lastCost3 = -1;
+
     // Hover Tooltip (ยึดมุมขวาล่างเหนือคลัสเตอร์ ไม่หลุดขอบจอ)
     private GameObject _tooltipObj;
     private RectTransform _tooltipRect;
@@ -165,13 +170,13 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         var oldBg = hudRoot.GetComponent<Image>();
         if (oldBg != null) oldBg.enabled = false;
 
-        // ยึดมุมขวาล่างแบบเรฟ Action-RPG (236x236 โปร่งสะอาด ไม่บังฉากและไม่ชน Hotbar กลางล่าง)
+        // ยึดมุมขวาล่างแบบ Action-RPG 5 ช่องสมมาตร (276x248) ระยะห่างพอดีไม่บังฉาก ไม่ทับข้อความ STA และไม่ชน [F1] Keys
         var rootRt = hudRoot.GetComponent<RectTransform>();
         if (rootRt != null)
         {
             rootRt.anchorMin = rootRt.anchorMax = rootRt.pivot = new Vector2(1f, 0f);
-            rootRt.anchoredPosition = new Vector2(-24f, 20f);
-            rootRt.sizeDelta = new Vector2(236f, 236f);
+            rootRt.anchoredPosition = new Vector2(-18f, 22f);
+            rootRt.sizeDelta = new Vector2(276f, 248f);
         }
 
         BuildProceduralSprites();
@@ -181,27 +186,35 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         _clusterRoot = clusterGo;
         var crt = (RectTransform)clusterGo.transform;
         crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0.5f, 0.5f);
-        crt.anchoredPosition = new Vector2(0f, -6f);
-        crt.sizeDelta = new Vector2(220f, 220f);
+        crt.anchoredPosition = new Vector2(0f, -2f);
+        crt.sizeDelta = new Vector2(260f, 240f);
 
-        // 1. เงาเรเดียนท์จางด้านหลังคลัสเตอร์ + เส้นแกนกากบาททองและเพชรจุดศูนย์กลาง (เชื่อม 4 ทิศเหมือนเรฟ)
+        // 1. เงาเรเดียนท์จางด้านหลังคลัสเตอร์ + เส้นแกนเชื่อมคลัสเตอร์ 5 ช่องอย่างสมมาตร
         var shadowBackdrop = MakeImage(crt, "AmbientShadow", new Color(0.02f, 0.018f, 0.015f, 0.44f));
         shadowBackdrop.sprite = _radialGlowSprite;
         shadowBackdrop.raycastTarget = false;
-        PlaceCenter(shadowBackdrop.rectTransform, 0f, 0f, 228f, 228f);
+        PlaceCenter(shadowBackdrop.rectTransform, 0f, 2f, 258f, 246f);
 
         var spokeH = MakeImage(crt, "CrossSpokeH", new Color(0.84f, 0.70f, 0.42f, 0.34f));
         spokeH.raycastTarget = false;
-        PlaceCenter(spokeH.rectTransform, 0f, 0f, 118f, 1.5f);
+        PlaceCenter(spokeH.rectTransform, 0f, 18f, 146f, 1.5f);
 
-        var spokeV = MakeImage(crt, "CrossSpokeV", new Color(0.84f, 0.70f, 0.42f, 0.34f));
-        spokeV.raycastTarget = false;
-        PlaceCenter(spokeV.rectTransform, 0f, 0f, 1.5f, 118f);
+        var spokeVTop = MakeImage(crt, "CrossSpokeVTop", new Color(0.84f, 0.70f, 0.42f, 0.34f));
+        spokeVTop.raycastTarget = false;
+        PlaceCenter(spokeVTop.rectTransform, 0f, 48f, 1.5f, 64f);
+
+        var spokeStemDown = MakeImage(crt, "CrossSpokeStemDown", new Color(0.84f, 0.70f, 0.42f, 0.28f));
+        spokeStemDown.raycastTarget = false;
+        PlaceCenter(spokeStemDown.rectTransform, 0f, -28f, 1.5f, 90f);
+
+        var spokeBottomRail = MakeImage(crt, "CrossSpokeBottomRail", new Color(0.84f, 0.70f, 0.42f, 0.30f));
+        spokeBottomRail.raycastTarget = false;
+        PlaceCenter(spokeBottomRail.rectTransform, 0f, -74f, 92f, 1.5f);
 
         var centerCore = MakeImage(crt, "CenterFiligreeCore", new Color(0.07f, 0.06f, 0.05f, 0.94f));
         centerCore.sprite = _diamondFillSprite;
         centerCore.raycastTarget = false;
-        PlaceCenter(centerCore.rectTransform, 0f, 0f, 20f, 20f);
+        PlaceCenter(centerCore.rectTransform, 0f, 18f, 20f, 20f);
         centerCore.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
 
         var centerBorder = MakeImage(centerCore.transform, "CoreBorder", GoldAntique);
@@ -218,12 +231,13 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         BuildTopGaugeNode(crt);
 
         // 3. ◄ LEFT NODE: เพชรเอียง 45° สกิล [Q]
-        _leftNode = BuildDiamondSkillNode(crt, "SkillLeft_Q", new Vector2(-68f, 0f), new Vector2(-26f, -26f), "Q", 1);
+        _leftNode = BuildDiamondSkillNode(crt, "SkillLeft_Q", new Vector2(-86f, 18f), new Vector2(-26f, -26f), "Q", 1);
 
         // 4. ► RIGHT NODE: เพชรเอียง 45° สกิล [X]
-        _rightNode = BuildDiamondSkillNode(crt, "SkillRight_X", new Vector2(68f, 0f), new Vector2(26f, -26f), "X", 2);
+        _rightNode = BuildDiamondSkillNode(crt, "SkillRight_X", new Vector2(86f, 18f), new Vector2(26f, -26f), "X", 2);
 
-        // 5. ▼ BOTTOM NODE: ช่อง Ultimate สำรอง (วงกลมสลักลายรอสกิลอัลติในอนาคต)
+        // 5. ▼ BOTTOM ROW (สมมาตร 2 ช่อง): สกิลเสริม [Z] ซ้ายล่าง + Guard & Parry [F] ขวาล่าง
+        _skill3Node = BuildDiamondSkillNode(crt, "SkillUtility_Z", new Vector2(-46f, -74f), new Vector2(-26f, -26f), "Z", 4);
         BuildBottomUltimateSocket(crt);
 
         // 6. Hover Tooltip (สร้างบน Canvas แม่และชิดขวาเหนือคลัสเตอร์ ไม่ล้นขอบจอ)
@@ -235,7 +249,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         var nodeGo = new GameObject("TopPassiveGaugeNode", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         nodeGo.transform.SetParent(parent, false);
         var nrt = (RectTransform)nodeGo.transform;
-        PlaceCenter(nrt, 0f, 68f, 78f, 78f);
+        PlaceCenter(nrt, 0f, 82f, 76f, 76f);
         var hitImg = nodeGo.GetComponent<Image>();
         hitImg.color = new Color(0f, 0f, 0f, 0.004f);
         hitImg.raycastTarget = true;
@@ -401,7 +415,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         var sockGo = new GameObject("BottomGuardParrySocket", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         sockGo.transform.SetParent(parent, false);
         var srt = (RectTransform)sockGo.transform;
-        PlaceCenter(srt, 0f, -68f, 58f, 58f);
+        PlaceCenter(srt, 46f, -74f, 56f, 56f);
 
         _guardBackImg = sockGo.GetComponent<Image>();
         _guardBackImg.sprite = _circleFillSprite;
@@ -455,7 +469,7 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         _tooltipObj = tipGo;
         _tooltipRect = (RectTransform)tipGo.transform;
         _tooltipRect.anchorMin = _tooltipRect.anchorMax = _tooltipRect.pivot = new Vector2(1f, 0f);
-        _tooltipRect.anchoredPosition = new Vector2(-22f, 266f);
+        _tooltipRect.anchoredPosition = new Vector2(-22f, 282f);
         _tooltipRect.sizeDelta = new Vector2(346f, 124f);
 
         _tooltipTitle = MakeText(_tooltipRect, "Title", "", 13, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright);
@@ -564,6 +578,28 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
                 _tooltipBody.text = GameLocalization.Tf(
                     "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nAuto lock-on dash cleave applying <b>Sundered (+15% DMG)</b>.\n<color=#FFD166>★ Empowered (100 Valor):</color> Secondary shockwave + boss stagger!",
                     "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nพุ่งล็อกเป้าฟาดดาบหนักติด <b>เกราะแตก (+15% DMG)</b>\n<color=#FFD166>★ พลังเต็มพิกัด (100 Valor):</color> คลื่นกระแทกซ้ำและหยุดบอสได้!",
+                    spec.StaminaCost, spec.CooldownSeconds);
+            }
+        }
+        else if (skillIndex == 4)
+        {
+            string kS3 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill3);
+            if (isElara)
+            {
+                var spec = ElaraSkillCatalog.AstralBlink;
+                _tooltipTitle.text = GameLocalization.Tf("[{0}] Astral Blink", "[{0}] พริบตาแอสทรัล", kS3);
+                _tooltipBody.text = GameLocalization.Tf(
+                    "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nTeleport safely out of danger leaving a Frost Pulse that staggers nearby foes.",
+                    "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nเทเลพอร์ตหลบอันตรายอย่างรวดเร็ว พร้อมทิ้งคลื่นน้ำแข็งทำให้ศัตรูรอบตัวชะงัก",
+                    spec.StaminaCost, spec.CooldownSeconds);
+            }
+            else
+            {
+                var spec = AureliaSkillCatalog.SolarBastion;
+                _tooltipTitle.text = GameLocalization.Tf("[{0}] Solar Bastion", "[{0}] ปราการสุริยัน", kS3);
+                _tooltipBody.text = GameLocalization.Tf(
+                    "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nUnleash golden shockwave, gain 35% damage reduction for 3.5s and restore +25 STA.",
+                    "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nระเบิดคลื่นแสงสุริยันรอบตัว ลดดาเมจที่ได้รับลง 35% นาน 3.5 วิ พร้อมฟื้น +25 STA",
                     spec.StaminaCost, spec.CooldownSeconds);
             }
         }
@@ -696,6 +732,23 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
             ref _lastCd2Tenths,
             ref _lastCost2);
 
+        var spec3 = CharacterSkillCatalog.GetSpec(skills.CharacterIdentity, SkillSlotIndex.Skill3);
+        UpdateDiamondSkillNode(
+            ref _skill3Node,
+            skills,
+            player,
+            SkillSlotIndex.Skill3,
+            spec3,
+            isElara,
+            isLeft: true,
+            inSafe,
+            drawn,
+            dead,
+            empowered,
+            pulse,
+            ref _lastCd3Tenths,
+            ref _lastCost3);
+
         // 3. ซิงก์ป้ายปุ่มลัดสกิลและการ์ดสดตาม Keybind Remapping + อัปเดตแสงวงแหวน Guard/Parry ด้านล่าง
         string kS1 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);
         if (_leftNode.keyText != null && !string.Equals(_leftNode.keyText.text, kS1, System.StringComparison.Ordinal))
@@ -704,6 +757,10 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         string kS2 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill2);
         if (_rightNode.keyText != null && !string.Equals(_rightNode.keyText.text, kS2, System.StringComparison.Ordinal))
             _rightNode.keyText.text = kS2;
+
+        string kS3 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill3);
+        if (_skill3Node.keyText != null && !string.Equals(_skill3Node.keyText.text, kS3, System.StringComparison.Ordinal))
+            _skill3Node.keyText.text = kS3;
 
         string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
         if (_guardKeyText != null && !string.Equals(_guardKeyText.text, kGuard, System.StringComparison.Ordinal))
@@ -745,6 +802,17 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
 
         if (_rightNode.iconImg != null)
             _rightNode.iconImg.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_Lightning" : "Icon_Battleaxe");
+
+        if (_skill3Node.iconImg != null)
+            _skill3Node.iconImg.sprite = GrimoireTheme.GetRpgIcon(isElara ? "Icon_ShadowHood" : "Icon_Holy");
+
+        if (_skill3Node.keyText != null)
+            _skill3Node.keyText.text = GameUserSettings.GetKeyLabel(GameKeyAction.Skill3);
+
+        if (_skill3Node.fillBg != null)
+            _skill3Node.fillBg.color = isElara
+                ? new Color(0.08f, 0.26f, 0.30f, 0.88f)
+                : new Color(0.28f, 0.20f, 0.06f, 0.88f);
 
         if (_leftNode.keyText != null)
             _leftNode.keyText.text = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);

@@ -20,7 +20,7 @@
     "ClientsRecordFrameAndPacketTimingTraces": false,
     "Simulation": {
         "InputDataWordCount": 0,
-        "ReplicationFeatures": 2,
+        "ReplicationFeatures": 1,
         "InterestManagementConfig": {
             "AreaOfInterestCellSize": 32,
             "AreaOfInterestCellGridSize": {
@@ -31,7 +31,7 @@
         },
         "InputTransferMode": 0,
         "SimulationUpdateTimeMode": 0,
-        "PlayerCount": 10,
+        "PlayerCount": 4,
         "TickRateSelection": {
             "Client": 30,
             "ClientSendInterval": 2,

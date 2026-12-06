@@ -113,6 +113,8 @@ public class MonsterSpawnZone : MonoBehaviour
     private LootChest _activeRewardChest;
     private MonsterSystemManager _parentManager;
     private int _difficultyTier; // 0 = Normal, 1 = Heroic (x1.55 HP), 2 = Mythic+ Endgame Lv.65-80 (x2.45 HP, +120% Gold)
+    private float _firstMasterSeenAt = -1f;
+    private float _nextDuplicateAuditAt = -1f;
 
     public int ZoneSignature => _zoneSignature;
 
@@ -631,14 +633,16 @@ public class MonsterSpawnZone : MonoBehaviour
 
         if (!isMaster)
         {
-            if (!allowNonMasterFallbackSpawn) return;
+            _firstMasterSeenAt = -1f;
+            // ห้ามเครื่องลูก (Non-Master) เสกมอนสเตอร์/บอสเองในห้องที่มีผู้เล่นอื่นอยู่ เพื่อป้องกันบอสเบิ้ล 2 เท่าตอนเข้าตามหลัง!
+            if (!allowNonMasterFallbackSpawn || CountActivePlayers(runner) > 1) return;
 
             if (!_actingAsFallbackSpawner)
             {
                 if (_nonMasterWaitStart < 0f)
                     _nonMasterWaitStart = Time.time;
 
-                if (Time.time - _nonMasterWaitStart < 2.5f)
+                if (Time.time - _nonMasterWaitStart < 3.0f)
                     return;
 
                 if (AdoptExistingZoneMonsters() > 0)
@@ -648,7 +652,7 @@ public class MonsterSpawnZone : MonoBehaviour
                 }
 
                 _actingAsFallbackSpawner = true;
-                if (verboseLogs) Debug.Log($"[MonsterSpawnZone] '{name}' non-Master fallback enabled (no monsters spawned by Master after 2.5s).");
+                if (verboseLogs) Debug.Log($"[MonsterSpawnZone] '{name}' single-player fallback enabled.");
             }
         }
         else
@@ -656,19 +660,29 @@ public class MonsterSpawnZone : MonoBehaviour
             _actingAsFallbackSpawner = false;
             _nonMasterWaitStart = -1f;
 
+            if (_firstMasterSeenAt < 0f)
+                _firstMasterSeenAt = Time.time;
+
             if (promotedMidSession)
             {
-                // เว้นจังหวะ 0.40 วินาทีให้ Photon Fusion โอนสิทธิ์ MasterClientObject ที่ยังมีชีวิตอยู่มาครบก่อนตรวจสอบ
-                // แก้ปัญหาเมื่อ Host ออกห้องแล้วบอสไม่เกิดหรือ runner.Spawn ล้มเหลวในเฟรมแรกที่รับช่วงต่อ
-                _masterTakeoverReadyAt = Time.time + 0.40f;
+                // เว้นจังหวะ 2.25 วินาทีให้ Photon Fusion โอนสิทธิ์และซิงก์ MasterClientObject ที่มีชีวิตอยู่มาครบก่อนตรวจสอบ
+                // ป้องกันบอสเกิดซ้ำ (1->2, 3->6) ระหว่างเปลี่ยน Host หรือมีผู้เล่นเข้า/ออกกลางเกม
+                _masterTakeoverReadyAt = Time.time + 2.25f;
                 _initialSpawnDone = false;
                 _nextInitialSpawnRetryAt = -1f;
-                Debug.Log($"[MonsterSpawnZone] '{name}' (Boss={IsBossZone}) MasterClient handoff detected -> verifying live monsters & respawn timer in 0.40s.");
+                Debug.Log($"[MonsterSpawnZone] '{name}' (Boss={IsBossZone}) MasterClient handoff detected -> verifying live monsters & respawn timer in 2.25s.");
             }
 
             if (_masterTakeoverReadyAt > 0f && Time.time < _masterTakeoverReadyAt)
                 return;
             _masterTakeoverReadyAt = -1f;
+
+            // กวาดซ้ำทุกๆ 1.25 วินาทีบน MasterClient: ถ้ามีบอส/มอนสเตอร์ซ้อนทับกันเกินจำนวนจริง ให้ลบตัวซ้ำอัตโนมัติ
+            if (_initialSpawnDone && Time.time >= _nextDuplicateAuditAt)
+            {
+                _nextDuplicateAuditAt = Time.time + 1.25f;
+                DeduplicateOverflowZoneMonsters(runner);
+            }
         }
 
         if (!_initialSpawnDone)
@@ -680,9 +694,13 @@ public class MonsterSpawnZone : MonoBehaviour
             {
                 _initialSpawnDone = true;
                 _campWaveWaiting = false;
-                if (verboseLogs) Debug.Log($"[MonsterSpawnZone] '{name}' adopted {adopted} living monsters after Master Client handoff (zero duplicates).");
+                if (verboseLogs) Debug.Log($"[MonsterSpawnZone] '{name}' adopted {adopted} living monsters (zero duplicates).");
                 return;
             }
+
+            // หากในห้องมีผู้เล่นหลายคนอยู่แล้ว ให้รอ State Snapshot จาก Fusion อย่างน้อย 1.2 วินาทีก่อนเสกครั้งแรก
+            if (isMaster && CountActivePlayers(runner) > 1 && _firstMasterSeenAt > 0f && (Time.time - _firstMasterSeenAt < 1.20f))
+                return;
 
             // หากแคมป์/บอสเพิ่งถูกเคลียร์จริงก่อน Host ออกและยังมีเวลานับถอยหลังเหลืออยู่ ให้สืบทอดเวลานับถอยหลังต่อทันทีแทนการรีเซ็ตใหม่
             if (_zoneClearRewarded && _clientEstimatedRespawnAt > Time.time + 1.0f)
@@ -968,15 +986,28 @@ public class MonsterSpawnZone : MonoBehaviour
     private int AdoptExistingZoneMonsters()
     {
         int adopted = 0;
+        float fallbackRadiusSq = Mathf.Pow(Mathf.Max(20f, territoryRadius * 1.35f), 2f);
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             MonsterEnemyNPC m = EnemyNPC.All[i] as MonsterEnemyNPC;
             // รับช่วงเฉพาะมอนสเตอร์ที่ยังมีชีวิตอยู่จริง (ไม่นับศพที่รอเวลาสลาย เพื่อป้องกันบอสไม่เกิดหลัง Host ออก)
             if (m == null || !m.IsSpawned || !m.IsAlive) continue;
-            if (m.ZoneSignature != _zoneSignature) continue;
+
+            bool sigMatch = m.ZoneSignature == _zoneSignature;
+            if (!sigMatch && IsBossZone && m.IsBoss && m.ZoneSignature == 0)
+            {
+                Vector2 d = new Vector2(m.transform.position.x - transform.position.x, m.transform.position.z - transform.position.z);
+                if (d.sqrMagnitude <= fallbackRadiusSq)
+                {
+                    sigMatch = true;
+                    if (m.Object != null && m.Object.HasStateAuthority)
+                        m.ZoneSignature = _zoneSignature;
+                }
+            }
+            if (!sigMatch) continue;
 
             int sIdx = m.ZoneSlotIndex;
-            if (sIdx >= 0 && sIdx < _slots.Count && _slots[sIdx].ActiveInstance == null)
+            if (sIdx >= 0 && sIdx < _slots.Count && (_slots[sIdx].ActiveInstance == null || !_slots[sIdx].ActiveInstance.IsSpawned || !_slots[sIdx].ActiveInstance.IsAlive))
             {
                 _slots[sIdx].ActiveInstance = m;
                 _slots[sIdx].WaitingRespawn = false;
@@ -984,10 +1015,18 @@ public class MonsterSpawnZone : MonoBehaviour
                 continue;
             }
 
+            // ตรวจว่าถูกผูกในสล็อตใดแล้วหรือยัง
+            bool alreadyTracked = false;
+            for (int s = 0; s < _slots.Count; s++)
+            {
+                if (_slots[s].ActiveInstance == m) { alreadyTracked = true; break; }
+            }
+            if (alreadyTracked) { adopted++; continue; }
+
             // Fallback: bind to first unassigned slot
             for (int s = 0; s < _slots.Count; s++)
             {
-                if (_slots[s].ActiveInstance == null)
+                if (_slots[s].ActiveInstance == null || !_slots[s].ActiveInstance.IsSpawned || !_slots[s].ActiveInstance.IsAlive)
                 {
                     _slots[s].ActiveInstance = m;
                     _slots[s].WaitingRespawn = false;
@@ -997,6 +1036,77 @@ public class MonsterSpawnZone : MonoBehaviour
             }
         }
         return adopted;
+    }
+
+    private static int CountActivePlayers(NetworkRunner runner)
+    {
+        if (runner == null || !runner.IsRunning) return 0;
+        int c = 0;
+        foreach (PlayerRef _ in runner.ActivePlayers) c++;
+        return c;
+    }
+
+    /// <summary>
+    /// Authoritative Anti-Duplicate Sweep:
+    /// หากพบมอนสเตอร์/บอสที่ยังมีชีวิตในโซนเดียวกันซ้ำสล็อตหรือเกิน EffectiveSpawnCount (เช่น เกิด Race ระหว่างเข้าห้อง/เปลี่ยน Master)
+    /// จะเก็บตัวหลักไว้เพียง 1 ตัวต่อสล็อต แล้ว Despawn ตัวเกินทิ้งทันทีเพื่อกันบอสเกิดเบิ้ล (1->2 หรือ 3->6)
+    /// </summary>
+    private void DeduplicateOverflowZoneMonsters(NetworkRunner runner)
+    {
+        if (runner == null || !runner.IsRunning || !runner.IsSharedModeMasterClient || _zoneSignature == 0)
+            return;
+
+        var matching = new List<MonsterEnemyNPC>(8);
+        for (int i = 0; i < EnemyNPC.All.Count; i++)
+        {
+            if (EnemyNPC.All[i] is MonsterEnemyNPC m && m.IsSpawned && m.IsAlive && m.ZoneSignature == _zoneSignature)
+                matching.Add(m);
+        }
+
+        int maxAllowed = Mathf.Max(1, EffectiveSpawnCount);
+        if (matching.Count <= 1 && maxAllowed >= matching.Count)
+            return;
+
+        // เรียงให้ตัวที่กำลังสู้/เลือดลดแล้ว/NetworkId ต่ำกว่าอยู่ก่อน เพื่อไม่ลบตัวที่ผู้เล่นกำลังตีอยู่
+        matching.Sort((a, b) =>
+        {
+            bool aEngaged = a.State == NpcState.Chasing || a.State == NpcState.Attacking || a.CurrentHealth < a.MaxHealth;
+            bool bEngaged = b.State == NpcState.Chasing || b.State == NpcState.Attacking || b.CurrentHealth < b.MaxHealth;
+            if (aEngaged != bEngaged) return bEngaged.CompareTo(aEngaged);
+
+            uint aId = a.Object != null && a.Object.IsValid ? a.Object.Id.Raw : uint.MaxValue;
+            uint bId = b.Object != null && b.Object.IsValid ? b.Object.Id.Raw : uint.MaxValue;
+            return aId.CompareTo(bId);
+        });
+
+        var seenSlots = new HashSet<int>();
+        var kept = new List<MonsterEnemyNPC>(maxAllowed);
+        for (int i = 0; i < matching.Count; i++)
+        {
+            MonsterEnemyNPC candidate = matching[i];
+            int slotIdx = candidate.ZoneSlotIndex;
+            bool slotDup = slotIdx >= 0 && !seenSlots.Add(slotIdx);
+            bool countOverflow = kept.Count >= maxAllowed;
+
+            if (!slotDup && !countOverflow)
+            {
+                kept.Add(candidate);
+                if (slotIdx >= 0 && slotIdx < _slots.Count)
+                    _slots[slotIdx].ActiveInstance = candidate;
+            }
+            else if (candidate.Object != null && candidate.Object.IsValid)
+            {
+                if (candidate.Object.HasStateAuthority)
+                {
+                    Debug.LogWarning($"[MonsterSpawnZone] '{name}' detected duplicate living '{candidate.name}' (Slot={slotIdx}, Zone={_zoneSignature}) -> Despawning excess duplicate cleanly.");
+                    runner.Despawn(candidate.Object);
+                }
+                else
+                {
+                    candidate.Object.RequestStateAuthority();
+                }
+            }
+        }
     }
 
     private void TickIndividualRespawns(NetworkRunner runner)
@@ -1104,6 +1214,29 @@ public class MonsterSpawnZone : MonoBehaviour
     {
         EnemyNPC prefabToSpawn = ResolvePrefabForSlot(slot.SlotIndex);
         if (runner == null || !runner.IsRunning || prefabToSpawn == null) return false;
+        if (!runner.IsSharedModeMasterClient && CountActivePlayers(runner) > 1) return false;
+
+        // Hard Anti-Duplicate Guard: ถ้าบนเครือข่ายมีมอนสเตอร์/บอสของสล็อตนี้หรือครบโควต้าโซนแล้ว ให้รับช่วงทันทีและห้ามเสกเพิ่ม!
+        int existingInZone = 0;
+        for (int i = 0; i < EnemyNPC.All.Count; i++)
+        {
+            if (EnemyNPC.All[i] is MonsterEnemyNPC existing && existing.IsSpawned && existing.IsAlive && existing.ZoneSignature == _zoneSignature)
+            {
+                existingInZone++;
+                if (existing.ZoneSlotIndex == slot.SlotIndex)
+                {
+                    slot.ActiveInstance = existing;
+                    slot.WaitingRespawn = false;
+                    return false;
+                }
+            }
+        }
+        if (existingInZone >= EffectiveSpawnCount)
+        {
+            AdoptExistingZoneMonsters();
+            return false;
+        }
+
         if (!ignoreAntiPopIn && IsAnyPlayerTooClose(slot.AnchorPosition, antiPopInPlayerRadius)) return false;
 
         Vector3 spawnPos = slot.AnchorPosition;

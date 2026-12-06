@@ -181,9 +181,9 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     private Text _hudTipText;
 
     // Category 6: Keybinds (B6)
-    private readonly Button[] _keybindBtns = new Button[8];
-    private readonly Text[] _keybindKeyLabels = new Text[8];
-    private readonly Text[] _keybindActionLabels = new Text[8];
+    private readonly Button[] _keybindBtns = new Button[GameUserSettings.KeyActionCount];
+    private readonly Text[] _keybindKeyLabels = new Text[GameUserSettings.KeyActionCount];
+    private readonly Text[] _keybindActionLabels = new Text[GameUserSettings.KeyActionCount];
     private Text _resetKeybindsBtnText;
     private Text _keybindsTipText;
     private int _rebindingActionIndex = -1;
@@ -1144,7 +1144,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         crt.anchorMax = new Vector2(1f, 1f);
         crt.pivot = new Vector2(0.5f, 1f);
         crt.anchoredPosition = Vector2.zero;
-        crt.sizeDelta = new Vector2(0f, 760f);
+        crt.sizeDelta = new Vector2(0f, 830f);
 
         var sr = scrollGo.GetComponent<ScrollRect>();
         sr.viewport = (RectTransform)scrollGo.transform;
@@ -1210,7 +1210,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             GameLocalization.T("KEYBIND REMAPPING  (Click any keycap to rebind)", "ตั้งค่าปุ่มควบคุม  (คลิกช่องปุ่มเพื่อเปลี่ยนคีย์ลัด)"),
             16, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright, 0f, 368f, 900f, 30f);
 
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < GameUserSettings.KeyActionCount; i++)
         {
             int capturedIdx = i;
             int col = i % 2;
@@ -1241,7 +1241,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             _keybindKeyLabels[i].fontSize = 15;
         }
 
-        MakeDarkActionButton(crt, "BtnResetKeybinds", "Reset Default Keybinds", 0f, 678f, 340f, 50f, () =>
+        MakeDarkActionButton(crt, "BtnResetKeybinds", "Reset Default Keybinds", 0f, 746f, 340f, 50f, () =>
         {
             PlayUiClick();
             _rebindingActionIndex = -1;
@@ -1250,7 +1250,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             SetFeedback(GameLocalization.T("All keybinds restored to default.", "คืนค่าปุ่มควบคุมทั้งหมดเป็นค่าเริ่มต้นแล้ว"), EmeraldGlow);
         }, out _resetKeybindsBtnText);
 
-        _keybindsTipText = MakeLabel(crt, "KeybindsTip", "", 14, FontStyle.Italic, TextAnchor.MiddleLeft, SoftSubtle, 360f, 678f, 840f, 50f);
+        _keybindsTipText = MakeLabel(crt, "KeybindsTip", "", 14, FontStyle.Italic, TextAnchor.MiddleLeft, SoftSubtle, 360f, 746f, 840f, 50f);
     }
 
     private void BuildCategoryCombatHud(Transform parent)
@@ -1367,6 +1367,7 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             GameKeyAction.DrawWeapon => GameLocalization.T("Draw / Sheath Weapon", "ชัก / เก็บอาวุธ"),
             GameKeyAction.Skill1 => GameLocalization.T("Hero Skill 1", "สกิลฮีโร่ 1"),
             GameKeyAction.Skill2 => GameLocalization.T("Hero Skill 2", "สกิลฮีโร่ 2"),
+            GameKeyAction.Skill3 => GameLocalization.T("Hero Skill 3", "สกิลฮีโร่ 3"),
             GameKeyAction.GuardParry => GameLocalization.T("Guard / Parry", "ตั้งการ์ด / ปัดป้อง"),
             GameKeyAction.PartyMenu => GameLocalization.T("Party Window", "หน้าต่างปาร์ตี้"),
             GameKeyAction.PvpToggle => GameLocalization.T("Toggle PvP Flag", "สลับโหมด PvP"),

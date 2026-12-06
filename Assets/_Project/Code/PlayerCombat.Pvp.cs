@@ -24,6 +24,9 @@ public partial class PlayerCombat
 
         bool inTrainingSpar = TrainingArenaZone.IsPointInTrainingArena(attacker.transform.position) &&
                               TrainingArenaZone.IsPointInTrainingArena(victim.transform.position);
+        if (!inTrainingSpar && attacker.NetworkPartyId != 0 && attacker.NetworkPartyId == victim.NetworkPartyId)
+            return false;
+
         if (!inTrainingSpar && PartyManager.Instance != null && PartyManager.Instance.IsInParty)
         {
             PlayerRef aRef = PartyManager.GetPlayerRef(attacker);

@@ -541,6 +541,13 @@ public class SandboxWorldSpawner : MonoBehaviour
             if (localParticipated)
                 AwardCampClearGold(local, "Boss Sovereign Golem", isBoss: true, zoneLevel: BossArenaZoneLevel);
 
+            string mvpName = ResolveTopContributorName(contributors);
+            string bossBanner = string.IsNullOrEmpty(mvpName)
+                ? GameLocalization.Tf("★ WORLD BOSS DEFEATED! ({0} Heroes) ★", "★ โค่นเวิลด์บอสสำเร็จ! ({0} ผู้กล้า) ★", contributors.Count)
+                : GameLocalization.Tf("★ WORLD BOSS DEFEATED! MVP: {0} ({1} Heroes) ★", "★ โค่นเวิลด์บอสสำเร็จ! MVP: {0} ({1} ผู้กล้า) ★", mvpName, contributors.Count);
+            PlayerStatusHud.Instance?.ShowToast(bossBanner, new Color(1.0f, 0.86f, 0.28f), 4.5f);
+            CoopChatUI.ReceiveNetworkMessage("System", bossBanner, 2, PlayerRef.None);
+
             Debug.Log($"[WorldSpawner] BOSS DEFEATED (Authoritative)! EligibleContributors={contributors.Count}, LocalParticipated={localParticipated}.");
             return;
         }
@@ -592,6 +599,25 @@ public class SandboxWorldSpawner : MonoBehaviour
         return null;
     }
 
+    private static string ResolveTopContributorName(Dictionary<int, LootChest.ParticipantContribution> contributors)
+    {
+        if (contributors == null || contributors.Count == 0) return string.Empty;
+        int bestEncoded = 0;
+        float bestShare = -1f;
+        foreach (var kv in contributors)
+        {
+            if (kv.Value.damageShare > bestShare)
+            {
+                bestShare = kv.Value.damageShare;
+                bestEncoded = kv.Key;
+            }
+        }
+        if (bestEncoded == 0) return string.Empty;
+        PlayerRef pRef = PlayerRef.FromEncoded(bestEncoded);
+        PlayerCombat pc = PartyManager.FindCombatByRef(pRef);
+        return pc != null ? PartyManager.GetDisplayName(pc) : string.Empty;
+    }
+
     private void TickCampsAndBossLifecycle(float dt)
     {
         var local = PlayerCombat.Local;
@@ -609,8 +635,10 @@ public class SandboxWorldSpawner : MonoBehaviour
             {
                 Debug.Log($"[WorldSpawner] Local client promoted to SharedModeMasterClient ({runner.LocalPlayer}) -> Syncing all 4 camps & recovering orphaned enemy authorities.");
                 SyncExistingEnemiesToCamps();
+                DeduplicateSandboxBosses(runner);
             }
             RecoverOrphanedEnemyAuthorities(runner, immediate: promotedToMaster);
+            if (isMaster) DeduplicateSandboxBosses(runner);
         }
 
         // 1. ตรวจสอบวงจรชีวิตและเวลาเกิดใหม่ของแคมป์มอนสเตอร์ทั้ง 4 แคมป์ (90 วินาที)
@@ -913,6 +941,15 @@ public class SandboxWorldSpawner : MonoBehaviour
     {
         EnemyNPC prefabToSpawn = bossPrefab != null ? bossPrefab : enemyPrefab;
         if (runner == null || !runner.IsRunning || prefabToSpawn == null) return null;
+        if (!runner.IsSharedModeMasterClient) return null;
+
+        // Anti-Duplicate Guard: ถ้ามีบอสของ BossCampId อยู่แล้วในโลก ให้รับช่วงแทนการเสกซ้ำ
+        if (CountLivingInCamp(BossCampId, isBoss: true) > 0 && _activeBoss != null)
+        {
+            _bossEverSpawned = true;
+            _bossCleared = false;
+            return _activeBoss;
+        }
 
         // บอสใช้เลเวลคงที่ตาม Boss Arena Zone (ค่าเริ่มต้น Lv.5+ ตั้งค่าได้ใน Inspector)
         int bossZoneLvl = BossArenaZoneLevel;
@@ -946,6 +983,29 @@ public class SandboxWorldSpawner : MonoBehaviour
             _bossRespawnRemaining = 0f;
         }
         return _activeBoss;
+    }
+
+    private void DeduplicateSandboxBosses(NetworkRunner runner)
+    {
+        if (runner == null || !runner.IsRunning || !runner.IsSharedModeMasterClient) return;
+        EnemyNPC primary = null;
+        for (int i = 0; i < EnemyNPC.All.Count; i++)
+        {
+            EnemyNPC e = EnemyNPC.All[i];
+            if (e == null || !e.IsSpawned || !e.IsAlive) continue;
+            if (!e.IsBoss || e.CampId != BossCampId) continue;
+
+            if (primary == null)
+            {
+                primary = e;
+                _activeBoss = e;
+            }
+            else if (e.Object != null && e.Object.IsValid && e.Object.HasStateAuthority)
+            {
+                Debug.LogWarning($"[WorldSpawner] Detected duplicate Boss '{e.name}' for Camp {BossCampId} -> Despawning excess duplicate.");
+                runner.Despawn(e.Object);
+            }
+        }
     }
 
     /// <summary>

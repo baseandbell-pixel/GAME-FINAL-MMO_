@@ -364,6 +364,8 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     public LineRenderer PersonalZoneRing => _personalZoneRing;
     public EnemyWorldHealthBar WorldHealthBar => _worldHealthBar;
     private int _bossPatternCycle;
+    private bool _bossPhase2Triggered;
+    public bool IsBossPhase2 => IsBoss && (_bossPhase2Triggered || (MaxHealth > 0 && CurrentHealth <= MaxHealth * 0.5f));
     private int _avoidSign;
     private float _avoidSignUntil;
     private Coroutine _bossAttackRoutine;
@@ -460,6 +462,8 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             _uniqueDamageDealers.Clear();
             _simulatedAliveParticipants.Clear();
             _simulatedExtraBossPlayers = 0;
+            _bossPatternCycle = 0;
+            _bossPhase2Triggered = false;
             ApplyZoneLevel(ScaledLevel);
             NetworkMaxHealth = MaxHealth;
             CurrentHealth = MaxHealth;
@@ -1084,6 +1088,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         IsBossRegenerating = false;
         _bossResetPending = false;
         _bossRegenTickTimer = 0f;
+        _bossPhase2Triggered = false;
         MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier));
         NetworkMaxHealth = MaxHealth;
         AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier));
@@ -1717,6 +1722,11 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             StartBossPatternAttack(target, BossAttackPattern.DarkVolleyAndCharge);
             return;
         }
+        if (!IsBoss && IsRangedCasterMob && !_isTelegraphing && Time.time >= _nextAttackTime && dist >= 2.8f && dist <= 9.5f && HasClearMeleeLine(target.transform.position))
+        {
+            StartRangedCasterAttack(target);
+            return;
+        }
 
         if (dist <= AttackRange && HasClearMeleeLine(target.transform.position))
         {
@@ -1755,6 +1765,11 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         if (IsBoss && Time.time >= _nextAttackTime && dist > AttackRange * 1.3f && dist <= 13.5f)
         {
             StartBossPatternAttack(target, BossAttackPattern.DarkVolleyAndCharge);
+            return;
+        }
+        if (!IsBoss && IsRangedCasterMob && Time.time >= _nextAttackTime && dist >= 2.8f && dist <= 9.5f && HasClearMeleeLine(target.transform.position))
+        {
+            StartRangedCasterAttack(target);
             return;
         }
 
@@ -1799,6 +1814,8 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
 
     private IEnumerator ExecuteBossPatternRoutine(PlayerCombat target, BossAttackPattern pattern, bool fastTestTelegraph)
     {
+        CheckBossPhase2Transition();
+        bool phase2 = IsBossPhase2;
         _isTelegraphing = true;
         LastBossPattern = pattern;
         _usedPatterns.Add(pattern);
@@ -1810,8 +1827,10 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         if (aimDir.sqrMagnitude < 0.001f) aimDir = transform.forward;
         else aimDir.Normalize();
 
-        float windup = fastTestTelegraph ? 0.12f : (pattern == BossAttackPattern.ShockwaveSpinAoE ? 0.85f : 0.60f);
-        _nextAttackTime = Time.time + windup + AttackCooldown;
+        float baseWindup = pattern == BossAttackPattern.ShockwaveSpinAoE ? 0.85f : 0.60f;
+        float windup = fastTestTelegraph ? 0.12f : (phase2 ? baseWindup * 0.85f : baseWindup);
+        float cdScale = phase2 ? 0.82f : 1.0f;
+        _nextAttackTime = Time.time + windup + AttackCooldown * cdScale;
 
         RPC_BossTelegraph((byte)pattern, origin, aimDir, windup);
         yield return new WaitForSeconds(windup);
@@ -1823,11 +1842,11 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
 
         if (pattern == BossAttackPattern.HeavyCleave)
         {
-            int cleaveDmg = Mathf.RoundToInt(AttackDamage * 1.5f);
+            int cleaveDmg = Mathf.RoundToInt(AttackDamage * (phase2 ? 1.65f : 1.5f));
             if (target != null && target.IsSpawned && !target.IsDead && !SafeZone.IsPlayerInAnySafeZone(target))
             {
                 float d = PlanarDistance(transform.position, target.transform.position);
-                if (d <= AttackRange + 2.4f)
+                if (d <= AttackRange + (phase2 ? 2.8f : 2.4f))
                 {
                     target.RPC_ReceiveNpcDamage(Object.Id, cleaveDmg);
                 }
@@ -1835,8 +1854,8 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         }
         else if (pattern == BossAttackPattern.ShockwaveSpinAoE)
         {
-            int aoeDmg = Mathf.RoundToInt(AttackDamage * 1.35f);
-            const float shockwaveRadius = 6.2f;
+            int aoeDmg = Mathf.RoundToInt(AttackDamage * (phase2 ? 1.50f : 1.35f));
+            float shockwaveRadius = phase2 ? 7.4f : 6.2f;
             RPC_PlayBossShockwaveRelease(transform.position, shockwaveRadius);
 
             for (int i = 0; i < PlayerCombat.All.Count; i++)
@@ -1874,7 +1893,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             if (currentAim.sqrMagnitude < 0.001f) currentAim = transform.forward;
             else currentAim.Normalize();
 
-            int projDmg = Mathf.RoundToInt(AttackDamage * 0.95f);
+            int projDmg = Mathf.RoundToInt(AttackDamage * (phase2 ? 1.10f : 0.95f));
             RPC_SpawnBossVolley(transform.position + Vector3.up * 1.3f, currentAim, projDmg);
         }
     }
@@ -2570,8 +2589,16 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             return IsBoss ? baseRange + 4.5f : baseRange;
         }
         if (isSkill)
-            return IsBoss ? maxHitDistance + 2.5f : maxHitDistance + 1.5f;
-        return IsBoss ? maxHitDistance + 1.5f : maxHitDistance;
+            return IsBoss ? maxHitDistance + 3.2f : maxHitDistance + 2.0f;
+        return IsBoss ? maxHitDistance + 2.2f : maxHitDistance;
+    }
+
+    private float GetPlanarDistanceToAttackerEdge(PlayerCombat attacker)
+    {
+        if (attacker == null) return float.MaxValue;
+        Vector3 attackerPos = attacker.transform.position;
+        Vector3 closest = BodyCollider != null ? BodyCollider.ClosestPoint(attackerPos) : transform.position;
+        return PlanarDistance(closest, attackerPos);
     }
 
     /// <summary>Hook ให้ MonsterEnemyNPC แสดงคำเตือน "ENTER ARENA!" เมื่อผู้เล่นพยายามโจมตีบอสจากนอกกำแพงหมอก</summary>
@@ -2605,12 +2632,12 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             return;
         }
 
-        float dist = PlanarDistance(transform.position, attacker.transform.position);
+        float dist = GetPlanarDistanceToAttackerEdge(attacker);
         float limit = GetAuthoritativeHitDistanceLimit(attacker, isSkill: true);
         if (dist > limit) return;
 
         float now = Time.time;
-        if (_lastSkillDamageTime.TryGetValue(sourceRef, out float lastSkillHit) && now - lastSkillHit < 0.14f)
+        if (_lastSkillDamageTime.TryGetValue(sourceRef, out float lastSkillHit) && now - lastSkillHit < 0.06f)
             return;
         _lastSkillDamageTime[sourceRef] = now;
 
@@ -2663,6 +2690,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         if (CurrentHealth > 0)
         {
             ApplySafeHitKnockback(resolvedHitDir, legitCrit || isEmpowered, visualStep);
+            CheckBossPhase2Transition();
         }
 
         RPC_HitFeedback(applied, legitCrit, visualStep, sourceRef, resolvedHitPoint, resolvedHitDir);
@@ -2707,7 +2735,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         if (IsBoss && BossArenaBarrier.IsAttackerOutsideBossArena(this, attacker)) return;
 
         float limit = GetAuthoritativeHitDistanceLimit(attacker, isSkill: true);
-        if (PlanarDistance(transform.position, attacker.transform.position) > limit) return;
+        if (GetPlanarDistanceToAttackerEdge(attacker) > limit) return;
 
         float dur = Mathf.Clamp(durationSeconds, 1.0f, 5.5f);
         // รีเฟรชเวลาให้ไม่สั้นลง แต่ไม่มีวันบวก % ทับซ้อนแม้มีผู้เล่น 10 คนกดพร้อมกัน
@@ -2812,7 +2840,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         if (IsBoss && BossArenaBarrier.IsAttackerOutsideBossArena(this, attacker)) return;
 
         float limit = GetAuthoritativeHitDistanceLimit(attacker, isSkill: true);
-        if (PlanarDistance(transform.position, attacker.transform.position) > limit) return;
+        if (GetPlanarDistanceToAttackerEdge(attacker) > limit) return;
 
         float maxDur = IsBoss ? 0.90f : 1.0f;
         float dur = Mathf.Clamp(durationSeconds, 0.25f, maxDur);
@@ -2853,7 +2881,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             return;
         }
 
-        float dist = PlanarDistance(transform.position, attacker.transform.position);
+        float dist = GetPlanarDistanceToAttackerEdge(attacker);
         float limit = GetAuthoritativeHitDistanceLimit(attacker, isSkill: false);
         if (dist > limit) return;
 
@@ -2905,6 +2933,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         if (CurrentHealth > 0)
         {
             ApplySafeHitKnockback(resolvedHitDir, legitCrit, comboStep);
+            CheckBossPhase2Transition();
         }
 
         RPC_HitFeedback(applied, legitCrit, comboStep, sourceRef, resolvedHitPoint, resolvedHitDir);
@@ -3469,8 +3498,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         if (_sSparkMaterialCache.TryGetValue(key, out Material cached) && cached != null)
             return cached;
 
-        Shader s = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                   ?? Shader.Find("Universal Render Pipeline/Unlit")
+        Shader s = Shader.Find("Universal Render Pipeline/Unlit")
                    ?? Shader.Find("Sprites/Default");
         var m = new Material(s);
         Texture2D glowTex = GetOrCreateSoftSparkTexture();
@@ -3550,6 +3578,27 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     {
         if (!gameObject.activeInHierarchy) return;
         StartCoroutine(BossShockwaveReleaseRoutine(centerPos, maxRadius));
+    }
+
+    private void CheckBossPhase2Transition()
+    {
+        if (!IsBoss || _bossPhase2Triggered || !IsSpawned || !Object.HasStateAuthority || !IsAlive) return;
+        if (MaxHealth <= 0 || CurrentHealth > MaxHealth * 0.5f) return;
+
+        _bossPhase2Triggered = true;
+        RPC_AnnounceBossPhase2();
+        RPC_PlayBossShockwaveRelease(transform.position, 6.8f);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_AnnounceBossPhase2()
+    {
+        _bossPhase2Triggered = true;
+        FloatingDamagePopup.SpawnWarning(
+            transform.position + Vector3.up * 3.4f,
+            GameLocalization.T("★ PHASE 2: ENRAGED! ★", "★ เฟส 2: บอสคลั่ง! ★"),
+            new Color(1f, 0.22f, 0.16f, 1f),
+            isBoss: true);
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

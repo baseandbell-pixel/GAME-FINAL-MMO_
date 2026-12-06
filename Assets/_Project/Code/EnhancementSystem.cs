@@ -369,4 +369,37 @@ public static class EnhancementSystem
         if (!string.IsNullOrEmpty(targetInstanceId) && candidate.instanceId == targetInstanceId) return false;
         return true;
     }
+
+    /// <summary>
+    /// คำนวณผลลัพธ์การย่อยอุปกรณ์ (Salvage / Dismantle): เปลี่ยนของที่ล็อกคลาสหรือของเหลือใช้เป็น Gold + Forge Catalyst
+    /// (คุมมูลค่ารวมให้ต่ำกว่าราคาซื้อในร้าน เพื่อป้องกันช่องโหว่ปั๊มเงิน Arbitrage)
+    /// </summary>
+    public static void ComputeSalvageYield(ItemData item, int enhancementLevel, out int goldYield, out string catalystId, out int catalystQty)
+    {
+        goldYield = 0;
+        catalystId = string.Empty;
+        catalystQty = 0;
+        if (item == null || !item.IsEquippable) return;
+
+        int enh = Mathf.Clamp(enhancementLevel, 0, MaxEnhancementLevel);
+        int baseGold = item.tier switch
+        {
+            ItemTier.Legendary => 140,
+            ItemTier.Epic => 85,
+            ItemTier.Rare => 45,
+            _ => 22
+        };
+        goldYield = baseGold + enh * 18;
+
+        if (item.tier >= ItemTier.Epic)
+        {
+            catalystId = "sovereign_forge_catalyst";
+            catalystQty = item.tier == ItemTier.Legendary ? 2 : 1;
+        }
+        else if (item.tier == ItemTier.Rare || enh >= 2)
+        {
+            catalystId = "forge_catalyst";
+            catalystQty = 1;
+        }
+    }
 }

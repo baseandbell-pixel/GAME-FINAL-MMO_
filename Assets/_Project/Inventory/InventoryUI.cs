@@ -701,11 +701,27 @@ public class InventoryUI : MonoBehaviour
         var valLbl = MakeLabel(rowBg.transform, "StatValue", "0", 14, FontStyle.Bold, TextAnchor.MiddleRight,
             GrimoireTheme.InkCrimson, 350f, 4f, 54f, 28f);
 
+        StatHoldUpgradeButton holdUpgrade = null;
         var plus = MakeWoodButton(rowBg.transform, "PlusBtn", "+", 416f, 4f, 42f, 28f, () =>
         {
+            if (holdUpgrade != null && holdUpgrade.ConsumeSuppressedClick()) return;
             if (PlayerCombat.Local != null && PlayerCombat.Local.AllocateStatPoint(statType))
                 Refresh();
+            if (UnityEngine.EventSystems.EventSystem.current != null &&
+                UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject == rowBg.transform.Find("PlusBtn")?.gameObject)
+                UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
         }, out Text pTxt);
+        plus.navigation = new Navigation { mode = Navigation.Mode.None };
+        holdUpgrade = plus.gameObject.AddComponent<StatHoldUpgradeButton>();
+        holdUpgrade.Setup(plus, () =>
+        {
+            if (PlayerCombat.Local != null && PlayerCombat.Local.AllocateStatPoint(statType))
+            {
+                Refresh();
+                return true;
+            }
+            return false;
+        });
         pTxt.fontSize = 17;
         pTxt.color = GrimoireTheme.BrassGoldBright;
 
@@ -1598,6 +1614,19 @@ public class InventoryUI : MonoBehaviour
     private void OnEquipOrTargetClick()
     {
         if (_inv == null || _selected < 0) return;
+        var slot = _inv.GetSlot(_selected);
+        if (slot != null && !slot.IsEmpty && slot.item != null && slot.item.IsUsable)
+        {
+            if (_inv.TryAutoAssignConsumableToHotbar(_selected, out int hSlot))
+            {
+                GameAudioManager.Play(GameSfxCue.UiClick);
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.Tf("Equipped {0} -> Hotbar [{1}]", "ติดตั้ง {0} ลงช่องลัด [{1}] แล้ว!", slot.item.displayName, hSlot + 2),
+                    GrimoireTheme.BrassGoldBright, 2.2f);
+                Refresh();
+            }
+            return;
+        }
         _inv.EquipItem(_selected);
     }
 
@@ -2131,13 +2160,15 @@ public class InventoryUI : MonoBehaviour
         _detailBodyText.supportRichText = true;
         _detailBodyText.text = bodyText;
 
-        _useBtn.interactable = item.IsUsable;
-        _equipBtn.interactable = item.IsEquippable && !classRestricted;
-        _equipBtnText.text = classRestricted
-            ? GameLocalization.T("Locked", "ต่างคลาส")
-            : (_inv.IsSlotEquipped(_selected)
-                ? GameLocalization.T("Unequip", "ถอดออก")
-                : GameLocalization.T("Equip", "สวมใส่"));
+        _useBtn.interactable = item.IsUsable || CraftingCatalog.IsForgeCatalyst(item);
+        _equipBtn.interactable = (item.IsEquippable && !classRestricted) || item.IsUsable;
+        _equipBtnText.text = item.IsUsable
+            ? GameLocalization.T("To Hotbar", "ใส่ช่องลัด")
+            : (classRestricted
+                ? GameLocalization.T("Locked", "ต่างคลาส")
+                : (_inv.IsSlotEquipped(_selected)
+                    ? GameLocalization.T("Unequip", "ถอดออก")
+                    : GameLocalization.T("Equip", "สวมใส่")));
         if (_lockBtn != null) _lockBtn.interactable = true;
         if (_lockBtnText != null) _lockBtnText.text = sel.isLocked
             ? GameLocalization.T("Unlock", "ปลดล็อก")
@@ -2579,6 +2610,75 @@ public class InventoryUI : MonoBehaviour
         {
             if (eventData.button == PointerEventData.InputButton.Right)
                 owner?.OnEquipSlotRightClicked(slotType);
+        }
+    }
+
+    private class StatHoldUpgradeButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+    {
+        private Button _btn;
+        private System.Func<bool> _stepAction;
+        private bool _held;
+        private bool _suppressNextClick;
+        private float _holdElapsed;
+        private float _repeatCooldown;
+
+        public void Setup(Button btn, System.Func<bool> stepAction)
+        {
+            _btn = btn;
+            _stepAction = stepAction;
+        }
+
+        public bool ConsumeSuppressedClick()
+        {
+            if (!_suppressNextClick) return false;
+            _suppressNextClick = false;
+            return true;
+        }
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            if (eventData.button != PointerEventData.InputButton.Left || _btn == null || !_btn.interactable) return;
+            _held = true;
+            _suppressNextClick = false;
+            _holdElapsed = 0f;
+            _repeatCooldown = 0.38f;
+        }
+
+        public void OnPointerUp(PointerEventData eventData) => CancelHold();
+        public void OnPointerExit(PointerEventData eventData) => CancelHold();
+        private void OnDisable() => CancelHold();
+
+        private void CancelHold()
+        {
+            _held = false;
+            _holdElapsed = 0f;
+        }
+
+        private void Update()
+        {
+            if (!_held || _btn == null || !_btn.interactable || _stepAction == null)
+            {
+                if (_held) CancelHold();
+                return;
+            }
+
+            float dt = Time.unscaledDeltaTime;
+            _holdElapsed += dt;
+            _repeatCooldown -= dt;
+            if (_repeatCooldown > 0f) return;
+
+            _suppressNextClick = true;
+            bool ok = _stepAction();
+            if (!ok)
+            {
+                CancelHold();
+                return;
+            }
+
+            // กดค้าง 0.4–1.5s = อัปเรื่อยๆ, กดค้างถึง ~3s = เร่งอัปเร็วต่อเนื่องอัตโนมัติ
+            if (_holdElapsed >= 2.8f) _repeatCooldown = 0.035f;
+            else if (_holdElapsed >= 1.4f) _repeatCooldown = 0.075f;
+            else _repeatCooldown = 0.14f;
         }
     }
 }

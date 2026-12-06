@@ -57,6 +57,7 @@ public sealed class GameSystemMenuUI : MonoBehaviour
     [SerializeField] private GameObject _disconnectOverlay;
     [SerializeField] private Text _disconnectReasonText;
     [SerializeField] private Button _disconnectReconnectBtn;
+    [SerializeField] private Button _disconnectHostNewBtn;
     [SerializeField] private Button _disconnectReturnBtn;
     private bool _isReconnecting;
 
@@ -409,11 +410,24 @@ public sealed class GameSystemMenuUI : MonoBehaviour
             var recTxt = _disconnectReconnectBtn.GetComponentInChildren<Text>();
             if (recTxt != null)
             {
-                recTxt.text = GameLocalization.T("Retry / Reconnect", "ลองเชื่อมต่อใหม่");
+                recTxt.text = GameLocalization.T("Retry Rejoin", "ลองเข้าห้องเดิม");
                 recTxt.resizeTextForBestFit = true;
                 recTxt.resizeTextMinSize = 10;
                 recTxt.resizeTextMaxSize = 14;
                 GameLocalization.EnsureThaiVerticalSafe(recTxt);
+            }
+        }
+        if (_disconnectHostNewBtn != null)
+        {
+            _disconnectHostNewBtn.interactable = true;
+            var hostTxt = _disconnectHostNewBtn.GetComponentInChildren<Text>();
+            if (hostTxt != null)
+            {
+                hostTxt.text = GameLocalization.T("Host New Room", "เปิดห้องใหม่");
+                hostTxt.resizeTextForBestFit = true;
+                hostTxt.resizeTextMinSize = 10;
+                hostTxt.resizeTextMaxSize = 14;
+                GameLocalization.EnsureThaiVerticalSafe(hostTxt);
             }
         }
         if (_disconnectReturnBtn != null)
@@ -422,7 +436,7 @@ public sealed class GameSystemMenuUI : MonoBehaviour
             var retTxt = _disconnectReturnBtn.GetComponentInChildren<Text>();
             if (retTxt != null)
             {
-                retTxt.text = GameLocalization.T("Return to Lobby", "กลับสู่หน้าห้องรวม");
+                retTxt.text = GameLocalization.T("Return Lobby", "กลับล็อบบี้");
                 retTxt.resizeTextForBestFit = true;
                 retTxt.resizeTextMinSize = 10;
                 retTxt.resizeTextMaxSize = 14;
@@ -467,40 +481,64 @@ public sealed class GameSystemMenuUI : MonoBehaviour
 
         if (_disconnectReconnectBtn == null)
         {
-            _disconnectReconnectBtn = MakeButton(inner, "ReconnectBtn", GameLocalization.T("Retry / Reconnect", "ลองเชื่อมต่อใหม่"), 22f, 206f, 232f, 44f,
+            _disconnectReconnectBtn = MakeButton(inner, "ReconnectBtn", GameLocalization.T("Retry Rejoin", "ลองเข้าห้องเดิม"), 18f, 206f, 160f, 44f,
                 UITheme.JadeButton, OnClickReconnectRetry);
             _disconnectReconnectBtn.onClick.RemoveAllListeners();
             _disconnectReconnectBtn.onClick.AddListener(OnClickReconnectRetry);
         }
+        else
+        {
+            var rr = _disconnectReconnectBtn.GetComponent<RectTransform>();
+            if (rr != null) Place(rr, 18f, 206f, 160f, 44f);
+        }
+
+        if (_disconnectHostNewBtn == null)
+        {
+            Transform existingHost = inner.Find("HostNewRoomBtn");
+            if (existingHost != null)
+                _disconnectHostNewBtn = existingHost.GetComponent<Button>();
+        }
+        if (_disconnectHostNewBtn == null)
+        {
+            _disconnectHostNewBtn = MakeButton(inner, "HostNewRoomBtn", GameLocalization.T("Host New Room", "เปิดห้องใหม่"), 186f, 206f, 156f, 44f,
+                new Color(0.22f, 0.36f, 0.56f), OnClickHostNewRoomAfterDisconnect);
+        }
+        _disconnectHostNewBtn.onClick.RemoveAllListeners();
+        _disconnectHostNewBtn.onClick.AddListener(OnClickHostNewRoomAfterDisconnect);
 
         if (_disconnectReturnBtn != null)
         {
             var rrt = _disconnectReturnBtn.GetComponent<RectTransform>();
             if (rrt != null)
-                Place(rrt, 272f, 206f, 232f, 44f);
+                Place(rrt, 350f, 206f, 160f, 44f);
         }
     }
 
-    private async void OnClickReconnectRetry()
+    private void OnClickReconnectRetry() => ExecuteDisconnectRecovery(allowCreateFallbackRoom: false);
+    private void OnClickHostNewRoomAfterDisconnect() => ExecuteDisconnectRecovery(allowCreateFallbackRoom: true);
+
+    private async void ExecuteDisconnectRecovery(bool allowCreateFallbackRoom)
     {
         if (_isReconnecting) return;
         _isReconnecting = true;
         GameAudioManager.Play(GameSfxCue.UiClick);
 
         if (_disconnectReconnectBtn != null) _disconnectReconnectBtn.interactable = false;
+        if (_disconnectHostNewBtn != null) _disconnectHostNewBtn.interactable = false;
         if (_disconnectReturnBtn != null) _disconnectReturnBtn.interactable = false;
 
-        var recTxt = _disconnectReconnectBtn != null ? _disconnectReconnectBtn.GetComponentInChildren<Text>() : null;
+        var activeBtn = allowCreateFallbackRoom ? _disconnectHostNewBtn : _disconnectReconnectBtn;
+        var recTxt = activeBtn != null ? activeBtn.GetComponentInChildren<Text>() : null;
         if (recTxt != null) recTxt.text = GameLocalization.T("Connecting...", "กำลังเชื่อมต่อ...");
 
         if (_disconnectReasonText != null)
         {
-            _disconnectReasonText.text = GameLocalization.T(
-                "Checking internet connection and rejoining realm...\nYour progress is safe.",
-                "กำลังตรวจสอบอินเทอร์เน็ตและเชื่อมต่อกลับเข้าสู่เกม...\nข้อมูลตัวละครของคุณถูกบันทึกไว้ครบถ้วน");
+            _disconnectReasonText.text = allowCreateFallbackRoom
+                ? GameLocalization.T("Creating a new room and restoring your character...", "กำลังสร้างห้องใหม่และกู้คืนข้อมูลตัวละคร...")
+                : GameLocalization.T("Checking internet connection and rejoining friends' room...\nYour progress is safe.", "กำลังตรวจสอบอินเทอร์เน็ตและกลับเข้าห้องเพื่อน...\nข้อมูลตัวละครของคุณถูกบันทึกไว้ครบถ้วน");
         }
 
-        var (ok, statusMsg) = await GameStabilityManager.EnsureExists().TryReconnectAfterDisconnectAsync();
+        var (ok, statusMsg) = await GameStabilityManager.EnsureExists().TryReconnectAfterDisconnectAsync(allowCreateFallbackRoom);
         if (this == null) return;
 
         if (!ok)
@@ -508,8 +546,12 @@ public sealed class GameSystemMenuUI : MonoBehaviour
             _isReconnecting = false;
             GameAudioManager.Play(GameSfxCue.Warning);
             if (_disconnectReconnectBtn != null) _disconnectReconnectBtn.interactable = true;
+            if (_disconnectHostNewBtn != null) _disconnectHostNewBtn.interactable = true;
             if (_disconnectReturnBtn != null) _disconnectReturnBtn.interactable = true;
-            if (recTxt != null) recTxt.text = GameLocalization.T("Retry / Reconnect", "ลองเชื่อมต่อใหม่");
+            if (recTxt != null)
+                recTxt.text = allowCreateFallbackRoom
+                    ? GameLocalization.T("Host New Room", "เปิดห้องใหม่")
+                    : GameLocalization.T("Retry Rejoin", "ลองเข้าห้องเดิม");
             if (_disconnectReasonText != null)
             {
                 _disconnectReasonText.text =

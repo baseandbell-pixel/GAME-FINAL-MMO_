@@ -77,7 +77,7 @@ public class LockOnSystem : MonoBehaviour
     // side = 0: เลือกเป้าที่ดีสุดใกล้กลางจอ, side = -1/+1: เลือกเป้าที่อยู่ซ้าย/ขวาของเป้าปัจจุบันบนจอ
     LockOnTarget FindBest(float side, LockOnTarget current)
     {
-        Camera cam = Camera.main;
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam == null) return null;
 
         LockOnTarget best = null;

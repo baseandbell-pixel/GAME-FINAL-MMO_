@@ -63,6 +63,22 @@ public class BossArenaBarrier : MonoBehaviour
         return false;
     }
 
+    public static bool IsPointInsideAnyActiveBarrier(Vector3 worldPos)
+    {
+        for (int i = 0; i < All.Count; i++)
+        {
+            BossArenaBarrier b = All[i];
+            if (b == null || !b.isActiveAndEnabled || !b._barrierActive) continue;
+            Vector3 c = b.transform.position;
+            float r = b.BarrierRadius;
+            float dx = worldPos.x - c.x;
+            float dz = worldPos.z - c.z;
+            if (dx * dx + dz * dz <= (r + 1.5f) * (r + 1.5f))
+                return true;
+        }
+        return false;
+    }
+
     private void Awake()
     {
         _zone = GetComponent<MonsterSpawnZone>();

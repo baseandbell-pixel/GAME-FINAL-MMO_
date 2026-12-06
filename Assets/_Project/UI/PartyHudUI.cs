@@ -776,6 +776,14 @@ public sealed class PartyHudUI : MonoBehaviour
                 string star = (inMyParty && pm.PartyLeader == targetRef) ? "★ " : "";
                 labelTmp.text = $"{star}Lv.{pc.NetworkLevel}  {PartyManager.GetDisplayName(pc)}  ({pc.NetworkHealth}/{pc.MaxHealth} HP)";
                 labelTmp.color = GrimoireTheme.ParchmentLight;
+                labelTmp.overflowMode = TextOverflowModes.Ellipsis;
+                var lrt = labelTmp.rectTransform;
+                if (lrt != null && lrt.anchorMax.x > lrt.anchorMin.x + 0.1f)
+                {
+                    float reserveRight = inMyParty ? (amLeader ? -300f : -210f) : -125f;
+                    if (lrt.offsetMax.x > reserveRight)
+                        lrt.offsetMax = new Vector2(reserveRight, lrt.offsetMax.y);
+                }
             }
 
             if (inviteBtn != null)
@@ -830,6 +838,42 @@ public sealed class PartyHudUI : MonoBehaviour
                     inviteBtn.onClick.AddListener(() =>
                     {
                         pm.SendInvite(captured);
+                        RebuildRoomPlayerList();
+                    });
+                }
+
+                if (inMyParty)
+                {
+                    var shareGo = Instantiate(inviteBtn.gameObject, row.transform);
+                    shareGo.name = "SharePotionButton";
+                    var srt = shareGo.GetComponent<RectTransform>();
+                    var irt = inviteBtn.GetComponent<RectTransform>();
+                    float shift = amLeader ? 2f : 1f;
+                    if (srt != null && irt != null)
+                        srt.anchoredPosition = new Vector2(irt.anchoredPosition.x - (irt.sizeDelta.x + 8f) * shift, irt.anchoredPosition.y);
+                    var shareBtn = shareGo.GetComponent<Button>();
+                    var shareTmp = shareGo.GetComponentInChildren<TMP_Text>();
+                    StyleWoodTmpButton(shareBtn, new Color(0.36f, 0.94f, 0.66f, 1f));
+                    shareBtn.interactable = !pc.IsDead && pc.NetworkHealth < pc.MaxHealth;
+                    if (shareTmp != null)
+                    {
+                        GameLocalization.EnsureTmpThaiSupport(shareTmp);
+                        shareTmp.text = GameLocalization.T("♥ POTION", "♥ แบ่งยา");
+                    }
+                    PlayerCombat capturedAlly = pc;
+                    shareBtn.onClick.RemoveAllListeners();
+                    shareBtn.onClick.AddListener(() =>
+                    {
+                        var inv = InventoryManager.Local;
+                        string fb = null;
+                        if (inv != null && inv.TryShareHealthPotionWithAlly(capturedAlly, out fb))
+                        {
+                            PlayerStatusHud.Instance?.ShowToast(fb, new Color(0.35f, 0.96f, 0.65f), 2.4f);
+                        }
+                        else if (!string.IsNullOrEmpty(fb))
+                        {
+                            PlayerStatusHud.Instance?.ShowToast(fb, new Color(1f, 0.65f, 0.30f), 2.4f);
+                        }
                         RebuildRoomPlayerList();
                     });
                 }

@@ -249,6 +249,13 @@ public class PlayerFollowCamera : MonoBehaviour
             float fov = (empowered ? 7.2f : 5.5f) * fxScale;
             SetActionCameraAccent(dist, fov, 0f, 0f, holdSeconds: isMage ? 0.52f : 0.78f);
         }
+        else if (slot == SkillSlotIndex.Skill3)
+        {
+            // [Z] Solar Bastion / Astral Blink: ดึงมุมกล้องฉับไวคล่องตัว (ไม่แย่งซีน)
+            float dist = isMage ? 0.85f : 0.55f;
+            float fov = (empowered ? 4.8f : 3.2f) * fxScale;
+            SetActionCameraAccent(dist, fov, 0f, 0f, holdSeconds: 0.36f);
+        }
         else
         {
             // [X] Sovereign Breaker / Arcane Comet (Combo Cataclysm!): มุมกล้อง Cinematic กว้างพิเศษโชว์ท่าไม้ตาย!

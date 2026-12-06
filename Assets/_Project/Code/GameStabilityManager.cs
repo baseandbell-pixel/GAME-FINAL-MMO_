@@ -232,13 +232,13 @@ public sealed class GameStabilityManager : MonoBehaviour
         OnUnexpectedGameDisconnect(reason);
     }
 
-    public async Task<(bool ok, string statusMessage)> TryReconnectAfterDisconnectAsync()
+    public async Task<(bool ok, string statusMessage)> TryReconnectAfterDisconnectAsync(bool allowCreateFallbackRoom = false)
     {
         if (PlayerSaveManager.Instance != null)
             PlayerSaveManager.Instance.SaveNow("PreReconnect");
 
         if (LobbyNetwork.Instance != null)
-            return await LobbyNetwork.Instance.TryReconnectInGameAsync(SceneManager.GetActiveScene().name);
+            return await LobbyNetwork.Instance.TryReconnectInGameAsync(SceneManager.GetActiveScene().name, allowCreateFallbackRoom);
 
         if (Application.internetReachability == NetworkReachability.NotReachable)
         {
@@ -278,8 +278,12 @@ public sealed class GameStabilityManager : MonoBehaviour
         _returningToLobby = true;
         try
         {
-            PlayerSaveManager.Instance?.SaveNow("ReturnToLobby");
-            await Task.Delay(120);
+            if (PlayerSaveManager.Instance != null)
+            {
+                PlayerSaveManager.Instance.SaveNow("ReturnToLobby");
+                await PlayerSaveManager.Instance.FlushPendingCloudSaveAsync(1200);
+            }
+            await Task.Delay(80);
 
             if (LobbyNetwork.Instance != null)
             {

@@ -18,7 +18,7 @@ public sealed class CoopChatUI : MonoBehaviour
     public bool IsTyping { get; private set; }
     public bool IsQuickPingOpen { get; private set; }
 
-    private const int MaxMessages = 18;
+    private const int MaxMessages = 40;
     private const float AutoFadeAfterSeconds = 9.0f;
 
     private struct ChatLine
@@ -29,6 +29,8 @@ public sealed class CoopChatUI : MonoBehaviour
     }
 
     private readonly List<ChatLine> _messages = new List<ChatLine>(MaxMessages);
+    private readonly System.Collections.Generic.HashSet<string> _mutedSenders =
+        new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
     private Font _font;
 
     private GameObject _root;
@@ -98,6 +100,8 @@ public sealed class CoopChatUI : MonoBehaviour
     public static void ReceiveNetworkMessage(string sender, string body, int channelType, PlayerRef senderRef)
     {
         if (Instance == null || string.IsNullOrWhiteSpace(body)) return;
+        if (!string.IsNullOrEmpty(sender) && Instance._mutedSenders.Contains(sender.Trim()))
+            return;
 
         // ช่องแชทเฉพาะปาร์ตี้ (channelType == 3): แสดงเฉพาะสมาชิกในปาร์ตี้เดียวกัน
         if (channelType == 3)
@@ -138,7 +142,7 @@ public sealed class CoopChatUI : MonoBehaviour
     {
         if (_feedText == null) return;
         var sb = new System.Text.StringBuilder(512);
-        int start = Mathf.Max(0, _messages.Count - 6);
+        int start = Mathf.Max(0, _messages.Count - (IsTyping ? 10 : 6));
         for (int i = start; i < _messages.Count; i++)
         {
             if (i > start) sb.Append('\n');
@@ -317,7 +321,41 @@ public sealed class CoopChatUI : MonoBehaviour
         string msg = _inputField != null ? _inputField.text.Trim() : string.Empty;
         SetTyping(false);
         if (string.IsNullOrEmpty(msg)) return;
+
+        if (HandleLocalSlashCommand(msg))
+            return;
+
         BroadcastMessage(msg, channel: _partyChannelOnly ? 3 : 0);
+    }
+
+    private bool HandleLocalSlashCommand(string raw)
+    {
+        if (!raw.StartsWith("/")) return false;
+        if (raw.StartsWith("/mute ", System.StringComparison.OrdinalIgnoreCase))
+        {
+            string target = raw.Substring(6).Trim();
+            if (!string.IsNullOrEmpty(target))
+            {
+                _mutedSenders.Add(target);
+                AppendMessage("System", GameLocalization.Tf("Muted chat from '{0}'. Type /unmute {0} to unmute.", "ปิดเสียงแชทจาก '{0}' แล้ว พิมพ์ /unmute {0} เพื่อปลดบล็อก", target), 2);
+            }
+            return true;
+        }
+        if (raw.StartsWith("/unmute ", System.StringComparison.OrdinalIgnoreCase))
+        {
+            string target = raw.Substring(8).Trim();
+            if (!string.IsNullOrEmpty(target) && _mutedSenders.Remove(target))
+            {
+                AppendMessage("System", GameLocalization.Tf("Unmuted '{0}'.", "ปลดบล็อกแชทของ '{0}' แล้ว", target), 2);
+            }
+            return true;
+        }
+        if (raw.Equals("/help", System.StringComparison.OrdinalIgnoreCase))
+        {
+            AppendMessage("System", GameLocalization.T("Chat commands: /mute <name>, /unmute <name>", "คำสั่งแชท: /mute <ชื่อ>, /unmute <ชื่อ>"), 2);
+            return true;
+        }
+        return false;
     }
 
     private void SendQuickPing(int index)

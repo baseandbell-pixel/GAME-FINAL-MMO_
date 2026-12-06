@@ -248,19 +248,27 @@ public sealed class ArcaneProjectile : MonoBehaviour
                 : 0f;
             Vector3 closestOnSeg = segStart + seg * t;
 
-            float enemyRadius = 0.55f;
+            float distSq;
             if (npc.BodyCollider != null)
             {
-                Bounds b = npc.BodyCollider.bounds;
-                enemyRadius = Mathf.Clamp(Mathf.Max(b.extents.x, b.extents.z, b.extents.y * 0.65f), 0.45f, 2.2f);
+                Vector3 closestOnBody = npc.BodyCollider.ClosestPoint(closestOnSeg);
+                distSq = (closestOnBody - closestOnSeg).sqrMagnitude;
+                float hitGrace = hitRadius + 0.35f;
+                if (distSq <= hitGrace * hitGrace && distSq < bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    closest = npc;
+                }
             }
-
-            float combinedR = hitRadius + enemyRadius;
-            float distSq = (center - closestOnSeg).sqrMagnitude;
-            if (distSq <= combinedR * combinedR && distSq < bestDistSq)
+            else
             {
-                bestDistSq = distSq;
-                closest = npc;
+                float combinedR = hitRadius + 0.55f;
+                distSq = (center - closestOnSeg).sqrMagnitude;
+                if (distSq <= combinedR * combinedR && distSq < bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    closest = npc;
+                }
             }
         }
         return closest;
@@ -444,8 +452,7 @@ public sealed class ArcaneProjectile : MonoBehaviour
 
     private static Material BuildAdditiveMat(Color color)
     {
-        Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                        ?? Shader.Find("Universal Render Pipeline/Unlit")
+        Shader shader = Shader.Find("Universal Render Pipeline/Unlit")
                         ?? Shader.Find("Sprites/Default");
         var mat = new Material(shader);
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);

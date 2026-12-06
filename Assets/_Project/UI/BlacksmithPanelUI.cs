@@ -111,6 +111,12 @@ public class BlacksmithPanelUI : MonoBehaviour
     private Text _tooltipTitle;
     private Text _tooltipBody;
 
+    // ป้ายรางวัลกลางจอหลังย่อยอุปกรณ์สำเร็จ
+    private GameObject _salvageBannerObj;
+    private Text _salvageBannerTitle;
+    private Text _salvageBannerBody;
+    private float _salvageBannerTimer;
+
     public static void OpenForNpc(TownNpcInteractable npc, InventoryManager inv)
     {
         if (inv == null) return;
@@ -725,8 +731,71 @@ public class BlacksmithPanelUI : MonoBehaviour
         // Hover Tooltip สีเข้มสำหรับส่องสเตตัสก่อนย่อย
         BuildHoverTooltip(scrim.transform);
 
+        // ป้ายสรุปรางวัลกลางจอหลังย่อยอุปกรณ์
+        BuildSalvageCenterBanner(scrim.transform);
+
         BindSerializedListeners();
         _panel.SetActive(false);
+    }
+
+    private void BuildSalvageCenterBanner(Transform scrimParent)
+    {
+        var banner = MakeImage(scrimParent, "SalvageCenterRewardBanner", Color.white);
+        GrimoireTheme.ApplySliced(banner, GrimoireTheme.GetTooltipDarkSprite(), new Color(0.14f, 0.10f, 0.08f, 0.96f));
+        UITheme.AddShadow(banner.gameObject, 6f);
+        var rt = banner.rectTransform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = new Vector2(460f, 148f);
+
+        var border = MakeImage(banner.transform, "GoldRim", GrimoireTheme.BrassGoldBright);
+        GrimoireTheme.ApplySliced(border, GrimoireTheme.GetSlotGoldSprite(), GrimoireTheme.BrassGoldBright);
+        border.raycastTarget = false;
+        FillWithPadding(border.rectTransform, 0f);
+
+        var btn = banner.gameObject.AddComponent<Button>();
+        btn.transition = Selectable.Transition.None;
+        btn.onClick.AddListener(() => { _salvageBannerTimer = 0f; if (_salvageBannerObj != null) _salvageBannerObj.SetActive(false); });
+
+        _salvageBannerTitle = MakeLabel(banner.transform, "Title", "", 18, FontStyle.Bold,
+            TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright, 20f, 18f, 420f, 32f);
+        UITheme.AddShadow(_salvageBannerTitle.gameObject, 1.5f);
+
+        _salvageBannerBody = MakeLabel(banner.transform, "Body", "", 15, FontStyle.Bold,
+            TextAnchor.MiddleCenter, new Color(0.45f, 0.98f, 0.68f, 1f), 20f, 54f, 420f, 56f);
+        _salvageBannerBody.supportRichText = true;
+        UITheme.AddShadow(_salvageBannerBody.gameObject, 1f);
+
+        var hint = MakeLabel(banner.transform, "DismissHint",
+            GameLocalization.T("(Click anywhere to close)", "(คลิกเพื่อปิด)"),
+            10, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.ParchmentMid, 20f, 114f, 420f, 20f);
+        hint.raycastTarget = false;
+
+        _salvageBannerObj = banner.gameObject;
+        _salvageBannerObj.SetActive(false);
+    }
+
+    private void ShowSalvageCenterBanner(string itemName, int goldYield, string catName, int catQty)
+    {
+        if (_salvageBannerObj == null) return;
+        _salvageBannerTitle.text = GameLocalization.Tf("SALVAGED: {0}", "ย่อยอุปกรณ์สำเร็จ: {0}", itemName);
+        if (!string.IsNullOrEmpty(catName) && catQty > 0)
+        {
+            _salvageBannerBody.text = GameLocalization.Tf(
+                "<color=#FFD97A>+{0:N0} Gold</color>   &   <color=#7CF5B4>+{1}x {2}</color>",
+                "<color=#FFD97A>+{0:N0} ทอง</color>   และ   <color=#7CF5B4>+{1}x {2}</color>",
+                goldYield, catQty, catName);
+        }
+        else
+        {
+            _salvageBannerBody.text = GameLocalization.Tf(
+                "<color=#FFD97A>+{0:N0} Gold</color>",
+                "<color=#FFD97A>+{0:N0} ทอง</color>",
+                goldYield);
+        }
+        _salvageBannerTimer = 2.8f;
+        _salvageBannerObj.SetActive(true);
+        _salvageBannerObj.transform.SetAsLastSibling();
     }
 
     private void BuildHoverTooltip(Transform scrimParent)
@@ -835,6 +904,8 @@ public class BlacksmithPanelUI : MonoBehaviour
         else
         {
             HideForgeTooltip();
+            _salvageBannerTimer = 0f;
+            if (_salvageBannerObj != null) _salvageBannerObj.SetActive(false);
             _activeNpc?.NotifyConversationState(false, null);
             if (_pushedBlocker)
             {
@@ -848,6 +919,8 @@ public class BlacksmithPanelUI : MonoBehaviour
     private void OnDisable()
     {
         HideForgeTooltip();
+        _salvageBannerTimer = 0f;
+        if (_salvageBannerObj != null) _salvageBannerObj.SetActive(false);
         if (_pushedBlocker)
         {
             GameplayInput.PopBlocker("BlacksmithPanelUI");
@@ -911,6 +984,14 @@ public class BlacksmithPanelUI : MonoBehaviour
                 if (_successStarImg != null) _successStarImg.color = new Color(1f, 1f, 1f, 0f);
                 if (_targetPedestalRt != null) _targetPedestalRt.anchoredPosition = _targetPedestalBasePos;
             }
+        }
+
+        // 2b. ป้ายแจ้งผลรางวัลย่อยอุปกรณ์กลางจอ
+        if (_salvageBannerTimer > 0f)
+        {
+            _salvageBannerTimer = Mathf.Max(0f, _salvageBannerTimer - dt);
+            if (_salvageBannerTimer <= 0.001f && _salvageBannerObj != null)
+                _salvageBannerObj.SetActive(false);
         }
 
         // 3. ชีพจรสีทองนุ่ม ๆ บนปุ่ม FORGE เมื่อพร้อมกดตีบวก
@@ -997,26 +1078,43 @@ public class BlacksmithPanelUI : MonoBehaviour
         Refresh();
     }
 
+    private int CountAttachedOccurrences(int slotIndex)
+    {
+        int n = 0;
+        for (int i = 0; i < _fodderIndices.Count; i++)
+            if (_fodderIndices[i] == slotIndex) n++;
+        return n;
+    }
+
     public void ToggleFodderSlot(int slotIndex)
     {
         if (_inv == null || _targetSlotIndex < 0) return;
-        if (_fodderIndices.Contains(slotIndex))
+        if (slotIndex == _targetSlotIndex || _inv.IsSlotEquipped(slotIndex)) return;
+        var target = _inv.GetSlot(_targetSlotIndex);
+        var cand = _inv.GetSlot(slotIndex);
+        if (target == null || target.IsEmpty || cand == null || cand.IsEmpty) return;
+
+        bool isCatalyst = CraftingCatalog.IsForgeCatalyst(cand.item);
+        int attachedCount = CountAttachedOccurrences(slotIndex);
+
+        if (!isCatalyst && attachedCount > 0)
         {
             _fodderIndices.Remove(slotIndex);
             Refresh();
             return;
         }
 
-        if (_fodderIndices.Count >= EnhancementSystem.MaxFodderSlots)
+        if (_fodderIndices.Count >= EnhancementSystem.MaxFodderSlots || (isCatalyst && attachedCount >= cand.quantity))
         {
+            if (isCatalyst && attachedCount > 0)
+            {
+                _fodderIndices.Remove(slotIndex);
+                Refresh();
+                return;
+            }
             SetFeedback($"All {EnhancementSystem.MaxFodderSlots} fodder slots are full.", GrimoireTheme.BrassGoldBright);
             return;
         }
-
-        if (slotIndex == _targetSlotIndex || _inv.IsSlotEquipped(slotIndex)) return;
-        var target = _inv.GetSlot(_targetSlotIndex);
-        var cand = _inv.GetSlot(slotIndex);
-        if (target == null || target.IsEmpty || cand == null || cand.IsEmpty) return;
 
         if (!EnhancementSystem.IsEligibleFodder(target.item, target.instanceId, cand))
         {
@@ -1055,11 +1153,17 @@ public class BlacksmithPanelUI : MonoBehaviour
         _fodderIndices.Clear();
 
         var candidates = new List<int>();
+        var catalysts = new List<int>();
         for (int i = 0; i < _inv.Slots.Count; i++)
         {
             if (i == _targetSlotIndex || _inv.IsSlotEquipped(i)) continue;
             var s = _inv.Slots[i];
             if (!EnhancementSystem.IsEligibleFodder(target.item, target.instanceId, s)) continue;
+            if (CraftingCatalog.IsForgeCatalyst(s.item))
+            {
+                catalysts.Add(i);
+                continue;
+            }
             if (s.item.tier >= ItemTier.Epic) continue;
             candidates.Add(i);
         }
@@ -1080,6 +1184,19 @@ public class BlacksmithPanelUI : MonoBehaviour
             int idx = candidates[i];
             _fodderIndices.Add(idx);
             accBars += EnhancementSystem.GetFodderBarContribution(target.item, _inv.Slots[idx]);
+        }
+
+        // หากอุปกรณ์ธรรมดา/หายากไม่พอเต็ม 5 ขีด ให้ดึง Forge Catalyst มาช่วยเติมขีด Boost ให้อัตโนมัติด้วย
+        for (int c = 0; c < catalysts.Count && _fodderIndices.Count < EnhancementSystem.MaxFodderSlots && accBars < EnhancementSystem.MaxBoostBars - 0.001f; c++)
+        {
+            int idx = catalysts[c];
+            var cs = _inv.Slots[idx];
+            int maxUse = cs != null ? cs.quantity : 0;
+            for (int q = 0; q < maxUse && _fodderIndices.Count < EnhancementSystem.MaxFodderSlots && accBars < EnhancementSystem.MaxBoostBars - 0.001f; q++)
+            {
+                _fodderIndices.Add(idx);
+                accBars += EnhancementSystem.GetFodderBarContribution(target.item, cs);
+            }
         }
 
         if (_fodderIndices.Count == 0)
@@ -1239,6 +1356,7 @@ public class BlacksmithPanelUI : MonoBehaviour
         }
 
         var target = _targetSlotIndex >= 0 ? _inv.GetSlot(_targetSlotIndex) : null;
+        var seenCounts = new Dictionary<int, int>();
         for (int i = _fodderIndices.Count - 1; i >= 0; i--)
         {
             int idx = _fodderIndices[i];
@@ -1249,7 +1367,18 @@ public class BlacksmithPanelUI : MonoBehaviour
             }
             var fs = _inv.GetSlot(idx);
             if (!EnhancementSystem.IsEligibleFodder(target.item, target.instanceId, fs))
+            {
                 _fodderIndices.RemoveAt(i);
+                continue;
+            }
+            seenCounts.TryGetValue(idx, out int used);
+            int maxAllowed = CraftingCatalog.IsForgeCatalyst(fs.item) ? Mathf.Max(1, fs.quantity) : 1;
+            if (used >= maxAllowed)
+            {
+                _fodderIndices.RemoveAt(i);
+                continue;
+            }
+            seenCounts[idx] = used + 1;
         }
     }
 
@@ -1518,6 +1647,7 @@ public class BlacksmithPanelUI : MonoBehaviour
     private static bool MatchesForgeFilter(ItemData item, ForgeGearFilter filter)
     {
         if (filter == ForgeGearFilter.All || item == null) return true;
+        if (CraftingCatalog.IsForgeCatalyst(item)) return false;
         EquipmentSlotType slot = item.GetEquipmentSlot();
         return filter switch
         {
@@ -1541,13 +1671,16 @@ public class BlacksmithPanelUI : MonoBehaviour
         {
             if (_inv.IsSlotEquipped(i)) continue;
             var s = _inv.Slots[i];
-            if (s == null || s.IsEmpty || s.item == null || !s.item.IsEquippable) continue;
+            if (s == null || s.IsEmpty || s.item == null) continue;
+            bool isCatalyst = CraftingCatalog.IsForgeCatalyst(s.item);
+            if (!s.item.IsEquippable && !isCatalyst) continue;
             if (!MatchesForgeFilter(s.item, _gearFilter)) continue;
 
             count++;
             int capturedIdx = i;
             bool isTarget = i == _targetSlotIndex;
-            bool isAttached = _fodderIndices.Contains(i);
+            int attachedCount = CountAttachedOccurrences(i);
+            bool isAttached = attachedCount > 0;
             Color tierCol = ItemData.GetTierColor(s.item.tier);
             Color inkTier = GrimoireTheme.GetInkTierColor(s.item.tier);
 
@@ -1583,41 +1716,74 @@ public class BlacksmithPanelUI : MonoBehaviour
             ii.raycastTarget = false;
             FillWithPadding(ii.rectTransform, 1.5f);
 
-            string enhTag = s.enhancementLevel > 0 ? $" +{s.enhancementLevel}" : "";
-            MakeLabel(rowBg.transform, "Name", $"{ShortName(s.item.displayName, 22)}{enhTag}", 12, FontStyle.Bold,
-                TextAnchor.MiddleLeft, inkTier, 62f, 8f, 152f, 22f);
+            string enhTag = s.enhancementLevel > 0 ? $" +{s.enhancementLevel}" : (s.quantity > 1 ? $" x{s.quantity}" : "");
+            MakeLabel(rowBg.transform, "Name", $"{ShortName(s.item.displayName, 18)}{enhTag}", 12, FontStyle.Bold,
+                TextAnchor.MiddleLeft, inkTier, 60f, 8f, 132f, 22f);
 
-            string tierSub = $"[{ItemData.GetTierDisplayName(s.item.tier)}]";
+            string tierSub = isCatalyst
+                ? GameLocalization.T("[Catalyst]", "[หินตีบวก]")
+                : $"[{ItemData.GetTierDisplayName(s.item.tier)}]";
             if (canAttachFodder && !isTarget)
             {
                 float contrib = EnhancementSystem.GetFodderBarContribution(target.item, s);
-                tierSub += $"  +{contrib:0.00}B";
+                string bonusTag = s.item.itemId == "sovereign_forge_catalyst" ? " +15%" : (s.item.itemId == "forge_catalyst" ? " +10%" : "");
+                tierSub += $" +{contrib:0.00}B{bonusTag}";
             }
             MakeLabel(rowBg.transform, "Sub", tierSub, 11, FontStyle.Bold,
-                TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 62f, 34f, 152f, 20f);
+                TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 60f, 34f, 132f, 20f);
 
             if (isTarget)
             {
                 MakeLabel(rowBg.transform, "TargetTag", "★ TARGET", 12, FontStyle.Bold,
-                    TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 214f, 16f, 108f, 32f);
+                    TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 194f, 16f, 136f, 32f);
             }
             else if (s.isLocked)
             {
-                MakeWoodButton(rowBg.transform, "SetTarget", "Target", 214f, 16f, 52f, 32f, () => SelectTargetSlot(capturedIdx), out Text tTxt);
-                tTxt.fontSize = 10;
+                if (!isCatalyst)
+                {
+                    MakeWoodButton(rowBg.transform, "SetTarget", "Target", 194f, 16f, 60f, 32f, () => SelectTargetSlot(capturedIdx), out Text tTxt);
+                    tTxt.fontSize = 10;
+                }
                 MakeLabel(rowBg.transform, "LockTag", "LOCKED", 10, FontStyle.Bold,
-                    TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 270f, 16f, 52f, 32f);
+                    TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 258f, 16f, 72f, 32f);
+            }
+            else if (isCatalyst)
+            {
+                bool canAddMore = canAttachFodder && _fodderIndices.Count < EnhancementSystem.MaxFodderSlots && attachedCount < s.quantity;
+                string addLbl = isAttached ? $"+1 ({attachedCount})" : "+Bar";
+                var addBtn = MakeWoodButton(rowBg.transform, "ToggleFodder", addLbl, 194f, 16f, 72f, 32f, () => ToggleFodderSlot(capturedIdx), out Text aTxt);
+                aTxt.fontSize = 10;
+                aTxt.color = GrimoireTheme.BrassGoldBright;
+                addBtn.interactable = canAddMore;
+
+                if (isAttached)
+                {
+                    var remBtn = MakeWoodButton(rowBg.transform, "RemoveCatalyst", "-1", 270f, 16f, 64f, 32f, () =>
+                    {
+                        _fodderIndices.Remove(capturedIdx);
+                        Refresh();
+                    }, out Text rTxt);
+                    rTxt.fontSize = 11;
+                    rTxt.color = ForgeAmber;
+                }
             }
             else
             {
-                MakeWoodButton(rowBg.transform, "SetTarget", "Target", 214f, 16f, 52f, 32f, () => SelectTargetSlot(capturedIdx), out Text tTxt);
+                MakeWoodButton(rowBg.transform, "SetTarget", "Target", 194f, 16f, 46f, 32f, () => SelectTargetSlot(capturedIdx), out Text tTxt);
                 tTxt.fontSize = 10;
 
                 string addLbl = isAttached ? "Remove" : "+Bar";
-                var addBtn = MakeWoodButton(rowBg.transform, "ToggleFodder", addLbl, 270f, 16f, 54f, 32f, () => ToggleFodderSlot(capturedIdx), out Text aTxt);
+                var addBtn = MakeWoodButton(rowBg.transform, "ToggleFodder", addLbl, 242f, 16f, 46f, 32f, () => ToggleFodderSlot(capturedIdx), out Text aTxt);
                 aTxt.fontSize = 10;
                 aTxt.color = isAttached ? ForgeAmber : GrimoireTheme.BrassGoldBright;
                 addBtn.interactable = canAttachFodder || isAttached;
+
+                if (!isAttached)
+                {
+                    var salvBtn = MakeWoodButton(rowBg.transform, "SalvageBtn", GameLocalization.T("Salv", "ย่อย"), 290f, 16f, 44f, 32f, () => OnSalvageBagSlot(capturedIdx), out Text sTxt);
+                    sTxt.fontSize = 10;
+                    sTxt.color = new Color(0.95f, 0.78f, 0.42f, 1f);
+                }
             }
         }
 
@@ -1632,6 +1798,47 @@ public class BlacksmithPanelUI : MonoBehaviour
                 "No spare equipment matches this filter.\nHunt Monster Camps/Bosses or buy gear from Town Merchant!",
                 12, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkSecondary, 10f, 8f, 328f, 64f);
         }
+    }
+
+    private void OnSalvageBagSlot(int slotIndex)
+    {
+        if (_inv == null) return;
+        var s = _inv.GetSlot(slotIndex);
+        if (s == null || s.IsEmpty || s.item == null) return;
+
+        ItemData salvagedItem = s.item;
+        int salvagedEnh = s.enhancementLevel;
+        string salvagedDisplay = salvagedEnh > 0 ? $"{salvagedItem.displayName} +{salvagedEnh}" : salvagedItem.displayName;
+
+        void ExecuteSalvage()
+        {
+            if (_inv == null) return;
+            var res = _inv.TrySalvageSlot(slotIndex);
+            GameAudioManager.Play(res.succeeded ? GameSfxCue.ShopSell : GameSfxCue.Warning);
+            SetFeedback(res.message, res.succeeded ? ForgeEmerald : MoltenCrimson);
+            if (res.succeeded)
+            {
+                EnhancementSystem.ComputeSalvageYield(salvagedItem, salvagedEnh, out int goldYield, out string catId, out int catQty);
+                ItemData catItem = (!string.IsNullOrEmpty(catId) && catQty > 0) ? ItemRegistry.Get(catId) : null;
+                ShowSalvageCenterBanner(salvagedDisplay, goldYield, catItem != null ? catItem.displayName : null, catQty);
+                PlayerStatusHud.Instance?.ShowToast(res.message, ForgeEmerald, 2.8f);
+            }
+            SanitizeSelection();
+            Refresh();
+        }
+
+        if (s.item.tier >= ItemTier.Epic || s.enhancementLevel > 0)
+        {
+            GrimoireConfirmModalUI.Show(
+                GameLocalization.T("SALVAGE VALUABLE GEAR?", "ยืนยันการย่อยอุปกรณ์หายาก?"),
+                GameLocalization.Tf("Dismantle {0} permanently into Gold & Forge Catalyst?", "ย่อย {0} ทิ้งถาวรเพื่อแลก Gold และหินตีบวกหรือไม่?", s.item.displayName),
+                GameLocalization.T("SALVAGE", "ยืนยันย่อย"),
+                GameLocalization.T("CANCEL", "ยกเลิก"),
+                ExecuteSalvage,
+                isDanger: true);
+            return;
+        }
+        ExecuteSalvage();
     }
 
     private static string BuildStatDiffText(ItemData item, int curLvl, int nextLvl)

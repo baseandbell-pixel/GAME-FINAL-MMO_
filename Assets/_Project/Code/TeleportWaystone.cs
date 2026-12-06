@@ -334,7 +334,18 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
 
         if (player.IsInCombat && !SafeZone.IsPlayerInAnySafeZone(player))
         {
-            message = "Cannot Fast Travel while in combat! Disengage for 6 seconds first.";
+            message = GameLocalization.T(
+                "Cannot Fast Travel while in combat! Disengage for 6 seconds first.",
+                "ไม่สามารถวาร์ปขณะติดการต่อสู้ได้! กรุณาออกจากการต่อสู้ 6 วินาทีก่อน");
+            PlayerStatusHud.Instance?.ShowToast(message, new Color(1f, 0.42f, 0.30f), 2.6f);
+            return false;
+        }
+
+        if (BossArenaBarrier.IsPointInsideAnyActiveBarrier(player.transform.position))
+        {
+            message = GameLocalization.T(
+                "Cannot Fast Travel while sealed inside an active Boss Arena!",
+                "ไม่สามารถวาร์ประหว่างติดอยู่ในลานประลองบอสได้!");
             PlayerStatusHud.Instance?.ShowToast(message, new Color(1f, 0.42f, 0.30f), 2.6f);
             return false;
         }

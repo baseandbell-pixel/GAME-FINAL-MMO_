@@ -75,12 +75,13 @@ public static class CharacterRosterCatalog
 }
 
 /// <summary>
-/// ช่องสกิลประจำตัวละคร (2 Active Skills)
+/// ช่องสกิลประจำตัวละคร (3 Active Skills: [Q], [X], [C])
 /// </summary>
 public enum SkillSlotIndex : byte
 {
     Skill1 = 0,
-    Skill2 = 1
+    Skill2 = 1,
+    Skill3 = 2
 }
 
 /// <summary>
@@ -188,9 +189,31 @@ public static class AureliaSkillCatalog
         AccentColor = new Color(0.98f, 0.72f, 0.22f, 1f)
     };
 
+    public static readonly CharacterSkillSpec SolarBastion = new CharacterSkillSpec
+    {
+        Slot = SkillSlotIndex.Skill3,
+        SkillName = "Solar Bastion",
+        ThaiSubtitle = "ปราการสุริยัน",
+        DefaultKey = Key.Z,
+        CooldownSeconds = 13.0f,
+        StaminaCost = 20f,
+        CastLockDuration = 0.45f,
+        BaseRadius = 3.6f,
+        EmpoweredRadius = 4.6f,
+        BaseDamageMultiplier = 1.15f,
+        EmpoweredCritMultiplier = 1.45f,
+        MaxTargets = 6,
+        AccentColor = new Color(1.00f, 0.80f, 0.24f, 1f)
+    };
+
     public static CharacterSkillSpec GetSpec(SkillSlotIndex slot)
     {
-        return slot == SkillSlotIndex.Skill1 ? CrimsonCyclone : SovereignBreaker;
+        return slot switch
+        {
+            SkillSlotIndex.Skill1 => CrimsonCyclone,
+            SkillSlotIndex.Skill2 => SovereignBreaker,
+            _ => SolarBastion
+        };
     }
 }
 
@@ -294,9 +317,31 @@ public static class ElaraSkillCatalog
         AccentColor = new Color(0.68f, 0.44f, 1.00f, 1f)
     };
 
+    public static readonly CharacterSkillSpec AstralBlink = new CharacterSkillSpec
+    {
+        Slot = SkillSlotIndex.Skill3,
+        SkillName = "Astral Blink",
+        ThaiSubtitle = "พริบตาแอสทรัล",
+        DefaultKey = Key.Z,
+        CooldownSeconds = 11.0f,
+        StaminaCost = 18f,
+        CastLockDuration = 0.36f,
+        BaseRadius = 3.6f,
+        EmpoweredRadius = 4.6f,
+        BaseDamageMultiplier = 1.10f,
+        EmpoweredCritMultiplier = 1.45f,
+        MaxTargets = 6,
+        AccentColor = new Color(0.45f, 0.90f, 1.00f, 1f)
+    };
+
     public static CharacterSkillSpec GetSpec(SkillSlotIndex slot)
     {
-        return slot == SkillSlotIndex.Skill1 ? AstralNova : ArcaneComet;
+        return slot switch
+        {
+            SkillSlotIndex.Skill1 => AstralNova,
+            SkillSlotIndex.Skill2 => ArcaneComet,
+            _ => AstralBlink
+        };
     }
 }
 

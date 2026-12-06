@@ -136,7 +136,8 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
         {
             bool pressedAttack = (mouse != null && mouse.leftButton.wasPressedThisFrame)
                 || GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill1)
-                || GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill2);
+                || GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill2)
+                || GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill3);
             if (pressedAttack) CompleteStep(1);
         }
 
@@ -219,12 +220,13 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
         string kDraw = GameUserSettings.GetKeyLabel(GameKeyAction.DrawWeapon);
         string kS1 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);
         string kS2 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill2);
+        string kS3 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill3);
         string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
 
         string[] en =
         {
             $"Press [{kDraw}] to draw your weapon",
-            $"Attack [LMB] or cast skill [{kS1}] / [{kS2}]",
+            $"Attack [LMB] or cast skill [{kS1}] / [{kS2}] / [{kS3}]",
             $"Guard [{kGuard}] or Dodge Roll [Ctrl]",
             "Open Grimoire [I] or interact [E / G]"
         };

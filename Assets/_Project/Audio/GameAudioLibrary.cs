@@ -37,7 +37,15 @@ public enum GameSfxCue
     Skill2Slam = 20,
     SkillEmpoweredCast = 21,
     ValorFullReady = 22,
-    SunderApply = 23
+    SunderApply = 23,
+
+    // Elara Mage, Skill 3 & Movement SFX Channel (คุมระดับเสียงด้วย SFX Volume × Master Slider)
+    MageBoltCast = 24,
+    MageBoltHit = 25,
+    MageNovaCast = 26,
+    MageCometCast = 27,
+    Skill3Cast = 28,
+    Footstep = 29
 }
 
 [Serializable]
@@ -97,6 +105,14 @@ public sealed class GameAudioLibrary : ScriptableObject
     public GameSfxEntry valorFullReady = GameSfxEntry.Default;
     public GameSfxEntry sunderApply = GameSfxEntry.Default;
 
+    [Header("3C. Elara Mage, Skill 3 & Movement SFX (Controlled by SFX Volume × Master)")]
+    public GameSfxEntry mageBoltCast = GameSfxEntry.Default;
+    public GameSfxEntry mageBoltHit = GameSfxEntry.Default;
+    public GameSfxEntry mageNovaCast = GameSfxEntry.Default;
+    public GameSfxEntry mageCometCast = GameSfxEntry.Default;
+    public GameSfxEntry skill3Cast = GameSfxEntry.Default;
+    public GameSfxEntry footstep = GameSfxEntry.Default;
+
     [Header("4. Zone Background Music — BGM (Controlled by BGM Volume × Master)")]
     public AudioClip bgmLobby;
     public AudioClip bgmTown;
@@ -132,6 +148,12 @@ public sealed class GameAudioLibrary : ScriptableObject
             GameSfxCue.SkillEmpoweredCast => skillEmpoweredCast,
             GameSfxCue.ValorFullReady => valorFullReady,
             GameSfxCue.SunderApply => sunderApply,
+            GameSfxCue.MageBoltCast => mageBoltCast,
+            GameSfxCue.MageBoltHit => mageBoltHit,
+            GameSfxCue.MageNovaCast => mageNovaCast,
+            GameSfxCue.MageCometCast => mageCometCast,
+            GameSfxCue.Skill3Cast => skill3Cast,
+            GameSfxCue.Footstep => footstep,
             _ => GameSfxEntry.Default
         };
     }

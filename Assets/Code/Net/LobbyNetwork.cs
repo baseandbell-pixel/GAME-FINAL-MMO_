@@ -496,8 +496,9 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
 
     /// <summary>
     /// เชื่อมต่ออินเทอร์เน็ตและห้องเล่นเกมใหม่อัตโนมัติหลังเน็ตหลุด โดยคืนค่าสถานะและข้อความแจ้งเตือนให้ UI ทราบ
+    /// ป้องกันการแอบสร้างห้องเดี่ยวใหม่โดยพลการ (จะสร้างห้องใหม่ต่อเมื่อผู้ใช้เลือก allowCreateFallbackRoom = true เท่านั้น)
     /// </summary>
-    public async Task<(bool ok, string statusMessage)> TryReconnectInGameAsync(string fallbackSceneName = "Dev_Kulpat")
+    public async Task<(bool ok, string statusMessage)> TryReconnectInGameAsync(string fallbackSceneName = "Dev_Kulpat", bool allowCreateFallbackRoom = false)
     {
         if (_isLeaving)
         {
@@ -564,23 +565,35 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         StartGameResult result = default;
         bool joined = false;
 
-        // 1) พยายามกลับเข้าห้องเดิมก่อน (กรณีเพื่อนยังเล่นอยู่ในห้อง)
+        // 1) พยายามกลับเข้าห้องเดิมก่อน สูงสุด 2 รอบ (เผื่อกรณี Master Client เพิ่งสลับคนพอดี)
         if (!string.IsNullOrEmpty(LastSessionName))
         {
-            SetState(State.Joining, "Rejoining previous session...");
-            result = await Runner.StartGame(new StartGameArgs
+            for (int attempt = 0; attempt < 2 && !joined; attempt++)
             {
-                GameMode = GameMode.Shared,
-                SessionName = LastSessionName,
-                EnableClientSessionCreation = false,
-                SceneManager = sceneMgr,
-                ObjectProvider = objProvider,
-            });
-            joined = result.Ok;
+                if (attempt > 0)
+                {
+                    await Task.Delay(650);
+                    if (Runner == null || !Runner.IsShutdown)
+                        await DestroyRunnerSafelyAsync(Runner);
+                    EnsureRunnerExists();
+                    sceneMgr = Runner.GetComponent<INetworkSceneManager>() ?? Runner.gameObject.AddComponent<NetworkSceneManagerDefault>();
+                    objProvider = Runner.GetComponent<INetworkObjectProvider>() ?? Runner.gameObject.AddComponent<NetworkObjectProviderDefault>();
+                }
+                SetState(State.Joining, attempt == 0 ? "Rejoining previous session..." : "Retrying friend's room...");
+                result = await Runner.StartGame(new StartGameArgs
+                {
+                    GameMode = GameMode.Shared,
+                    SessionName = LastSessionName,
+                    EnableClientSessionCreation = false,
+                    SceneManager = sceneMgr,
+                    ObjectProvider = objProvider,
+                });
+                joined = result.Ok;
+            }
         }
 
-        // 2) หากห้องเดิมปิดไปแล้ว ให้เปิดห้องใหม่ด้วยชื่อเดิมให้กลับมาเล่นต่อได้ทันทีพร้อมเซฟตัวละครเดิม
-        if (!joined)
+        // 2) หากห้องเดิมปิดไปแล้ว จะไม่แอบสร้างห้องเดี่ยวอัตโนมัติ (ยกเว้นผู้เล่นกดเลือก Host New Room เองอย่างชัดเจน)
+        if (!joined && allowCreateFallbackRoom)
         {
             if (Runner != null && !Runner.IsShutdown)
                 await DestroyRunnerSafelyAsync(Runner);
@@ -625,10 +638,15 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             GrimoireLoadingScreenUI.Hide(0f);
             await DestroyRunnerSafelyAsync(Runner);
             SetState(State.Failed, $"Reconnect failed: {result.ShutdownReason}");
-            string failMsg = GameLocalization.Tf(
-                "Could not rejoin room ({0}). Press Retry or Return to Lobby.",
-                "ไม่สามารถกลับเข้าห้องได้ ({0}) กรุณากดลองใหม่หรือกลับหน้าล็อบบี้",
-                result.ShutdownReason);
+            string failMsg = string.IsNullOrEmpty(LastSessionName) || allowCreateFallbackRoom
+                ? GameLocalization.Tf(
+                    "Could not rejoin room ({0}). Press Retry or Return to Lobby.",
+                    "ไม่สามารถกลับเข้าห้องได้ ({0}) กรุณากดลองใหม่หรือกลับหน้าล็อบบี้",
+                    result.ShutdownReason)
+                : GameLocalization.Tf(
+                    "Could not rejoin your friends' room ({0} — room may have closed or filled). Press Retry, Host New Solo Room, or Return to Lobby.",
+                    "ไม่สามารถกลับเข้าห้องเพื่อนได้ ({0} — ห้องเดิมอาจปิดหรือเต็มแล้ว) กด 'ลองเชื่อมต่อใหม่', 'เปิดห้องใหม่' หรือ 'กลับหน้าล็อบบี้'",
+                    result.ShutdownReason);
             GameSystemMenuUI.EnsureExists().ShowDisconnectModal(failMsg);
             return (false, failMsg);
         }
@@ -675,7 +693,10 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public void OnConnectRequest(NetworkRunner runner, NetworkRunnerCallbackArgs.ConnectRequest request, byte[] token) { }
     public void OnUserSimulationMessage(NetworkRunner runner) { }
     public void OnCustomAuthenticationResponse(NetworkRunner runner, Dictionary<string, object> data) { }
-    public void OnHostMigration(NetworkRunner runner, HostMigrationToken hostMigrationToken) { }
+    public void OnHostMigration(NetworkRunner runner, HostMigrationToken hostMigrationToken)
+    {
+        Debug.Log($"[LobbyNetwork] Host migration event received (Shared Mode master handoff active).");
+    }
     public void OnSceneLoadDone(NetworkRunner runner)
     {
         if (CurrentState == State.Starting || IsInGameplayScene())

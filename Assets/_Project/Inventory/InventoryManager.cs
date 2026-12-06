@@ -171,6 +171,7 @@ public class InventoryManager : MonoBehaviour
 
         _activated = true;
         Local = this;
+        AutoMergeStackablesInBag(silent: true);
         _combat.ProgressionChanged += OnProgressionChanged;
         PlayerSaveManager.EnsureExists();
         Debug.Log($"[Inventory] Activated for local player '{name}' ({capacity} slots).");
@@ -183,6 +184,8 @@ public class InventoryManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (this == Local && PlayerSaveManager.Instance != null && PlayerSaveManager.Instance.HasLoadedOrInitialized)
+            PlayerSaveManager.Instance.SaveNow("InventoryOnDestroy");
         if (_combat != null) _combat.ProgressionChanged -= OnProgressionChanged;
         if (Local == this) Local = null;
         if (_ui != null) Destroy(_ui.gameObject);
@@ -195,6 +198,19 @@ public class InventoryManager : MonoBehaviour
     }
 
     // ------------------------------------------------------------------ add / remove (exact & stacked)
+
+    /// <summary>เทียบชนิดไอเทมสำหรับการรวมกอง (เช็กทั้ง Reference และ itemId เพื่อกันแยกร่างคนละ Asset Instance)</summary>
+    public static bool ItemsMatchForStacking(ItemData a, ItemData b)
+    {
+        if (a == null || b == null) return false;
+        return ItemIdsMatchForStacking(a.itemId, b.itemId, a == b);
+    }
+
+    public static bool ItemIdsMatchForStacking(string idA, string idB, bool sameReference)
+    {
+        if (sameReference) return true;
+        return !string.IsNullOrEmpty(idA) && string.Equals(idA, idB, StringComparison.Ordinal);
+    }
 
     public bool CanAdd(ItemData item, int quantity)
     {
@@ -209,7 +225,7 @@ public class InventoryManager : MonoBehaviour
             {
                 var s = _slots[i];
                 if (s.IsEmpty || IsSlotEquipped(i)) continue;
-                if (s.item == item && s.enhancementLevel == 0) room += s.FreeSpace;
+                if (ItemsMatchForStacking(s.item, item) && s.enhancementLevel == 0) room += s.FreeSpace;
                 if (room >= quantity) return true;
             }
         }
@@ -241,7 +257,7 @@ public class InventoryManager : MonoBehaviour
             for (int i = 0; i < _slots.Count && remaining > 0; i++)
             {
                 var s = _slots[i];
-                if (s.IsEmpty || IsSlotEquipped(i) || s.item != item || s.enhancementLevel != 0 || s.FreeSpace <= 0) continue;
+                if (s.IsEmpty || IsSlotEquipped(i) || !ItemsMatchForStacking(s.item, item) || s.enhancementLevel != 0 || s.FreeSpace <= 0) continue;
                 int add = Mathf.Min(s.FreeSpace, remaining);
                 s.quantity += add;
                 remaining -= add;
@@ -262,6 +278,8 @@ public class InventoryManager : MonoBehaviour
         int added = quantity - remaining;
         if (added > 0)
         {
+            if (item.stackable && enhancementLevel == 0)
+                AutoMergeStackablesInBag(silent: true);
             Debug.Log($"[Inventory] +{added}x {item.displayName}{(enhancementLevel > 0 ? $" +{enhancementLevel}" : "")} [{ItemData.GetTierDisplayName(item.tier)}]");
             if (_activated && this == Local && PlayerStatusHud.Instance != null)
                 PlayerStatusHud.Instance.ShowLootFeed(item, added, enhancementLevel);
@@ -315,8 +333,75 @@ public class InventoryManager : MonoBehaviour
     public int Count(ItemData item)
     {
         int n = 0;
-        foreach (var s in _slots) if (!s.IsEmpty && s.item == item) n += s.quantity;
+        foreach (var s in _slots) if (!s.IsEmpty && ItemsMatchForStacking(s.item, item)) n += s.quantity;
         return n;
+    }
+
+    /// <summary>รวมกองไอเทมชนิดเดียวกันในกระเป๋าให้อัตโนมัติ (เช่น ยาฟื้นพลังชนิดเดียวกัน) โดยยังคงการผูก Hotbar ไว้ครบถ้วน</summary>
+    public int AutoMergeStackablesInBag(bool silent = false)
+    {
+        if (_slots == null || _slots.Count == 0) return 0;
+        int merges = 0;
+
+        for (int aIdx = 0; aIdx < _slots.Count; aIdx++)
+        {
+            if (IsSlotEquipped(aIdx)) continue;
+            var a = _slots[aIdx];
+            if (a == null || a.IsEmpty || a.item == null || !a.item.stackable || a.enhancementLevel > 0 || a.FreeSpace <= 0)
+                continue;
+
+            for (int bIdx = aIdx + 1; bIdx < _slots.Count && a.FreeSpace > 0; bIdx++)
+            {
+                if (IsSlotEquipped(bIdx)) continue;
+                var b = _slots[bIdx];
+                if (b == null || b.IsEmpty || b.enhancementLevel > 0 || !ItemsMatchForStacking(a.item, b.item))
+                    continue;
+
+                int move = Mathf.Min(b.quantity, a.FreeSpace);
+                if (move <= 0) continue;
+
+                a.EnsureInstanceId();
+                a.quantity += move;
+                b.quantity -= move;
+                merges++;
+
+                if (b.quantity <= 0)
+                {
+                    string oldId = b.instanceId;
+                    b.Clear();
+                    // ย้ายการผูก Hotbar ที่เคยชี้ไปยังช่องที่ถูกยุบรวมให้ชี้มาที่กองหลักแทน (ถ้ามีปุ่มอื่นผูกกองหลักอยู่แล้วให้ล้างออกเพื่อกันซ้ำ)
+                    for (int h = 0; h < HotbarCapacity; h++)
+                    {
+                        if (_hotbarSlotIndices[h] == bIdx || (!string.IsNullOrEmpty(oldId) && _hotbarInstanceIds[h] == oldId))
+                        {
+                            bool targetAlreadyBound = false;
+                            for (int other = 0; other < HotbarCapacity; other++)
+                            {
+                                if (other == h) continue;
+                                if (_hotbarSlotIndices[other] == aIdx || _hotbarInstanceIds[other] == a.instanceId)
+                                {
+                                    targetAlreadyBound = true;
+                                    break;
+                                }
+                            }
+                            _hotbarSlotIndices[h] = targetAlreadyBound ? -1 : aIdx;
+                            _hotbarInstanceIds[h] = targetAlreadyBound ? null : a.instanceId;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (merges > 0)
+        {
+            ValidateHotbarBindings();
+            if (!silent)
+            {
+                Changed?.Invoke();
+                PlayerSaveManager.RequestAutoSave("AutoMergeStacks");
+            }
+        }
+        return merges;
     }
 
     // ------------------------------------------------------------------ Drag-and-Drop Reordering
@@ -331,7 +416,7 @@ public class InventoryManager : MonoBehaviour
 
         // Merge un-enhanced identical stackables
         bool mergedCompletely = false;
-        if (!toSlot.IsEmpty && fromSlot.item == toSlot.item && fromSlot.item.stackable &&
+        if (!toSlot.IsEmpty && ItemsMatchForStacking(fromSlot.item, toSlot.item) && fromSlot.item.stackable &&
             fromSlot.enhancementLevel == 0 && toSlot.enhancementLevel == 0 && toSlot.FreeSpace > 0)
         {
             int move = Mathf.Min(fromSlot.quantity, toSlot.FreeSpace);
@@ -390,21 +475,8 @@ public class InventoryManager : MonoBehaviour
         }
         if (bagIndices.Count == 0) return false;
 
-        // 1. รวมกองไอเทมซ้อนได้ (เฉพาะชิ้นที่ไม่ได้ตีบวก) ให้เต็มกองก่อนเรียง
-        for (int aIdx = 0; aIdx < bagIndices.Count; aIdx++)
-        {
-            var a = _slots[bagIndices[aIdx]];
-            if (a == null || a.IsEmpty || a.item == null || !a.item.stackable || a.enhancementLevel > 0) continue;
-            for (int bIdx = aIdx + 1; bIdx < bagIndices.Count && a.FreeSpace > 0; bIdx++)
-            {
-                var b = _slots[bagIndices[bIdx]];
-                if (b == null || b.IsEmpty || b.item != a.item || b.enhancementLevel > 0) continue;
-                int move = Mathf.Min(b.quantity, a.FreeSpace);
-                a.quantity += move;
-                b.quantity -= move;
-                if (b.quantity <= 0) b.Clear();
-            }
-        }
+        // 1. รวมกองไอเทมซ้อนได้ (เฉพาะชิ้นที่ไม่ได้ตีบวก) ให้เต็มกองก่อนเรียง (รวมตาม itemId ด้วย)
+        AutoMergeStackablesInBag(silent: true);
 
         // 2. เก็บรายการช่องที่มีของและจัดเรียงตามหมวดหมู่ -> ช่องอุปกรณ์ -> Tier -> ตีบวก -> ล็อก -> ชื่อ
         var filled = new List<InventorySlot>(bagIndices.Count);
@@ -486,7 +558,8 @@ public class InventoryManager : MonoBehaviour
         if (s == null || s.IsEmpty) return false;
 
         var item = s.item;
-        if (!item.IsUsable)
+        bool isCatalyst = CraftingCatalog.IsForgeCatalyst(item);
+        if (!item.IsUsable && !isCatalyst)
         {
             Debug.LogWarning($"[Inventory] Slot {slotIndex} ({item.displayName}) is not usable.");
             return false;
@@ -495,6 +568,36 @@ public class InventoryManager : MonoBehaviour
         {
             Debug.LogWarning("[Inventory] Cannot use items right now (dead or not spawned).");
             return false;
+        }
+
+        // หินตีบวก (Forge Catalyst / Sovereign Forge Catalyst) สามารถกด [Use] ในกระเป๋าเพื่อเสริมพลังอาวุธชั่วคราว (Temper Buff) ได้ทันที
+        // นอกเหนือจากนำไปใช้เพิ่มโอกาส +2.5/+4.0 Bars & +10%/+15% ที่ช่างตีเหล็ก [G]
+        if (isCatalyst)
+        {
+            bool isSov = item.itemId == "sovereign_forge_catalyst";
+            int atkBonus = isSov ? 24 : 12;
+            float buffDur = isSov ? 240f : 180f;
+            int staRestore = isSov ? 40 : 20;
+            if (isSov && _combat.NetworkHealth < _combat.MaxHealth)
+            {
+                int healAmt = Mathf.Max(90, Mathf.RoundToInt(_combat.MaxHealth * 0.35f));
+                _combat.HealSelf(healAmt);
+            }
+            _combat.RestoreStamina(staRestore);
+            _combat.ApplyAttackBuff(atkBonus, buffDur);
+            (_combat as PlayerCombat)?.PlayConsumableBuffEffect();
+            GameAudioManager.Play(GameSfxCue.ShopBuy);
+            if (_activated && this == Local && PlayerStatusHud.Instance != null)
+            {
+                PlayerStatusHud.Instance.ShowToast(
+                    GameLocalization.Tf(
+                        "{0} infused: +{1} ATK ({2:0}s) & +{3} STA!",
+                        "ปลุกพลัง {0}: โจมตี +{1} ({2:0} วิ) และฟื้น +{3} STA!",
+                        item.displayName, atkBonus, buffDur, staRestore),
+                    ItemData.GetTierColor(item.tier), 3.0f);
+            }
+            ConsumeSlotAtExactIndex(slotIndex, 1);
+            return true;
         }
 
         bool appliedAny = false;
@@ -1164,6 +1267,84 @@ public class InventoryManager : MonoBehaviour
         return remaining == 0;
     }
 
+    /// <summary>
+    /// แบ่งปัน Healing Potion จากกระเป๋าตัวเอง 1 ขวดเพื่อรักษาเพื่อนร่วมปาร์ตี้ที่อยู่ในระยะ 18m
+    /// </summary>
+    public bool TryShareHealthPotionWithAlly(PlayerCombat targetAlly, out string feedback)
+    {
+        feedback = string.Empty;
+        if (_combat == null || !_combat.IsSpawned || _combat.IsDead)
+        {
+            feedback = GameLocalization.T("You cannot share potions right now.", "ไม่สามารถแบ่งยาได้ในขณะนี้");
+            return false;
+        }
+        if (targetAlly == null || !targetAlly.IsSpawned || targetAlly.IsDead)
+        {
+            feedback = GameLocalization.T("Target ally is downed or unavailable.", "เพื่อนล้มอยู่หรือไม่พร้อมรับยา");
+            return false;
+        }
+        if (targetAlly.NetworkHealth >= targetAlly.MaxHealth)
+        {
+            feedback = GameLocalization.T("Ally's health is already full.", "เลือดของเพื่อนเต็มอยู่แล้ว");
+            return false;
+        }
+        Vector3 delta = targetAlly.transform.position - _combat.transform.position;
+        delta.y = 0f;
+        if (delta.magnitude > 18f)
+        {
+            feedback = GameLocalization.T("Move within 18m of your ally to share a potion.", "เข้าใกล้เพื่อนภายใน 18 ม. เพื่อแบ่งยา");
+            return false;
+        }
+        if (CountAvailableItemById("health_potion") < 1)
+        {
+            feedback = GameLocalization.T("No Healing Potion in your bag!", "ไม่มียาฟื้นพลังในกระเป๋า!");
+            return false;
+        }
+        if (!ConsumeAvailableItemsById("health_potion", 1))
+            return false;
+
+        ItemData pot = ItemRegistry.Get("health_potion");
+        int healAmt = pot != null ? Mathf.Max(pot.healAmount, Mathf.RoundToInt(targetAlly.MaxHealth * 0.28f)) : 60;
+        targetAlly.RPC_ReceiveSharedPotion(PartyManager.GetDisplayName(_combat), healAmt);
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave("SharePotion");
+        feedback = GameLocalization.Tf("Shared Healing Potion with {0}!", "แบ่งยาฟื้นพลังให้ {0} แล้ว!", PartyManager.GetDisplayName(targetAlly));
+        return true;
+    }
+
+    /// <summary>
+    /// ย่อยอุปกรณ์ที่ไม่ได้สวมใส่และไม่ได้ล็อก เพื่อเปลี่ยนเป็น Gold + หิน Forge Catalyst
+    /// </summary>
+    public ShopTransactionResult TrySalvageSlot(int slotIndex)
+    {
+        var s = GetSlot(slotIndex);
+        if (s == null || s.IsEmpty || s.item == null || !s.item.IsEquippable)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Select a spare equipment piece to salvage.", "เลือกอุปกรณ์สำรองที่ต้องการย่อย") };
+        if (IsSlotEquipped(slotIndex))
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Unequip the item before salvaging.", "ถอดอุปกรณ์ออกก่อนย่อย") };
+        if (s.isLocked)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Unlock the item before salvaging.", "ปลดล็อกไอเทมก่อนย่อย") };
+
+        EnhancementSystem.ComputeSalvageYield(s.item, s.enhancementLevel, out int goldYield, out string catId, out int catQty);
+        ItemData catItem = (!string.IsNullOrEmpty(catId) && catQty > 0) ? ItemRegistry.Get(catId) : null;
+        if (catItem != null && !CanAdd(catItem, catQty))
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Free 1 bag slot to receive Forge Catalyst.", "เคลียร์ช่องว่างกระเป๋าอย่างน้อย 1 ช่องเพื่อรับหินตีบวก") };
+
+        string salvagedName = s.item.displayName;
+        s.Clear();
+
+        if (goldYield > 0) AddGold(goldYield);
+        if (catItem != null) AddItem(catItem, catQty);
+
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave("SalvageGear");
+
+        string msg = catItem != null
+            ? GameLocalization.Tf("Salvaged {0} -> +{1:N0} G & {2} x{3}!", "ย่อย {0} -> ได้ +{1:N0} G และ {2} x{3}!", salvagedName, goldYield, catItem.displayName, catQty)
+            : GameLocalization.Tf("Salvaged {0} -> +{1:N0} G!", "ย่อย {0} -> ได้ +{1:N0} G!", salvagedName, goldYield);
+        return new ShopTransactionResult { succeeded = true, message = msg };
+    }
+
     /// <summary>ปรุงยา / หลอมหินตีบวกจากวัตถุดิบมอนสเตอร์และบอสทั้ง 10 ชิ้น พร้อมเซฟทันที</summary>
     public ShopTransactionResult TryCraftRecipe(string recipeId)
     {
@@ -1216,6 +1397,7 @@ public class InventoryManager : MonoBehaviour
 
         int added = AddItem(resultItem, recipe.resultQuantity);
         ValidateHotbarBindings();
+        AutoMergeStackablesInBag(silent: true);
         RecomputeBonus();
         Changed?.Invoke();
         PlayerSaveManager.RequestAutoSave($"Craft_{recipe.recipeId}");
@@ -1261,21 +1443,25 @@ public class InventoryManager : MonoBehaviour
             return new EnhanceResult { attempted = false, message = $"Need {spec.goldCost:N0} Gold (have {_combat.NetworkGold:N0} G)." };
         }
 
-        // คัดกรองช่องวัตถุดิบไม่ซ้ำกัน 1–5 ชิ้น (ป้องกันการเอาอุปกรณ์เป้าหมายหรือของที่สวมใส่อยู่มาเป็นวัตถุดิบ)
+        // คัดกรองช่องวัตถุดิบ 1–5 ชิ้น (อนุญาตให้ใช้หินตีบวกแบบ Stackable ซ้ำจากกองเดียวกันได้ตามจำนวนที่มีอยู่จริง)
         var uniqueFodder = new List<int>(EnhancementSystem.MaxFodderSlots);
         var fodderSlots = new List<InventorySlot>(EnhancementSystem.MaxFodderSlots);
+        var usedPerSlot = new Dictionary<int, int>();
         if (fodderSlotIndices != null)
         {
             for (int i = 0; i < fodderSlotIndices.Count && uniqueFodder.Count < EnhancementSystem.MaxFodderSlots; i++)
             {
                 int idx = fodderSlotIndices[i];
-                if (idx == targetInventorySlotIndex || uniqueFodder.Contains(idx) || IsSlotEquipped(idx)) continue;
+                if (idx == targetInventorySlotIndex || IsSlotEquipped(idx)) continue;
                 var fs = GetSlot(idx);
-                if (EnhancementSystem.IsEligibleFodder(targetSlot.item, targetSlot.instanceId, fs, spec.minFodderTier))
-                {
-                    uniqueFodder.Add(idx);
-                    fodderSlots.Add(fs);
-                }
+                if (!EnhancementSystem.IsEligibleFodder(targetSlot.item, targetSlot.instanceId, fs, spec.minFodderTier)) continue;
+                usedPerSlot.TryGetValue(idx, out int usedCount);
+                int maxAllowed = CraftingCatalog.IsForgeCatalyst(fs.item) ? Mathf.Max(1, fs.quantity) : 1;
+                if (usedCount >= maxAllowed) continue;
+
+                usedPerSlot[idx] = usedCount + 1;
+                uniqueFodder.Add(idx);
+                fodderSlots.Add(fs);
             }
         }
 
@@ -1532,6 +1718,7 @@ public class InventoryManager : MonoBehaviour
         }
 
         ValidateHotbarBindings();
+        AutoMergeStackablesInBag(silent: true);
         RecomputeBonus();
         Changed?.Invoke();
     }
@@ -1548,11 +1735,80 @@ public class InventoryManager : MonoBehaviour
         if (slot == null || slot.IsEmpty || slot.item == null) return false;
 
         slot.EnsureInstanceId();
+        // ย้ายออกจากช่อง Hotbar เดิมหากไอเทมชิ้นนี้ถูกผูกไว้อยู่อีกช่อง เพื่อไม่ให้เกิดช่องลัดซ้ำซ้อน
+        for (int other = 0; other < HotbarCapacity; other++)
+        {
+            if (other == hotbarIndex) continue;
+            if (_hotbarSlotIndices[other] == inventorySlotIndex || _hotbarInstanceIds[other] == slot.instanceId)
+            {
+                _hotbarSlotIndices[other] = -1;
+                _hotbarInstanceIds[other] = null;
+            }
+        }
         _hotbarSlotIndices[hotbarIndex] = inventorySlotIndex;
         _hotbarInstanceIds[hotbarIndex] = slot.instanceId;
         Changed?.Invoke();
         PlayerSaveManager.RequestAutoSave("AssignHotbar");
         return true;
+    }
+
+    /// <summary>
+    /// ติดตั้งยา/ไอเทมกดใช้ลงช่องลัด Hotbar [2-7] อัตโนมัติ (โดยไม่ต้องลากเมาส์)
+    /// คืนค่าดัชนี Hotbar (0..5) ที่ติดตั้งสำเร็จ
+    /// </summary>
+    public bool TryAutoAssignConsumableToHotbar(int inventorySlotIndex, out int assignedHotbarSlot)
+    {
+        assignedHotbarSlot = -1;
+        var slot = GetSlot(inventorySlotIndex);
+        if (slot == null || slot.IsEmpty || slot.item == null || !slot.item.IsUsable || IsSlotEquipped(inventorySlotIndex))
+            return false;
+
+        ValidateHotbarBindings();
+        slot.EnsureInstanceId();
+
+        // ถ้าช่องนี้ผูกอยู่แล้ว ให้ยึดช่องเดิม
+        for (int h = 0; h < HotbarCapacity; h++)
+        {
+            if (_hotbarSlotIndices[h] == inventorySlotIndex || _hotbarInstanceIds[h] == slot.instanceId)
+            {
+                assignedHotbarSlot = h;
+                return true;
+            }
+        }
+
+        // หากมียา/ไอเทมชนิดเดียวกันผูกอยู่ในช่องอื่นแต่ยังมีช่องว่างหรือรวมกองได้ ก็อัปเดตหรือลงช่องว่างแรก
+        int targetHotbar = -1;
+        for (int h = 0; h < HotbarCapacity; h++)
+        {
+            var bound = GetHotbarBoundSlot(h);
+            if (bound == null || bound.IsEmpty)
+            {
+                targetHotbar = h;
+                break;
+            }
+        }
+
+        // ถ้าเต็มทั้ง 6 ช่อง ให้แทนช่องที่ไม่ได้ผูกยาไว้ก่อน หรือช่องสุดท้าย
+        if (targetHotbar < 0)
+        {
+            for (int h = 0; h < HotbarCapacity; h++)
+            {
+                var bound = GetHotbarBoundSlot(h);
+                if (bound != null && bound.item != null && !bound.item.IsUsable)
+                {
+                    targetHotbar = h;
+                    break;
+                }
+            }
+            if (targetHotbar < 0) targetHotbar = 0;
+        }
+
+        if (AssignHotbarSlot(targetHotbar, inventorySlotIndex))
+        {
+            assignedHotbarSlot = targetHotbar;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>

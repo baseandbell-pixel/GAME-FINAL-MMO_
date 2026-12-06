@@ -246,7 +246,11 @@ public class PlayerController : MonoBehaviour
         // ถ้าไม่ใช่ตัวละครของเครื่องเรา ห้ามอ่านคีย์บอร์ด/เมาส์ และไม่ต้องคำนวณ CharacterController ซ้ำ
         if (!IsLocalOwner()) return;
 
-        if (cam == null && Camera.main != null) cam = Camera.main.transform;
+        if (cam == null)
+        {
+            var cachedCam = MultiplayerPerformanceManager.CachedMainCamera;
+            if (cachedCam != null) cam = cachedCam.transform;
+        }
         if (cam == null) return;
 
         var kb = Keyboard.current;

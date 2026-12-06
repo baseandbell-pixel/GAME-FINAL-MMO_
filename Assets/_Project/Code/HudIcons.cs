@@ -93,6 +93,8 @@ public static class HudIcons
     public static Color GetIconTintColor(ItemData item)
     {
         if (item == null) return Color.white;
+        if (string.Equals(item.itemId, "dragonfire_elixir", System.StringComparison.Ordinal))
+            return new Color(1.00f, 0.72f, 0.26f, 1f);
         if (item.icon != null || ResolvePaintedItemSprite(item) != null)
             return Color.white;
         return ItemData.GetTierColor(item.tier);

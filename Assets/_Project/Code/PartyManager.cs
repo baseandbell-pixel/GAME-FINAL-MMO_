@@ -54,6 +54,17 @@ public sealed class PartyManager : MonoBehaviour
         return Instance != null && Instance.IsMember(candidateRef);
     }
 
+    /// <summary>คืน true เฉพาะเมื่อผู้เล่น 2 คนอยู่ปาร์ตี้เดียวกันจริง (ใช้กันชุบชีวิต [G] ใส่ศัตรู PvP)</summary>
+    public static bool AreSamePartyAllies(PlayerCombat a, PlayerCombat b)
+    {
+        if (a == null || b == null || a == b) return false;
+        if (a.NetworkPartyId != 0 && a.NetworkPartyId == b.NetworkPartyId) return true;
+        if (Instance == null || !Instance.IsInParty) return false;
+        PlayerRef refA = GetPlayerRef(a);
+        PlayerRef refB = GetPlayerRef(b);
+        return Instance.IsMember(refA) && Instance.IsMember(refB);
+    }
+
     // สถานะคำเชิญเข้าปาร์ตี้ที่กำลังรอการตอบรับ
     public bool HasPendingInvite => PendingInvitePartyId != 0 && Time.unscaledTime < _pendingInviteExpiresAt;
     public int PendingInvitePartyId { get; private set; }
@@ -189,13 +200,17 @@ public sealed class PartyManager : MonoBehaviour
 
         if (_members.Count >= MaxPartySize)
         {
-            PlayerStatusHud.Instance?.ShowToast($"Party is full ({MaxPartySize}/{MaxPartySize})!", new Color(1f, 0.55f, 0.30f), 2.2f);
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.Tf("Party is full ({0}/{1})!", "ปาร์ตี้เต็มแล้ว ({0}/{1})!", MaxPartySize, MaxPartySize),
+                new Color(1f, 0.55f, 0.30f), 2.2f);
             return false;
         }
 
         if (_members.Contains(targetRef))
         {
-            PlayerStatusHud.Instance?.ShowToast($"{GetDisplayName(target)} is already in your party.", new Color(0.85f, 0.85f, 0.85f), 2.0f);
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.Tf("{0} is already in your party.", "{0} อยู่ในปาร์ตี้ของคุณอยู่แล้ว", GetDisplayName(target)),
+                new Color(0.85f, 0.85f, 0.85f), 2.0f);
             return false;
         }
 
@@ -211,7 +226,9 @@ public sealed class PartyManager : MonoBehaviour
 
         string myName = GetDisplayName(local);
         target.RPC_PartySignal((int)PartySignalAction.Invite, LocalPartyId, localRef, myName);
-        PlayerStatusHud.Instance?.ShowToast($"Sent party invite to {GetDisplayName(target)}.", new Color(0.35f, 0.90f, 1f), 2.2f);
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.Tf("Sent party invite to {0}.", "ส่งคำเชิญเข้าปาร์ตี้ถึง {0} แล้ว", GetDisplayName(target)),
+            new Color(0.35f, 0.90f, 1f), 2.2f);
         return true;
     }
 
@@ -241,7 +258,9 @@ public sealed class PartyManager : MonoBehaviour
         if (senderCombat != null)
             senderCombat.RPC_PartySignal((int)PartySignalAction.Accept, partyId, localRef, GetDisplayName(local));
 
-        PlayerStatusHud.Instance?.ShowToast($"Joined {senderName}'s Party!", new Color(0.30f, 0.96f, 0.72f), 2.4f);
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.Tf("Joined {0}'s Party!", "เข้าร่วมปาร์ตี้ของ {0} แล้ว!", senderName),
+            new Color(0.30f, 0.96f, 0.72f), 2.4f);
         SyncLocalPlayerNetworkParty();
         PartyChanged?.Invoke();
         return true;
@@ -633,7 +652,9 @@ public sealed class PartyManager : MonoBehaviour
                 PartyLeader = nextLeader;
                 var newLeaderCombat = FindCombatByRef(nextLeader);
                 string newLeaderName = newLeaderCombat != null ? GetDisplayName(newLeaderCombat) : $"Player {nextLeader.PlayerId}";
-                PlayerStatusHud.Instance?.ShowToast($"Party Leader transferred to {newLeaderName}.", new Color(0.95f, 0.82f, 0.32f), 2.5f);
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.Tf("Party Leader transferred to {0}.", "โอนตำแหน่งหัวหน้าปาร์ตี้ให้ {0} แล้ว", newLeaderName),
+                    new Color(0.95f, 0.82f, 0.32f), 2.5f);
             }
             SyncLocalPlayerNetworkParty();
             PartyChanged?.Invoke();

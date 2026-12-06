@@ -39,7 +39,11 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
 
     public bool CanInteractNow(PlayerCombat rescuer)
     {
-        return _isSpawned && IsDead && rescuer != null && rescuer != this && rescuer.IsSpawned && !rescuer.IsDead;
+        if (!_isSpawned || !IsDead || rescuer == null || rescuer == this || !rescuer.IsSpawned || rescuer.IsDead)
+            return false;
+
+        // ชุบชีวิต [G] ได้เฉพาะเพื่อนร่วมปาร์ตี้เท่านั้น (ห้ามชุบศัตรูที่เพิ่งฆ่าในโหมด PvP!)
+        return PartyManager.AreSamePartyAllies(rescuer, this);
     }
 
     public string GetPromptLabel(PlayerCombat rescuer)
@@ -296,6 +300,17 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
 
     [Networked]
     public int NetworkPartyLeaderRaw { get; set; } = 0;
+
+    [Networked]
+    public float NetworkBastionUntil { get; set; } = -100f;
+
+    public bool IsSolarBastionActive => _isSpawned && Time.time < NetworkBastionUntil;
+
+    public void ActivateSolarBastionBuff(float durationSeconds)
+    {
+        if (!_isSpawned || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+        NetworkBastionUntil = Mathf.Max(NetworkBastionUntil, Time.time + Mathf.Clamp(durationSeconds, 1.0f, 6.0f));
+    }
 
     public void SetLocalPartyState(int partyId, int leaderRawEncoded)
     {
@@ -3506,9 +3521,11 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             return;
         }
 
-        // 2. หักค่าป้องกันจากอุปกรณ์สวมใส่ (Armor / Shield / Pants)
+        // 2. หักค่าป้องกันจากอุปกรณ์สวมใส่ (Armor / Shield / Pants) และบัฟ Solar Bastion [C] (-35% DMG)
         if (TotalDefense > 0)
             damage = Mathf.Max(1, damage - TotalDefense);
+        if (IsSolarBastionActive)
+            damage = Mathf.Max(1, Mathf.RoundToInt(damage * 0.65f));
 
         // 3. ตั้งการ์ดป้องกันปกติสไตล์ Where Winds Meet (ใช้ความคงทนโล่แยกตาม Tier — ไม่กิน Stamina เลย!)
         if (IsBlocking && !IsGuardBroken && NetworkGuardDurability > 0.5f)
@@ -3608,6 +3625,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         NetworkGuardDurability = MaxGuardDurability;
         IsGuardBroken = false;
         _attackActionLockUntil = -100f;
+        NetworkBastionUntil = -100f;
         _reviveInvulnerableUntil = Time.time + 2.0f;
         NetworkHealth = MaxHealth;
     }
@@ -3629,13 +3647,13 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     {
         if (!_isSpawned || !Object.HasStateAuthority || !IsDead) return;
 
-        // ตรวจสอบว่าผู้ส่งคำสั่งชุบยังมีชีวิตและอยู่ใกล้ตัวจริง (เผื่อ Lag 6.5m)
+        // ตรวจสอบว่าผู้ส่งคำสั่งชุบยังมีชีวิต อยู่ใกล้ตัวจริง (เผื่อ Lag 6.5m) และเป็นเพื่อนร่วมปาร์ตี้เท่านั้น!
         if (info.Source != PlayerRef.None)
         {
             PlayerCombat rescuer = PartyManager.FindCombatByRef(info.Source);
             if (rescuer != null)
             {
-                if (rescuer.IsDead) return;
+                if (rescuer.IsDead || !PartyManager.AreSamePartyAllies(rescuer, this)) return;
                 Vector3 diff = rescuer.transform.position - transform.position;
                 diff.y = 0f;
                 if (diff.magnitude > 6.5f) return;
@@ -3655,6 +3673,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         NetworkGuardDurability = MaxGuardDurability;
         IsGuardBroken = false;
         _attackActionLockUntil = -100f;
+        NetworkBastionUntil = -100f;
         _reviveInvulnerableUntil = Time.time + 2.5f;
         NetworkHealth = Mathf.Max(1, Mathf.RoundToInt(MaxHealth * 0.50f));
 
@@ -3689,6 +3708,37 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         if (!_isSpawned) return;
         string sender = PartyManager.GetDisplayName(this);
         CoopChatUI.ReceiveNetworkMessage(sender, message.ToString(), channelType, Object.StateAuthority);
+    }
+
+    /// <summary>
+    /// รับยาฟื้นพลังชีวิต (Healing Potion) ที่เพื่อนร่วมปาร์ตี้แบ่งปันให้จากระยะใกล้ (<= 20m) บนฝั่ง StateAuthority
+    /// </summary>
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_ReceiveSharedPotion(NetworkString<_32> senderName, int healAmount, RpcInfo info = default)
+    {
+        if (!_isSpawned || !Object.HasStateAuthority || IsDead) return;
+        if (NetworkHealth >= MaxHealth) return;
+
+        PlayerCombat sender = info.Source != PlayerRef.None ? PartyManager.FindCombatByRef(info.Source) : null;
+        if (Runner != null && Runner.IsRunning && sender == null) return;
+        if (sender != null)
+        {
+            if (sender.IsDead) return;
+            Vector3 delta = sender.transform.position - transform.position;
+            delta.y = 0f;
+            if (delta.magnitude > 20f) return;
+            bool sameParty = (NetworkPartyId != 0 && sender.NetworkPartyId == NetworkPartyId) ||
+                             (PartyManager.Instance != null && PartyManager.Instance.IsInParty && PartyManager.Instance.IsPartyMember(info.Source));
+            if (!sameParty) return;
+        }
+
+        int healed = Mathf.Clamp(healAmount, 15, Mathf.Max(40, MaxHealth));
+        HealSelf(healed);
+        GameAudioManager.Play(GameSfxCue.ShopBuy);
+        string from = string.IsNullOrWhiteSpace(senderName.ToString()) ? "Ally" : senderName.ToString();
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.Tf("♥ {0} shared a Healing Potion with you! (+{1} HP)", "♥ {0} แบ่งยาฟื้นพลังให้คุณ! (+{1} HP)", from, healed),
+            new Color(0.35f, 0.96f, 0.65f), 2.8f);
     }
 
     public void TeleportTo(Vector3 targetPosition)

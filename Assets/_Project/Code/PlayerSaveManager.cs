@@ -460,8 +460,12 @@ public class PlayerSaveManager : MonoBehaviour
 
                     int localRev = (localData != null && localData.hasInitializedOnce) ? localData.saveRevision : -1;
                     long localTicks = (localData != null && localData.hasInitializedOnce) ? localData.lastSavedUtcTicks : 0L;
-                    bool cloudIsNewer = cloudData.saveRevision > localRev ||
-                                        (cloudData.saveRevision == localRev && cloudData.lastSavedUtcTicks > localTicks);
+                    bool hasBothTimestamps = localTicks > 0L && cloudData.lastSavedUtcTicks > 0L;
+                    bool localStrictlyNewer = hasBothTimestamps && localTicks > cloudData.lastSavedUtcTicks + TimeSpan.TicksPerSecond * 2;
+                    bool cloudIsNewer = !localStrictlyNewer &&
+                                        ((hasBothTimestamps && cloudData.lastSavedUtcTicks > localTicks + TimeSpan.TicksPerSecond * 2) ||
+                                         cloudData.saveRevision > localRev ||
+                                         (cloudData.saveRevision == localRev && cloudData.lastSavedUtcTicks > localTicks));
 
                     if (cloudIsNewer)
                     {
@@ -471,6 +475,11 @@ public class PlayerSaveManager : MonoBehaviour
                         // แคชสำเนา Cloud ล่าสุดลง Local Disk ด้วยเพื่อความเร็วและความปลอดภัย
                         WriteFileAtomic(GetSavePath(ResolveActivePlayerKey()), JsonUtility.ToJson(cloudData, prettyPrint: true));
                         return;
+                    }
+                    else if (localData != null && localData.hasInitializedOnce)
+                    {
+                        // หาก Local Disk ใหม่กว่า (เช่น ออกจากห้องก่อน Cloud Upload รอบก่อนเสร็จ) ให้ยกระดับ Revision เพื่ออัปโหลด Local ขึ้น Cloud แทนโดยไม่ทับของใหม่ทิ้ง!
+                        _currentSaveRevision = Mathf.Max(_currentSaveRevision, Mathf.Max(localRev, cloudData.saveRevision));
                     }
                 }
             }
@@ -493,11 +502,32 @@ public class PlayerSaveManager : MonoBehaviour
         }
     }
 
+    public async Task FlushPendingCloudSaveAsync(int timeoutMs = 1200)
+    {
+        float deadline = Time.realtimeSinceStartup + (timeoutMs / 1000f);
+        while (_cloudSyncInFlight && Time.realtimeSinceStartup < deadline)
+            await Task.Yield();
+
+        if (_hasPendingCloudUpload && !_cloudSyncInFlight && !string.IsNullOrEmpty(_pendingCloudUid) && _pendingCloudData != null && !string.IsNullOrEmpty(_pendingCloudJson))
+        {
+            _hasCompletedInitialCloudReconcile = true;
+            _hasPendingCloudUpload = false;
+            await PushSaveToFirestoreAsync(_pendingCloudUid, _pendingCloudData, _pendingCloudJson);
+        }
+    }
+
     private async Task PushSaveToFirestoreAsync(string firebaseUid, PlayerSaveData data, string json)
     {
-        // รอให้การอ่าน/เทียบเวอร์ชันจาก Cloud ครั้งแรกเสร็จก่อน เพื่อป้องกันเครื่องใหม่ส่ง Rev.1 ไปชน Rev สูงกว่าบน Firestore
-        if (!_hasCompletedInitialCloudReconcile) return;
         if (string.IsNullOrEmpty(firebaseUid) || data == null || string.IsNullOrEmpty(json)) return;
+        // รอให้การอ่าน/เทียบเวอร์ชันจาก Cloud ครั้งแรกเสร็จก่อน และเก็บคิวรออัปโหลดไว้แทนการทิ้ง!
+        if (!_hasCompletedInitialCloudReconcile)
+        {
+            _hasPendingCloudUpload = true;
+            _pendingCloudUid = firebaseUid;
+            _pendingCloudData = data;
+            _pendingCloudJson = json;
+            return;
+        }
         if (_sessionSupersededByAnotherClient)
         {
             NotifySaveState(CloudSaveState.LocalBackupOnly, "Session Superseded (Read-Only)");

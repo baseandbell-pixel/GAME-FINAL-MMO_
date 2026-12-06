@@ -466,6 +466,12 @@ public sealed class GameAudioManager : MonoBehaviour
             GameSfxCue.SkillEmpoweredCast => BuildForgedMetalClip("Proc_Empowered", sr, 0.28f, 261.63f, new[] { 1.0f, 1.50f, 2.00f }, 0.60f),
             GameSfxCue.ValorFullReady => BuildWarmLuteChord("Proc_ValorReady", sr, 0.32f, new[] { 349.23f, 440f, 587.33f }, 0.55f),
             GameSfxCue.SunderApply => BuildFleshSlashHitClip("Proc_Sunder", sr, 0.23f, 132f, 38f, 0.88f, true),
+            GameSfxCue.MageBoltCast => BuildWarmLuteChord("Proc_MageBolt", sr, 0.16f, new[] { 440f, 659.25f }, 0.44f),
+            GameSfxCue.MageBoltHit => BuildForgedMetalClip("Proc_MageHit", sr, 0.17f, 220f, new[] { 1.0f, 1.45f, 2.2f }, 0.56f),
+            GameSfxCue.MageNovaCast => BuildWarmLuteChord("Proc_MageNova", sr, 0.30f, new[] { 349.23f, 523.25f, 698.46f }, 0.58f),
+            GameSfxCue.MageCometCast => BuildHeavySlamClip("Proc_MageComet", sr, 0.38f, 165f, 44f, 0.78f),
+            GameSfxCue.Skill3Cast => BuildForgedMetalClip("Proc_Skill3", sr, 0.28f, 311.13f, new[] { 1.0f, 1.50f, 2.00f }, 0.62f),
+            GameSfxCue.Footstep => BuildWarmUiTone("Proc_Footstep", sr, 0.055f, 125f, 75f, 0.28f),
             _ => BuildWarmUiTone("Proc_Default", sr, 0.08f, 380f, 290f, 0.4f)
         };
 

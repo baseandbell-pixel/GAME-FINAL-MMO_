@@ -409,6 +409,73 @@ public class GameCoreSystemsTests
         }
     }
 
+    [Test]
+    public void EnhancementSystem_ComputeSalvageYield_ReturnsValidGoldAndCatalysts()
+    {
+        ItemData commonSword = ItemRegistry.Get("training_claymore");
+        ItemData epicSword = ItemRegistry.Get("sovereign_greatsword_shard");
+        Assert.IsNotNull(commonSword);
+        Assert.IsNotNull(epicSword);
+
+        EnhancementSystem.ComputeSalvageYield(commonSword, 0, out int g0, out string cat0, out int qty0);
+        Assert.GreaterOrEqual(g0, 15);
+        Assert.IsNull(cat0);
+        Assert.AreEqual(0, qty0);
+
+        EnhancementSystem.ComputeSalvageYield(epicSword, 5, out int g5, out string cat5, out int qty5);
+        Assert.Greater(g5, g0);
+        Assert.IsFalse(string.IsNullOrEmpty(cat5));
+        Assert.Greater(qty5, 0);
+    }
+
+    [Test]
+    public void Skill3AndAudioCues_AreDefinedForBothHeroes()
+    {
+        var aur3 = CharacterSkillCatalog.GetSpec(CharacterIdentityId.Aurelia, SkillSlotIndex.Skill3);
+        var ela3 = CharacterSkillCatalog.GetSpec(CharacterIdentityId.Elara, SkillSlotIndex.Skill3);
+        Assert.AreEqual("Solar Bastion", aur3.SkillName);
+        Assert.AreEqual("Astral Blink", ela3.SkillName);
+        Assert.Greater(aur3.CooldownSeconds, 1f);
+        Assert.Greater(ela3.CooldownSeconds, 1f);
+        Assert.AreEqual(9, GameUserSettings.KeyActionCount);
+        Assert.AreEqual(UnityEngine.InputSystem.Key.Z, GameUserSettings.GetDefaultKey(GameKeyAction.Skill3));
+    }
+
+    [Test]
+    public void InventoryStackMatching_AutoMerge_HotbarAssign_AndReviveGuard()
+    {
+        Assert.IsTrue(InventoryManager.ItemIdsMatchForStacking("health_potion", "health_potion", sameReference: false));
+        Assert.IsFalse(InventoryManager.ItemIdsMatchForStacking("health_potion", "dragonfire_elixir", sameReference: false));
+        Assert.IsFalse(PartyManager.AreSamePartyAllies(null, null));
+
+        var go = new GameObject("TestInventoryManager");
+        try
+        {
+            var inv = go.AddComponent<InventoryManager>();
+            ItemData hp = ItemRegistry.Get("health_potion");
+            ItemData df = ItemRegistry.Get("dragonfire_elixir");
+            Assert.IsNotNull(hp);
+            Assert.IsNotNull(df);
+
+            Assert.IsTrue(inv.AddItemAtSlot(0, hp, 5));
+            Assert.IsTrue(inv.AddItemAtSlot(2, hp, 3));
+            int merged = inv.AutoMergeStackablesInBag(silent: true);
+            Assert.GreaterOrEqual(merged, 1);
+            Assert.AreEqual(8, inv.GetSlot(0).quantity);
+            Assert.IsTrue(inv.GetSlot(2).IsEmpty);
+
+            Assert.IsTrue(inv.TryAutoAssignConsumableToHotbar(0, out int assignedSlot));
+            Assert.AreEqual(0, assignedSlot);
+            Assert.AreEqual(0, inv.GetHotbarBoundInventoryIndex(0));
+
+            Assert.AreNotEqual(HudIcons.GetIconTintColor(hp), HudIcons.GetIconTintColor(df));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -429,6 +496,9 @@ public class GameCoreSystemsTests
             (nameof(BossOutOfCombatRegen_IsGentleAndCapped_NeverHealsThousandsPerTickSolo), suite.BossOutOfCombatRegen_IsGentleAndCapped_NeverHealsThousandsPerTickSolo),
             (nameof(CampRangedProjectile_TracksMovingArc_AndHitsPlayerMidFlight), suite.CampRangedProjectile_TracksMovingArc_AndHitsPlayerMidFlight),
             (nameof(PlayerAnimators_HaveAnyStateToDeath_AndDeathGuards), suite.PlayerAnimators_HaveAnyStateToDeath_AndDeathGuards),
+            (nameof(EnhancementSystem_ComputeSalvageYield_ReturnsValidGoldAndCatalysts), suite.EnhancementSystem_ComputeSalvageYield_ReturnsValidGoldAndCatalysts),
+            (nameof(Skill3AndAudioCues_AreDefinedForBothHeroes), suite.Skill3AndAudioCues_AreDefinedForBothHeroes),
+            (nameof(InventoryStackMatching_AutoMerge_HotbarAssign_AndReviveGuard), suite.InventoryStackMatching_AutoMerge_HotbarAssign_AndReviveGuard),
         };
 
         int passed = 0, failed = 0;

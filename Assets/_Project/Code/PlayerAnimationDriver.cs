@@ -854,6 +854,19 @@ public class PlayerAnimationDriver : MonoBehaviour
                 animator.CrossFadeInFixedTime(StateHeavyAttack, 0.10f, 0, 0f);
             }
         }
+        else if (slot == SkillSlotIndex.Skill3)
+        {
+            if (animator.HasState(0, StateHeavyAttack))
+            {
+                LastPlayedActionState = "Heavy Attack";
+                animator.CrossFadeInFixedTime(StateHeavyAttack, 0.08f, 0, 0f);
+            }
+            else if (animator.HasState(0, StateSkillCyclone))
+            {
+                LastPlayedActionState = "Skill_CrimsonCyclone";
+                animator.CrossFadeInFixedTime(StateSkillCyclone, 0.08f, 0, 0f);
+            }
+        }
         else
         {
             if (animator.HasState(0, StateSkillBreaker))
