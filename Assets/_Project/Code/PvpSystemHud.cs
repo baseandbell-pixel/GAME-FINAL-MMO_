@@ -118,7 +118,7 @@ public class PvpSystemHud : MonoBehaviour
 
         // Refresh button visual state
         bool pvpOn = local.IsPvpFlagged;
-        float cdRemain = local.PvpDisableReadyAt > 0.1f ? Mathf.Max(0f, local.PvpDisableReadyAt - Time.time) : 0f;
+        float cdRemain = local.PvpDisableRemainingSeconds;
         if (_toggleBg != null)
         {
             if (pvpOn)

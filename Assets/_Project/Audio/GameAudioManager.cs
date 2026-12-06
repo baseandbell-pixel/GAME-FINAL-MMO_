@@ -45,7 +45,7 @@ public sealed class GameAudioManager : MonoBehaviour
     [SerializeField] private AudioSource[] _sfxPool;
 
     private int _sfxCursor;
-    private readonly float[] _lastCuePlayTime = new float[24];
+    private readonly float[] _lastCuePlayTime = new float[Enum.GetValues(typeof(GameSfxCue)).Length];
 
     // สถานะ Crossfade BGM อย่างนุ่มนวล
     private AudioClip _pendingBgmClip;

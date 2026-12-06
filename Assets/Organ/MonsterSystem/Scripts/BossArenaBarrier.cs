@@ -43,7 +43,7 @@ public class BossArenaBarrier : MonoBehaviour
     /// </summary>
     public static bool IsAttackerOutsideBossArena(EnemyNPC boss, PlayerCombat attacker)
     {
-        if (boss == null || attacker == null || !boss.IsBoss) return false;
+        if (boss == null || attacker == null || !boss.IsSpawned || boss.Object == null || !boss.Object.IsValid || !boss.IsBoss) return false;
         Vector3 bPos = boss.transform.position;
         Vector3 pPos = attacker.transform.position;
 

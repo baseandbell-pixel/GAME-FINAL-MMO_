@@ -168,6 +168,7 @@ public class BossHudUI : MonoBehaviour
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         scaler.matchWidthOrHeight = 0.5f;
+        UITheme.RegisterHudScaler(scaler);
 
         // กรอบหลักยึดกลางด้านบนหน้าจอ (Top-Center)
         var rootGo = new GameObject("BossHudRoot", typeof(RectTransform));
@@ -573,6 +574,8 @@ public class BossHudUI : MonoBehaviour
             : new Color(1.0f, 0.84f, 0.24f, 0.95f);
     }
 
+    private readonly System.Collections.Generic.Dictionary<EnemyNPC, MonsterAnimatorBridge> _trioBridgeCache = new System.Collections.Generic.Dictionary<EnemyNPC, MonsterAnimatorBridge>(8);
+
     private void RefreshMultiBossTrioPanel(EnemyNPC activeBoss)
     {
         if (_trioPanel == null || _localPlayer == null) return;
@@ -603,13 +606,13 @@ public class BossHudUI : MonoBehaviour
         if (!Mathf.Approximately(tprt.anchoredPosition.y, wantTrioY))
             tprt.anchoredPosition = new Vector2(12f, wantTrioY);
 
-        _nearbyBossBuffer.Sort((a, b) => string.CompareOrdinal(FormatBossDisplayName(a), FormatBossDisplayName(b)));
+        _nearbyBossBuffer.Sort((a, b) => a.GetHashCode().CompareTo(b.GetHashCode()));
 
         for (int i = 0; i < MaxTrioRows; i++)
         {
             if (i >= _nearbyBossBuffer.Count)
             {
-                _trioRows[i].root.SetActive(false);
+                if (_trioRows[i].root.activeSelf) _trioRows[i].root.SetActive(false);
                 continue;
             }
             EnemyNPC b = _nearbyBossBuffer[i];
@@ -618,20 +621,28 @@ public class BossHudUI : MonoBehaviour
             int pct = Mathf.RoundToInt(frac * 100f);
 
             Color accent = new Color(0.28f, 0.82f, 1.0f, 1f);
-            var br = b.GetComponent<MonsterAnimatorBridge>();
+            if (!_trioBridgeCache.TryGetValue(b, out MonsterAnimatorBridge br))
+            {
+                br = b.GetComponent<MonsterAnimatorBridge>();
+                _trioBridgeCache[b] = br;
+            }
             if (br != null && br.Config != null) accent = br.Config.bossHudAccentColor;
             var mNpc = b as MonsterEnemyNPC;
             bool p2 = mNpc != null && mNpc.IsEnragedNet;
 
-            _trioRows[i].root.SetActive(true);
+            if (!_trioRows[i].root.activeSelf) _trioRows[i].root.SetActive(true);
             _trioRows[i].border.color = isFocused
                 ? new Color(0.20f, 0.16f, 0.08f, 0.94f)
                 : new Color(0.08f, 0.07f, 0.10f, 0.82f);
             _trioRows[i].hpFill.color = new Color(accent.r, accent.g, accent.b, isFocused ? 0.56f : 0.34f);
             _trioRows[i].hpFill.rectTransform.anchorMax = new Vector2(Mathf.Max(0.02f, frac), 1f);
-            _trioRows[i].nameText.text = (isFocused ? "▶ " : "") + FormatBossDisplayName(b) + (p2 ? " [P2]" : "");
+            string wantName = (isFocused ? "▶ " : "") + FormatBossDisplayName(b) + (p2 ? " [P2]" : "");
+            if (!string.Equals(_trioRows[i].nameText.text, wantName, System.StringComparison.Ordinal))
+                _trioRows[i].nameText.text = wantName;
             _trioRows[i].nameText.color = isFocused ? GrimoireTheme.BrassGoldBright : UITheme.TextPrimary;
-            _trioRows[i].hpPctText.text = $"{pct}%";
+            string wantPct = $"{pct}%";
+            if (!string.Equals(_trioRows[i].hpPctText.text, wantPct, System.StringComparison.Ordinal))
+                _trioRows[i].hpPctText.text = wantPct;
         }
     }
 

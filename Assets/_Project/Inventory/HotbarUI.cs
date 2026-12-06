@@ -420,6 +420,7 @@ public class HotbarUI : MonoBehaviour
                 _weaponSlotKeyLabel.text = wantKey;
         }
 
+        bool isMage = local != null && local.IsMageCaster;
         if (drawn)
         {
             float pulse = 0.5f + Mathf.Sin(Time.unscaledTime * 5.0f) * 0.5f;
@@ -431,7 +432,11 @@ public class HotbarUI : MonoBehaviour
             if (_weaponSlotKeyLabel != null) _weaponSlotKeyLabel.color = UITheme.BrushedGoldBright;
             if (_weaponSlotStateLabel != null)
             {
-                _weaponSlotStateLabel.text = GameLocalization.T("DRAWN", "ชักดาบ");
+                string wantState = isMage
+                    ? GameLocalization.T("READY", "พร้อมร่าย")
+                    : GameLocalization.T("DRAWN", "ชักดาบ");
+                if (!string.Equals(_weaponSlotStateLabel.text, wantState, System.StringComparison.Ordinal))
+                    _weaponSlotStateLabel.text = wantState;
                 _weaponSlotStateLabel.color = UITheme.JadeAccent;
             }
         }
@@ -447,9 +452,11 @@ public class HotbarUI : MonoBehaviour
             if (_weaponSlotKeyLabel != null) _weaponSlotKeyLabel.color = UITheme.TextMuted;
             if (_weaponSlotStateLabel != null)
             {
-                _weaponSlotStateLabel.text = inSafeZone
+                string wantState = inSafeZone
                     ? GameLocalization.T("SAFE", "ปลอดภัย")
-                    : GameLocalization.T("SHEATH", "เก็บดาบ");
+                    : (isMage ? GameLocalization.T("STOW", "เก็บคทา") : GameLocalization.T("SHEATH", "เก็บดาบ"));
+                if (!string.Equals(_weaponSlotStateLabel.text, wantState, System.StringComparison.Ordinal))
+                    _weaponSlotStateLabel.text = wantState;
                 _weaponSlotStateLabel.color = inSafeZone ? new Color(0.32f, 0.88f, 0.64f, 0.9f) : UITheme.TextMuted;
             }
         }
@@ -535,6 +542,7 @@ public class HotbarUI : MonoBehaviour
     public bool TriggerHotbarIndex(int hotbarIndex)
     {
         if (_inv == null || hotbarIndex < 0 || hotbarIndex >= InventoryManager.HotbarCapacity) return false;
+        if (_cooldownTimers[hotbarIndex] > 0f) return false;
         bool used = _inv.UseHotbarSlot(hotbarIndex);
         if (used)
         {
@@ -664,7 +672,11 @@ public class HotbarUI : MonoBehaviour
     internal void HandleHotbarSlotClick(int hotbarIndex, PointerEventData eventData)
     {
         if (_inv == null) return;
-        if (eventData.button == PointerEventData.InputButton.Right)
+        if (eventData.button == PointerEventData.InputButton.Left)
+        {
+            TriggerHotbarIndex(hotbarIndex);
+        }
+        else if (eventData.button == PointerEventData.InputButton.Right)
         {
             // คลิกขวาเพื่อล้างปุ่มลัดออกโดยไม่ลบไอเทม
             _inv.ClearHotbarSlot(hotbarIndex);

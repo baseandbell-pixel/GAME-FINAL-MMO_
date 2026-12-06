@@ -53,9 +53,12 @@ public class BossStatusEffectController : MonoBehaviour
     }
     public float HealingEfficiencyMultiplier => IsCursed ? 0.50f : 1.0f;
 
-    public bool CleanseAllStatuses(bool grantBonusHeal = false)
+    public bool CleanseAllStatuses(bool grantBonusHeal = false, bool silentIfEmpty = false)
     {
         bool hadDebuffs = _statuses.Count > 0;
+        if (!hadDebuffs && silentIfEmpty)
+            return false;
+
         ClearAllStatuses();
         _cleanseImmunityUntil = Time.time + 3.0f;
         if (grantBonusHeal && _combat != null && _combat.IsSpawned && !_combat.IsDead)
@@ -65,7 +68,6 @@ public class BossStatusEffectController : MonoBehaviour
         }
         FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 2.1f,
             GameLocalization.T("PURIFIED! (3s IMMUNE)", "ล้างคำสาปแล้ว! (กันสถานะ 3 วิ)"), new Color(0.45f, 1.0f, 0.78f, 1f), isBoss: false);
-        BossVfxFactory.SpawnImpactBurst(transform.position, 1.8f, Color.white, new Color(0.35f, 1.0f, 0.75f, 1f), 22);
         return hadDebuffs;
     }
 
@@ -288,8 +290,8 @@ public class BossStatusEffectController : MonoBehaviour
             {
                 st.nextTickAt = now + 1.0f;
                 _statuses[i] = st;
-                // Apply real damage through standard PlayerCombat RPC (respects invulnerability/death safely)
-                _combat.RPC_ReceiveNpcDamage(st.sourceNpcId, st.dmgPerTick);
+                // Apply real DoT damage bypassing Guard/Parry so players cannot Perfect Parry their own Burn/Curse ticks
+                _combat.RPC_ReceiveStatusDotDamage(st.sourceNpcId, st.dmgPerTick);
             }
         }
 

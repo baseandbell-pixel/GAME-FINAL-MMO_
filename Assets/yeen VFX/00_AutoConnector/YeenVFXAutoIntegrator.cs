@@ -138,6 +138,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     private void OnSceneUnloaded(Scene scene)
     {
         IsAppQuittingOrSceneUnloading = true;
+        _scannedBossSpecialEnemies.Clear();
     }
 
     private void OnDestroy()
@@ -897,7 +898,8 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             else
             {
                 // ฟันปกติเล่นเอฟเฟกต์ปะทะ 4 เลเยอร์ + กระพริบแสงสีแดง-ส้ม 0.09s (ไม่นับคอมโบซ้ำ)
-                MMOWeaponHitImpactVFX.SpawnOnMonster(hitPos, enemy.gameObject, enemy.IsBoss ? 1.3f : -1f, registerComboHit: false);
+                bool isBossHit = enemy.IsSpawned && enemy.Object != null && enemy.Object.IsValid && (bool)enemy.IsBoss;
+                MMOWeaponHitImpactVFX.SpawnOnMonster(hitPos, enemy.gameObject, isBossHit ? 1.3f : -1f, registerComboHit: false);
             }
         }
         catch (Exception ex)
@@ -957,7 +959,8 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
                 {
                     attackVfx = enemy.gameObject.AddComponent<MMOMonsterAnimAttackVFX>();
                 }
-                attackVfx.ConfigureForLiveMonster(anim, enemy.IsBoss, enemy.IsBoss ? 65f : 32f);
+                bool isBoss = enemy.IsSpawned && enemy.Object != null && enemy.Object.IsValid && (bool)enemy.IsBoss;
+                attackVfx.ConfigureForLiveMonster(anim, isBoss, isBoss ? 65f : 32f);
             }
             catch (Exception ex)
             {
@@ -971,20 +974,24 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
     //     - ทำงานร่วมกับบอสที่สปอนด์แบบไดนามิก (Photon Fusion / Zone) โดยไม่แก้ไขสคริปต์บอสของเพื่อนแม้แต่บรรทัดเดียว
     //     - ปิด Debug HUD และปุ่มทดสอบบนบอสในฉากเกมจริงเพื่อไม่ให้ทับหน้าจอหรือชนคีย์บอร์ดของเพื่อน
     // ================================================================================================
+    private readonly HashSet<EnemyNPC> _scannedBossSpecialEnemies = new HashSet<EnemyNPC>();
+
     private void SyncAllBossSpecialVFX()
     {
         bool isLiveGameSession = PlayerCombat.All.Count > 0 || EnemyNPC.All.Count > 0;
 
-        // 1) สแกนจาก EnemyNPC ทั้งหมดที่สปอนด์แล้ว
+        // 1) สแกนจาก EnemyNPC ทั้งหมดที่สปอนด์แล้ว (ข้ามตัวที่เคยตรวจไปแล้วเพื่อลด GetComponentInChildren ทุก 0.25s)
         var enemies = EnemyNPC.All;
         for (int i = 0; i < enemies.Count; i++)
         {
             EnemyNPC enemy = enemies[i];
             if (enemy == null || !enemy.IsSpawned) continue;
+            if (_scannedBossSpecialEnemies.Contains(enemy)) continue;
 
             Animator anim = enemy.GetComponentInChildren<Animator>(true) ?? enemy.GetComponent<Animator>();
             if (anim != null)
             {
+                _scannedBossSpecialEnemies.Add(enemy);
                 TryWireBossVFXOnAnimator(anim, enemy.gameObject, true);
             }
         }
@@ -1184,6 +1191,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
                 _trackedAliveEnemies.Remove(enemy);
                 // MonsterEnemyNPC สร้างบ่อเลือดตามสเกลความสูงเองแล้วใน HandleBaseOnDeath (ไม่สร้างซ้ำซ้อน)
                 if (enemy is MonsterEnemyNPC) continue;
+                if (!enemy.IsSpawned || enemy.Object == null || !enemy.Object.IsValid) continue;
                 // ตัดระยะเอฟเฟกต์เลือดมอนตายที่อยู่ไกลข้ามแมปเพื่อลดภาระ GPU/Particle
                 if (!CombatHud.IsWithinCombatVisualRange(enemy.transform.position, enemy.IsBoss)) continue;
                 try

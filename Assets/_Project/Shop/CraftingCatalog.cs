@@ -85,7 +85,7 @@ public static class CraftingCatalog
             descriptionTh = "หลอมเขี้ยวสงครามออร์คกับเจลสไลม์เป็นน้ำมันเพิ่มพลังโจมตี +10 ATK",
             resultItemId = "reinforced_greatsword_oil",
             resultQuantity = 1,
-            goldCost = 45,
+            goldCost = 15,
             requiredLevel = 5,
             ingredients = new[]
             {
@@ -102,7 +102,7 @@ public static class CraftingCatalog
             descriptionTh = "สกัดโลหิตโทรลล์กับกระดองเต่า ล้างคำสาป/พิษ/ไฟไหม้จากบอสทันที + ฮีล 15% + กันสถานะ 3 วิ!",
             resultItemId = "purify_elixir",
             resultQuantity = 2,
-            goldCost = 40,
+            goldCost = 15,
             requiredLevel = 8,
             ingredients = new[]
             {
@@ -152,8 +152,8 @@ public static class CraftingCatalog
             descriptionEn = "Ultimate Boss Raid Elixir brewed from Soul Essence & Ember Dragon Scale!",
             descriptionTh = "สุดยอดน้ำยาล่าบอสจากแก่นวิญญาณและเกล็ดมังกรเพลิง: +18 ATK นาน 90 วิ, ฮีล +90 HP และล้างคำสาปทันที!",
             resultItemId = "dragonfire_elixir",
-            resultQuantity = 1,
-            goldCost = 200,
+            resultQuantity = 2,
+            goldCost = 80,
             requiredLevel = 22,
             ingredients = new[]
             {

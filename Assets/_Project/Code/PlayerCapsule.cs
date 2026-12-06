@@ -844,6 +844,20 @@ public class PlayerCapsule : NetworkBehaviour
         }
     }
 
+    private readonly RaycastHit[] _groundHits = new RaycastHit[8];
+
+    private bool RaycastGroundIgnoringSelf(Vector3 origin, float maxDist)
+    {
+        int count = Physics.RaycastNonAlloc(origin, Vector3.down, _groundHits, maxDist, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
+        {
+            var c = _groundHits[i].collider;
+            if (c == null || c.transform == transform || c.transform.IsChildOf(transform)) continue;
+            return true;
+        }
+        return false;
+    }
+
     private bool CheckGrounded()
     {
         if (Time.time - _lastJumpTime < 0.18f) return false;
@@ -851,12 +865,12 @@ public class PlayerCapsule : NetworkBehaviour
         {
             if (_cc.isGrounded) return true;
             Vector3 origin = transform.position + Vector3.up * 0.25f;
-            return Physics.Raycast(origin, Vector3.down, 0.42f, ~0, QueryTriggerInteraction.Ignore);
+            return RaycastGroundIgnoringSelf(origin, 0.42f);
         }
 
         Vector3 legacyOrigin = transform.position + Vector3.up * 0.2f;
         float dist = collider != null ? (collider.height * 0.5f + 0.22f) : 1.25f;
-        return Physics.Raycast(legacyOrigin, Vector3.down, dist, ~0, QueryTriggerInteraction.Ignore);
+        return RaycastGroundIgnoringSelf(legacyOrigin, dist);
     }
 
     public Vector3 DesiredMoveWorld()

@@ -147,17 +147,19 @@ public sealed class CoopChatUI : MonoBehaviour
         {
             if (i > start) sb.Append('\n');
             var m = _messages[i];
+            string safeSender = (m.sender ?? string.Empty).Replace("<", "[").Replace(">", "]");
+            string safeBody = (m.body ?? string.Empty).Replace("<", "[").Replace(">", "]");
             if (m.channel == 1)
-                sb.Append($"<color=#FFD45C><b>✦ [{m.sender}]</b> {m.body}</color>");
+                sb.Append($"<color=#FFD45C><b>✦ [{safeSender}]</b> {safeBody}</color>");
             else if (m.channel == 2)
-                sb.Append($"<color=#7CE8B4><i>• {m.body}</i></color>");
+                sb.Append($"<color=#7CE8B4><i>• {safeBody}</i></color>");
             else if (m.channel == 3)
             {
                 string pTag = GameLocalization.T("[Party]", "[ปาร์ตี้]");
-                sb.Append($"<color=#6CE0FF><b>{pTag} {m.sender}:</b></color> <color=#E8F8FF>{m.body}</color>");
+                sb.Append($"<color=#6CE0FF><b>{pTag} {safeSender}:</b></color> <color=#E8F8FF>{safeBody}</color>");
             }
             else
-                sb.Append($"<color=#E6C98A><b>{m.sender}:</b></color> <color=#F5EFE0>{m.body}</color>");
+                sb.Append($"<color=#E6C98A><b>{safeSender}:</b></color> <color=#F5EFE0>{safeBody}</color>");
         }
         _feedText.text = sb.ToString();
     }
@@ -371,10 +373,15 @@ public sealed class CoopChatUI : MonoBehaviour
         BroadcastMessage(text, channel: 1);
     }
 
+    private float _nextBroadcastAllowedAt;
+
     private void BroadcastMessage(string message, int channel)
     {
         var local = PlayerCombat.Local;
         if (local == null || !local.IsSpawned) return;
+        float cd = channel == 1 ? 1.5f : 0.65f;
+        if (Time.unscaledTime < _nextBroadcastAllowedAt) return;
+        _nextBroadcastAllowedAt = Time.unscaledTime + cd;
 
         string sender = PartyManager.GetDisplayName(local);
         if (message.Length > 60) message = message.Substring(0, 60);

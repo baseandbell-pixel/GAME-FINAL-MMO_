@@ -13,7 +13,7 @@ public partial class EnemyNPC
     private static Material s_parryGlintRedMat;
 
     private bool IsRangedCasterMob =>
-        !IsBoss && (
+        IsSpawned && Object != null && Object.IsValid && !IsBoss && (
             gameObject.name.IndexOf("Shaman", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
             gameObject.name.IndexOf("Mage", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
             gameObject.name.IndexOf("Witch", System.StringComparison.OrdinalIgnoreCase) >= 0 ||

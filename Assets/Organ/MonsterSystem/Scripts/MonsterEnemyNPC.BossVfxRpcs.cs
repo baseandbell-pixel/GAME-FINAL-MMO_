@@ -77,7 +77,9 @@ public partial class MonsterEnemyNPC
         Transform vis = animatorBridge != null ? animatorBridge.VisualRoot : null;
         if (vis == null) yield break;
 
-        Vector3 startLocal = vis.localPosition;
+        Vector3 startLocal = _hasSkyDiveVisualStart ? _skyDiveVisualStartLocalPos : vis.localPosition;
+        _skyDiveVisualStartLocalPos = startLocal;
+        _hasSkyDiveVisualStart = true;
         float liftLocal = 5.2f / Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.y));
         float ascendDur = hoverDuration * 0.42f;
         float diveDur = hoverDuration * 0.22f;
@@ -101,6 +103,7 @@ public partial class MonsterEnemyNPC
             yield return null;
         }
         if (vis != null) vis.localPosition = startLocal;
+        _hasSkyDiveVisualStart = false;
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

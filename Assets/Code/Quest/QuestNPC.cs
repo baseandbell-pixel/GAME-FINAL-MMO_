@@ -986,10 +986,16 @@ public class QuestSystemManager : MonoBehaviour
                pre != null && (pre.status == QuestStatus.Completed || pre.completedCount > 0);
     }
 
-    private static string GetLocalQuestSavePath(int slotIndex)
+    public static string GetLocalQuestSavePath(int slotIndex, string baseAccountKey = null)
     {
         int safeSlot = Mathf.Clamp(slotIndex, 0, CharacterProfileManager.MaxProfileSlots - 1);
-        return Path.Combine(Application.persistentDataPath, $"LocalQuestProgress_p{safeSlot + 1}.json");
+        string accountKey = string.IsNullOrEmpty(baseAccountKey)
+            ? PlayerSaveManager.ResolveBaseAccountKey()
+            : baseAccountKey;
+        string safeKey = string.IsNullOrWhiteSpace(accountKey) ? "default" : accountKey;
+        foreach (char c in Path.GetInvalidFileNameChars())
+            safeKey = safeKey.Replace(c, '_');
+        return Path.Combine(Application.persistentDataPath, $"LocalQuestProgress_{safeKey}_p{safeSlot + 1}.json");
     }
 
     private static string GetFirestoreQuestCollectionName(int slotIndex)
@@ -1386,24 +1392,36 @@ public class QuestSystemManager : MonoBehaviour
         if (enemy == null) return;
 
         var localPlayer = PlayerCombat.Local;
-        if (localPlayer == null || !localPlayer.IsSpawned || localPlayer.IsDead) return;
+        if (localPlayer == null || !localPlayer.IsSpawned) return;
 
-        // เช็คว่าผู้เล่นต้องช่วยทำดาเมจจริง หรืออยู่ในปาร์ตี้เดียวกับผู้สังหารในระยะ 35m (กันคนนอกปาร์ตี้ได้เควสต์ฟรี #10)
+        // เช็คว่าผู้เล่นต้องช่วยทำดาเมจจริง หรืออยู่ในปาร์ตี้เดียวกับผู้สังหารในระยะ 40m (นับให้แม้ผู้เล่นเพิ่งล้มระหว่างสู้!)
         var runner = localPlayer.Runner;
         PlayerRef localRef = runner != null ? runner.LocalPlayer : PlayerRef.None;
         bool dealtDamage = localRef != PlayerRef.None && enemy.GetPlayerDamageShare(localRef) > 0f;
         float dist = Vector3.Distance(localPlayer.transform.position, enemy.transform.position);
         bool inPartyWithParticipant = false;
-        if (!dealtDamage && dist <= 35f && PartyManager.Instance != null && PartyManager.Instance.IsInParty && enemy.DamageDealtMap != null)
+        if (!dealtDamage && dist <= 40f && PartyManager.Instance != null && PartyManager.Instance.IsInParty)
         {
-            foreach (var kv in enemy.DamageDealtMap)
+            if (enemy.DamageDealtMap != null && enemy.DamageDealtMap.Count > 0)
             {
-                if (kv.Value > 0f && PartyManager.Instance.IsMember(kv.Key))
+                foreach (var kv in enemy.DamageDealtMap)
                 {
-                    inPartyWithParticipant = true;
-                    break;
+                    if (kv.Value > 0f && PartyManager.Instance.IsMember(kv.Key))
+                    {
+                        inPartyWithParticipant = true;
+                        break;
+                    }
                 }
             }
+            else
+            {
+                // กันกรณี RPC_SyncDamageContribution มาถึงช้ากว่า State=Dead บนเครื่อง Client เมื่อมอนตายไวใน 1-2 ฮิต
+                inPartyWithParticipant = true;
+            }
+        }
+        else if (!dealtDamage && dist <= 22f && (enemy.DamageDealtMap == null || enemy.DamageDealtMap.Count == 0) && localPlayer.IsInCombat)
+        {
+            dealtDamage = true;
         }
         if (!dealtDamage && !inPartyWithParticipant) return;
 
@@ -1539,6 +1557,36 @@ public class QuestSystemManager : MonoBehaviour
         catch (Exception ex)
         {
             Debug.LogWarning($"[Quest] Failed to save quest '{prog.questId}' to Firestore: {ex.Message}");
+        }
+    }
+
+    public static void RequestDeleteCloudQuestsForSlot(int slotIndex)
+    {
+        _ = DeleteCloudQuestsForSlotAsync(slotIndex);
+    }
+
+    private static async Task DeleteCloudQuestsForSlotAsync(int slotIndex)
+    {
+        if (GoogleAPI.instance == null || string.IsNullOrEmpty(GoogleAPI.instance.uuid)) return;
+        try
+        {
+            var db = FirebaseFirestore.DefaultInstance;
+            if (db == null) return;
+            string colName = GetFirestoreQuestCollectionName(slotIndex);
+            var colRef = db.Collection("players")
+                .Document(GoogleAPI.instance.uuid)
+                .Collection(colName);
+            QuerySnapshot snap = await colRef.GetSnapshotAsync();
+            if (snap == null) return;
+            foreach (DocumentSnapshot doc in snap.Documents)
+            {
+                await doc.Reference.DeleteAsync();
+            }
+            Debug.Log($"[Quest] Deleted cloud quest collection '{colName}' for deleted profile slot {slotIndex + 1}.");
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[Quest] Cloud quest cleanup for slot {slotIndex + 1} skipped: {ex.Message}");
         }
     }
 }

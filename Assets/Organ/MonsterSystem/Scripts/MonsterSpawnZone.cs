@@ -153,9 +153,11 @@ public class MonsterSpawnZone : MonoBehaviour
             {
                 m.BossDifficultyTierNet = (byte)_difficultyTier;
                 m.IsHeroicNet = _difficultyTier >= 1;
+                float hpMult = _difficultyTier >= 2 ? 2.45f : (_difficultyTier == 1 ? 1.55f : 1.0f);
+                float dmgMult = _difficultyTier >= 2 ? 1.45f : (_difficultyTier == 1 ? 1.25f : 1.0f);
+                m.SetBossDifficultyMultipliers(hpMult, dmgMult);
                 int targetLv = _difficultyTier >= 2 ? Mathf.Clamp(Mathf.Max(65, zoneMaxLevel + 45), 65, PlayerCombat.MaxLevel) : ResolveSpawnLevel();
-                m.ScaledLevel = targetLv;
-                m.ApplyZoneLevel(targetLv);
+                m.ApplyZoneLevel(targetLv, preserveCurrentHealth: false, forceReapply: true);
             }
         }
     }
@@ -947,8 +949,8 @@ public class MonsterSpawnZone : MonoBehaviour
             }
         }
 
-        // 2. Award Camp Clear Gold bonus & floating celebration popup ONLY to real battle participants in same party (#10 Zero-Freeloading!)
-        if (eligibleForClearGold && localPlayer != null && localPlayer.IsSpawned && !localPlayer.IsDead)
+        // 2. Award Camp Clear Gold bonus & floating celebration popup to real battle participants in same party (even if downed right before clear!)
+        if (eligibleForClearGold && localPlayer != null && localPlayer.IsSpawned)
         {
             if (awardClearGold)
             {

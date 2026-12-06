@@ -61,6 +61,7 @@ public static class YeenBossLegacyVFXReplacer
     private static void ResetStatics()
     {
         ProcessedIds.Clear();
+        _additiveMatCache.Clear();
         _nextFallbackScanUnscaledTime = 0f;
         _slashArcMesh = null;
         _pillarMesh = null;
@@ -368,8 +369,30 @@ public static class YeenBossLegacyVFXReplacer
         return ps;
     }
 
+    private struct AdditiveMatKey : IEquatable<AdditiveMatKey>
+    {
+        public int r, g, b, a;
+        public int texId;
+        public bool Equals(AdditiveMatKey other) => r == other.r && g == other.g && b == other.b && a == other.a && texId == other.texId;
+        public override bool Equals(object obj) => obj is AdditiveMatKey other && Equals(other);
+        public override int GetHashCode() => HashCode.Combine(r, g, b, a, texId);
+    }
+
+    private static readonly Dictionary<AdditiveMatKey, Material> _additiveMatCache = new Dictionary<AdditiveMatKey, Material>();
+
     private static Material CreateAdditiveMat(Color hdrColor, Texture2D tex)
     {
+        var key = new AdditiveMatKey
+        {
+            r = Mathf.RoundToInt(hdrColor.r * 100f),
+            g = Mathf.RoundToInt(hdrColor.g * 100f),
+            b = Mathf.RoundToInt(hdrColor.b * 100f),
+            a = Mathf.RoundToInt(hdrColor.a * 100f),
+            texId = tex != null ? tex.GetHashCode() : 0
+        };
+        if (_additiveMatCache.TryGetValue(key, out Material cached) && cached != null)
+            return cached;
+
         Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
                         ?? Shader.Find("Particles/Standard Unlit")
                         ?? Shader.Find("Sprites/Default");
@@ -388,9 +411,9 @@ public static class YeenBossLegacyVFXReplacer
         if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 0);
         if (mat.HasProperty("_Cull")) mat.SetInt("_Cull", (int)CullMode.Off);
         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.EnableKeyword("_BLENDMODE_ADD");
         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
         mat.renderQueue = (int)RenderQueue.Transparent;
+        _additiveMatCache[key] = mat;
         return mat;
     }
 }

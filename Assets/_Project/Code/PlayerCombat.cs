@@ -304,12 +304,23 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     [Networked]
     public float NetworkBastionUntil { get; set; } = -100f;
 
-    public bool IsSolarBastionActive => _isSpawned && Time.time < NetworkBastionUntil;
+    public float PvpDisableRemainingSeconds => (_isSpawned && PvpDisableReadyAt > 0.1f) ? Mathf.Max(0f, PvpDisableReadyAt - CurrentSyncedTime) : 0f;
+
+    private float CurrentSyncedTime => (Runner != null && Runner.IsRunning) ? (float)Runner.SimulationTime : Time.time;
+
+    public bool IsSolarBastionActive => _isSpawned && CurrentSyncedTime < NetworkBastionUntil;
 
     public void ActivateSolarBastionBuff(float durationSeconds)
     {
         if (!_isSpawned || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
-        NetworkBastionUntil = Mathf.Max(NetworkBastionUntil, Time.time + Mathf.Clamp(durationSeconds, 1.0f, 6.0f));
+        float now = CurrentSyncedTime;
+        NetworkBastionUntil = Mathf.Max(NetworkBastionUntil, now + Mathf.Clamp(durationSeconds, 1.0f, 6.0f));
+    }
+
+    public void GrantSkillInvulnerability(float durationSeconds)
+    {
+        if (!_isSpawned || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+        _dodgeInvulnerableUntil = Mathf.Max(_dodgeInvulnerableUntil, Time.time + Mathf.Clamp(durationSeconds, 0.10f, 0.75f));
     }
 
     public void SetLocalPartyState(int partyId, int leaderRawEncoded)
@@ -548,7 +559,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
                              (IsWeaponDrawn || IsMageCaster) &&
                              !IsInSafeZoneNow &&
                              (GmInfiniteStamina || CurrentStamina + 0.01f >= MinAttackStaminaCost);
-    public bool CanDodge => !IsDead && !IsAttackLocked && !IsSkillCasting &&
+    public bool IsInDodgeCancelRecoveryWindow => IsAttackLocked && !IsHitWindowOpen && (_attackActionLockUntil - Time.time) <= 0.28f;
+    public bool CanDodge => !IsDead && (!IsAttackLocked || IsInDodgeCancelRecoveryWindow) && !IsSkillCasting &&
                             (IsInSafeZoneNow || (!IsExhausted && (GmInfiniteStamina || CurrentStamina + 0.01f >= EffectiveDodgeStaminaCost)));
     // ข้อความแจ้งเตือนเมื่อผู้เล่นพยายามโจมตีหรือป้องกันขณะยังเก็บดาบอยู่กลางหลัง
     public const string DrawWeaponPromptMessage = "Press [1] to Draw GreatSword before attacking! (กด [1] ชักดาบก่อนโจมตี)";
@@ -1444,8 +1456,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         bool inSafe = SafeZone.IsPointInAnySafeZone(transform.position);
         IsInSafeZone = inSafe;
 
-        // ระบบนับถอยหลัง 5 วินาทีเมื่อกดปิดโหมด PvP (กันปิดหนีกลางไฟต์แบบเกม MMO มาตรฐาน!)
-        if (IsPvpFlagged && PvpDisableReadyAt > 0.1f && Time.time >= PvpDisableReadyAt)
+        // ระบบนับถอยหลัง 5 วินาทีเมื่อกดปิดโหมด PvP (ใช้ CurrentSyncedTime ให้ซิงก์ตรงกันทุกเครื่อง!)
+        if (IsPvpFlagged && PvpDisableReadyAt > 0.1f && CurrentSyncedTime >= PvpDisableReadyAt)
         {
             IsPvpFlagged = false;
             PvpDisableReadyAt = 0f;
@@ -2082,6 +2094,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
                     postRecovery = 0.28f;
                     hitDelay = 0.24f;
                     hitDuration = 0.22f;
+                    ApplyAttackSpeedToTimings(ref actionLock, ref postRecovery, ref hitDelay, ref hitDuration);
                     return;
 
                 case PlayerAttackKind.RunAttack:
@@ -2090,6 +2103,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
                     postRecovery = 0.10f;
                     hitDelay = 0.22f;
                     hitDuration = 0.18f;
+                    ApplyAttackSpeedToTimings(ref actionLock, ref postRecovery, ref hitDelay, ref hitDuration);
                     return;
 
                 default:
@@ -2303,7 +2317,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             }
         }
 
-        int predictedStep = (kind == PlayerAttackKind.LightCombo && _localPredictedComboStep < 3 && Time.time <= _localComboWindowExpiresAt)
+        bool isChainableKind = kind == PlayerAttackKind.LightCombo || kind == PlayerAttackKind.HeavyCombo;
+        int predictedStep = (isChainableKind && _localPredictedComboStep < 3 && Time.time <= _localComboWindowExpiresAt)
             ? (_localPredictedComboStep + 1)
             : 1;
 
@@ -2321,7 +2336,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         GetAttackTimingDetailed(kind, predictedStep, out float actionLock, out float postRecovery, out _, out _);
         _attackActionLockUntil = Time.time + actionLock;
         _nextLocalAttackTime = Time.time + actionLock + postRecovery;
-        _localComboWindowExpiresAt = (kind == PlayerAttackKind.LightCombo && predictedStep < 3)
+        _localComboWindowExpiresAt = (isChainableKind && predictedStep < 3)
             ? (_nextLocalAttackTime + ComboLinkWindowDuration)
             : -100f;
         _lastCombatActivityTime = Time.time;
@@ -2396,8 +2411,9 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
 
     public bool TryRequestDodge()
     {
-        // ห้ามแดช/กลิ้งหลบแคนเซิลกลางอนิเมชันโจมตีหรือร่ายสกิล — ใน SafeZone กลิ้งฟรีไม่เสีย Stamina!
-        if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting || IsAttackLocked) return false;
+        // ห้ามแดช/กลิ้งหลบแคนเซิลกลางช่วงฟันโดนหรือร่ายสกิล — แต่ยอมให้ Dodge-Cancel ช่วงปลาย Recovery (0.28s สุดท้าย) เพื่อให้คอมแบตคมขึ้น!
+        if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting || (IsAttackLocked && !IsInDodgeCancelRecoveryWindow)) return false;
+        if (IsInDodgeCancelRecoveryWindow) _attackActionLockUntil = -100f;
         bool freeSafeDodge = IsInSafeZoneNow;
         if (!freeSafeDodge && (IsExhausted || (!GmInfiniteStamina && CurrentStamina + 0.01f < EffectiveDodgeStaminaCost)))
         {
@@ -2523,7 +2539,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         float now = Time.time;
         if (now < _nextAuthorityAttackTime - cooldownTolerance) return;
 
-        int nextStep = (kind == PlayerAttackKind.LightCombo && _authorityComboStep < 3 && now <= _authorityComboWindowExpiresAt)
+        bool canChainKind = kind == PlayerAttackKind.LightCombo || kind == PlayerAttackKind.HeavyCombo;
+        int nextStep = (canChainKind && _authorityComboStep < 3 && now <= _authorityComboWindowExpiresAt)
             ? (_authorityComboStep + 1)
             : 1;
 
@@ -2534,7 +2551,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         GetAttackTimingDetailed(kind, _authorityComboStep, out float actionLock, out float postRecovery, out _, out _);
         _attackActionLockUntil = Mathf.Max(_attackActionLockUntil, now + actionLock);
         _nextAuthorityAttackTime = now + actionLock + postRecovery;
-        _authorityComboWindowExpiresAt = (kind == PlayerAttackKind.LightCombo && _authorityComboStep < 3)
+        _authorityComboWindowExpiresAt = (canChainKind && _authorityComboStep < 3)
             ? (_nextAuthorityAttackTime + ComboLinkWindowDuration)
             : -100f;
         _lastCombatActivityTime = now;
@@ -3360,7 +3377,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             return;
         }
 
-        float limit = npc.IsBoss ? 22f : npc.AttackRange + NpcDamageRangeSlack;
+        float limit = npc.IsBoss ? 24f : Mathf.Max(14f, npc.AttackRange + NpcDamageRangeSlack);
         if ((npc.transform.position - transform.position).sqrMagnitude > limit * limit)
         {
             Debug.LogWarning($"[PlayerCombat] NPC damage rejected: {npc.name} out of range.");
@@ -3368,7 +3385,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         }
 
         float now = Time.time;
-        if (_lastNpcAttackTime.TryGetValue(npcId, out float last) && now - last < npc.AttackCooldown * 0.4f)
+        float minInterval = npc.IsBoss ? Mathf.Min(0.18f, npc.AttackCooldown * 0.25f) : (npc.AttackCooldown * 0.4f);
+        if (_lastNpcAttackTime.TryGetValue(npcId, out float last) && now - last < minInterval)
         {
             return;
         }
@@ -3472,10 +3490,34 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
 
     // (ระบบ PvP Flag, PvP Equalizer, Kill Feed และ Boss Altar RPCs ถูกแยกไปไว้ที่ PlayerCombat.Pvp.cs เพื่อความเป็นระเบียบ)
 
+    private float _lastStatusDotDamageAt = -100f;
+
+    /// <summary>รับดาเมจต่อเนื่องจากสถานะผิดปกติ (Burn / Curse DoT) โดยตรวจแหล่งที่มา + ระยะ + คูลดาวน์ และไม่ให้กด Parry/Block กันพิษ/ไฟของตัวเอง</summary>
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_ReceiveStatusDotDamage(NetworkId sourceNpcId, int damage, RpcInfo info = default)
+    {
+        if (!Object.HasStateAuthority || IsDead || damage <= 0) return;
+        if (Time.time - _lastStatusDotDamageAt < 0.65f) return;
+
+        // ตรวจสอบว่า sourceNpcId เป็นศัตรูที่ยังมีชีวิตอยู่และอยู่ในระยะต่อสู้จริง (กันการยิง RPC หลอกข้ามแมป)
+        if (!sourceNpcId.IsValid || Runner == null || !Runner.TryFindObject(sourceNpcId, out NetworkObject npcObj) || npcObj == null)
+            return;
+        var npc = npcObj.GetComponent<EnemyNPC>();
+        if (npc == null || !npc.IsSpawned || !npc.IsAlive) return;
+        Vector3 delta = npc.transform.position - transform.position;
+        delta.y = 0f;
+        float maxRange = npc.IsBoss ? 42f : 22f;
+        if (delta.magnitude > maxRange) return;
+
+        int cappedDot = Mathf.Clamp(damage, 1, Mathf.Max(15, Mathf.RoundToInt(npc.AttackDamage * 0.55f)));
+        _lastStatusDotDamageAt = Time.time;
+        ApplyIncomingDamageAuthority(cappedDot, attackerNpc: null, allowParryAndBlock: false);
+    }
+
     /// <summary>
-    /// ประมวลผลดาเมจขาเข้าฝั่ง State Authority: ตรวจสอบ i-frame, Perfect Parry, Sustained Block, Defense และสถานะตาย
+    /// ประมวลผลดาเมจขาเข้าฝั่ง State Authority: ตรวจสอบ i-frame, Perfect Parry (ด้านหน้าเท่านั้น), Sustained Block, Defense และสถานะตาย
     /// </summary>
-    private void ApplyIncomingDamageAuthority(int damage, EnemyNPC attackerNpc)
+    private void ApplyIncomingDamageAuthority(int damage, EnemyNPC attackerNpc, bool allowParryAndBlock = true, Vector3? explicitAttackerPos = null)
     {
         if (!Object.HasStateAuthority) return;
         if (GmGodMode) return;
@@ -3486,8 +3528,20 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         damage = Mathf.Clamp(damage, 0, maxDamagePerHit);
         int rawIncomingForGuard = damage;
 
-        // 1. ตรวจสอบ Perfect Parry ก่อน (กด [F] ปัดป้องทันเวลาสไตล์ Where Winds Meet -> ดาเมจ 0 + ไม่เสียความคงทนโล่ + ฟื้นโล่ +25% + Stagger ศัตรู!)
-        if (IsBlocking && !IsGuardBroken && NetworkGuardDurability > 0.5f && (Time.time - _blockStartedTime <= parryWindowSeconds))
+        bool facingAttackerForGuard = true;
+        Vector3? attackerPos = attackerNpc != null ? (Vector3?)attackerNpc.transform.position : explicitAttackerPos;
+        if (allowParryAndBlock && attackerPos.HasValue)
+        {
+            Vector3 toAtk = attackerPos.Value - transform.position;
+            toAtk.y = 0f;
+            Vector3 fwd = transform.forward;
+            fwd.y = 0f;
+            if (toAtk.sqrMagnitude > 0.25f && fwd.sqrMagnitude > 0.001f)
+                facingAttackerForGuard = Vector3.Angle(fwd.normalized, toAtk.normalized) <= 95f;
+        }
+
+        // 1. ตรวจสอบ Perfect Parry ก่อน (กด [F] ปัดป้องด้านหน้าทันเวลา -> ดาเมจ 0 + ฟื้นโล่ +25% + Stagger ศัตรู! ห้าม Parry ดาเมจ DoT)
+        if (allowParryAndBlock && facingAttackerForGuard && IsBlocking && !IsGuardBroken && NetworkGuardDurability > 0.5f && (Time.time - _blockStartedTime <= parryWindowSeconds))
         {
             // ฟื้นฟูความคงทนโล่ +25% และโบนัส Stamina เล็กน้อยเมื่อปัดป้องสมบูรณ์!
             NetworkGuardDurability = Mathf.Min(MaxGuardDurability, NetworkGuardDurability + MaxGuardDurability * 0.25f);
@@ -3527,14 +3581,14 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         if (IsSolarBastionActive)
             damage = Mathf.Max(1, Mathf.RoundToInt(damage * 0.65f));
 
-        // 3. ตั้งการ์ดป้องกันปกติสไตล์ Where Winds Meet (ใช้ความคงทนโล่แยกตาม Tier — ไม่กิน Stamina เลย!)
-        if (IsBlocking && !IsGuardBroken && NetworkGuardDurability > 0.5f)
+        // 3. ตั้งการ์ดป้องกันปกติสไตล์ Where Winds Meet (ใช้ความคงทนโล่แยกตาม Tier — ป้องกันเฉพาะด้านหน้าและไม่ใช่ดาเมจ DoT)
+        if (allowParryAndBlock && facingAttackerForGuard && IsBlocking && !IsGuardBroken && NetworkGuardDurability > 0.5f)
         {
             float mitigation = EffectiveBlockDamageReduction;
             damage = Mathf.Max(1, Mathf.RoundToInt(damage * (1f - mitigation)));
 
             // คำนวณแรงกระแทกที่หักความคงทนโล่ตามความแรงท่าโจมตี (บอสตีหนักกว่ามอนปกติ 1.30x)
-            float bossImpactMult = (attackerNpc != null && attackerNpc.IsBoss) ? 1.30f : 1.0f;
+            float bossImpactMult = (attackerNpc != null && attackerNpc.IsSpawned && attackerNpc.Object != null && attackerNpc.Object.IsValid && attackerNpc.IsBoss) ? 1.30f : 1.0f;
             float blockSkillMult = Mathf.Clamp(SkillBlockStaminaMultiplier, 0.5f, 1f);
             float guardCost = Mathf.Clamp(rawIncomingForGuard * 1.15f, 14f, 68f) * bossImpactMult * EndStaminaCostMultiplier * blockSkillMult;
 
@@ -3576,7 +3630,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         for (int i = 0; i < All.Count; i++)
         {
             var other = All[i];
-            if (other != null && other != this && other.IsSpawned && !other.IsDead)
+            if (other != null && other != this && other.IsSpawned && !other.IsDead &&
+                PartyManager.AreSamePartyAllies(this, other))
                 return true;
         }
         return false;
@@ -3626,7 +3681,9 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         IsGuardBroken = false;
         _attackActionLockUntil = -100f;
         NetworkBastionUntil = -100f;
-        _reviveInvulnerableUntil = Time.time + 2.0f;
+        IsPvpFlagged = false;
+        PvpDisableReadyAt = 0f;
+        _reviveInvulnerableUntil = Time.time + 3.5f;
         NetworkHealth = MaxHealth;
     }
 
@@ -3651,13 +3708,10 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         if (info.Source != PlayerRef.None)
         {
             PlayerCombat rescuer = PartyManager.FindCombatByRef(info.Source);
-            if (rescuer != null)
-            {
-                if (rescuer.IsDead || !PartyManager.AreSamePartyAllies(rescuer, this)) return;
-                Vector3 diff = rescuer.transform.position - transform.position;
-                diff.y = 0f;
-                if (diff.magnitude > 6.5f) return;
-            }
+            if (rescuer == null || rescuer.IsDead || !PartyManager.AreSamePartyAllies(rescuer, this)) return;
+            Vector3 diff = rescuer.transform.position - transform.position;
+            diff.y = 0f;
+            if (diff.magnitude > 6.5f) return;
         }
 
         if (_respawnRoutine != null)
@@ -3692,10 +3746,27 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     /// ส่งสัญญาณระบบปาร์ตี้ (Invite / Accept / Decline / Leave / SyncMember / Kick / Promote) ข้ามเครื่องผ่าน Photon Fusion Shared Mode
     /// </summary>
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_PartySignal(int actionType, int partyId, PlayerRef senderRef, NetworkString<_32> senderName)
+    public void RPC_PartySignal(int actionType, int partyId, PlayerRef senderRef, NetworkString<_32> senderName, RpcInfo info = default)
     {
         if (!_isSpawned || !Object.HasStateAuthority) return;
-        PartyManager.EnsureExists().HandleNetworkSignal((PartySignalAction)actionType, partyId, senderRef, senderName.ToString());
+        var action = (PartySignalAction)actionType;
+        if (info.Source != PlayerRef.None)
+        {
+            if (action == PartySignalAction.Kick ||
+                action == PartySignalAction.PromoteLeader ||
+                action == PartySignalAction.SyncMember)
+            {
+                if (PartyManager.Instance != null && PartyManager.Instance.IsInParty &&
+                    PartyManager.Instance.PartyLeader != PlayerRef.None &&
+                    info.Source != PartyManager.Instance.PartyLeader)
+                    return;
+            }
+            else if (senderRef != PlayerRef.None && info.Source != senderRef)
+            {
+                return;
+            }
+        }
+        PartyManager.EnsureExists().HandleNetworkSignal(action, partyId, senderRef, senderName.ToString());
     }
 
     /// <summary>

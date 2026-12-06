@@ -143,9 +143,9 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
 
         if (!_stepDone[2] && !GameplayInput.IsBlocked)
         {
-            bool pressedDef = (combat != null && combat.IsBlocking)
+            bool pressedDef = (combat != null && (combat.IsBlocking || combat.IsDodging))
                 || GameUserSettings.WasPressedThisFrame(GameKeyAction.GuardParry)
-                || (kb != null && kb.leftShiftKey.wasPressedThisFrame);
+                || (kb != null && (kb.leftCtrlKey.wasPressedThisFrame || kb.rightCtrlKey.wasPressedThisFrame));
             if (pressedDef) CompleteStep(2);
         }
 

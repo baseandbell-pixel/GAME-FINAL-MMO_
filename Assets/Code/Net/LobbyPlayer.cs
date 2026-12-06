@@ -97,12 +97,16 @@ public class LobbyPlayer : NetworkBehaviour
         IsReady = !IsReady;
     }
 
+    private float _nextLobbyChatAllowedAt;
+
     public void SendLobbyChat(string message)
     {
         if (!Object.HasStateAuthority || string.IsNullOrWhiteSpace(message)) return;
-        string clean = message.Trim();
-        if (clean.Length > 120) clean = clean.Substring(0, 120);
-        string sender = !string.IsNullOrWhiteSpace(Nick.Value) ? Nick.Value : "Adventurer";
+        if (Time.unscaledTime < _nextLobbyChatAllowedAt) return;
+        _nextLobbyChatAllowedAt = Time.unscaledTime + 0.75f;
+        string clean = message.Trim().Replace("<", "[").Replace(">", "]");
+        if (clean.Length > 64) clean = clean.Substring(0, 64);
+        string sender = (!string.IsNullOrWhiteSpace(Nick.Value) ? Nick.Value : "Adventurer").Replace("<", "").Replace(">", "");
         RPC_BroadcastLobbyChat(sender, clean);
     }
 

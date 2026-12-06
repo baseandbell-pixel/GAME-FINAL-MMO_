@@ -311,9 +311,26 @@ public sealed class GameStabilityManager : MonoBehaviour
         }
     }
 
-    public void SaveAndQuitGame()
+    private bool _quittingGame;
+
+    public async void SaveAndQuitGame()
     {
-        PlayerSaveManager.Instance?.SaveNow("QuitGame");
+        if (_quittingGame) return;
+        _quittingGame = true;
+
+        try
+        {
+            if (PlayerSaveManager.Instance != null)
+            {
+                PlayerSaveManager.Instance.SaveNow("QuitGame");
+                await PlayerSaveManager.Instance.FlushPendingCloudSaveAsync(800);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[GameStabilityManager] Cloud flush before quit skipped: {ex.Message}");
+        }
+
         Debug.Log("[GameStabilityManager] Progress saved — quitting game.");
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;

@@ -458,12 +458,20 @@ public partial class MonsterEnemyNPC : EnemyNPC
         base.Despawned(runner, hasState);
     }
 
+    private Vector3 _skyDiveVisualStartLocalPos;
+    private bool _hasSkyDiveVisualStart;
+
     private void StopAllCombatRoutines()
     {
         if (_swingRoutine != null) { StopCoroutine(_swingRoutine); _swingRoutine = null; }
         if (_parryGlintRoutine != null) { StopCoroutine(_parryGlintRoutine); _parryGlintRoutine = null; }
         if (_bossSlamRoutine != null) { StopCoroutine(_bossSlamRoutine); _bossSlamRoutine = null; }
         if (_slamVfxRoutine != null) { StopCoroutine(_slamVfxRoutine); _slamVfxRoutine = null; }
+        if (_hasSkyDiveVisualStart && animatorBridge != null && animatorBridge.VisualRoot != null)
+        {
+            animatorBridge.VisualRoot.localPosition = _skyDiveVisualStartLocalPos;
+            _hasSkyDiveVisualStart = false;
+        }
         _isSwinging = false;
         _isBossSlamming = false;
         ClearActiveSlamTelegraph();
@@ -538,6 +546,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
         int bossTier = IsBoss ? Mathf.Max(BossDifficultyTierNet, IsHeroicNet ? 1 : 0) : 0;
         float heroicHpMult = bossTier >= 2 ? 2.45f : (bossTier == 1 ? 1.55f : 1.0f);
         float heroicDmgMult = bossTier >= 2 ? 1.45f : (bossTier == 1 ? 1.25f : 1.0f);
+        float softenFactor = (IsBoss && (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite)) ? 0.45f : 1.0f;
+        SetBossDifficultyMultipliers(heroicHpMult, heroicDmgMult, softenFactor);
 
         MaxHealth = Mathf.Max(20, Mathf.RoundToInt(baseHp * hpMult * coopHp * championHpMult * heroicHpMult));
         AttackDamage = Mathf.Max(2, Mathf.RoundToInt(baseAtk * dmgMult * coopAtk * championDmgMult * heroicDmgMult));
@@ -1802,10 +1812,9 @@ public partial class MonsterEnemyNPC : EnemyNPC
         {
             if (target != null && target.IsSpawned && !target.IsDead && !SafeZone.IsPlayerInAnySafeZone(target))
             {
-                Vector3 behindOffset = -target.transform.forward * 2.1f;
-                behindOffset.y = 0f;
-                Vector3 endPos = target.transform.position + behindOffset;
-                endPos.y = transform.position.y;
+                // Lock dash endpoint to the telegraphed lane destination so dodging sideways actually evades the blink strike.
+                Vector3 laneEnd = startFloor + dir * dist;
+                Vector3 endPos = new Vector3(laneEnd.x, SandboxWorldSpawner.SampleGroundY(laneEnd, transform.position.y - GetGroundPivotHeight()) + GetGroundPivotHeight(), laneEnd.z);
                 if (!SafeZone.IsPointInAnySafeZone(endPos, 1.0f))
                 {
                     // Visible high-speed 0.18s Phantom Dash down the rectangular lane (with frost burst trail!)
@@ -2037,7 +2046,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
     private IEnumerator MinotaurTripleSeismicPhase2Routine()
     {
         Vector3 center = new Vector3(transform.position.x, transform.position.y - GetGroundPivotHeight(), transform.position.z);
-        RPC_BossThemedCleaveTelegraph(center, 12.5f, 1.15f, "TITAN TREMOR (PHASE II)", "SEISMIC NOVA!");
+        RPC_BossThemedCleaveTelegraph(center, 13.5f, 1.15f, "TITAN TREMOR (PHASE II)", "SEISMIC NOVA!");
         yield return new WaitForSeconds(1.15f);
 
         float[] radii = { 5.5f, 9.5f, 13.5f };
@@ -2381,7 +2390,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
         PlayerCombat target, BossStatusType statusType, float duration, int dmgPerTick,
         Vector3 impulseVec, float impulseStrength, byte impulseMode)
     {
-        if (target == null || !target.IsSpawned || target.Object == null || !target.Object.IsValid) return;
+        if (target == null || !target.IsSpawned || target.IsDead || target.IsDodging || target.Object == null || !target.Object.IsValid) return;
         PlayerRef pRef = target.Object.InputAuthority;
         if (pRef == PlayerRef.None) pRef = target.Object.StateAuthority;
         if (pRef == PlayerRef.None) return;
@@ -2461,13 +2470,29 @@ public partial class MonsterEnemyNPC : EnemyNPC
         float flightSec = ComputeRangedProjectileDuration(origin, aimPos);
         int dmg = Mathf.Max(3, Mathf.RoundToInt(AttackDamage * 0.88f));
         bool hitLanded = false;
+        bool blockedByWall = false;
         float elapsed = 0f;
+        Vector3 prevProjPos = origin;
 
         while (elapsed < flightSec)
         {
             elapsed += Time.deltaTime;
             float u = Mathf.Clamp01(elapsed / flightSec);
             Vector3 projPos = EvaluateRangedProjectilePosition(origin, aimPos, u);
+
+            Vector3 seg = projPos - prevProjPos;
+            float segLen = seg.magnitude;
+            if (segLen > 0.01f && Physics.Raycast(prevProjPos, seg / segLen, out RaycastHit wallHit, segLen, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (wallHit.collider != null &&
+                    wallHit.collider.GetComponentInParent<PlayerCombat>() == null &&
+                    wallHit.collider.GetComponentInParent<EnemyNPC>() == null)
+                {
+                    blockedByWall = true;
+                    break;
+                }
+            }
+            prevProjPos = projPos;
 
             if (Object != null && Object.IsValid && Object.HasStateAuthority)
             {
@@ -2488,7 +2513,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             yield return null;
         }
 
-        if (!hitLanded && Object != null && Object.IsValid && Object.HasStateAuthority)
+        if (!hitLanded && !blockedByWall && Object != null && Object.IsValid && Object.HasStateAuthority)
         {
             for (int i = 0; i < PlayerCombat.All.Count; i++)
             {

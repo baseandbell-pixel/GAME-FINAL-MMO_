@@ -184,6 +184,21 @@ public sealed class ArcaneProjectile : MonoBehaviour
         float stepDist = step.magnitude;
         Vector3 dir = stepDist > 0.0001f ? (step / stepDist) : transform.forward;
 
+        // ตรวจชนกำแพง/เสา/พื้นดินก่อน เพื่อไม่ให้ลูกศรเวทของ Elara ยิงทะลุกำแพงได้
+        if (stepDist > 0.001f && Physics.Raycast(startPos, dir, out RaycastHit wallHit, stepDist, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (wallHit.collider != null &&
+                wallHit.collider.GetComponentInParent<EnemyNPC>() == null &&
+                wallHit.collider.GetComponentInParent<PlayerCombat>() == null)
+            {
+                _impacted = true;
+                if (!HasExternalVfxSkin)
+                    SpawnBurstVisual(wallHit.point, 0.55f, _isEmpoweredFinisher);
+                Destroy(gameObject);
+                return;
+            }
+        }
+
         // ตรวจชนศัตรูตามแนวเส้นทางการบิน (Continuous Check กันทะลุ Slime/Goblin)
         EnemyNPC hitNpc = FindHitEnemyAlongSegment(startPos, startPos + step, _hitRadius);
         if (hitNpc != null)

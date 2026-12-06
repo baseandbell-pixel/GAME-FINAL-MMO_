@@ -695,7 +695,8 @@ public class InventoryManager : MonoBehaviour
             if (combat != null)
             {
                 bool playerIsMage = combat.IsMageCaster;
-                bool weaponIsMage = item.requiredClass == CombatClassType.Magic;
+                bool weaponIsMage = item.requiredClass == CombatClassType.Magic ||
+                                    item.weaponArchetype == WeaponArchetype.MagicStaff;
                 if (playerIsMage != weaponIsMage)
                 {
                     denyReason = weaponIsMage
@@ -1306,6 +1307,7 @@ public class InventoryManager : MonoBehaviour
         ItemData pot = ItemRegistry.Get("health_potion");
         int healAmt = pot != null ? Mathf.Max(pot.healAmount, Mathf.RoundToInt(targetAlly.MaxHealth * 0.28f)) : 60;
         targetAlly.RPC_ReceiveSharedPotion(PartyManager.GetDisplayName(_combat), healAmt);
+        ValidateHotbarBindings();
         Changed?.Invoke();
         PlayerSaveManager.RequestAutoSave("SharePotion");
         feedback = GameLocalization.Tf("Shared Healing Potion with {0}!", "แบ่งยาฟื้นพลังให้ {0} แล้ว!", PartyManager.GetDisplayName(targetAlly));
@@ -1327,22 +1329,21 @@ public class InventoryManager : MonoBehaviour
 
         EnhancementSystem.ComputeSalvageYield(s.item, s.enhancementLevel, out int goldYield, out string catId, out int catQty);
         ItemData catItem = (!string.IsNullOrEmpty(catId) && catQty > 0) ? ItemRegistry.Get(catId) : null;
-        if (catItem != null && !CanAdd(catItem, catQty))
-            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Free 1 bag slot to receive Forge Catalyst.", "เคลียร์ช่องว่างกระเป๋าอย่างน้อย 1 ช่องเพื่อรับหินตีบวก") };
-
         string salvagedName = s.item.displayName;
+        // s.Clear() frees 1 bag slot immediately, so a 48/48 full bag can still receive the returned Forge Catalyst!
         s.Clear();
 
         if (goldYield > 0) AddGold(goldYield);
         if (catItem != null) AddItem(catItem, catQty);
 
+        ValidateHotbarBindings();
         Changed?.Invoke();
         PlayerSaveManager.RequestAutoSave("SalvageGear");
 
         string msg = catItem != null
             ? GameLocalization.Tf("Salvaged {0} -> +{1:N0} G & {2} x{3}!", "ย่อย {0} -> ได้ +{1:N0} G และ {2} x{3}!", salvagedName, goldYield, catItem.displayName, catQty)
             : GameLocalization.Tf("Salvaged {0} -> +{1:N0} G!", "ย่อย {0} -> ได้ +{1:N0} G!", salvagedName, goldYield);
-        return new ShopTransactionResult { succeeded = true, message = msg };
+        return new ShopTransactionResult { succeeded = true, goldDelta = goldYield, quantityMoved = 1, message = msg };
     }
 
     /// <summary>ปรุงยา / หลอมหินตีบวกจากวัตถุดิบมอนสเตอร์และบอสทั้ง 10 ชิ้น พร้อมเซฟทันที</summary>
@@ -1395,7 +1396,8 @@ public class InventoryManager : MonoBehaviour
                 ConsumeAvailableItemsById(recipe.ingredients[i].itemId, recipe.ingredients[i].quantity);
         }
 
-        int added = AddItem(resultItem, recipe.resultQuantity);
+        int leftover = AddItem(resultItem, recipe.resultQuantity);
+        int added = Mathf.Max(0, recipe.resultQuantity - leftover);
         ValidateHotbarBindings();
         AutoMergeStackablesInBag(silent: true);
         RecomputeBonus();

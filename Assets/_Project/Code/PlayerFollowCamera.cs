@@ -583,7 +583,7 @@ public class PlayerFollowCamera : MonoBehaviour
         if (_lockTarget != null)
         {
             EnemyNPC lockedEnemy = _lockTarget.GetComponentInParent<EnemyNPC>();
-            if (lockedEnemy != null && lockedEnemy.IsBoss)
+            if (lockedEnemy != null && lockedEnemy.IsSpawned && lockedEnemy.Object != null && lockedEnemy.Object.IsValid && lockedEnemy.IsBoss)
             {
                 var br = lockedEnemy.GetComponent<MonsterAnimatorBridge>();
                 lockedBossHeight = (br != null && br.Config != null) ? br.Config.targetWorldHeight : 3.5f;
@@ -650,7 +650,15 @@ public class PlayerFollowCamera : MonoBehaviour
 
         // เมื่อเงยกล้องต่ำกว่าแนวระนาบ ให้ยกจุดหมุนขึ้นเล็กน้อยเพื่อให้เงยชมภูเขา/บอสได้ลื่นโดยกล้องไม่จมพื้นหญ้า
         float lowPitchLift = _pitch < 2f ? Mathf.InverseLerp(2f, minPitch, _pitch) * 0.18f : 0f;
-        Vector3 origin = _smoothPivot + Vector3.up * lowPitchLift + right * activeShoulder;
+        Vector3 basePivot = _smoothPivot + Vector3.up * lowPitchLift;
+        float safeShoulder = activeShoulder;
+        if (Mathf.Abs(activeShoulder) > 0.02f)
+        {
+            Vector3 shoulderDir = activeShoulder > 0f ? right : -right;
+            float shoulderDist = ResolveDistance(basePivot, shoulderDir, Mathf.Abs(activeShoulder));
+            safeShoulder = Mathf.Sign(activeShoulder) * Mathf.Min(Mathf.Abs(activeShoulder), shoulderDist);
+        }
+        Vector3 origin = basePivot + right * safeShoulder;
 
         float resolved = ResolveDistance(origin, back, desiredDistance);
 

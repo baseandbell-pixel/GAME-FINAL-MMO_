@@ -112,10 +112,8 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
     // Procedural Sprites (ทำความสะอาดใน OnDestroy)
     private readonly List<Texture2D> _genTextures = new List<Texture2D>();
     private readonly List<Sprite> _genSprites = new List<Sprite>();
+    private Sprite _solidWhiteSprite;
     private Sprite _radialGlowSprite;
-    private Sprite _circleFillSprite;
-    private Sprite _ringArcSprite;
-    private Sprite _thinCircleRingSprite;
     private Sprite _diamondFillSprite;
     private Sprite _diamondBorderSprite;
 
@@ -153,11 +151,12 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         _lastStateHash = -1;
         _lastCd1Tenths = -999;
         _lastCd2Tenths = -999;
+        _lastCd3Tenths = -999;
         if (_hoveredSkillIdx >= 0 && _tooltipObj != null && _tooltipObj.activeSelf)
             RefreshTooltipContent(_hoveredSkillIdx);
     }
 
-    // ------------------------------------------------------------------ Build 4-Way Diamond Cross Cluster
+    // ------------------------------------------------------------------ Build AAA Action-MMO Skill Dock (Uniform Upright Beveled Frames)
 
     private void BuildDiamondCrossHud()
     {
@@ -170,139 +169,128 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         var oldBg = hudRoot.GetComponent<Image>();
         if (oldBg != null) oldBg.enabled = false;
 
-        // ยึดมุมขวาล่างแบบ Action-RPG 5 ช่องสมมาตร (276x248) ระยะห่างพอดีไม่บังฉาก ไม่ทับข้อความ STA และไม่ชน [F1] Keys
+        // แถบสกิลสไตล์ MMO ค่ายใหญ่ (Lost Ark / BDO / FFXIV) ในธีม Grimoire Dark Bronze & Antique Gold
         var rootRt = hudRoot.GetComponent<RectTransform>();
         if (rootRt != null)
         {
             rootRt.anchorMin = rootRt.anchorMax = rootRt.pivot = new Vector2(1f, 0f);
-            rootRt.anchoredPosition = new Vector2(-18f, 22f);
-            rootRt.sizeDelta = new Vector2(276f, 248f);
+            rootRt.anchoredPosition = new Vector2(-22f, 20f);
+            rootRt.sizeDelta = new Vector2(326f, 158f);
         }
 
         BuildProceduralSprites();
 
-        var clusterGo = new GameObject("DiamondCrossSkillCluster", typeof(RectTransform));
+        var clusterGo = new GameObject("MmoSkillDockCluster", typeof(RectTransform));
         clusterGo.transform.SetParent(hudRoot.transform, false);
         _clusterRoot = clusterGo;
         var crt = (RectTransform)clusterGo.transform;
         crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0.5f, 0.5f);
-        crt.anchoredPosition = new Vector2(0f, -2f);
-        crt.sizeDelta = new Vector2(260f, 240f);
+        crt.anchoredPosition = Vector2.zero;
+        crt.sizeDelta = new Vector2(326f, 158f);
 
-        // 1. เงาเรเดียนท์จางด้านหลังคลัสเตอร์ + เส้นแกนเชื่อมคลัสเตอร์ 5 ช่องอย่างสมมาตร
-        var shadowBackdrop = MakeImage(crt, "AmbientShadow", new Color(0.02f, 0.018f, 0.015f, 0.44f));
-        shadowBackdrop.sprite = _radialGlowSprite;
-        shadowBackdrop.raycastTarget = false;
-        PlaceCenter(shadowBackdrop.rectTransform, 0f, 2f, 258f, 246f);
+        // 1. แผ่นฐาน Grimoire Dark Fantasy (ใช้ Sprite ขอบทองเหลืองวาดมือถ้ามี เพื่อความพรีเมียมเข้าชุดกับ Hotbar & Boss HUD)
+        var dockPlate = MakeImage(crt, "MmoDockPlate", new Color(0.065f, 0.055f, 0.048f, 0.90f));
+        Sprite grimoireFrame = GrimoireTheme.GetTooltipDarkSprite();
+        if (grimoireFrame != null)
+            GrimoireTheme.ApplySliced(dockPlate, grimoireFrame, new Color(0.92f, 0.86f, 0.78f, 0.94f));
+        else
+        {
+            var dockOutline = dockPlate.gameObject.AddComponent<Outline>();
+            dockOutline.effectColor = new Color(0.82f, 0.68f, 0.36f, 0.65f);
+            dockOutline.effectDistance = new Vector2(1.4f, -1.4f);
+        }
+        dockPlate.raycastTarget = false;
+        PlaceCenter(dockPlate.rectTransform, 0f, -8f, 322f, 134f);
+        UITheme.AddShadow(dockPlate.gameObject, 4f);
 
-        var spokeH = MakeImage(crt, "CrossSpokeH", new Color(0.84f, 0.70f, 0.42f, 0.34f));
-        spokeH.raycastTarget = false;
-        PlaceCenter(spokeH.rectTransform, 0f, 18f, 146f, 1.5f);
+        // เส้นคั่นทองบางระหว่างแถบเกจ Passive กับแถวสกิลทั้ง 4 ช่อง
+        var midDivider = MakeImage(dockPlate.transform, "MidGoldDivider", new Color(0.86f, 0.72f, 0.38f, 0.32f));
+        midDivider.raycastTarget = false;
+        PlaceCenter(midDivider.rectTransform, 0f, 26f, 294f, 1.2f);
 
-        var spokeVTop = MakeImage(crt, "CrossSpokeVTop", new Color(0.84f, 0.70f, 0.42f, 0.34f));
-        spokeVTop.raycastTarget = false;
-        PlaceCenter(spokeVTop.rectTransform, 0f, 48f, 1.5f, 64f);
-
-        var spokeStemDown = MakeImage(crt, "CrossSpokeStemDown", new Color(0.84f, 0.70f, 0.42f, 0.28f));
-        spokeStemDown.raycastTarget = false;
-        PlaceCenter(spokeStemDown.rectTransform, 0f, -28f, 1.5f, 90f);
-
-        var spokeBottomRail = MakeImage(crt, "CrossSpokeBottomRail", new Color(0.84f, 0.70f, 0.42f, 0.30f));
-        spokeBottomRail.raycastTarget = false;
-        PlaceCenter(spokeBottomRail.rectTransform, 0f, -74f, 92f, 1.5f);
-
-        var centerCore = MakeImage(crt, "CenterFiligreeCore", new Color(0.07f, 0.06f, 0.05f, 0.94f));
-        centerCore.sprite = _diamondFillSprite;
-        centerCore.raycastTarget = false;
-        PlaceCenter(centerCore.rectTransform, 0f, 18f, 20f, 20f);
-        centerCore.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
-
-        var centerBorder = MakeImage(centerCore.transform, "CoreBorder", GoldAntique);
-        centerBorder.sprite = _diamondBorderSprite;
-        centerBorder.raycastTarget = false;
-        Stretch(centerBorder.rectTransform, 0f);
-
-        var centerPip = MakeImage(centerCore.transform, "CorePip", GoldBright);
-        centerPip.sprite = _circleFillSprite;
-        centerPip.raycastTarget = false;
-        PlaceCenter(centerPip.rectTransform, 0f, 0f, 5f, 5f);
-
-        // 2. ▲ TOP NODE: วงกลมเกจ Passive (Aegis Valor / Astral Resonance 0..100) + Radial 360° Ring
+        // 2. TOP BAR: แถบเกจ Passive แนวนอน (Aegis Valor / Astral Resonance 0..100) + ไอคอน + ตัวเลข + ป้ายสถานะเหนือกรอบ
         BuildTopGaugeNode(crt);
 
-        // 3. ◄ LEFT NODE: เพชรเอียง 45° สกิล [Q]
-        _leftNode = BuildDiamondSkillNode(crt, "SkillLeft_Q", new Vector2(-86f, 18f), new Vector2(-26f, -26f), "Q", 1);
+        // 3. SKILL ROW (4 ช่องสี่เหลี่ยมตั้งตรงขอบทองสมมาตร): [Q]  [Z]  [F]  |  [X] ULT
+        _leftNode = BuildMmoSkillSlot(crt, "SkillSlot_Q", new Vector2(-111f, -21f), 58f, "Q", 1, isUltimate: false);
+        _skill3Node = BuildMmoSkillSlot(crt, "SkillSlot_Z", new Vector2(-39f, -21f), 58f, "Z", 4, isUltimate: false);
+        BuildBottomUltimateSocket(crt); // ช่อง [F] Guard & Parry (X = +33, ขนาด 58x58 เท่ากันเป๊ะ!)
+        _rightNode = BuildMmoSkillSlot(crt, "SkillSlot_X_Ult", new Vector2(108f, -19f), 62f, "X", 2, isUltimate: true);
 
-        // 4. ► RIGHT NODE: เพชรเอียง 45° สกิล [X]
-        _rightNode = BuildDiamondSkillNode(crt, "SkillRight_X", new Vector2(86f, 18f), new Vector2(26f, -26f), "X", 2);
-
-        // 5. ▼ BOTTOM ROW (สมมาตร 2 ช่อง): สกิลเสริม [Z] ซ้ายล่าง + Guard & Parry [F] ขวาล่าง
-        _skill3Node = BuildDiamondSkillNode(crt, "SkillUtility_Z", new Vector2(-46f, -74f), new Vector2(-26f, -26f), "Z", 4);
-        BuildBottomUltimateSocket(crt);
-
-        // 6. Hover Tooltip (สร้างบน Canvas แม่และชิดขวาเหนือคลัสเตอร์ ไม่ล้นขอบจอ)
+        // 4. Hover Tooltip (ยึดมุมขวาล่างเหนือแถบสกิลพอดี ไม่ล้นขอบจอ)
         BuildSkillTooltip(hudRoot.transform.parent);
     }
 
     private void BuildTopGaugeNode(RectTransform parent)
     {
-        var nodeGo = new GameObject("TopPassiveGaugeNode", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        var nodeGo = new GameObject("TopPassiveGaugeBar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         nodeGo.transform.SetParent(parent, false);
         var nrt = (RectTransform)nodeGo.transform;
-        PlaceCenter(nrt, 0f, 82f, 76f, 76f);
+        PlaceCenter(nrt, 0f, 36f, 298f, 28f);
         var hitImg = nodeGo.GetComponent<Image>();
         hitImg.color = new Color(0f, 0f, 0f, 0.004f);
         hitImg.raycastTarget = true;
         AttachHoverRelay(nodeGo, 0);
 
-        // แสงเรืองรอบวงเมื่อ Empowered 100% หรือ Poise 50+
+        // แสงเรืองด้านหลังแถบเกจเมื่อ Empowered 100% หรือ Poise 50+
         _topEmpoweredHalo = MakeImage(nrt, "EmpoweredHalo", new Color(1f, 0.84f, 0.34f, 0f));
         _topEmpoweredHalo.sprite = _radialGlowSprite;
         _topEmpoweredHalo.raycastTarget = false;
-        PlaceCenter(_topEmpoweredHalo.rectTransform, 0f, 0f, 112f, 112f);
+        PlaceCenter(_topEmpoweredHalo.rectTransform, 0f, 0f, 314f, 52f);
 
-        // รางวงแหวนสีเข้มด้านหลัง
-        var trackImg = MakeImage(nrt, "RingTrack", new Color(0.18f, 0.15f, 0.12f, 0.78f));
-        trackImg.sprite = _ringArcSprite;
-        trackImg.raycastTarget = false;
-        PlaceCenter(trackImg.rectTransform, 0f, 0f, 76f, 76f);
+        // กรอบไอคอน Passive ด้านซ้ายสุด (ทรงสี่เหลี่ยมตั้งตรง 28x28)
+        var iconFrame = MakeImage(nrt, "PassiveIconFrame", new Color(0.06f, 0.052f, 0.046f, 0.96f));
+        iconFrame.sprite = _diamondFillSprite;
+        iconFrame.raycastTarget = false;
+        PlaceCenter(iconFrame.rectTransform, -133f, 0f, 28f, 28f);
+        _topInnerBezel = MakeImage(iconFrame.transform, "InnerBezel", GoldAntique);
+        _topInnerBezel.sprite = _diamondBorderSprite;
+        _topInnerBezel.raycastTarget = false;
+        Stretch(_topInnerBezel.rectTransform, 0f);
 
-        // วงแหวนเกจ Radial 360° (วิ่งตามเข็มนาฬิกาจากด้านบน 0 -> 100%)
-        _topGaugeRing = MakeImage(nrt, "GaugeFillRing", ValorCrimson);
-        _topGaugeRing.sprite = _ringArcSprite;
-        _topGaugeRing.type = Image.Type.Filled;
-        _topGaugeRing.fillMethod = Image.FillMethod.Radial360;
-        _topGaugeRing.fillOrigin = (int)Image.Origin360.Top;
-        _topGaugeRing.fillClockwise = true;
-        _topGaugeRing.fillAmount = 0f;
-        _topGaugeRing.raycastTarget = false;
-        PlaceCenter(_topGaugeRing.rectTransform, 0f, 0f, 76f, 76f);
-
-        // วงกลมด้านในพร้อม Mask วงกลมสำหรับไอคอน Passive
-        var maskGo = new GameObject("InnerMaskCircle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Mask));
-        maskGo.transform.SetParent(nrt, false);
-        var mImg = maskGo.GetComponent<Image>();
-        mImg.sprite = _circleFillSprite;
-        mImg.color = new Color(0.065f, 0.055f, 0.048f, 0.95f);
-        mImg.raycastTarget = false;
-        maskGo.GetComponent<Mask>().showMaskGraphic = true;
-        PlaceCenter((RectTransform)maskGo.transform, 0f, 0f, 60f, 60f);
-
-        _topPassiveIcon = MakeImage(maskGo.transform, "PassiveIcon", Color.white);
+        _topPassiveIcon = MakeImage(iconFrame.transform, "PassiveIcon", Color.white);
         _topPassiveIcon.preserveAspect = true;
         _topPassiveIcon.raycastTarget = false;
-        PlaceCenter(_topPassiveIcon.rectTransform, 0f, 2f, 36f, 36f);
+        PlaceCenter(_topPassiveIcon.rectTransform, 0f, 0f, 20f, 20f);
 
-        // ขอบทองบางคมกริบรอบวงกลมด้านใน
-        _topInnerBezel = MakeImage(nrt, "InnerBezel", GoldAntique);
-        _topInnerBezel.sprite = _thinCircleRingSprite;
-        _topInnerBezel.raycastTarget = false;
-        PlaceCenter(_topInnerBezel.rectTransform, 0f, 0f, 62f, 62f);
+        // รางแถบเกจแนวนอนฝังร่องลึก (208x14)
+        var trackImg = MakeImage(nrt, "GaugeTrack", new Color(0.07f, 0.06f, 0.055f, 0.98f));
+        trackImg.sprite = _solidWhiteSprite;
+        trackImg.raycastTarget = false;
+        PlaceCenter(trackImg.rectTransform, -6f, 0f, 208f, 14f);
+        var trackOutline = trackImg.gameObject.AddComponent<Outline>();
+        trackOutline.effectColor = new Color(0.76f, 0.62f, 0.34f, 0.72f);
+        trackOutline.effectDistance = new Vector2(1.1f, -1.1f);
 
-        // ป้ายตัวเลขค่าเกจ (0..100) พาดขอบล่างของวงกลม
-        var valPill = MakeImage(nrt, "ValuePill", new Color(0.055f, 0.045f, 0.038f, 0.96f));
+        // แถบเติมสีเกจแนวนอน (ต้องใส่ _solidWhiteSprite เพื่อให้ Image.Type.Filled ตัดตาม fillAmount จริง 0..1!)
+        _topGaugeRing = MakeImage(trackImg.transform, "GaugeFillBar", ValorCrimson);
+        _topGaugeRing.sprite = _solidWhiteSprite;
+        _topGaugeRing.type = Image.Type.Filled;
+        _topGaugeRing.fillMethod = Image.FillMethod.Horizontal;
+        _topGaugeRing.fillOrigin = (int)Image.OriginHorizontal.Left;
+        _topGaugeRing.fillAmount = 0f;
+        _topGaugeRing.raycastTarget = false;
+        Stretch(_topGaugeRing.rectTransform, 1.5f);
+
+        // แสงเงาสะท้อนบางๆ ด้านบนของหลอดเกจ (สไตล์หลอดเกจ MMO เงางาม)
+        var glossStrip = MakeImage(trackImg.transform, "GaugeGloss", new Color(1f, 1f, 1f, 0.14f));
+        glossStrip.raycastTarget = false;
+        var grt = glossStrip.rectTransform;
+        grt.anchorMin = new Vector2(0f, 0.54f);
+        grt.anchorMax = new Vector2(1f, 0.92f);
+        grt.offsetMin = new Vector2(2f, 0f);
+        grt.offsetMax = new Vector2(-2f, 0f);
+
+        // ขีดแบ่งครึ่ง 50% (Poise / Surge Milestone)
+        var midTick = MakeImage(trackImg.transform, "MidTick50", new Color(1f, 0.92f, 0.64f, 0.78f));
+        midTick.raycastTarget = false;
+        PlaceCenter(midTick.rectTransform, 0f, 0f, 1.6f, 14f);
+
+        // ป้ายตัวเลขค่าเกจ (0..100) ด้านขวาสุดของแถบเกจ
+        var valPill = MakeImage(nrt, "ValuePill", new Color(0.055f, 0.048f, 0.042f, 0.96f));
+        valPill.sprite = _solidWhiteSprite;
         valPill.raycastTarget = false;
-        PlaceCenter(valPill.rectTransform, 0f, -31f, 40f, 16f);
+        PlaceCenter(valPill.rectTransform, 126f, 0f, 38f, 18f);
         _topValPillOutline = valPill.gameObject.AddComponent<Outline>();
         _topValPillOutline.effectColor = GoldAntique;
         _topValPillOutline.effectDistance = new Vector2(1f, -1f);
@@ -310,90 +298,106 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         _topValText = MakeText(valPill.transform, "ValTxt", "0", 11, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
         Stretch(_topValText.rectTransform, 0f);
 
-        // แถบสถานะจิ๋วเหนือวงกลม (EMPOWERED! / POISE / DRAW [1] / SAFE ZONE)
+        // แถบสถานะเหนือแผ่นฐานชัดเจน (ยกพ้นขอบทองด้านบน +4px กันสระไทยชิดขอบ!)
         _topStateBadge = MakeText(nrt, "StateBadge", "", 11, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
-        PlaceCenter(_topStateBadge.rectTransform, 0f, 49f, 196f, 18f);
+        PlaceCenter(_topStateBadge.rectTransform, 0f, 35f, 290f, 18f);
         UITheme.AddOutline(_topStateBadge.gameObject);
     }
 
-    private DiamondSkillNode BuildDiamondSkillNode(
+    private DiamondSkillNode BuildMmoSkillSlot(
         RectTransform parent,
         string name,
         Vector2 pos,
-        Vector2 keyBadgeOffset,
+        float slotSize,
         string defaultKey,
-        int skillIndex)
+        int skillIndex,
+        bool isUltimate)
     {
         var nodeGo = new GameObject(name, typeof(RectTransform));
         nodeGo.transform.SetParent(parent, false);
         var nrt = (RectTransform)nodeGo.transform;
-        PlaceCenter(nrt, pos.x, pos.y, 92f, 92f);
+        PlaceCenter(nrt, pos.x, pos.y, slotSize + 8f, slotSize + 24f);
 
-        // 1. แสงเรืองเพชรด้านนอกตอน Empowered พร้อมใช้
+        // 1. แสงเรืองด้านหลังเมื่อ Empowered พร้อมใช้
         var glowImg = MakeImage(nrt, "EmpoweredGlow", new Color(1f, 0.84f, 0.34f, 0f));
         glowImg.sprite = _radialGlowSprite;
         glowImg.raycastTarget = false;
-        PlaceCenter(glowImg.rectTransform, 0f, 0f, 96f, 96f);
+        float glowSz = isUltimate ? (slotSize + 34f) : (slotSize + 22f);
+        PlaceCenter(glowImg.rectTransform, 0f, 2f, glowSz, glowSz);
 
-        // 2. ตัวเพชรเอียง 45° + Mask เพื่อตัดไอคอนและ Cooldown Sweep ให้คมกริบตามทรงเพชรเป๊ะ!
-        var bodyGo = new GameObject("DiamondBody", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Mask));
+        // 2. ช่องสี่เหลี่ยมตั้งตรงขอบมน + Mask คมกริบ
+        var bodyGo = new GameObject("SlotBody", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Mask));
         bodyGo.transform.SetParent(nrt, false);
         var bodyImg = bodyGo.GetComponent<Image>();
         bodyImg.sprite = _diamondFillSprite;
-        bodyImg.color = new Color(0.16f, 0.12f, 0.09f, 0.90f);
+        bodyImg.color = isUltimate
+            ? new Color(0.15f, 0.10f, 0.075f, 0.96f)
+            : new Color(0.085f, 0.075f, 0.068f, 0.95f);
         bodyImg.raycastTarget = true;
         bodyGo.GetComponent<Mask>().showMaskGraphic = true;
         var brt = (RectTransform)bodyGo.transform;
-        PlaceCenter(brt, 0f, 0f, 60f, 60f);
-        brt.localRotation = Quaternion.Euler(0f, 0f, 45f);
+        PlaceCenter(brt, 0f, 2f, slotSize, slotSize);
         AttachHoverRelay(bodyGo, skillIndex);
 
-        // 3. ไอคอนสกิลตั้งตรง (หมุนกลับ -45°) ภายใน Mask เพชร
+        // 3. ไอคอนสกิลเต็มช่องคมชัดสดใส
         var iconImg = MakeImage(brt, "SkillIcon", Color.white);
         iconImg.preserveAspect = true;
         iconImg.raycastTarget = false;
-        PlaceCenter(iconImg.rectTransform, 0f, 0f, 38f, 38f);
-        iconImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -45f);
+        PlaceCenter(iconImg.rectTransform, 0f, 0f, slotSize - 8f, slotSize - 8f);
 
-        // 4. Radial Cooldown Sweep ตั้งตรงภายใน Mask เพชร (หมุนกวาดตามเข็มนาฬิกาสวยคม!)
-        var cdImg = MakeImage(brt, "CooldownSweep", new Color(0.03f, 0.03f, 0.05f, 0.80f));
-        cdImg.sprite = _circleFillSprite;
+        // 4. Radial Cooldown Sweep (ต้องใส่ _solidWhiteSprite เพื่อให้ fillAmount ทำงานจริง และเริ่มปิดไว้เมื่อพร้อมใช้!)
+        var cdImg = MakeImage(brt, "CooldownSweep", new Color(0.02f, 0.02f, 0.04f, 0.80f));
+        cdImg.sprite = _solidWhiteSprite;
         cdImg.type = Image.Type.Filled;
         cdImg.fillMethod = Image.FillMethod.Radial360;
         cdImg.fillOrigin = (int)Image.Origin360.Top;
         cdImg.fillClockwise = true;
         cdImg.fillAmount = 0f;
+        cdImg.enabled = false;
         cdImg.raycastTarget = false;
-        PlaceCenter(cdImg.rectTransform, 0f, 0f, 92f, 92f);
-        cdImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -45f);
+        Stretch(cdImg.rectTransform, 0f);
 
-        // 5. ขอบเพชรโลหะสองชั้นคมกริบ (หมุน 45° ทับด้านนอก Mask)
-        var borderImg = MakeImage(nrt, "DiamondBorder", GoldAntique);
+        // 5. กรอบโลหะสีทองสองชั้นตั้งตรง
+        var borderImg = MakeImage(nrt, "SlotBorder", isUltimate ? GoldBright : GoldAntique);
         borderImg.sprite = _diamondBorderSprite;
         borderImg.raycastTarget = false;
-        PlaceCenter(borderImg.rectTransform, 0f, 0f, 63f, 63f);
-        borderImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+        PlaceCenter(borderImg.rectTransform, 0f, 2f, slotSize + 3f, slotSize + 3f);
 
-        // 6. ตัวเลขคูลดาวน์ตั้งตรงกลางเพชร
-        var cdTxt = MakeText(nrt, "CooldownTxt", "", 17, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
-        PlaceCenter(cdTxt.rectTransform, 0f, 1f, 64f, 26f);
+        // ป้าย ULT สีทองวางมุมขวาบนของช่อง [X] (ไม่ทับปุ่ม [X] มุมซ้ายล่าง และห่างจาก ValuePill ด้านบนอย่างสะอาด!)
+        if (isUltimate)
+        {
+            var ultCrown = MakeImage(nrt, "UltimateCrownBadge", new Color(0.18f, 0.11f, 0.04f, 0.98f));
+            ultCrown.sprite = _solidWhiteSprite;
+            ultCrown.raycastTarget = false;
+            PlaceCenter(ultCrown.rectTransform, (slotSize * 0.5f) - 13f, (slotSize * 0.5f) - 4f, 26f, 13f);
+            var uOut = ultCrown.gameObject.AddComponent<Outline>();
+            uOut.effectColor = GoldBright;
+            uOut.effectDistance = new Vector2(1f, -1f);
+            var uTxt = MakeText(ultCrown.transform, "UltLbl", "ULT", 8, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+            Stretch(uTxt.rectTransform, 0f);
+        }
+
+        // 6. ตัวเลขคูลดาวน์ตรงกลางช่อง
+        var cdTxt = MakeText(nrt, "CooldownTxt", "", isUltimate ? 18 : 16, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+        PlaceCenter(cdTxt.rectTransform, 0f, 2f, slotSize, 26f);
         UITheme.AddOutline(cdTxt.gameObject);
         cdTxt.gameObject.SetActive(false);
 
-        // 7. ป้ายคีย์ [Q] / [X] ตั้งตรงมุมล่างนอกของเพชร อ่านง่ายไม่บังไอคอน
-        var keyPill = MakeImage(nrt, "KeyBadge", new Color(0.055f, 0.045f, 0.038f, 0.96f));
+        // 7. ป้ายคีย์ [Q] / [Z] / [X] ซุกมุมซ้ายล่างของช่อง (กว้าง 24px รองรับคีย์รีแมปอย่าง Ctrl/Tab/MB4)
+        var keyPill = MakeImage(nrt, "KeyBadge", new Color(0.045f, 0.040f, 0.036f, 0.96f));
+        keyPill.sprite = _solidWhiteSprite;
         keyPill.raycastTarget = false;
-        PlaceCenter(keyPill.rectTransform, keyBadgeOffset.x, keyBadgeOffset.y, 24f, 20f);
+        PlaceCenter(keyPill.rectTransform, -(slotSize * 0.5f) + 12f, -(slotSize * 0.5f) + 10f, 24f, 16f);
         var keyOutline = keyPill.gameObject.AddComponent<Outline>();
-        keyOutline.effectColor = GoldAntique;
+        keyOutline.effectColor = isUltimate ? GoldBright : GoldAntique;
         keyOutline.effectDistance = new Vector2(1f, -1f);
 
-        var keyTxt = MakeText(keyPill.transform, "KeyTxt", defaultKey, 11, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        var keyTxt = MakeText(keyPill.transform, "KeyTxt", defaultKey, 10, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
         Stretch(keyTxt.rectTransform, 0f);
 
-        // 8. ค่าร่ายสตามิน่าจิ๋ว (โชว์ชัดเจนใต้เพชร เปลี่ยนสีแดงเมื่อสตามิน่าไม่พอ)
+        // 8. ค่าร่ายสตามิน่าใต้ช่องเรียงแนวเดียวกันเป๊ะ (อยู่ในขอบแผ่นฐานพอดี ไม่ล้นออกด้านล่าง!)
         var costTxt = MakeText(nrt, "CostTxt", "", 10, FontStyle.Bold, TextAnchor.MiddleCenter, StaminaReadyCol);
-        PlaceCenter(costTxt.rectTransform, 0f, -40f, 52f, 15f);
+        PlaceCenter(costTxt.rectTransform, 0f, -(slotSize * 0.5f) - 9f, 58f, 15f);
         UITheme.AddOutline(costTxt.gameObject);
 
         return new DiamondSkillNode
@@ -412,34 +416,47 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
 
     private void BuildBottomUltimateSocket(RectTransform parent)
     {
-        var sockGo = new GameObject("BottomGuardParrySocket", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        // ช่อง [F] Guard & Perfect Parry ใช้กรอบสี่เหลี่ยมตั้งตรงขนาด 58x58 แนวเดียวกับ [Q] และ [Z] เป๊ะ!
+        var sockGo = new GameObject("SkillSlot_F_Guard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         sockGo.transform.SetParent(parent, false);
         var srt = (RectTransform)sockGo.transform;
-        PlaceCenter(srt, 46f, -74f, 56f, 56f);
+        PlaceCenter(srt, 33f, -19f, 58f, 58f);
 
         _guardBackImg = sockGo.GetComponent<Image>();
-        _guardBackImg.sprite = _circleFillSprite;
-        _guardBackImg.color = new Color(0.06f, 0.08f, 0.11f, 0.88f);
+        _guardBackImg.sprite = _diamondFillSprite;
+        _guardBackImg.color = new Color(0.08f, 0.09f, 0.11f, 0.95f);
         _guardBackImg.raycastTarget = true;
         AttachHoverRelay(sockGo, 3);
 
-        _guardRingImg = MakeImage(srt, "SocketRing", GoldAntique);
-        _guardRingImg.sprite = _thinCircleRingSprite;
+        _guardRingImg = MakeImage(srt, "SocketBorder", GoldAntique);
+        _guardRingImg.sprite = _diamondBorderSprite;
         _guardRingImg.raycastTarget = false;
-        PlaceCenter(_guardRingImg.rectTransform, 0f, 0f, 58f, 58f);
+        PlaceCenter(_guardRingImg.rectTransform, 0f, 0f, 61f, 61f);
 
         Sprite shieldSp = GrimoireTheme.GetRpgIcon("Icon_RoyalShield");
         if (shieldSp == null) shieldSp = GrimoireTheme.GetIconShield();
-        _guardGlyphImg = MakeImage(srt, "GuardGlyph", new Color(0.84f, 0.90f, 0.96f, 0.90f));
+        _guardGlyphImg = MakeImage(srt, "GuardGlyph", new Color(0.92f, 0.95f, 1.00f, 0.96f));
         _guardGlyphImg.sprite = shieldSp;
         _guardGlyphImg.preserveAspect = true;
         _guardGlyphImg.raycastTarget = false;
-        PlaceCenter(_guardGlyphImg.rectTransform, 0f, 4f, 24f, 24f);
+        PlaceCenter(_guardGlyphImg.rectTransform, 0f, 0f, 44f, 44f);
+
+        // ป้ายคีย์ [F] ซุกมุมซ้ายล่างแนวเดียวกับ [Q], [Z], [X] เป๊ะ!
+        var fKeyPill = MakeImage(srt, "GuardKeyPill", new Color(0.045f, 0.040f, 0.036f, 0.96f));
+        fKeyPill.sprite = _solidWhiteSprite;
+        fKeyPill.raycastTarget = false;
+        PlaceCenter(fKeyPill.rectTransform, -17f, -21f, 24f, 16f);
+        var fOut = fKeyPill.gameObject.AddComponent<Outline>();
+        fOut.effectColor = GoldAntique;
+        fOut.effectDistance = new Vector2(1f, -1f);
 
         string kGuard = GameUserSettings.GetKeyLabel(GameKeyAction.GuardParry);
-        _guardKeyText = MakeText(srt, "GuardKeyLbl", kGuard, 10, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
-        PlaceCenter(_guardKeyText.rectTransform, 0f, -15f, 44f, 14f);
-        UITheme.AddOutline(_guardKeyText.gameObject);
+        _guardKeyText = MakeText(fKeyPill.transform, "GuardKeyLbl", kGuard, 10, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        Stretch(_guardKeyText.rectTransform, 0f);
+
+        var guardSub = MakeText(srt, "GuardSubLbl", "GUARD", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.76f, 0.86f, 0.96f, 0.90f));
+        PlaceCenter(guardSub.rectTransform, 0f, -40f, 58f, 14f);
+        UITheme.AddOutline(guardSub.gameObject);
     }
 
     private void AttachHoverRelay(GameObject target, int skillIdx)
@@ -465,11 +482,11 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         tipImg.raycastTarget = false;
         UITheme.AddShadow(tipGo, 4f);
 
-        // ยึดมุมขวาล่างเหนือคลัสเตอร์ Diamond Cross พอดี -> ไม่ล้นขอบขวาของจอในทุกความละเอียด!
+        // ยึดมุมขวาล่างเหนือแถบสกิล MMO พอดี -> ไม่ล้นขอบขวาของจอในทุกความละเอียด!
         _tooltipObj = tipGo;
         _tooltipRect = (RectTransform)tipGo.transform;
         _tooltipRect.anchorMin = _tooltipRect.anchorMax = _tooltipRect.pivot = new Vector2(1f, 0f);
-        _tooltipRect.anchoredPosition = new Vector2(-22f, 282f);
+        _tooltipRect.anchoredPosition = new Vector2(-24f, 178f);
         _tooltipRect.sizeDelta = new Vector2(346f, 124f);
 
         _tooltipTitle = MakeText(_tooltipRect, "Title", "", 13, FontStyle.Bold, TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright);
@@ -500,6 +517,12 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
     {
         if (_tooltipObj == null) return;
         _hoveredSkillIdx = skillIndex;
+        // หากป้าย [F1] Keys กำลังกางอยู่เหนือแถบสกิล ให้เลื่อน Tooltip ขึ้นไปวางเหนือป้าย [F1] เพื่อไม่ให้ซ้อนทับกัน!
+        if (_tooltipRect != null)
+        {
+            bool hintOpen = ControlsGuideUI.Instance != null && ControlsGuideUI.Instance.IsCornerHintExpanded;
+            _tooltipRect.anchoredPosition = new Vector2(-24f, hintOpen ? 284f : 184f);
+        }
         RefreshTooltipContent(skillIndex);
         _tooltipObj.SetActive(true);
     }
@@ -522,19 +545,24 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
 
         if (skillIndex == 0)
         {
+            string kS1 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill1);
+            string kS2 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill2);
+            string kS3 = GameUserSettings.GetKeyLabel(GameKeyAction.Skill3);
             if (isElara)
             {
                 _tooltipTitle.text = GameLocalization.T("Passive: Astral Resonance (0–100)", "พาสซีฟ: เสียงสะท้อนดวงดาว (0–100)");
-                _tooltipBody.text = GameLocalization.T(
-                    "Build Resonance from Arcane Bolts & Parries.\n<b>50+ Surge:</b> Enhanced Arcane Flow.\n<color=#8AEBFF>★ 100 Empowered:</color> Next [Q] or [X] unleashes full astral burst!",
-                    "สะสม Resonance จากศรเวทย์และปัดป้อง\n<b>50+ คลื่นเวทย์:</b> เสริมโฟลว์อาร์เคน\n<color=#8AEBFF>★ 100 เต็มพิกัด:</color> สกิล [Q] หรือ [X] ครั้งถัดไปจะเสริมพลังขั้นสุด!");
+                _tooltipBody.text = GameLocalization.Tf(
+                    "Build Resonance from Arcane Bolts & Parries.\n<b>50+ Surge:</b> Enhanced Arcane Flow.\n<color=#8AEBFF>★ 100 Empowered:</color> Next [{0}], [{1}], or [{2}] unleashes full astral burst!",
+                    "สะสม Resonance จากศรเวทย์และปัดป้อง\n<b>50+ คลื่นเวทย์:</b> เสริมโฟลว์อาร์เคน\n<color=#8AEBFF>★ 100 เต็มพิกัด:</color> สกิล [{0}], [{1}] หรือ [{2}] ครั้งถัดไปจะเสริมพลังขั้นสุด!",
+                    kS1, kS2, kS3);
             }
             else
             {
                 _tooltipTitle.text = GameLocalization.T("Passive: Aegis Valor (0–100)", "พาสซีฟ: เกจสุริยัน Aegis Valor (0–100)");
-                _tooltipBody.text = GameLocalization.T(
-                    "Build Valor from GreatSword strikes & Perfect Parries.\n<b>50+ Poise:</b> Stagger resistance & -20% Block STA.\n<color=#FFD166>★ 100 Empowered:</color> Next [Q] or [X] unleashes Sunblade burst!",
-                    "สะสม Valor จากการฟันและปัดป้องสมบูรณ์\n<b>50+ เกราะแกร่ง:</b> กันชะงัก & ลดสตามิน่าการ์ด 20%\n<color=#FFD166>★ 100 เต็มพิกัด:</color> สกิล [Q] หรือ [X] ครั้งถัดไปจะเสริมพลังขั้นสุด!");
+                _tooltipBody.text = GameLocalization.Tf(
+                    "Build Valor from GreatSword strikes & Perfect Parries.\n<b>50+ Poise:</b> Stagger resistance & -20% Block STA.\n<color=#FFD166>★ 100 Empowered:</color> Next [{0}], [{1}], or [{2}] unleashes Sunblade burst!",
+                    "สะสม Valor จากการฟันและปัดป้องสมบูรณ์\n<b>50+ เกราะแกร่ง:</b> กันชะงัก & ลดสตามิน่าการ์ด 20%\n<color=#FFD166>★ 100 เต็มพิกัด:</color> สกิล [{0}], [{1}] หรือ [{2}] ครั้งถัดไปจะเสริมพลังขั้นสุด!",
+                    kS1, kS2, kS3);
             }
         }
         else if (skillIndex == 1)
@@ -589,8 +617,8 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
                 var spec = ElaraSkillCatalog.AstralBlink;
                 _tooltipTitle.text = GameLocalization.Tf("[{0}] Astral Blink", "[{0}] พริบตาแอสทรัล", kS3);
                 _tooltipBody.text = GameLocalization.Tf(
-                    "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nTeleport safely out of danger leaving a Frost Pulse that staggers nearby foes.",
-                    "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nเทเลพอร์ตหลบอันตรายอย่างรวดเร็ว พร้อมทิ้งคลื่นน้ำแข็งทำให้ศัตรูรอบตัวชะงัก",
+                    "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nPhase-blink 7.5m with i-Frames, cleanse Chill/Burn, restore +20 STA & leave an Astral Singularity blast.\n<color=#8AEBFF>★ Empowered (100 Resonance):</color> Wider 9m warp + Boss Stagger + +8% HP!",
+                    "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nวาร์ปหลบ 7.5m พร้อมอมตะชั่วขณะ ล้างสถานะ ฟื้น +20 STA และทิ้งวงระเบิดเวทย์\n<color=#8AEBFF>★ พลังเต็มพิกัด (100 Resonance):</color> วาร์ปไกล 9m + หยุดบอส + ฟื้นเลือด 8%!",
                     spec.StaminaCost, spec.CooldownSeconds);
             }
             else
@@ -598,8 +626,8 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
                 var spec = AureliaSkillCatalog.SolarBastion;
                 _tooltipTitle.text = GameLocalization.Tf("[{0}] Solar Bastion", "[{0}] ปราการสุริยัน", kS3);
                 _tooltipBody.text = GameLocalization.Tf(
-                    "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nUnleash golden shockwave, gain 35% damage reduction for 3.5s and restore +25 STA.",
-                    "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nระเบิดคลื่นแสงสุริยันรอบตัว ลดดาเมจที่ได้รับลง 35% นาน 3.5 วิ พร้อมฟื้น +25 STA",
+                    "Cost: {0:0} STA  •  Cooldown: {1:0.#}s\nSummon Golden Sanctuary (-35% DMG for 4s), cleanse DoTs, restore +28 STA & +6% HP, and blast nearby foes.\n<color=#FFD166>★ Empowered (100 Valor):</color> 5.2s Sanctuary + +12% HP + Sunder & Boss Stagger!",
+                    "ใช้สตามิน่า: {0:0}  •  คูลดาวน์: {1:0.#} วิ\nกางโดมสุริยันลดดาเมจ 35% นาน 4 วิ ล้างคำสาป/ไฟ ฟื้น +28 STA & +6% HP พร้อมคลื่นกระแทก\n<color=#FFD166>★ พลังเต็มพิกัด (100 Valor):</color> อยู่นาน 5.2 วิ + ฮีล 12% HP + เกราะแตก & หยุดบอส!",
                     spec.StaminaCost, spec.CooldownSeconds);
             }
         }
@@ -883,30 +911,34 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
         float cdRemain = skills.GetCooldownRemaining(slot);
         float cdNorm = skills.GetCooldownNormalized(slot);
         bool onCd = cdRemain > 0.02f;
-        bool enoughSta = player.CurrentStamina + 0.01f >= spec.StaminaCost;
+        bool enoughSta = player.GmInfiniteStamina || (player.CurrentStamina + 0.01f >= spec.StaminaCost);
         bool usable = !inSafe && drawn && !dead && !onCd && enoughSta;
 
-        // 1. Cooldown Sweep ภายใน Mask เพชร
+        // 1. Cooldown Sweep ภายในกรอบสี่เหลี่ยม (ปิด enabled ทันทีเมื่อพร้อมใช้เพื่อไม่ให้เกิดม่านมืดบังไอคอน!)
         if (node.cdSweep != null)
         {
             if (onCd)
             {
+                node.cdSweep.enabled = true;
                 node.cdSweep.fillAmount = cdNorm;
                 node.cdSweep.color = new Color(0.03f, 0.03f, 0.05f, 0.80f);
             }
             else if (inSafe || !drawn || dead)
             {
+                node.cdSweep.enabled = true;
                 node.cdSweep.fillAmount = 1f;
-                node.cdSweep.color = new Color(0.04f, 0.04f, 0.05f, 0.56f);
+                node.cdSweep.color = new Color(0.04f, 0.04f, 0.05f, 0.48f);
             }
             else if (!enoughSta)
             {
+                node.cdSweep.enabled = true;
                 node.cdSweep.fillAmount = 1f;
-                node.cdSweep.color = new Color(0.42f, 0.07f, 0.07f, 0.42f);
+                node.cdSweep.color = new Color(0.42f, 0.07f, 0.07f, 0.40f);
             }
             else
             {
                 node.cdSweep.fillAmount = 0f;
+                node.cdSweep.enabled = false;
             }
         }
 
@@ -977,12 +1009,24 @@ public sealed class AureliaSkillHudUI : MonoBehaviour
 
     private void BuildProceduralSprites()
     {
+        _solidWhiteSprite = CreateSolidWhiteSprite();
         _radialGlowSprite = CreateRadialGlowSprite();
-        _circleFillSprite = CreateCircleFillSprite();
-        _ringArcSprite = CreateRingArcSprite(innerR: 0.79f, outerR: 0.98f);
-        _thinCircleRingSprite = CreateRingArcSprite(innerR: 0.90f, outerR: 0.99f);
         _diamondFillSprite = CreateDiamondFillSprite();
         _diamondBorderSprite = CreateDiamondBorderSprite();
+    }
+
+    private Sprite CreateSolidWhiteSprite()
+    {
+        var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var px = new Color[16];
+        for (int i = 0; i < px.Length; i++) px[i] = Color.white;
+        tex.SetPixels(px);
+        tex.Apply();
+        return RegisterSprite(tex);
     }
 
     private Sprite CreateRadialGlowSprite()

@@ -39,7 +39,7 @@ public class EnemyWorldHealthBar : MonoBehaviour
     /// </summary>
     public static EnemyWorldHealthBar AttachTo(EnemyNPC enemy)
     {
-        if (enemy == null || enemy.IsBoss) return null;
+        if (enemy == null || !enemy.IsSpawned || enemy.Object == null || !enemy.Object.IsValid || enemy.IsBoss) return null;
         var existing = enemy.GetComponent<EnemyWorldHealthBar>();
         if (existing != null) return existing;
         var bar = enemy.gameObject.AddComponent<EnemyWorldHealthBar>();

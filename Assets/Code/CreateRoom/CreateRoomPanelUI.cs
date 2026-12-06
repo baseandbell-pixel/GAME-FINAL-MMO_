@@ -535,7 +535,7 @@ public class CreateRoomPanelUI : MonoBehaviour
                 {
                     passwordPopup.Open(displayName, expectedPassword, () =>
                     {
-                        _ = ExecuteJoinRoomAsync(sessionName);
+                        _ = ExecuteJoinRoomAsync(sessionName, isPrivate: true, password: expectedPassword);
                     });
                     return;
                 }
@@ -547,10 +547,10 @@ public class CreateRoomPanelUI : MonoBehaviour
             }
         }
 
-        _ = ExecuteJoinRoomAsync(sessionName);
+        _ = ExecuteJoinRoomAsync(sessionName, isPrivate: false, password: "");
     }
 
-    async System.Threading.Tasks.Task ExecuteJoinRoomAsync(string sessionName)
+    async System.Threading.Tasks.Task ExecuteJoinRoomAsync(string sessionName, bool isPrivate = false, string password = "")
     {
         if (_isRequesting || LobbyNetwork.Instance == null) return;
 
@@ -559,19 +559,23 @@ public class CreateRoomPanelUI : MonoBehaviour
         GrimoireLoadingScreenUI.Show(
             GameLocalization.T("JOINING PARTY REALM", "กำลังเข้าร่วมห้องปาร์ตี้"),
             GameLocalization.T("Synchronizing party roster...", "กำลังเชื่อมต่อข้อมูลห้องและสมาชิกปาร์ตี้..."),
-            autoHideOnSceneLoad: false, maxTimeoutSec: 12f);
+            autoHideOnSceneLoad: true, maxTimeoutSec: 15f);
 
-        bool ok = await LobbyNetwork.Instance.JoinRoomAsync(sessionName);
+        bool ok = await LobbyNetwork.Instance.JoinRoomAsync(sessionName, isPrivate, password);
 
         _isRequesting = false;
-        GrimoireLoadingScreenUI.Hide(0.20f);
         if (!ok)
         {
+            GrimoireLoadingScreenUI.Hide(0.20f);
             SetInteractable(true);
             return;
         }
 
-        if (Gui != null) Gui.OpenLobbyPanel();
+        if (LobbyNetwork.Instance.CurrentState == LobbyNetwork.State.InLobby)
+        {
+            GrimoireLoadingScreenUI.Hide(0.20f);
+            if (Gui != null) Gui.OpenLobbyPanel();
+        }
     }
 
     void OnClickBack()

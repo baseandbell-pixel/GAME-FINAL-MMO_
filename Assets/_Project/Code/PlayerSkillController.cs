@@ -297,8 +297,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
             }
         }
 
-        // 4. Keep Passive flags synced on PlayerCombat
-        bool poiseActive = !dead && !inSafe && IsValorPoiseActive;
+        // 4. Keep Passive flags synced on PlayerCombat (Aurelia Oath of the Sunblade only — never leak onto Elara)
+        bool poiseActive = !dead && !inSafe && !isElara && IsValorPoiseActive;
         _combat.HasSkillLightPoise = poiseActive;
         _combat.SkillBlockStaminaMultiplier = poiseActive ? AureliaSkillCatalog.ValorBlockStaminaMultiplier : 1f;
 
@@ -499,7 +499,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
         if (_capsule != null) _capsule.MovementLocked = true;
         _combat.SetBlockingInput(false);
         _combat.MarkCombatActivity();
-        _castSafetyDeadline = Time.time + spec.CastLockDuration + 0.65f;
+        _castSafetyDeadline = Time.time + spec.CastLockDuration + 1.25f;
         ResetAnimationEventFlags();
 
         if (Object.HasStateAuthority)
@@ -878,7 +878,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
             Vector3 ext = npc.BodyCollider.bounds.extents;
             return Mathf.Clamp(Mathf.Max(ext.x, ext.z), 0.35f, 2.8f);
         }
-        return npc.IsBoss ? 1.35f : 0.55f;
+        return (npc.IsSpawned && npc.Object != null && npc.Object.IsValid && npc.IsBoss) ? 1.35f : 0.55f;
     }
 
     private static float GetPlanarDistanceToEnemyEdge(Vector3 origin, EnemyNPC npc)
@@ -1418,7 +1418,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
     /// ตรวจ CapsuleCast + Ground Raycast + SafeZone Boundary + Max Vertical Climb ก่อนเคลื่อนที่ระหว่างพุ่ง
     /// ยกเว้น Collider ของเป้าหมายที่ล็อคไว้เพื่อไม่ให้หยุดค้างก่อนถึงระยะฟาดดาบ แต่ยังกันทะลุกำแพง/รั้ว/เหว 100%
     /// </summary>
-    private bool TryAdvanceLeapSafely(Vector3 dir, float stepDist, EnemyNPC ignoreTarget)
+    private bool TryAdvanceLeapSafely(Vector3 dir, float stepDist, EnemyNPC ignoreTarget, bool ignoreAllEnemies = false)
     {
         if (stepDist <= 0.0001f) return true;
 
@@ -1442,7 +1442,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
             if (ignoreTarget != null && (col.transform.IsChildOf(ignoreTarget.transform) || col.transform == ignoreTarget.transform)) continue;
             if (col.GetComponentInParent<PlayerCombat>() != null) continue;
             if (hits[i].normal.y >= 0.55f) continue; // ทางลาด/พื้นเดินได้ไม่ถือเป็นกำแพง
-            if (col.GetComponentInParent<EnemyNPC>() != null && ignoreTarget != null) continue; // มอนลูกน้องขวางทางไม่หยุดท่าพุ่งเข้าใส่เป้าหมายที่ล็อค
+            if (col.GetComponentInParent<EnemyNPC>() != null && (ignoreAllEnemies || ignoreTarget != null)) continue; // มอนสเตอร์ไม่หยุดท่าพุ่ง/วาร์ป
             return false;
         }
 
@@ -1636,22 +1636,25 @@ public sealed class PlayerSkillController : NetworkBehaviour
 
             if (Object != null && Object.HasStateAuthority)
             {
-                _combat.ActivateSolarBastionBuff(empowered ? 4.8f : 3.5f);
-                _combat.RestoreStamina(empowered ? 32f : 20f);
-                if (empowered)
-                {
-                    int heal = Mathf.Max(8, Mathf.RoundToInt(_combat.MaxHealth * 0.08f));
-                    _combat.HealSelf(heal);
-                }
+                float bastionDur = empowered ? 5.2f : 4.0f;
+                _combat.ActivateSolarBastionBuff(bastionDur);
+                _combat.RestoreStamina(empowered ? 38f : 28f);
+                int heal = Mathf.Max(8, Mathf.RoundToInt(_combat.MaxHealth * (empowered ? 0.12f : 0.06f)));
+                _combat.HealSelf(heal);
+                if (!empowered)
+                    AddValor(12f);
+                BossStatusEffectController.EnsureFor(_combat)?.CleanseAllStatuses(grantBonusHeal: false, silentIfEmpty: true);
             }
 
             if (IsLocallyControlled)
             {
+                GameAudioManager.Play(empowered ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.Skill3Cast);
+                PlayerFollowCamera.ShakeActiveDirectional(Vector3.up, empowered ? 0.45f : 0.30f, 0.22f, empowered ? 2.6f : 1.6f);
                 PlayerStatusHud.Instance?.ShowToast(
                     GameLocalization.T(
-                        empowered ? "EMPOWERED SOLAR BASTION! (-35% DMG Taken & Stamina Boost)" : "SOLAR BASTION! (-35% Incoming DMG for 3.5s)",
-                        empowered ? "ปราการสุริยันขั้นสุดยอด! (ลดดาเมจ 35% + ฟื้นเลือด/สตามิน่า)" : "ปราการสุริยัน! (ลดดาเมจที่รับ 35% นาน 3.5 วิ)"),
-                    new Color(1f, 0.84f, 0.30f, 1f), 2.0f);
+                        empowered ? "★ EMPOWERED SOLAR SANCTUARY! (-35% DMG 5.2s • Cleanse • +12% HP)" : "SOLAR BASTION! (-35% DMG 4s • Cleanse • +6% HP & +28 STA)",
+                        empowered ? "★ ปราการสุริยันขั้นสุดยอด! (ลดดาเมจ 35% 5.2วิ • ล้างคำสาป • ฮีล 12%)" : "ปราการสุริยัน! (ลดดาเมจ 35% 4วิ • ล้างคำสาป • ฮีล 6% & +28 STA)"),
+                    new Color(1f, 0.86f, 0.32f, 1f), 2.3f);
             }
 
             // จังหวะกระแทกโล่สุริยันปล่อยคลื่นกระแทกรอบตัว 360°
@@ -1663,8 +1666,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
             }
             if (!CanContinueSkillExecution()) yield break;
 
-            float radius = empowered ? spec.EmpoweredRadius : spec.BaseRadius;
-            float dmgMult = spec.BaseDamageMultiplier * (empowered ? spec.EmpoweredCritMultiplier : 1f);
+            float radius = empowered ? Mathf.Max(5.6f, spec.EmpoweredRadius) : Mathf.Max(4.5f, spec.BaseRadius);
+            float dmgMult = Mathf.Max(1.35f, spec.BaseDamageMultiplier) * (empowered ? 1.38f : 1f);
             int hits = ApplyAoESkillHits(
                 origin: transform.position,
                 radius: radius,
@@ -1674,13 +1677,13 @@ public sealed class PlayerSkillController : NetworkBehaviour
                 slot: SkillSlotIndex.Skill3,
                 empowered: empowered,
                 applySunder: empowered,
-                staggerDuration: empowered ? 1.05f : 0.72f,
+                staggerDuration: empowered ? 1.30f : 1.00f,
                 allowBossStagger: empowered,
                 excludeSet: null);
 
             if (hits > 0 && IsLocallyControlled)
             {
-                _combat.TriggerLocalDirectionalHitFeedback(Vector3.up, empowered ? 0.055f : 0.036f, empowered ? 0.30f : 0.20f, 0.14f, -1.8f);
+                _combat.TriggerLocalDirectionalHitFeedback(Vector3.up, empowered ? 0.055f : 0.036f, empowered ? 0.32f : 0.22f, 0.16f, -1.8f);
             }
 
             float recoverDeadline = castStart + spec.CastLockDuration;
@@ -1704,11 +1707,32 @@ public sealed class PlayerSkillController : NetworkBehaviour
         {
             CharacterSkillSpec spec = ElaraSkillCatalog.AstralBlink;
             float castStart = Time.time;
+            Vector3 departPos = transform.position;
 
-            float radius = empowered ? spec.EmpoweredRadius : spec.BaseRadius;
-            float dmgMult = spec.BaseDamageMultiplier * (empowered ? spec.EmpoweredCritMultiplier : 1f);
+            if (Object != null && Object.HasStateAuthority)
+            {
+                // True 0.42s phase invulnerability (i-Frames) + Cleanse Chill/Burn + Stamina/Resonance sustain!
+                _combat.GrantSkillInvulnerability(empowered ? 0.50f : 0.42f);
+                _combat.RestoreStamina(empowered ? 30f : 20f);
+                if (empowered)
+                {
+                    int heal = Mathf.Max(8, Mathf.RoundToInt(_combat.MaxHealth * 0.08f));
+                    _combat.HealSelf(heal);
+                }
+                else
+                {
+                    AddValor(12f);
+                }
+                BossStatusEffectController.EnsureFor(_combat)?.CleanseAllStatuses(grantBonusHeal: false, silentIfEmpty: true);
+            }
+            if (IsLocallyControlled)
+                GameAudioManager.Play(empowered ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.Skill3Cast);
+
+            // ระเบิด Astral Singularity ณ จุดเดิมก่อนวาร์ปออก (ชะงักมอนระยะประชิด + ดาเมจสมดุล)
+            float radius = empowered ? Mathf.Max(5.4f, spec.EmpoweredRadius) : Mathf.Max(4.2f, spec.BaseRadius);
+            float dmgMult = Mathf.Max(1.40f, spec.BaseDamageMultiplier) * (empowered ? 1.38f : 1f);
             ApplyAoESkillHits(
-                origin: transform.position,
+                origin: departPos,
                 radius: radius,
                 maxTargets: spec.MaxTargets,
                 damageMultiplier: dmgMult,
@@ -1716,14 +1740,11 @@ public sealed class PlayerSkillController : NetworkBehaviour
                 slot: SkillSlotIndex.Skill3,
                 empowered: empowered,
                 applySunder: false,
-                staggerDuration: empowered ? 1.15f : 0.80f,
+                staggerDuration: empowered ? 1.45f : 1.10f,
                 allowBossStagger: empowered,
                 excludeSet: null);
 
-            if (Object != null && Object.HasStateAuthority)
-                _combat.RestoreStamina(empowered ? 28f : 16f);
-
-            // พุ่งเทเลพอร์ตระยะสั้นอย่างปลอดภัยตามทิศกดเดิน (หรือถอยฉากออกจากศัตรูถ้าไม่ได้กดทิศ)
+            // พุ่งเทเลพอร์ตระยะกลางแบบ Frame-Rate Independent (0.14s) ตามทิศกดเดิน (หรือถอยฉากออกจากศัตรู)
             Vector3 blinkDir = Vector3.zero;
             if (_capsule != null && PlayerFollowCamera.Active != null)
             {
@@ -1750,18 +1771,45 @@ public sealed class PlayerSkillController : NetworkBehaviour
                 blinkDir = blinkDir.sqrMagnitude > 0.01f ? blinkDir.normalized : Vector3.back;
             }
 
-            float totalDist = empowered ? 6.8f : 5.2f;
-            int steps = 8;
-            float stepDist = totalDist / steps;
-            for (int s = 0; s < steps; s++)
+            float totalDist = empowered ? 9.0f : 7.5f;
+            const float warpDuration = 0.14f;
+            float warped = 0f;
+            float warpElapsed = 0f;
+            while (warpElapsed < warpDuration && warped < totalDist)
             {
                 if (!CanContinueSkillExecution()) yield break;
-                if (!TryAdvanceLeapSafely(blinkDir, stepDist, null))
-                    break;
+                float dt = Time.deltaTime;
+                warpElapsed += dt;
+                float targetDist = Mathf.Min(totalDist, totalDist * Mathf.Clamp01(warpElapsed / warpDuration));
+                float remainStep = targetDist - warped;
+                // แบ่งเดินทีละ <= 0.50m และ ignoreAllEnemies = true เพื่อให้วาร์ปผ่านมอนได้ลื่นไม่ติด 0m และไม่ทะลุกำแพงแม้ FPS ตก!
+                bool blocked = false;
+                while (remainStep > 0.01f)
+                {
+                    float sub = Mathf.Min(0.50f, remainStep);
+                    if (!TryAdvanceLeapSafely(blinkDir, sub, ignoreTarget: null, ignoreAllEnemies: true))
+                    {
+                        blocked = true;
+                        break;
+                    }
+                    warped += sub;
+                    remainStep -= sub;
+                }
+                if (blocked) break;
                 yield return null;
             }
 
-            SpawnAstralBlinkVfx(transform.position, empowered, false);
+            Vector3 arrivePos = transform.position;
+            RPC_BroadcastElaraBlinkArrival(departPos, arrivePos, empowered);
+            if (IsLocallyControlled)
+            {
+                PlayerFollowCamera.ShakeActiveDirectional(blinkDir, empowered ? 0.38f : 0.25f, 0.18f, empowered ? 3.0f : 2.0f);
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.T(
+                        empowered ? "★ EMPOWERED ASTRAL BLINK! (Phase i-Frame • Cleanse • +8% HP)" : "ASTRAL BLINK! (Phase i-Frame • Cleanse • +20 STA)",
+                        empowered ? "★ พริบตาแอสทรัลขั้นสุดยอด! (อมตะชั่วขณะ • ล้างสถานะ • ฮีล 8%)" : "พริบตาแอสทรัล! (อมตะชั่วขณะ • ล้างสถานะ • +20 STA)"),
+                    new Color(0.52f, 0.92f, 1.00f, 1f), 2.0f);
+            }
 
             float recoverDeadline = castStart + spec.CastLockDuration;
             while (Time.time < recoverDeadline)
@@ -1776,29 +1824,148 @@ public sealed class PlayerSkillController : NetworkBehaviour
         }
     }
 
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    private void RPC_BroadcastElaraBlinkArrival(Vector3 departPos, Vector3 arrivePos, NetworkBool empowered)
+    {
+        SpawnAstralBlinkArrivalAndBeamVfx(departPos, arrivePos, empowered, !IsLocallyControlled);
+    }
+
     private void SpawnSolarBastionVfx(bool empowered, bool lightweightRemote)
     {
-        float radius = empowered ? AureliaSkillCatalog.SolarBastion.EmpoweredRadius : AureliaSkillCatalog.SolarBastion.BaseRadius;
-        var root = new GameObject("VFX_Aurelia_SolarBastion");
-        root.transform.SetParent(transform, false);
-        root.transform.localPosition = new Vector3(0f, 0.35f, 0f);
+        float radius = empowered ? Mathf.Max(5.6f, AureliaSkillCatalog.SolarBastion.EmpoweredRadius) : Mathf.Max(4.5f, AureliaSkillCatalog.SolarBastion.BaseRadius);
+        float sanctuaryDur = empowered ? 5.2f : 4.0f;
 
-        var ring = BuildFlatRingMesh("SolarRing", radius * 0.65f, radius, lightweightRemote ? 16 : 28, GetVfxMaterial(goldAccent: true, shockwave: false));
-        ring.transform.SetParent(root.transform, false);
-        var anim = root.AddComponent<SkillRingVfxRunner>();
-        anim.Init(duration: 0.62f, spinDegreesPerSec: 360f, startScale: 0.30f, endScale: 1.05f, riseSpeed: 0.45f);
+        // 1) วงคลื่นระเบิดสุริยัน + เสารัศมีทอง 6 ต้นตอนกดใช้
+        var burstRoot = new GameObject("VFX_Aurelia_SolarBastionBurst");
+        burstRoot.transform.position = new Vector3(transform.position.x, transform.position.y + 0.12f, transform.position.z);
+
+        var outerRing = BuildFlatRingMesh("SolarBastionOuter", radius * 0.74f, radius, lightweightRemote ? 16 : 32, GetVfxMaterial(goldAccent: true, shockwave: false));
+        outerRing.transform.SetParent(burstRoot.transform, false);
+
+        var innerRing = BuildFlatRingMesh("SolarBastionInner", radius * 0.36f, radius * 0.54f, lightweightRemote ? 14 : 24, GetVfxMaterial(goldAccent: false, shockwave: true));
+        innerRing.transform.SetParent(burstRoot.transform, false);
+        innerRing.transform.localPosition = new Vector3(0f, 0.08f, 0f);
+
+        Light flashLight = null;
+        if (!lightweightRemote)
+        {
+            Color goldCol = empowered ? new Color(1.00f, 0.88f, 0.28f, 0.78f) : new Color(1.00f, 0.76f, 0.22f, 0.68f);
+            for (int i = 0; i < 6; i++)
+            {
+                float ang = i * 60f * Mathf.Deg2Rad;
+                Vector3 pPos = new Vector3(Mathf.Cos(ang) * radius * 0.62f, 2.2f, Mathf.Sin(ang) * radius * 0.62f);
+                CreateUltimatePrimitive(burstRoot.transform, $"BastionLightPillar_{i}", PrimitiveType.Cylinder,
+                    pPos, new Vector3(0.24f, 2.2f, 0.24f), goldCol);
+            }
+            var lGo = new GameObject("BastionFlashLight");
+            lGo.transform.SetParent(burstRoot.transform, false);
+            lGo.transform.localPosition = new Vector3(0f, 2.2f, 0f);
+            flashLight = lGo.AddComponent<Light>();
+            flashLight.type = LightType.Point;
+            flashLight.color = new Color(1.00f, 0.84f, 0.30f);
+            flashLight.intensity = empowered ? 8.5f : 6.0f;
+            flashLight.range = radius * 2.4f;
+        }
+
+        SpawnPlayerSkillSparkBurst(transform.position + Vector3.up * 0.6f, radius * 0.85f,
+            new Color(1.00f, 0.84f, 0.26f, 1f), new Color(1.00f, 0.98f, 0.78f, 1f), lightweightRemote ? 14 : (empowered ? 36 : 24));
+
+        var burstAnim = burstRoot.AddComponent<UltimateCataclysmVfxRunner>();
+        burstAnim.Init(duration: 0.78f, spinDegreesPerSec: 260f, startScale: 0.30f, endScale: 1.08f, riseSpeed: 0.10f, fadePointLight: flashLight);
+
+        // 2) โล่โดมสุริยันติดตัว Aurelia ตลอดระยะเวลาบัฟ (-35% DMG) เพื่อให้ทั้งตัวเองและเพื่อนเห็นชัดว่ากำลังมีเกราะสุริยัน!
+        var shieldRoot = new GameObject("VFX_Aurelia_SolarSanctuaryDome");
+        shieldRoot.transform.SetParent(transform, false);
+        float invY = 1f / Mathf.Max(0.1f, Mathf.Abs(transform.lossyScale.y));
+        shieldRoot.transform.localPosition = Vector3.zero;
+        shieldRoot.transform.localScale = Vector3.one * invY;
+
+        CreateUltimatePrimitive(shieldRoot.transform, "SanctuarySphere", PrimitiveType.Sphere,
+            new Vector3(0f, 1.05f, 0f), new Vector3(2.35f, 2.35f, 2.35f),
+            empowered ? new Color(1.00f, 0.86f, 0.26f, 0.20f) : new Color(1.00f, 0.74f, 0.20f, 0.16f));
+
+        var auraHalo = BuildFlatRingMesh("SanctuaryHalo", 1.05f, 1.35f, lightweightRemote ? 16 : 28, GetVfxMaterial(goldAccent: true, shockwave: false));
+        auraHalo.transform.SetParent(shieldRoot.transform, false);
+        auraHalo.transform.localPosition = new Vector3(0f, 0.09f, 0f);
+
+        var shieldRunner = shieldRoot.AddComponent<UltimateAnchoredAuraRunner>();
+        shieldRunner.Init(duration: sanctuaryDur, spinDegreesPerSec: 95f, baseScale: invY, ownerCombat: _combat);
     }
 
     private void SpawnAstralBlinkVfx(Vector3 atPos, bool empowered, bool lightweightRemote)
     {
-        float radius = empowered ? ElaraSkillCatalog.AstralBlink.EmpoweredRadius : ElaraSkillCatalog.AstralBlink.BaseRadius;
-        var root = new GameObject("VFX_Elara_AstralBlink");
-        root.transform.position = new Vector3(atPos.x, atPos.y + 0.15f, atPos.z);
+        float radius = empowered ? Mathf.Max(5.4f, ElaraSkillCatalog.AstralBlink.EmpoweredRadius) : Mathf.Max(4.2f, ElaraSkillCatalog.AstralBlink.BaseRadius);
+        var root = new GameObject("VFX_Elara_AstralBlinkDepart");
+        root.transform.position = new Vector3(atPos.x, atPos.y + 0.12f, atPos.z);
 
-        var ring = BuildFlatRingMesh("BlinkRing", radius * 0.55f, radius * 0.92f, lightweightRemote ? 14 : 24, GetArcaneVfxMaterial(violetAccent: empowered));
-        ring.transform.SetParent(root.transform, false);
-        var anim = root.AddComponent<SkillRingVfxRunner>();
-        anim.Init(duration: 0.48f, spinDegreesPerSec: -420f, startScale: 0.25f, endScale: 1.02f, riseSpeed: 0.35f);
+        var outerRing = BuildFlatRingMesh("BlinkDepartOuter", radius * 0.64f, radius, lightweightRemote ? 16 : 28, GetArcaneVfxMaterial(violetAccent: true));
+        outerRing.transform.SetParent(root.transform, false);
+
+        var innerRing = BuildFlatRingMesh("BlinkDepartInner", radius * 0.28f, radius * 0.46f, lightweightRemote ? 12 : 20, GetArcaneVfxMaterial(violetAccent: false));
+        innerRing.transform.SetParent(root.transform, false);
+        innerRing.transform.localPosition = new Vector3(0f, 0.08f, 0f);
+
+        // ร่างแสง Astral Afterimage เสารัศมี ณ จุดเดิมก่อนแตกเป็นสะเก็ดดาว
+        CreateUltimatePrimitive(root.transform, "AstralAfterimageCore", PrimitiveType.Cylinder,
+            new Vector3(0f, 1.15f, 0f), new Vector3(0.68f, 1.15f, 0.68f),
+            new Color(0.55f, 0.86f, 1.00f, 0.52f));
+
+        SpawnPlayerSkillSparkBurst(atPos + Vector3.up * 0.9f, radius * 0.78f,
+            new Color(0.66f, 0.34f, 1.00f, 1f), new Color(0.38f, 0.95f, 1.00f, 1f), lightweightRemote ? 14 : (empowered ? 34 : 24));
+
+        var anim = root.AddComponent<UltimateCataclysmVfxRunner>();
+        anim.Init(duration: 0.62f, spinDegreesPerSec: -380f, startScale: 0.28f, endScale: 1.08f, riseSpeed: 0.14f, fadePointLight: null);
+    }
+
+    private void SpawnAstralBlinkArrivalAndBeamVfx(Vector3 departPos, Vector3 arrivePos, bool empowered, bool lightweightRemote)
+    {
+        // 1) ลำแสง Astral Warp Beam เชื่อมจุดออกตัว -> จุดโผล่ข้ามสนามรบ!
+        Vector3 p0 = departPos + Vector3.up * 1.05f;
+        Vector3 p1 = arrivePos + Vector3.up * 1.05f;
+        Vector3 delta = p1 - p0;
+        float dist = delta.magnitude;
+        if (dist > 0.6f)
+        {
+            var beamRoot = new GameObject("VFX_Elara_AstralWarpBeam");
+            beamRoot.transform.position = (p0 + p1) * 0.5f;
+            beamRoot.transform.rotation = Quaternion.LookRotation(delta / dist, Vector3.up);
+
+            CreateUltimatePrimitive(beamRoot.transform, "WarpRibbonOuter", PrimitiveType.Cube,
+                Vector3.zero, new Vector3(empowered ? 0.52f : 0.36f, empowered ? 0.52f : 0.36f, dist),
+                new Color(0.64f, 0.32f, 1.00f, 0.44f));
+            CreateUltimatePrimitive(beamRoot.transform, "WarpRibbonCore", PrimitiveType.Cube,
+                Vector3.zero, new Vector3(0.16f, 0.16f, dist),
+                new Color(0.52f, 0.96f, 1.00f, 0.86f));
+
+            var beamRunner = beamRoot.AddComponent<UltimateStaticPillarVfxRunner>();
+            beamRunner.Init(duration: 0.42f, dropFromHeight: 0f, shrinkXZOnly: false, fadePointLight: null);
+        }
+
+        // 2) วงแสง Dimensional Arrival Flash ณ จุดที่ Elara วาร์ปมาถึง
+        var arrRoot = new GameObject("VFX_Elara_AstralBlinkArrive");
+        arrRoot.transform.position = new Vector3(arrivePos.x, arrivePos.y + 0.14f, arrivePos.z);
+
+        var arrRing = BuildFlatRingMesh("BlinkArriveRing", 0.55f, empowered ? 2.45f : 1.95f, lightweightRemote ? 14 : 24, GetArcaneVfxMaterial(violetAccent: false));
+        arrRing.transform.SetParent(arrRoot.transform, false);
+
+        Light flashLight = null;
+        if (!lightweightRemote)
+        {
+            var lGo = new GameObject("BlinkArriveLight");
+            lGo.transform.SetParent(arrRoot.transform, false);
+            lGo.transform.localPosition = new Vector3(0f, 1.5f, 0f);
+            flashLight = lGo.AddComponent<Light>();
+            flashLight.type = LightType.Point;
+            flashLight.color = new Color(0.42f, 0.92f, 1.00f);
+            flashLight.intensity = empowered ? 7.5f : 5.5f;
+            flashLight.range = 8.5f;
+        }
+
+        SpawnPlayerSkillSparkBurst(arrivePos + Vector3.up * 0.9f, 2.4f,
+            new Color(0.38f, 0.94f, 1.00f, 1f), new Color(0.92f, 0.96f, 1.00f, 1f), lightweightRemote ? 12 : 24);
+
+        var arrAnim = arrRoot.AddComponent<UltimateCataclysmVfxRunner>();
+        arrAnim.Init(duration: 0.50f, spinDegreesPerSec: 440f, startScale: 0.35f, endScale: 1.15f, riseSpeed: 0.25f, fadePointLight: flashLight);
     }
 
     // ------------------------------------------------------------------ Elara Skill 1: Astral Nova ([Q])
@@ -1820,7 +1987,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
 
             RPC_BroadcastElaraNovaVfx(empowered);
             if (IsLocallyControlled)
-                GameAudioManager.Play(empowered ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.Skill1Swing);
+                GameAudioManager.Play(empowered ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.MageNovaCast);
 
             float radius = empowered ? spec.EmpoweredRadius : spec.BaseRadius;
             float dmgMult = spec.BaseDamageMultiplier * (empowered ? spec.EmpoweredCritMultiplier : 1f);
@@ -1950,7 +2117,8 @@ public sealed class PlayerSkillController : NetworkBehaviour
             {
                 bool isFinal = (m == meteorCount - 1);
                 float dropDelay = m * meteorStagger;
-                float mFallDur = isFinal ? fallDuration * 1.05f : fallDuration * (0.92f + (m % 3) * 0.05f);
+                // Strictly monotonic impact schedule so no meteor overtakes a previous one and gets dropped by 0.06s rate-limit
+                float mFallDur = isFinal ? fallDuration * 1.08f : fallDuration;
                 float impactAt = castStart + dropDelay + mFallDur;
                 while (Time.time < impactAt)
                 {
@@ -1961,9 +2129,10 @@ public sealed class PlayerSkillController : NetworkBehaviour
 
                 Vector3 dropPos = ArcaneProjectile.ComputeMeteorImpactPoint(impactOrigin, radius, m, meteorCount, showerSeed);
                 float blastRadius = isFinal ? radius : Mathf.Max(2.35f, radius * 0.64f);
+                // Balanced boss burst (~4.6x-5.2x total instead of 11.2x) while keeping the final Supernova hit punchy
                 float meteorDamageMult = isFinal
-                    ? (mainMult * (superShower ? 0.64f : 0.60f))
-                    : (mainMult * (superShower ? 0.30f : 0.36f));
+                    ? (mainMult * (superShower ? 0.44f : 0.48f))
+                    : (mainMult * (superShower ? 0.18f : 0.24f));
 
                 RPC_BroadcastElaraCometImpact(dropPos, superShower, isSecondaryWave: !isFinal);
 
@@ -2084,12 +2253,18 @@ public sealed class PlayerSkillController : NetworkBehaviour
     private void RPC_BroadcastElaraMeteorShowerCast(Vector3 impactOrigin, float areaRadius, int meteorCount, int seed, NetworkBool empowered)
     {
         ElaraSkillVfxTriggered?.Invoke(_combat, this, SkillSlotIndex.Skill2, empowered, impactOrigin);
-        if (SuppressBuiltinMageSkillVfx) return;
 
         bool lightweightRemote = !IsLocallyControlled;
         float stagger = (bool)empowered
             ? ElaraSkillCatalog.Skill2EmpoweredMeteorStaggerSeconds
             : ElaraSkillCatalog.Skill2MeteorStaggerSeconds;
+        float circleDur = Mathf.Max(1.35f, (meteorCount - 1) * stagger + (SuppressBuiltinMageSkillVfx ? 0.95f : ElaraSkillCatalog.Skill2CometFallDuration) + 0.35f);
+
+        // AAA MMO Ultimate Magic Circle + Dimensional Sky-Rift Portal (แสดงเสมอเพื่อให้ท่าอันติ [X] ของ Elara อลังการสมเป็น Ultimate!)
+        SpawnElaraUltimateMagicCircleAndRift(impactOrigin, areaRadius, circleDur, empowered, lightweightRemote);
+
+        if (SuppressBuiltinMageSkillVfx) return;
+
         ArcaneProjectile.SpawnMeteorShowerVisual(
             impactOrigin,
             areaRadius,
@@ -2104,12 +2279,20 @@ public sealed class PlayerSkillController : NetworkBehaviour
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     private void RPC_BroadcastElaraCometImpact(Vector3 impactOrigin, NetworkBool empowered, NetworkBool isSecondaryWave)
     {
-        if (SuppressBuiltinMageSkillVfx) return;
-
         bool lightweightRemote = !IsLocallyControlled;
         float radius = (bool)isSecondaryWave
             ? (empowered ? 3.15f : 2.45f)
             : (empowered ? ElaraSkillCatalog.ArcaneComet.EmpoweredRadius : ElaraSkillCatalog.ArcaneComet.BaseRadius);
+
+        // จังหวะ Climax ลูกสุดท้ายของอันติ Elara: ปลดปล่อย Astral Supernova Pillar + Singularity Dome + Starburst + Camera Shake เสมอ!
+        if (!isSecondaryWave)
+        {
+            SpawnElaraUltimateSupernovaBurst(impactOrigin, radius, empowered, lightweightRemote);
+            if (IsLocallyControlled)
+                PlayerFollowCamera.ShakeActiveDirectional(Vector3.down, empowered ? 0.88f : 0.68f, empowered ? 0.44f : 0.32f, empowered ? 6.0f : 4.2f);
+        }
+
+        if (SuppressBuiltinMageSkillVfx) return;
 
         var root = new GameObject(isSecondaryWave ? "VFX_Elara_CometAftershock" : "VFX_Elara_CometImpact");
         root.transform.position = new Vector3(impactOrigin.x, impactOrigin.y + 0.08f, impactOrigin.z);
@@ -2124,11 +2307,11 @@ public sealed class PlayerSkillController : NetworkBehaviour
                 GetArcaneVfxMaterial(violetAccent: isSecondaryWave));
             core.transform.SetParent(root.transform, false);
             core.transform.localPosition = new Vector3(0f, 0.06f, 0f);
-            ArcaneProjectile.SpawnBurstVisual(impactOrigin + Vector3.up * 0.35f, isSecondaryWave ? 1.6f : (empowered ? 2.2f : 1.7f), empowered);
+            ArcaneProjectile.SpawnBurstVisual(impactOrigin + Vector3.up * 0.35f, isSecondaryWave ? 1.6f : (empowered ? 2.4f : 1.9f), empowered);
         }
 
         var anim = root.AddComponent<SkillRingVfxRunner>();
-        anim.Init(duration: isSecondaryWave ? 0.50f : 0.65f, spinDegreesPerSec: 260f, startScale: 0.22f, endScale: 1.12f, riseSpeed: 0.08f);
+        anim.Init(duration: isSecondaryWave ? 0.50f : 0.68f, spinDegreesPerSec: 260f, startScale: 0.22f, endScale: 1.16f, riseSpeed: 0.08f);
     }
 
     private static Material GetArcaneVfxMaterial(bool violetAccent)
@@ -2270,37 +2453,398 @@ public sealed class PlayerSkillController : NetworkBehaviour
         root.transform.SetParent(transform, false);
         root.transform.localPosition = new Vector3(0f, 0.9f, 0f);
 
-        var aura = BuildFlatRingMesh("LeapRing", 0.45f, 1.15f, lightweightRemote ? 12 : 20,
-            GetVfxMaterial(goldAccent: empowered, shockwave: !empowered));
+        var aura = BuildFlatRingMesh("LeapRing", 0.55f, 1.45f, lightweightRemote ? 14 : 24,
+            GetVfxMaterial(goldAccent: true, shockwave: false));
         aura.transform.SetParent(root.transform, false);
 
-        var anim = root.AddComponent<SkillRingVfxRunner>();
-        anim.Init(duration: 0.34f, spinDegreesPerSec: 420f, startScale: 0.7f, endScale: 1.35f, riseSpeed: 0.8f);
+        if (!lightweightRemote)
+        {
+            var innerFire = BuildFlatRingMesh("LeapInnerFire", 0.25f, 0.92f, 20,
+                GetVfxMaterial(goldAccent: false, shockwave: true));
+            innerFire.transform.SetParent(root.transform, false);
+            innerFire.transform.localPosition = new Vector3(0f, 0.35f, 0f);
+
+            var chargePillar = CreateUltimatePrimitive(root.transform, "LeapSolarBeam", PrimitiveType.Cylinder,
+                new Vector3(0f, 2.2f, 0f), new Vector3(empowered ? 0.72f : 0.52f, 2.6f, empowered ? 0.72f : 0.52f),
+                empowered ? new Color(1.00f, 0.86f, 0.30f, 0.48f) : new Color(1.00f, 0.52f, 0.16f, 0.42f));
+            chargePillar.transform.localRotation = Quaternion.identity;
+        }
+
+        var anim = root.AddComponent<UltimateCataclysmVfxRunner>();
+        anim.Init(duration: 0.45f, spinDegreesPerSec: 520f, startScale: 0.72f, endScale: 1.42f, riseSpeed: 0.9f, fadePointLight: null);
     }
 
     private void SpawnSovereignImpactVfx(Vector3 impactOrigin, bool empowered, bool isSecondaryWave, bool lightweightRemote)
     {
         float radius = empowered
-            ? (isSecondaryWave ? AureliaSkillCatalog.SovereignBreaker.EmpoweredRadius + 0.65f : AureliaSkillCatalog.SovereignBreaker.EmpoweredRadius)
-            : AureliaSkillCatalog.SovereignBreaker.BaseRadius;
+            ? (isSecondaryWave ? AureliaSkillCatalog.SovereignBreaker.EmpoweredRadius + 0.95f : AureliaSkillCatalog.SovereignBreaker.EmpoweredRadius + 0.45f)
+            : AureliaSkillCatalog.SovereignBreaker.BaseRadius + 0.35f;
 
-        var root = new GameObject(isSecondaryWave ? "VFX_Aurelia_BreakerWave2" : "VFX_Aurelia_BreakerImpact");
-        root.transform.position = new Vector3(impactOrigin.x, impactOrigin.y + 0.08f, impactOrigin.z);
-
-        var ring = BuildFlatRingMesh("GroundShockwave", radius * 0.76f, radius, lightweightRemote ? 16 : 28,
-            GetVfxMaterial(goldAccent: empowered, shockwave: !empowered));
-        ring.transform.SetParent(root.transform, false);
-
-        if (!lightweightRemote && !isSecondaryWave)
+        if (IsLocallyControlled)
         {
-            var core = BuildFlatRingMesh("ImpactCore", radius * 0.34f, radius * 0.52f, 20,
-                GetVfxMaterial(goldAccent: true, shockwave: false));
-            core.transform.SetParent(root.transform, false);
-            core.transform.localPosition = new Vector3(0f, 0.04f, 0f);
+            PlayerFollowCamera.ShakeActiveDirectional(
+                Vector3.down,
+                isSecondaryWave ? 0.62f : (empowered ? 0.95f : 0.76f),
+                isSecondaryWave ? 0.28f : (empowered ? 0.46f : 0.34f),
+                isSecondaryWave ? 3.5f : (empowered ? 6.8f : 4.8f));
         }
 
-        var anim = root.AddComponent<SkillRingVfxRunner>();
-        anim.Init(duration: isSecondaryWave ? 0.48f : 0.62f, spinDegreesPerSec: empowered ? 220f : 120f, startScale: 0.25f, endScale: 1.12f, riseSpeed: 0.05f);
+        var root = new GameObject(isSecondaryWave ? "VFX_Aurelia_BreakerWave2" : "VFX_Aurelia_BreakerUltimate");
+        root.transform.position = new Vector3(impactOrigin.x, impactOrigin.y + 0.08f, impactOrigin.z);
+
+        Color primaryCol = empowered ? new Color(1.00f, 0.84f, 0.24f, 0.85f) : new Color(1.00f, 0.54f, 0.16f, 0.82f);
+        Color accentCol = empowered ? new Color(1.00f, 0.96f, 0.72f, 0.92f) : new Color(0.98f, 0.26f, 0.12f, 0.80f);
+
+        // 1) Triple Concentric Ground Crater Rings (วงคลื่นกระแทก 3 ชั้น)
+        var ringOuter = BuildFlatRingMesh("GroundShockwaveOuter", radius * 0.76f, radius, lightweightRemote ? 18 : 32,
+            GetVfxMaterial(goldAccent: true, shockwave: false));
+        ringOuter.transform.SetParent(root.transform, false);
+
+        var ringMid = BuildFlatRingMesh("GroundShockwaveMid", radius * 0.44f, radius * 0.62f, lightweightRemote ? 14 : 24,
+            GetVfxMaterial(goldAccent: false, shockwave: true));
+        ringMid.transform.SetParent(root.transform, false);
+        ringMid.transform.localPosition = new Vector3(0f, 0.05f, 0f);
+
+        Light flashLight = null;
+        if (!isSecondaryWave)
+        {
+            // 2) Colossal Sky-Piercing Golden Execution Pillar (เสาแสงสุริยันยักษ์ผ่าฟ้าลงกลางจุดกระแทก!)
+            float pillarH = empowered ? 15.5f : 12.0f;
+            float pillarW = empowered ? 2.15f : 1.55f;
+            CreateUltimatePrimitive(root.transform, "SolarExecutionPillarOuter", PrimitiveType.Cylinder,
+                new Vector3(0f, pillarH * 0.5f, 0f), new Vector3(pillarW, pillarH * 0.5f, pillarW),
+                new Color(primaryCol.r, primaryCol.g, primaryCol.b, 0.42f));
+            CreateUltimatePrimitive(root.transform, "SolarExecutionPillarCore", PrimitiveType.Cylinder,
+                new Vector3(0f, pillarH * 0.5f, 0f), new Vector3(pillarW * 0.44f, pillarH * 0.52f, pillarW * 0.44f),
+                new Color(1.00f, 0.98f, 0.86f, 0.82f));
+
+            // 3) Colossal Spectral GreatSword Silhouette (ดาบใหญ่แสงสุริยันยักษ์ปักลงจากฟ้า — แยก Root อิสระ ไม่หมุนเป็นใบพัด!)
+            if (!lightweightRemote)
+            {
+                var swordRoot = new GameObject("VFX_Aurelia_SpectralColossalGreatSword");
+                swordRoot.transform.position = new Vector3(impactOrigin.x, impactOrigin.y + 0.2f, impactOrigin.z);
+                swordRoot.transform.rotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+                // ใบดาบยักษ์ตั้งตระหง่าน 8.5m + การ์ดดาบขวาง + ด้ามดาบ
+                CreateUltimatePrimitive(swordRoot.transform, "SpectralBlade", PrimitiveType.Cube,
+                    new Vector3(0f, 4.4f, 0f), new Vector3(0.95f, 8.6f, 0.22f),
+                    new Color(1.00f, 0.88f, 0.36f, 0.76f));
+                CreateUltimatePrimitive(swordRoot.transform, "SpectralBladeCore", PrimitiveType.Cube,
+                    new Vector3(0f, 4.5f, 0f), new Vector3(0.36f, 8.9f, 0.28f),
+                    new Color(1.00f, 0.99f, 0.90f, 0.94f));
+                CreateUltimatePrimitive(swordRoot.transform, "SpectralCrossguard", PrimitiveType.Cube,
+                    new Vector3(0f, 8.6f, 0f), new Vector3(3.4f, 0.42f, 0.42f),
+                    new Color(1.00f, 0.74f, 0.20f, 0.88f));
+                CreateUltimatePrimitive(swordRoot.transform, "SpectralHilt", PrimitiveType.Cylinder,
+                    new Vector3(0f, 9.75f, 0f), new Vector3(0.28f, 1.15f, 0.28f),
+                    new Color(0.96f, 0.42f, 0.14f, 0.84f));
+
+                var swordAnim = swordRoot.AddComponent<UltimateStaticPillarVfxRunner>();
+                swordAnim.Init(duration: empowered ? 1.18f : 0.94f, dropFromHeight: 4.5f, shrinkXZOnly: true, fadePointLight: null);
+
+                // 4) 8 Radial Molten Ground Fissure Rays (รอยแยกเปลวเพลิง 8 แฉกรอบจุดกระแทก)
+                for (int r = 0; r < 8; r++)
+                {
+                    float ang = r * 45f;
+                    var ray = CreateUltimatePrimitive(root.transform, $"MoltenFissure_{r}", PrimitiveType.Cube,
+                        Quaternion.Euler(0f, ang, 0f) * new Vector3(0f, 0.08f, radius * 0.56f),
+                        new Vector3(0.24f, 0.12f, radius * 0.95f),
+                        r % 2 == 0 ? primaryCol : accentCol);
+                    ray.transform.localRotation = Quaternion.Euler(0f, ang, 0f);
+                }
+
+                // 5) Dynamic Point Light Flash
+                var lightGo = new GameObject("SolarUltimateFlashLight");
+                lightGo.transform.SetParent(root.transform, false);
+                lightGo.transform.localPosition = new Vector3(0f, 2.8f, 0f);
+                flashLight = lightGo.AddComponent<Light>();
+                flashLight.type = LightType.Point;
+                flashLight.color = empowered ? new Color(1.00f, 0.86f, 0.34f) : new Color(1.00f, 0.56f, 0.18f);
+                flashLight.intensity = empowered ? 11f : 8f;
+                flashLight.range = radius * 3.2f;
+            }
+
+            // 6) Expanding Molten Shockwave Dome
+            CreateUltimatePrimitive(root.transform, "SolarShockwaveDome", PrimitiveType.Sphere,
+                new Vector3(0f, 0.35f, 0f), Vector3.one * (radius * 1.45f),
+                new Color(primaryCol.r, primaryCol.g, primaryCol.b, 0.28f));
+
+            // 7) High-Energy Golden-Crimson Particle Detonation (ใช้ Player Burst เฉพาะ ไม่โดน YeenBossLegacyVFXReplacer ดัก!)
+            SpawnPlayerSkillSparkBurst(
+                impactOrigin + Vector3.up * 0.45f,
+                radius * (empowered ? 1.35f : 1.10f),
+                empowered ? new Color(1.00f, 0.82f, 0.22f, 1f) : new Color(1.00f, 0.44f, 0.12f, 1f),
+                new Color(1.00f, 0.96f, 0.72f, 1f),
+                lightweightRemote ? 18 : (empowered ? 52 : 36));
+        }
+        else
+        {
+            // Secondary Empowered Cataclysm Shockwave Dome
+            CreateUltimatePrimitive(root.transform, "CataclysmDomeWave2", PrimitiveType.Sphere,
+                new Vector3(0f, 0.25f, 0f), Vector3.one * (radius * 1.35f),
+                new Color(1.00f, 0.68f, 0.18f, 0.24f));
+            SpawnPlayerSkillSparkBurst(
+                impactOrigin + Vector3.up * 0.35f,
+                radius * 1.15f,
+                new Color(1.00f, 0.58f, 0.14f, 1f),
+                new Color(1.00f, 0.92f, 0.50f, 1f),
+                lightweightRemote ? 14 : 30);
+        }
+
+        var anim = root.AddComponent<UltimateCataclysmVfxRunner>();
+        anim.Init(
+            duration: isSecondaryWave ? 0.62f : (empowered ? 1.15f : 0.92f),
+            spinDegreesPerSec: empowered ? 180f : 110f,
+            startScale: 0.32f,
+            endScale: 1.16f,
+            riseSpeed: 0.04f,
+            fadePointLight: flashLight);
+    }
+
+    private void SpawnElaraUltimateMagicCircleAndRift(Vector3 center, float radius, float duration, bool empowered, bool lightweightRemote)
+    {
+        var root = new GameObject("VFX_Elara_UltimateConstellation");
+        root.transform.position = new Vector3(center.x, center.y + 0.09f, center.z);
+
+        Color violetCol = empowered ? new Color(0.76f, 0.34f, 1.00f, 0.82f) : new Color(0.58f, 0.32f, 1.00f, 0.74f);
+        Color cyanCol = new Color(0.32f, 0.92f, 1.00f, 0.86f);
+
+        // 1) Giant Ground Constellation Circle (วงเวทจักรราศี 2 ชั้น + ดาวหกแฉก Hexagram!)
+        var outerRing = BuildFlatRingMesh("AstralOuterCircle", radius * 0.88f, radius, lightweightRemote ? 24 : 40,
+            GetArcaneVfxMaterial(violetAccent: true));
+        outerRing.transform.SetParent(root.transform, false);
+
+        var innerRing = BuildFlatRingMesh("AstralInnerCircle", radius * 0.52f, radius * 0.62f, lightweightRemote ? 18 : 30,
+            GetArcaneVfxMaterial(violetAccent: false));
+        innerRing.transform.SetParent(root.transform, false);
+        innerRing.transform.localPosition = new Vector3(0f, 0.04f, 0f);
+
+        if (!lightweightRemote)
+        {
+            // 6-Pointed Astral Hexagram Star Beams (2 overlapping equilateral triangles)
+            for (int t = 0; t < 2; t++)
+            {
+                float baseRot = t * 60f;
+                for (int edge = 0; edge < 3; edge++)
+                {
+                    float a0 = (baseRot + edge * 120f) * Mathf.Deg2Rad;
+                    float a1 = (baseRot + (edge + 1) * 120f) * Mathf.Deg2Rad;
+                    Vector3 p0 = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0)) * (radius * 0.88f);
+                    Vector3 p1 = new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1)) * (radius * 0.88f);
+                    Vector3 mid = (p0 + p1) * 0.5f + Vector3.up * 0.06f;
+                    float edgeLen = Vector3.Distance(p0, p1);
+                    var beam = CreateUltimatePrimitive(root.transform, $"HexagramBeam_{t}_{edge}", PrimitiveType.Cube,
+                        mid, new Vector3(0.14f, 0.06f, edgeLen), t == 0 ? cyanCol : violetCol);
+                    beam.transform.localRotation = Quaternion.LookRotation((p1 - p0).normalized, Vector3.up);
+                }
+            }
+
+            // 2) Dimensional Sky-Rift Portal 13m overhead (แยก Root อิสระบนฟ้า ไม่ให้โดน yScale ยุบร่วงลงมาทับหัวผู้เล่น!)
+            var riftRoot = new GameObject("VFX_Elara_DimensionalSkyRift");
+            riftRoot.transform.position = new Vector3(center.x, center.y + 13.0f, center.z);
+
+            var riftOuter = BuildFlatRingMesh("SkyRiftOuter", radius * 0.65f, radius * 1.05f, 32,
+                GetArcaneVfxMaterial(violetAccent: true));
+            riftOuter.transform.SetParent(riftRoot.transform, false);
+
+            var riftCore = CreateUltimatePrimitive(riftRoot.transform, "SkyRiftCore", PrimitiveType.Sphere,
+                Vector3.zero, new Vector3(radius * 1.1f, 0.35f, radius * 1.1f),
+                new Color(0.18f, 0.05f, 0.38f, 0.82f));
+            riftCore.transform.localRotation = Quaternion.identity;
+
+            var riftAnim = riftRoot.AddComponent<UltimateCataclysmVfxRunner>();
+            riftAnim.Init(duration: duration, spinDegreesPerSec: empowered ? -95f : -68f, startScale: 0.25f, endScale: 1.08f, riseSpeed: 0f, fadePointLight: null);
+
+            // 6 Perimeter Rising Arcane Pillars
+            for (int p = 0; p < 6; p++)
+            {
+                float ang = p * 60f * Mathf.Deg2Rad;
+                Vector3 pos = new Vector3(Mathf.Cos(ang) * radius * 0.88f, 2.4f, Mathf.Sin(ang) * radius * 0.88f);
+                CreateUltimatePrimitive(root.transform, $"RunePillar_{p}", PrimitiveType.Cylinder,
+                    pos, new Vector3(0.18f, 2.4f, 0.18f), p % 2 == 0 ? cyanCol : violetCol);
+            }
+        }
+
+        var anim = root.AddComponent<UltimateCataclysmVfxRunner>();
+        anim.Init(duration: duration, spinDegreesPerSec: empowered ? 58f : 38f, startScale: 0.78f, endScale: 1.04f, riseSpeed: 0f, fadePointLight: null);
+    }
+
+    private void SpawnElaraUltimateSupernovaBurst(Vector3 impactOrigin, float radius, bool empowered, bool lightweightRemote)
+    {
+        var root = new GameObject("VFX_Elara_AstralSupernova");
+        root.transform.position = new Vector3(impactOrigin.x, impactOrigin.y + 0.08f, impactOrigin.z);
+
+        Color violetGlow = new Color(0.72f, 0.32f, 1.00f, 0.52f);
+        Color cyanCore = new Color(0.42f, 0.96f, 1.00f, 0.86f);
+        Color starWhite = new Color(0.94f, 0.96f, 1.00f, 0.94f);
+
+        // 1) Towering 16m Astral Supernova Pillar (ลำแสงซูเปอร์โนวาสูงเสียดฟ้า!)
+        float pillarH = empowered ? 17.0f : 13.5f;
+        float pillarW = empowered ? 2.4f : 1.75f;
+        CreateUltimatePrimitive(root.transform, "SupernovaPillarOuter", PrimitiveType.Cylinder,
+            new Vector3(0f, pillarH * 0.5f, 0f), new Vector3(pillarW, pillarH * 0.5f, pillarW), violetGlow);
+        CreateUltimatePrimitive(root.transform, "SupernovaPillarMid", PrimitiveType.Cylinder,
+            new Vector3(0f, pillarH * 0.5f, 0f), new Vector3(pillarW * 0.55f, pillarH * 0.52f, pillarW * 0.55f), cyanCore);
+        CreateUltimatePrimitive(root.transform, "SupernovaPillarCore", PrimitiveType.Cylinder,
+            new Vector3(0f, pillarH * 0.5f, 0f), new Vector3(pillarW * 0.24f, pillarH * 0.54f, pillarW * 0.24f), starWhite);
+
+        // 2) Expanding Starlight Singularity Dome
+        CreateUltimatePrimitive(root.transform, "SupernovaDome", PrimitiveType.Sphere,
+            new Vector3(0f, 0.45f, 0f), Vector3.one * (radius * 1.55f),
+            new Color(0.56f, 0.38f, 1.00f, 0.30f));
+
+        // 3) Shockwave Rings + 6-Ray Celestial Starburst
+        var ring1 = BuildFlatRingMesh("SupernovaRingOuter", radius * 0.72f, radius * 1.12f, lightweightRemote ? 18 : 32,
+            GetArcaneVfxMaterial(violetAccent: true));
+        ring1.transform.SetParent(root.transform, false);
+
+        Light flashLight = null;
+        if (!lightweightRemote)
+        {
+            var ring2 = BuildFlatRingMesh("SupernovaRingInner", radius * 0.34f, radius * 0.56f, 24,
+                GetArcaneVfxMaterial(violetAccent: false));
+            ring2.transform.SetParent(root.transform, false);
+            ring2.transform.localPosition = new Vector3(0f, 0.08f, 0f);
+
+            for (int r = 0; r < 6; r++)
+            {
+                float ang = r * 60f;
+                var ray = CreateUltimatePrimitive(root.transform, $"StarburstRay_{r}", PrimitiveType.Cube,
+                    Quaternion.Euler(0f, ang, 0f) * new Vector3(0f, 0.14f, radius * 0.58f),
+                    new Vector3(0.22f, 0.14f, radius * 1.05f), r % 2 == 0 ? cyanCore : violetGlow);
+                ray.transform.localRotation = Quaternion.Euler(0f, ang, 0f);
+            }
+
+            var lightGo = new GameObject("SupernovaFlashLight");
+            lightGo.transform.SetParent(root.transform, false);
+            lightGo.transform.localPosition = new Vector3(0f, 3.2f, 0f);
+            flashLight = lightGo.AddComponent<Light>();
+            flashLight.type = LightType.Point;
+            flashLight.color = empowered ? new Color(0.74f, 0.48f, 1.00f) : new Color(0.36f, 0.88f, 1.00f);
+            flashLight.intensity = empowered ? 12f : 9f;
+            flashLight.range = radius * 3.5f;
+        }
+
+        // 4) Explosive Starlight Particle Burst (ใช้ Player Burst เฉพาะ ไม่โดน YeenBossLegacyVFXReplacer ดักเปลี่ยนเป็นหินน้ำตาล!)
+        SpawnPlayerSkillSparkBurst(
+            impactOrigin + Vector3.up * 0.45f,
+            radius * (empowered ? 1.45f : 1.18f),
+            new Color(0.68f, 0.30f, 1.00f, 1f),
+            new Color(0.45f, 0.96f, 1.00f, 1f),
+            lightweightRemote ? 20 : (empowered ? 56 : 40));
+
+        var anim = root.AddComponent<UltimateCataclysmVfxRunner>();
+        anim.Init(
+            duration: empowered ? 1.25f : 0.98f,
+            spinDegreesPerSec: empowered ? 220f : 150f,
+            startScale: 0.30f,
+            endScale: 1.22f,
+            riseSpeed: 0.06f,
+            fadePointLight: flashLight);
+    }
+
+    private static GameObject CreateUltimatePrimitive(Transform parent, string name, PrimitiveType type, Vector3 localPos, Vector3 localScale, Color color)
+    {
+        var go = GameObject.CreatePrimitive(type);
+        go.name = name;
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = localPos;
+        go.transform.localScale = localScale;
+        var col = go.GetComponent<Collider>();
+        if (col != null) Destroy(col);
+        var rend = go.GetComponent<Renderer>();
+        if (rend != null) UrpMaterialHelper.ApplyTransparentColor(rend, color, disableShadows: true);
+        return go;
+    }
+
+    private static Material _sPlayerSparkParticleMat;
+    private static Texture2D _sPlayerSparkSoftCircleTex;
+
+    private static Material GetPlayerSparkParticleMaterial()
+    {
+        if (_sPlayerSparkParticleMat != null) return _sPlayerSparkParticleMat;
+
+        if (_sPlayerSparkSoftCircleTex == null)
+        {
+            const int sz = 32;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var px = new Color[sz * sz];
+            float half = (sz - 1) * 0.5f;
+            for (int y = 0; y < sz; y++)
+            {
+                float ny = (y - half) / half;
+                for (int x = 0; x < sz; x++)
+                {
+                    float nx = (x - half) / half;
+                    float d = Mathf.Sqrt(nx * nx + ny * ny);
+                    float a = Mathf.Pow(Mathf.Clamp01(1f - d), 1.85f);
+                    px[y * sz + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            _sPlayerSparkSoftCircleTex = tex;
+        }
+
+        // Sprites/Default รองรับ Vertex Color (ParticleSystem.main.startColor) ใน URP 100% โดยไม่เกิด Keyword mismatch!
+        Shader sh = Shader.Find("Sprites/Default");
+        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+        var mat = new Material(sh);
+        mat.mainTexture = _sPlayerSparkSoftCircleTex;
+        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", _sPlayerSparkSoftCircleTex);
+        mat.color = Color.white;
+        _sPlayerSparkParticleMat = mat;
+        return _sPlayerSparkParticleMat;
+    }
+
+    /// <summary>
+    /// ระเบิดพาร์ติเคิลเฉพาะสกิลผู้เล่น (ชื่อ VFX_PlayerSkillBurst และใช้ Soft Circle Sprite Material ที่รับสี startColor จริง ไม่ใช่สี่เหลี่ยมขาว!)
+    /// </summary>
+    private static void SpawnPlayerSkillSparkBurst(Vector3 pos, float radius, Color primaryColor, Color coreColor, int count)
+    {
+        var go = new GameObject("VFX_PlayerSkillBurst");
+        go.transform.position = pos;
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        var main = ps.main;
+        main.duration = 0.25f;
+        main.loop = false;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.42f, 0.82f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(radius * 1.15f, radius * 2.55f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.24f, 0.56f);
+        main.startColor = new ParticleSystem.MinMaxGradient(primaryColor, coreColor);
+        main.gravityModifier = 0.55f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.stopAction = ParticleSystemStopAction.Destroy;
+
+        var em = ps.emission;
+        em.rateOverTime = 0f;
+        em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)Mathf.Clamp(count, 8, 80)) });
+
+        var shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Hemisphere;
+        shape.radius = Mathf.Max(0.35f, radius * 0.28f);
+
+        var sizeOverLife = ps.sizeOverLifetime;
+        sizeOverLife.enabled = true;
+        sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+            new Keyframe(0f, 1.0f), new Keyframe(0.7f, 0.55f), new Keyframe(1f, 0f)));
+
+        var rend = go.GetComponent<ParticleSystemRenderer>();
+        if (rend != null)
+        {
+            rend.renderMode = ParticleSystemRenderMode.Billboard;
+            rend.sharedMaterial = GetPlayerSparkParticleMaterial();
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+        }
+
+        ps.Play();
+        Destroy(go, 1.5f);
     }
 
     private static GameObject BuildFlatRingMesh(string objName, float innerRadius, float outerRadius, int segments, Material mat)
@@ -2401,5 +2945,171 @@ public sealed class SkillRingVfxRunner : MonoBehaviour
             }
             Destroy(gameObject);
         }
+    }
+}
+
+/// <summary>
+/// ตัวขับแอนิเมชัน Ultimate VFX ระดับ AAA (ขยายตัว + หมุน + หรี่ไฟ PointLight + ทำลายเฉพาะ procedural RingMesh ไม่ทำลาย Unity primitive sharedMesh!)
+/// </summary>
+public sealed class UltimateCataclysmVfxRunner : MonoBehaviour
+{
+    private float _duration;
+    private float _elapsed;
+    private float _spinSpeed;
+    private float _startScale;
+    private float _endScale;
+    private float _riseSpeed;
+    private Light _flashLight;
+    private float _initialLightIntensity;
+
+    public void Init(float duration, float spinDegreesPerSec, float startScale, float endScale, float riseSpeed, Light fadePointLight)
+    {
+        _duration = Mathf.Max(0.15f, duration);
+        _spinSpeed = spinDegreesPerSec;
+        _startScale = startScale;
+        _endScale = endScale;
+        _riseSpeed = riseSpeed;
+        _flashLight = fadePointLight;
+        _initialLightIntensity = fadePointLight != null ? fadePointLight.intensity : 0f;
+        transform.localScale = new Vector3(_startScale, 1f, _startScale);
+    }
+
+    private void Update()
+    {
+        _elapsed += Time.deltaTime;
+        float t = Mathf.Clamp01(_elapsed / _duration);
+        float easeOut = 1f - (1f - t) * (1f - t);
+
+        float xzScale = Mathf.Lerp(_startScale, _endScale, easeOut);
+        // คงความสูงแกน Y ไว้ช่วง Climax แล้วค่อยๆ ยุบ/จางลงอย่างสวยงามช่วง 30% สุดท้าย
+        float yScale = t > 0.70f ? Mathf.Lerp(1f, 0.05f, (t - 0.70f) / 0.30f) : Mathf.Lerp(0.85f, 1.08f, Mathf.Clamp01(t / 0.22f));
+        transform.localScale = new Vector3(xzScale, yScale, xzScale);
+        transform.Rotate(0f, _spinSpeed * Time.deltaTime, 0f, Space.Self);
+        if (_riseSpeed > 0.001f)
+            transform.localPosition += Vector3.up * (_riseSpeed * Time.deltaTime);
+
+        if (_flashLight != null)
+            _flashLight.intensity = _initialLightIntensity * (1f - t) * (1f - t);
+
+        if (_elapsed >= _duration)
+        {
+            var filters = GetComponentsInChildren<MeshFilter>(true);
+            for (int i = 0; i < filters.Length; i++)
+            {
+                if (filters[i] != null && filters[i].sharedMesh != null &&
+                    filters[i].sharedMesh.name.EndsWith("_Mesh", System.StringComparison.Ordinal))
+                {
+                    Destroy(filters[i].sharedMesh);
+                }
+            }
+            Destroy(gameObject);
+        }
+    }
+}
+
+/// <summary>
+/// ตัวขับดาบยักษ์แสงสุริยัน / ลำแสงวาร์ปที่ไม่หมุนเป็นใบพัด (พุ่งปักลงพื้นแล้วค่อยๆ สลายอย่างสง่างาม!)
+/// </summary>
+public sealed class UltimateStaticPillarVfxRunner : MonoBehaviour
+{
+    private float _duration;
+    private float _elapsed;
+    private float _dropHeight;
+    private bool _shrinkXZOnly;
+    private Vector3 _targetPos;
+    private Light _flashLight;
+    private float _initialIntensity;
+
+    public void Init(float duration, float dropFromHeight, bool shrinkXZOnly, Light fadePointLight)
+    {
+        _duration = Mathf.Max(0.15f, duration);
+        _dropHeight = dropFromHeight;
+        _shrinkXZOnly = shrinkXZOnly;
+        _targetPos = transform.position;
+        _flashLight = fadePointLight;
+        _initialIntensity = fadePointLight != null ? fadePointLight.intensity : 0f;
+        if (_dropHeight > 0.01f)
+            transform.position = _targetPos + Vector3.up * _dropHeight;
+    }
+
+    private void Update()
+    {
+        _elapsed += Time.deltaTime;
+        float t = Mathf.Clamp01(_elapsed / _duration);
+
+        if (_dropHeight > 0.01f)
+        {
+            float slamT = Mathf.Clamp01(t / 0.12f);
+            float slamEase = 1f - (1f - slamT) * (1f - slamT);
+            transform.position = Vector3.Lerp(_targetPos + Vector3.up * _dropHeight, _targetPos, slamEase);
+        }
+
+        if (t > 0.68f)
+        {
+            float fadeU = (t - 0.68f) / 0.32f;
+            float s = Mathf.Lerp(1f, 0.04f, fadeU * fadeU);
+            transform.localScale = _shrinkXZOnly ? new Vector3(s, 1f + fadeU * 0.15f, s) : new Vector3(s, s, 1f);
+        }
+
+        if (_flashLight != null)
+            _flashLight.intensity = _initialIntensity * (1f - t) * (1f - t);
+
+        if (_elapsed >= _duration)
+            Destroy(gameObject);
+    }
+}
+
+/// <summary>
+/// ตัวขับโดมโล่สุริยันติดตัวผู้เล่นตลอดระยะเวลาบัฟ (หมุนนุ่มนวล + ยุบตัวหายอย่างสวยงามเมื่อหมดเวลา + ล้าง Procedural _Mesh)
+/// </summary>
+public sealed class UltimateAnchoredAuraRunner : MonoBehaviour
+{
+    private float _duration;
+    private float _elapsed;
+    private float _spinSpeed;
+    private float _baseScale;
+    private PlayerCombat _ownerCombat;
+
+    public void Init(float duration, float spinDegreesPerSec, float baseScale, PlayerCombat ownerCombat = null)
+    {
+        _duration = Mathf.Max(0.25f, duration);
+        _spinSpeed = spinDegreesPerSec;
+        _baseScale = baseScale;
+        _ownerCombat = ownerCombat;
+        transform.localScale = Vector3.one * (_baseScale * 0.25f);
+    }
+
+    private void Update()
+    {
+        if (_ownerCombat != null && (!_ownerCombat.IsSpawned || _ownerCombat.IsDead || _ownerCombat.IsInSafeZone))
+        {
+            CleanupAndDestroy();
+            return;
+        }
+
+        _elapsed += Time.deltaTime;
+        float t = Mathf.Clamp01(_elapsed / _duration);
+        float mult = t < 0.08f
+            ? Mathf.Lerp(0.25f, 1.0f, t / 0.08f)
+            : (t > 0.88f ? Mathf.Lerp(1.0f, 0.05f, (t - 0.88f) / 0.12f) : (1.0f + Mathf.Sin(_elapsed * 5.0f) * 0.03f));
+        transform.localScale = Vector3.one * (_baseScale * mult);
+        transform.Rotate(0f, _spinSpeed * Time.deltaTime, 0f, Space.Self);
+
+        if (_elapsed >= _duration)
+            CleanupAndDestroy();
+    }
+
+    private void CleanupAndDestroy()
+    {
+        var filters = GetComponentsInChildren<MeshFilter>(true);
+        for (int i = 0; i < filters.Length; i++)
+        {
+            if (filters[i] != null && filters[i].sharedMesh != null &&
+                filters[i].sharedMesh.name.EndsWith("_Mesh", System.StringComparison.Ordinal))
+            {
+                Destroy(filters[i].sharedMesh);
+            }
+        }
+        Destroy(gameObject);
     }
 }

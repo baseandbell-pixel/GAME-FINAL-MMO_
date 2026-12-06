@@ -272,7 +272,7 @@ public sealed class DirectionalMarkerUI : MonoBehaviour
         for (int i = 0; i < EnemyNPC.All.Count && _targets.Count < PoolSize; i++)
         {
             var e = EnemyNPC.All[i];
-            if (e == null || !e.IsBoss || e.CurrentHealth <= 0 || !e.isActiveAndEnabled) continue;
+            if (e == null || !e.IsAlive || !e.IsBoss || !e.isActiveAndEnabled) continue;
             if (e == activeBossHudTarget) continue;
             float distF = Vector3.Distance(playerPos, e.transform.position);
             if (distF < 18f || distF > 160f) continue;

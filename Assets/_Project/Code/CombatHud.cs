@@ -291,8 +291,9 @@ public sealed class CombatHud : MonoBehaviour
     {
         if (_localHud == null || enemy == null || amount <= 0) return;
 
+        bool isBoss = enemy.IsSpawned && enemy.Object != null && enemy.Object.IsValid && (bool)enemy.IsBoss;
         Transform anchor = enemy.LockPoint != null ? enemy.LockPoint : enemy.transform;
-        if (!IsWithinCombatVisualRange(anchor.position, enemy.IsBoss, attacker))
+        if (!IsWithinCombatVisualRange(anchor.position, isBoss, attacker))
             return;
 
         GameUserSettings.EnsureLoaded();
@@ -302,7 +303,7 @@ public sealed class CombatHud : MonoBehaviour
                 ? (comboStep >= 3 ? new Color(1f, 0.42f, 0.10f) : new Color(1f, 0.82f, 0.12f))
                 : new Color(1f, 0.94f, 0.72f);
 
-            float maxVis = enemy.IsBoss ? BossDamageVisualRange : NormalDamageVisualRange;
+            float maxVis = isBoss ? BossDamageVisualRange : NormalDamageVisualRange;
             string critPrefix = GameLocalization.T("CRIT! ", "คริ! ");
             _localHud.SpawnPooledPopup(anchor, isCrit ? $"{critPrefix}-{amount}" : $"-{amount}", c, isCrit, maxVis);
         }

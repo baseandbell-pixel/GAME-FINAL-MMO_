@@ -93,6 +93,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     private MaterialPropertyBlock _mpb;
     private Vector3 _visualBase;
     private float _claimedAt = -1f;
+    private float _nextOrphanClaimAt = -1f;
     private float _lastRequestTime = -10f;
     private float _despawnTimerRemaining = DefaultDroppedDespawnSeconds;
 
@@ -309,6 +310,23 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
         if (IsPlayerDropped && !Claimed && (Object == null || !Object.HasStateAuthority))
         {
             _despawnTimerRemaining = Mathf.Max(0f, _despawnTimerRemaining - Time.deltaTime);
+        }
+
+        // กู้คืน StateAuthority อัตโนมัติ (แบบมีคูลดาวน์ 1.5s) หากเจ้าของที่ดรอปไอเทมหลุดออกจากห้อง
+        if (Runner != null && Runner.IsRunning && Runner.IsSharedModeMasterClient && Object != null && Object.IsValid && !Object.HasStateAuthority && Time.time >= _nextOrphanClaimAt)
+        {
+            _nextOrphanClaimAt = Time.time + 1.5f;
+            bool ownerAliveInSession = false;
+            PlayerRef ownerAuth = Object.StateAuthority;
+            if (ownerAuth != PlayerRef.None)
+            {
+                foreach (var p in Runner.ActivePlayers)
+                {
+                    if (p == ownerAuth) { ownerAliveInSession = true; break; }
+                }
+            }
+            if (!ownerAliveInSession)
+                Object.RequestStateAuthority();
         }
 
         bool visibleToLocal = IsVisibleAndLootableByLocalPlayer();

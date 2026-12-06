@@ -20,6 +20,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
     [SerializeField] private Button closeButton;
 
     public bool IsModalOpen { get; private set; }
+    public bool IsCornerHintExpanded => cornerHintRoot != null && cornerHintRoot.activeInHierarchy;
 
     private void Awake()
     {
@@ -64,7 +65,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
             {
                 rootRt.anchorMin = rootRt.anchorMax = new Vector2(1f, 0f);
                 rootRt.pivot = new Vector2(1f, 0f);
-                rootRt.anchoredPosition = new Vector2(-22f, 268f);
+                rootRt.anchoredPosition = new Vector2(-22f, 186f);
                 rootRt.sizeDelta = new Vector2(512f, 88f);
             }
 
@@ -111,7 +112,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 pillGo.transform.SetParent(cornerHintRoot.transform.parent, false);
                 var prt = (RectTransform)pillGo.transform;
                 prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(1f, 0f);
-                prt.anchoredPosition = new Vector2(-304f, 22f);
+                prt.anchoredPosition = new Vector2(-364f, 22f);
                 prt.sizeDelta = new Vector2(120f, 28f);
 
                 var pImg = pillGo.GetComponent<Image>();
@@ -151,7 +152,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
             trt.offsetMin = new Vector2(16f, 10f);
-            trt.offsetMax = new Vector2(-36f, -10f);
+            trt.offsetMax = new Vector2(-108f, -10f);
             cornerHintText.alignment = TextAlignmentOptions.MidlineLeft;
             cornerHintText.fontSize = 11.5f;
             cornerHintText.lineSpacing = 6f;

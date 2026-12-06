@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Fusion;
 using UnityEngine;
 
@@ -73,7 +74,7 @@ public partial class PlayerCombat
                 GameLocalization.T("PvP Disable Cancelled — Staying Flagged!", "ยกเลิกการปิด PvP — ยังอยู่ในโหมด PvP ต่อ"),
                 new Color(1.0f, 0.56f, 0.22f), 2.2f);
         }
-        else if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position))
+        else if ((IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) && (Time.time - LastPvpCombatTime >= 5.0f))
         {
             IsPvpFlagged = false;
             PvpDisableReadyAt = 0f;
@@ -85,7 +86,7 @@ public partial class PlayerCombat
         {
             float sincePvp = Time.time - LastPvpCombatTime;
             float waitSec = sincePvp < 5.0f ? (5.0f + (5.0f - sincePvp)) : 5.0f;
-            PvpDisableReadyAt = Time.time + waitSec;
+            PvpDisableReadyAt = CurrentSyncedTime + waitSec;
             GameAudioManager.Play(GameSfxCue.UiClick);
             PlayerStatusHud.Instance?.ShowToast(
                 GameLocalization.Tf("Disabling PvP in {0}s... (Avoid PvP combat)", "กำลังปิดโหมด PvP ในอีก {0} วินาที...", Mathf.CeilToInt(waitSec)),
@@ -147,7 +148,7 @@ public partial class PlayerCombat
             ? ElaraSkillCatalog.HeavyBoltDamageMultiplier
             : (isFinisher ? ElaraSkillCatalog.BasicBoltFinisherMultiplier :
               (comboStep == 2 ? ElaraSkillCatalog.BasicBoltStep2Multiplier : ElaraSkillCatalog.BasicBoltDamageMultiplier));
-        int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult * 0.55f));
+        int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult * 0.44f));
 
         LastPvpCombatTime = Time.time;
         if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
@@ -155,6 +156,8 @@ public partial class PlayerCombat
 
         victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, isFinisher || isHeavyCast, hitPoint, hitDir);
     }
+
+    private readonly Dictionary<NetworkId, float> _lastPvpDamageTimeByAttacker = new Dictionary<NetworkId, float>();
 
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
     public void RPC_ReceivePvpDamage(NetworkId attackerId, int rawDamage, NetworkBool isCrit, Vector3 hitPoint, Vector3 hitDir, RpcInfo info = default)
@@ -166,6 +169,12 @@ public partial class PlayerCombat
 
         if (info.Source != PlayerRef.None && atkObj.StateAuthority != PlayerRef.None && info.Source != atkObj.StateAuthority)
             return;
+
+        // ป้องกันการยิง Multi-hit PvP รัวเกินจริง (0.10s รองรับสกิลหลายฮิต แต่ยังกันสแปมเฟรมเดียว)
+        float now = Time.time;
+        if (_lastPvpDamageTimeByAttacker.TryGetValue(attackerId, out float lastPvpHit) && now - lastPvpHit < 0.10f)
+            return;
+        _lastPvpDamageTimeByAttacker[attackerId] = now;
 
         Vector3 delta = transform.position - attacker.transform.position;
         if (Mathf.Abs(delta.y) > 6.5f) return;
@@ -182,7 +191,7 @@ public partial class PlayerCombat
         int safeDmg = Mathf.Clamp(rawDamage, 1, Mathf.Max(15, Mathf.RoundToInt(attacker.TotalAttackDamage * 2.25f)));
         // PvP Equalizer: ป้องกัน Lv.80 กดตีผู้เล่นเลเวลต่ำกว่าตายในฮิตเดียว (จำกัดเพดานฮิตละไม่เกิน 38% MaxHP + สเกลตามสัดส่วน ATK)
         safeDmg = ComputeEqualizedPvpDamage(safeDmg, attacker.ClampedLevel, ClampedLevel, attacker.TotalAttackDamage, TotalAttackDamage, MaxHealth);
-        ApplyIncomingDamageAuthority(safeDmg, attackerNpc: null);
+        ApplyIncomingDamageAuthority(safeDmg, attackerNpc: null, allowParryAndBlock: true, explicitAttackerPos: attacker.transform.position);
         int dealt = Mathf.Max(0, beforeHp - NetworkHealth);
 
         if (dealt > 0)
@@ -245,8 +254,10 @@ public partial class PlayerCombat
 
     /// <summary>ซิงก์ระดับความยากบอส 3 ขั้น (0=Normal, 1=Heroic, 2=Mythic+ Lv.65-80) จาก Host ไปยังเพื่อนทุกคนในห้อง Co-op</summary>
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BroadcastBossZoneDifficultyTier(int zoneSignature, byte tier, NetworkString<_32> bossName)
+    public void RPC_BroadcastBossZoneDifficultyTier(int zoneSignature, byte tier, NetworkString<_32> bossName, RpcInfo info = default)
     {
+        if (Runner != null && info.Source != PlayerRef.None && Runner.GetMasterClient() != PlayerRef.None && info.Source != Runner.GetMasterClient())
+            return;
         int clampedTier = Mathf.Clamp(tier, 0, 2);
         MonsterSpawnZone.ApplyNetworkedDifficultyTier(zoneSignature, clampedTier);
         string nameStr = bossName.ToString();
@@ -262,8 +273,10 @@ public partial class PlayerCombat
 
     /// <summary>ซิงก์การอัญเชิญบอสด่วน (150G) จาก Host ไปยังเพื่อนทุกคนในห้อง Co-op พร้อมรีเซ็ตตัวนับเวลาและแสดง VFX</summary>
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_BroadcastBossZoneInstantSummon(int zoneSignature, NetworkString<_32> bossName, Vector3 arenaCenter)
+    public void RPC_BroadcastBossZoneInstantSummon(int zoneSignature, NetworkString<_32> bossName, Vector3 arenaCenter, RpcInfo info = default)
     {
+        if (Runner != null && info.Source != PlayerRef.None && Runner.GetMasterClient() != PlayerRef.None && info.Source != Runner.GetMasterClient())
+            return;
         MonsterSpawnZone.ApplyNetworkedInstantSummon(zoneSignature);
         if (!IsLocallyControlled && MultiplayerPerformanceManager.ShouldSpawnWorldVfx(arenaCenter, false, isBoss: true))
             BossVfxFactory.SpawnImpactBurst(arenaCenter, 6.5f, new Color(1.0f, 0.64f, 0.20f, 1f), Color.white, 32);

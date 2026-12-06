@@ -185,9 +185,9 @@ public static class ItemRegistry
         {
             string swordId = baseReward.tier switch
             {
-                ItemTier.Legendary => "excalibur_greatsword",
-                ItemTier.Epic => "dragonbone_greatsword",
-                ItemTier.Rare => "steel_greatsword",
+                ItemTier.Legendary => "sovereign_greatsword_shard",
+                ItemTier.Epic => "runed_whetstone",
+                ItemTier.Rare => "steel_claymore",
                 _ => "iron_sword"
             };
             var mapped = Get(swordId);

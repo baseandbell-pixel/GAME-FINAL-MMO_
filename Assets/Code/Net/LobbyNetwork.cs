@@ -173,10 +173,17 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
 
         SetState(State.Joining, "Looking for a room...");
 
+        var quickFilter = new Dictionary<string, SessionProperty>
+        {
+            { "isPrivate", 0 },
+            { "inGame", 0 }
+        };
+
         var result = await Runner.StartGame(new StartGameArgs
         {
             GameMode = GameMode.Shared,
             SessionName = null,
+            SessionProperties = quickFilter,
             PlayerCount = MaxPlayers,
             MatchmakingMode = Photon.Realtime.MatchmakingMode.FillRoom,
             EnableClientSessionCreation = true,
@@ -263,7 +270,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     }
 
     /// <summary>���������ͧ������������Ǩҡ��¡��</summary>
-    public async Task<bool> JoinRoomAsync(string sessionName)
+    public async Task<bool> JoinRoomAsync(string sessionName, bool isPrivate = false, string password = "")
     {
         if (_isLeaving || string.IsNullOrEmpty(sessionName)) return false;
 
@@ -291,7 +298,27 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             return false;
         }
 
-        RecordCurrentSessionForReconnect(sessionName, displayRoomName: null, isPrivate: false, password: "");
+        string roomDisplay = null;
+        bool roomInGame = false;
+        if (Runner.SessionInfo.IsValid && Runner.SessionInfo.Properties != null)
+        {
+            if (Runner.SessionInfo.Properties.TryGetValue("roomName", out var rnProp))
+                roomDisplay = (string)rnProp;
+            if (Runner.SessionInfo.Properties.TryGetValue("isPrivate", out var privProp))
+                isPrivate = ((int)privProp) != 0;
+            if (Runner.SessionInfo.Properties.TryGetValue("inGame", out var igProp))
+                roomInGame = ((int)igProp) != 0;
+        }
+
+        RecordCurrentSessionForReconnect(sessionName, displayRoomName: roomDisplay, isPrivate: isPrivate, password: password ?? "");
+
+        if (roomInGame)
+        {
+            int chosenSlot = CharacterProfileManager.EnsureActiveOrDefaultProfileSlot();
+            CharacterProfileManager.SetPendingLobbyProfileSlot(chosenSlot);
+            SetState(State.InGame, $"Rejoining active game in {Runner.SessionInfo.Name}");
+            return true;
+        }
 
         SpawnLocalPlayer();
         SetState(State.InLobby, $"Joined room {Runner.SessionInfo.Name}");
@@ -423,6 +450,10 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 GameLocalization.T("RETURNING TO LOBBY", "กำลังกลับสู่หน้าล็อบบี้"),
                 GameLocalization.T("Saving character progress...", "กำลังบันทึกความคืบหน้าตัวละคร..."));
             if (PlayerSaveManager.Instance != null) PlayerSaveManager.Instance.SaveNow("ReturnToLobby");
+            if (Runner != null && Runner.IsRunning)
+            {
+                try { await Runner.Shutdown(); } catch { }
+            }
             await DestroyRunnerSafelyAsync(Runner);
             ResetLocalLobbyCache();
             SetState(State.Idle, "Returning to Lobby...");
@@ -547,13 +578,6 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             GameLocalization.T("Restoring world & character progress...", "กำลังซิงก์ข้อมูลตัวละครและโหลดโลกเกม..."),
             autoHideOnSceneLoad: true,
             maxTimeoutSec: 20f);
-
-        AsyncOperation op = SceneManager.LoadSceneAsync(targetScene, LoadSceneMode.Single);
-        if (op != null)
-        {
-            while (!op.isDone)
-                await Task.Yield();
-        }
 
         if (Runner == null) EnsureRunnerExists();
 

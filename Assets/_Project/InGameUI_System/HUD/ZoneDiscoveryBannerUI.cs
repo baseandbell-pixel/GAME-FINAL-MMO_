@@ -171,7 +171,7 @@ public sealed class ZoneDiscoveryBannerUI : MonoBehaviour
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             var e = EnemyNPC.All[i];
-            if (e == null || !e.IsBoss || e.CurrentHealth <= 0 || !e.isActiveAndEnabled) continue;
+            if (e == null || !e.IsAlive || !e.IsBoss || !e.isActiveAndEnabled) continue;
             if ((e.transform.position - pos).sqrMagnitude <= 46f * 46f)
             {
                 string bName = !string.IsNullOrEmpty(e.LockName) ? e.LockName : e.name.Replace("(Clone)", "").Replace("Boss_", "").Trim();

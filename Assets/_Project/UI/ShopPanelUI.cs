@@ -113,6 +113,7 @@ public class ShopPanelUI : MonoBehaviour
         }
         Instance = this;
         _font = UITheme.GetFont();
+        GameLocalization.LanguageChanged += OnLanguageChanged;
 
         if (_panel != null)
         {
@@ -506,12 +507,18 @@ public class ShopPanelUI : MonoBehaviour
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
+        GameLocalization.LanguageChanged -= OnLanguageChanged;
         if (_inv != null) _inv.Changed -= Refresh;
         if (_pushedBlocker)
         {
             GameplayInput.PopBlocker("ShopPanelUI");
             _pushedBlocker = false;
         }
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (_open) Refresh();
     }
 
     private void Update()
@@ -586,7 +593,12 @@ public class ShopPanelUI : MonoBehaviour
         if (!_open || _inv == null) return;
 
         if (_titleText != null)
-            _titleText.text = GameLocalization.T("SAFE ZONE MERCHANT  •  PROVISIONS & GEAR", "ร้านค้าเขตปลอดภัย  •  เสบียงและอุปกรณ์");
+        {
+            string nName = _activeNpc != null
+                ? _activeNpc.NpcName.ToUpperInvariant()
+                : GameLocalization.T("SAFE ZONE MERCHANT", "ร้านค้าเขตปลอดภัย");
+            _titleText.text = GameLocalization.Tf("{0}  •  PROVISIONS & GEAR", "{0}  •  เสบียงและอุปกรณ์", nName);
+        }
         if (_tabBuyText != null)
             _tabBuyText.text = GameLocalization.T("BUY", "ซื้อของ");
         if (_tabSellText != null)
@@ -950,6 +962,7 @@ public class ShopPanelUI : MonoBehaviour
         }
         else
         {
+            GameAudioManager.Play(GameSfxCue.Warning);
             SetFeedback(res.message, new Color(1.0f, 0.42f, 0.34f, 1f));
         }
         Refresh();

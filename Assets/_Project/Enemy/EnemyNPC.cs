@@ -365,7 +365,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     public EnemyWorldHealthBar WorldHealthBar => _worldHealthBar;
     private int _bossPatternCycle;
     private bool _bossPhase2Triggered;
-    public bool IsBossPhase2 => IsBoss && (_bossPhase2Triggered || (MaxHealth > 0 && CurrentHealth <= MaxHealth * 0.5f));
+    public bool IsBossPhase2 => IsSpawned && Object != null && Object.IsValid && IsBoss && (_bossPhase2Triggered || (MaxHealth > 0 && CurrentHealth <= MaxHealth * 0.5f));
     private int _avoidSign;
     private float _avoidSignUntil;
     private Coroutine _bossAttackRoutine;
@@ -659,10 +659,29 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     /// กำหนดค่าพลังของมอนสเตอร์และบอสตามเลเวลคงที่ประจำพื้นที่ (3-Tier Zone-Based Level สำหรับ Lv.1–30)
     /// พารามิเตอร์ preserveCurrentHealth ใช้เมื่อโอนย้าย StateAuthority เพื่อไม่ให้เลือดเดิมถูกรีเซ็ตกลับเต็ม 100%
     /// </summary>
-    public void ApplyZoneLevel(int zoneLevel, bool preserveCurrentHealth = false)
+    protected float _bossDifficultyHpMult = 1f;
+    protected float _bossDifficultyDmgMult = 1f;
+    protected float _bossCoopHpSoftenFactor = 1f;
+
+    public void SetBossDifficultyMultipliers(float hpMult, float dmgMult, float coopSoftenFactor = -1f)
+    {
+        _bossDifficultyHpMult = Mathf.Max(0.5f, hpMult);
+        _bossDifficultyDmgMult = Mathf.Max(0.5f, dmgMult);
+        if (coopSoftenFactor > 0f) _bossCoopHpSoftenFactor = Mathf.Clamp01(coopSoftenFactor);
+    }
+
+    private float ComputeEffectiveCoopBossHpMult(int coopCount)
+    {
+        float raw = ComputeCoopBossHealthMultiplier(coopCount);
+        if (raw > 1f && _bossCoopHpSoftenFactor < 0.999f)
+            return 1f + (raw - 1f) * _bossCoopHpSoftenFactor;
+        return raw;
+    }
+
+    public void ApplyZoneLevel(int zoneLevel, bool preserveCurrentHealth = false, bool forceReapply = false)
     {
         zoneLevel = Mathf.Clamp(zoneLevel, 1, PlayerCombat.MaxLevel);
-        if (_scalingApplied && ScaledLevel == zoneLevel && !preserveCurrentHealth) return;
+        if (_scalingApplied && ScaledLevel == zoneLevel && !preserveCurrentHealth && !forceReapply) return;
         _scalingApplied = true;
         if (Object != null && Object.IsValid && Object.HasStateAuthority)
             ScaledLevel = zoneLevel;
@@ -671,20 +690,20 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         {
             ApplyBossVisualAndCore();
             ComputeBossBaseStats(zoneLevel, out _baseMaxHealth, out _baseAttackDamage, out _baseDefense, out experienceReward);
-            maxDamagePerHit = 1500;
+            maxDamagePerHit = 2500;
         }
         else
         {
             ComputeNormalEnemyBaseStats(zoneLevel, out _baseMaxHealth, out _baseAttackDamage, out _baseDefense, out experienceReward);
-            maxDamagePerHit = 900;
+            maxDamagePerHit = 1600;
         }
 
         int coopCount = (IsBoss && IsSpawned) ? Mathf.Max(1, CoopPeakPlayerCount) : 1;
         MaxHealth = IsBoss
-            ? Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * ComputeCoopBossHealthMultiplier(coopCount)))
+            ? Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * ComputeEffectiveCoopBossHpMult(coopCount) * _bossDifficultyHpMult))
             : Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier));
         AttackDamage = IsBoss
-            ? Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(coopCount)))
+            ? Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(coopCount) * _bossDifficultyDmgMult))
             : Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier));
         Defense = IsBoss
             ? Mathf.Max(0, Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(coopCount)) + _speciesDefenseBonus)
@@ -716,8 +735,8 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         }
 
         int coopCount = Mathf.Max(1, CoopPeakPlayerCount);
-        MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * ComputeCoopBossHealthMultiplier(coopCount)));
-        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(coopCount)));
+        MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * ComputeEffectiveCoopBossHpMult(coopCount) * _bossDifficultyHpMult));
+        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(coopCount) * _bossDifficultyDmgMult));
         Defense = Mathf.Max(0, Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(coopCount)) + _speciesDefenseBonus);
     }
 
@@ -1061,9 +1080,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         float hpFraction = Mathf.Clamp01(CurrentHealth / prevMax);
 
         CoopPeakPlayerCount = newMultiplier;
-        MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * ComputeCoopBossHealthMultiplier(newMultiplier)));
+        MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * ComputeEffectiveCoopBossHpMult(newMultiplier) * _bossDifficultyHpMult));
         NetworkMaxHealth = MaxHealth;
-        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(newMultiplier)));
+        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(newMultiplier) * _bossDifficultyDmgMult));
         Defense = Mathf.Max(0, Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(newMultiplier)) + _speciesDefenseBonus);
         CurrentHealth = Mathf.Clamp(Mathf.RoundToInt(MaxHealth * hpFraction), 1, MaxHealth);
 
@@ -1089,9 +1108,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         _bossResetPending = false;
         _bossRegenTickTimer = 0f;
         _bossPhase2Triggered = false;
-        MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier));
+        MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * _bossDifficultyHpMult));
         NetworkMaxHealth = MaxHealth;
-        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier));
+        AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * _bossDifficultyDmgMult));
         Defense = Mathf.Max(0, _baseDefense + _speciesDefenseBonus);
         CurrentHealth = MaxHealth;
         _uniqueDamageDealers.Clear();
@@ -1845,8 +1864,11 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             int cleaveDmg = Mathf.RoundToInt(AttackDamage * (phase2 ? 1.65f : 1.5f));
             if (target != null && target.IsSpawned && !target.IsDead && !SafeZone.IsPlayerInAnySafeZone(target))
             {
-                float d = PlanarDistance(transform.position, target.transform.position);
-                if (d <= AttackRange + (phase2 ? 2.8f : 2.4f))
+                Vector3 toCleave = target.transform.position - transform.position;
+                toCleave.y = 0f;
+                float d = toCleave.magnitude;
+                bool inFrontCone = d <= 1.25f || Vector3.Angle(transform.forward, toCleave) <= 75f;
+                if (inFrontCone && d <= AttackRange + (phase2 ? 2.8f : 2.4f))
                 {
                     target.RPC_ReceiveNpcDamage(Object.Id, cleaveDmg);
                 }
@@ -2196,7 +2218,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     private bool ProbeObstacle(Vector3 pos, Vector3 dir, float distance, out RaycastHit closestObstacleHit)
     {
         closestObstacleHit = default;
-        Vector3 origin = new Vector3(pos.x, 0.9f, pos.z);
+        Vector3 origin = new Vector3(pos.x, pos.y + 0.9f, pos.z);
         int count = Physics.SphereCastNonAlloc(origin, obstacleProbeRadius, dir, s_castBuffer, distance, ~0, QueryTriggerInteraction.Ignore);
 
         float bestDist = float.MaxValue;
@@ -2217,8 +2239,8 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
 
     private bool HasClearMeleeLine(Vector3 targetPos)
     {
-        Vector3 origin = new Vector3(transform.position.x, 1.0f, transform.position.z);
-        Vector3 end = new Vector3(targetPos.x, 1.0f, targetPos.z);
+        Vector3 origin = new Vector3(transform.position.x, transform.position.y + 1.0f, transform.position.z);
+        Vector3 end = new Vector3(targetPos.x, targetPos.y + 1.0f, targetPos.z);
         Vector3 delta = end - origin;
         float dist = delta.magnitude;
         if (dist < 0.05f) return true;
@@ -2254,7 +2276,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     {
         if (BodyCollider == null) return false;
 
-        Vector3 checkCenter = new Vector3(candidatePos.x, 1.0f, candidatePos.z);
+        Vector3 checkCenter = new Vector3(candidatePos.x, candidatePos.y + 1.0f, candidatePos.z);
         int count = Physics.OverlapSphereNonAlloc(checkCenter, 1.4f, s_overlapBuffer, ~0, QueryTriggerInteraction.Ignore);
         bool pushed = false;
 
@@ -2287,7 +2309,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         if (col.GetComponentInParent<PlayerCombat>() != null) return false;
 
         Bounds b = col.bounds;
-        if (b.max.y <= 0.25f) return false;
+        if (b.max.y <= transform.position.y + 0.25f) return false;
         return true;
     }
 
@@ -2641,11 +2663,11 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             return;
         _lastSkillDamageTime[sourceRef] = now;
 
-        // ป้องกันการปลอมแพ็กเก็ต isEmpowered = true รัวทุกวินาที (ยอมรับ Empowered สูงสุด 1 ชุดทุก 4.0 วิ ต่อผู้เล่น)
+        // ป้องกันการปลอมแพ็กเก็ต isEmpowered = true รัวทุกวินาที (ยอมรับ Empowered สูงสุด 1 ชุดทุก 4.0 วิ ต่อผู้เล่น; 1.85s รองรับ multi-hit Comet Aftershock)
         bool allowEmpoweredCeiling = false;
         if (isEmpowered)
         {
-            if (!_lastEmpoweredSkillTime.TryGetValue(sourceRef, out float lastEmp) || (now - lastEmp >= 4.0f) || (now - lastEmp <= 0.65f))
+            if (!_lastEmpoweredSkillTime.TryGetValue(sourceRef, out float lastEmp) || (now - lastEmp >= 4.0f) || (now - lastEmp <= 1.85f))
             {
                 allowEmpoweredCeiling = true;
                 if (!_lastEmpoweredSkillTime.TryGetValue(sourceRef, out float prevEmp) || now - prevEmp >= 4.0f)
@@ -2689,7 +2711,10 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
 
         if (CurrentHealth > 0)
         {
-            ApplySafeHitKnockback(resolvedHitDir, legitCrit || isEmpowered, visualStep);
+            float customKnockback = 0f;
+            if (attacker.IsMageCaster && skillSlotByte == (byte)SkillSlotIndex.Skill1)
+                customKnockback = IsBoss ? 1.2f : ElaraSkillCatalog.Skill1KnockbackDistance;
+            ApplySafeHitKnockback(resolvedHitDir, legitCrit || isEmpowered, visualStep, customKnockback);
             CheckBossPhase2Transition();
         }
 
@@ -2901,7 +2926,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         int attackerCeilingAtk = attacker.TotalAttackDamage;
         bool parryCritActive = attacker.IsParryCounterReady;
         float stepCeilingMult = comboStep <= 1
-            ? (parryCritActive ? 2.15f : 1.60f) // รองรับ Light 1 + Heavy 1 / Stealth / Parry Counter
+            ? (parryCritActive ? 2.35f : 2.25f) // รองรับ Light 1 + Heavy 1 (1.95x-2.15x) / Stealth / Parry Counter
             : (comboStep == 2
                 ? (parryCritActive ? 2.20f : 1.75f)
                 : (IsBoss ? 2.30f : 2.65f));
@@ -3132,7 +3157,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             }
 
             Vector2 offset2D = UnityEngine.Random.insideUnitCircle * 1.15f;
-            Vector3 dropPos = new Vector3(transform.position.x + offset2D.x, 0.4f, transform.position.z + offset2D.y);
+            Vector3 dropXZ = new Vector3(transform.position.x + offset2D.x, transform.position.y, transform.position.z + offset2D.y);
+            float dropGroundY = SandboxWorldSpawner.SampleGroundY(dropXZ, transform.position.y);
+            Vector3 dropPos = new Vector3(dropXZ.x, dropGroundY + 0.4f, dropXZ.z);
             int expShare = Mathf.Max(10, Mathf.RoundToInt(experienceReward * Mathf.Lerp(0.6f, 1.0f, share)));
             string itemId = rolledItem != null ? rolledItem.itemId : "";
 
@@ -3311,12 +3338,14 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     /// <summary>
     /// ดันศัตรูถอยหลังเล็กน้อยเมื่อโดนฟันบน StateAuthority โดยตรวจสอบ NavMesh + สิ่งกีดขวาง + ขอบ SafeZone กันทะลุกำแพง/ตกแมพ
     /// </summary>
-    private void ApplySafeHitKnockback(Vector3 hitDir, bool heavyImpact, int comboStep)
+    private void ApplySafeHitKnockback(Vector3 hitDir, bool heavyImpact, int comboStep, float overrideDistance = 0f)
     {
         if (!Object.HasStateAuthority || !IsAlive) return;
-        float dist = IsBoss
-            ? (comboStep >= 4 ? 0.14f : 0f)
-            : (comboStep >= 4 ? 0.44f : (heavyImpact || comboStep >= 3 ? 0.30f : 0.18f));
+        float dist = overrideDistance > 0.01f
+            ? overrideDistance
+            : (IsBoss
+                ? (comboStep >= 4 ? 0.14f : 0f)
+                : (comboStep >= 4 ? 0.44f : (heavyImpact || comboStep >= 3 ? 0.30f : 0.18f)));
         if (dist <= 0.01f) return;
 
         Vector3 flatDir = new Vector3(hitDir.x, 0f, hitDir.z);
@@ -3649,7 +3678,8 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         if (flatDir.sqrMagnitude < 0.001f) flatDir = transform.forward;
         else flatDir.Normalize();
 
-        float maxRadius = pattern == BossAttackPattern.ShockwaveSpinAoE ? 6.2f : (pattern == BossAttackPattern.HeavyCleave ? 2.65f : 2.8f);
+        bool isPhase2 = MaxHealth > 0 && ((float)CurrentHealth / MaxHealth) <= 0.5f;
+        float maxRadius = pattern == BossAttackPattern.ShockwaveSpinAoE ? (isPhase2 ? 7.4f : 6.2f) : (pattern == BossAttackPattern.HeavyCleave ? 2.65f : 2.8f);
         float diameter = maxRadius * 2f;
         Vector3 targetPos = pattern == BossAttackPattern.HeavyCleave
             ? centerPos + flatDir * 2.1f
@@ -3870,7 +3900,20 @@ public sealed class BossDarkProjectile : MonoBehaviour
             return;
         }
 
-        transform.position += _dir * (_speed * Time.deltaTime);
+        Vector3 prevPos = transform.position;
+        float stepDist = _speed * Time.deltaTime;
+        Vector3 nextPos = prevPos + _dir * stepDist;
+        if (stepDist > 0.001f && Physics.Raycast(prevPos, _dir, out RaycastHit wallHit, stepDist + 0.12f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (wallHit.collider != null &&
+                wallHit.collider.GetComponentInParent<PlayerCombat>() == null &&
+                wallHit.collider.GetComponentInParent<EnemyNPC>() == null)
+            {
+                Destroy(gameObject);
+                return;
+            }
+        }
+        transform.position = nextPos;
 
         if (SafeZone.IsPointInAnySafeZone(transform.position))
         {
@@ -3881,9 +3924,10 @@ public sealed class BossDarkProjectile : MonoBehaviour
         var local = PlayerCombat.Local;
         if (local != null && local.IsSpawned && !local.IsDead && !SafeZone.IsPlayerInAnySafeZone(local))
         {
+            float yDelta = Mathf.Abs((local.transform.position.y + 1.0f) - transform.position.y);
             Vector3 diff = local.transform.position - transform.position;
             diff.y = 0f;
-            if (diff.sqrMagnitude <= 1.15f * 1.15f)
+            if (yDelta <= 2.2f && diff.sqrMagnitude <= 1.15f * 1.15f)
             {
                 if (_owner != null && _owner.IsSpawned && _owner.Object != null && _owner.Object.IsValid)
                 {

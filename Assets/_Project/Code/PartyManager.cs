@@ -198,6 +198,14 @@ public sealed class PartyManager : MonoBehaviour
         PlayerRef targetRef = GetPlayerRef(target);
         if (localRef == PlayerRef.None || targetRef == PlayerRef.None) return false;
 
+        if (LocalPartyId != 0 && !IsLocalLeader)
+        {
+            PlayerStatusHud.Instance?.ShowToast(
+                GameLocalization.T("Only the Party Leader can invite new members.", "เฉพาะหัวหน้าปาร์ตี้เท่านั้นที่เชิญสมาชิกเพิ่มได้"),
+                new Color(1f, 0.65f, 0.30f), 2.2f);
+            return false;
+        }
+
         if (_members.Count >= MaxPartySize)
         {
             PlayerStatusHud.Instance?.ShowToast(
@@ -219,8 +227,10 @@ public sealed class PartyManager : MonoBehaviour
         {
             LocalPartyId = (Mathf.Abs(localRef.RawEncoded) * 10000) + UnityEngine.Random.Range(100, 9999);
             PartyLeader = localRef;
+            _optedOutOfAutoParty = false;
             _members.Clear();
             _members.Add(localRef);
+            SyncLocalPlayerNetworkParty();
             PartyChanged?.Invoke();
         }
 
@@ -250,6 +260,7 @@ public sealed class PartyManager : MonoBehaviour
 
         LocalPartyId = partyId;
         PartyLeader = senderRef;
+        _optedOutOfAutoParty = false;
         _members.Clear();
         if (senderRef != PlayerRef.None) _members.Add(senderRef);
         if (localRef != PlayerRef.None && !_members.Contains(localRef)) _members.Add(localRef);
@@ -320,6 +331,7 @@ public sealed class PartyManager : MonoBehaviour
             PartyLeader = PlayerRef.None;
             _members.Clear();
         }
+        SyncLocalPlayerNetworkParty();
         PartyChanged?.Invoke();
         return true;
     }
@@ -443,6 +455,7 @@ public sealed class PartyManager : MonoBehaviour
 
         LocalPartyId = 0;
         PartyLeader = PlayerRef.None;
+        _optedOutOfAutoParty = true;
         _members.Clear();
         SyncLocalPlayerNetworkParty();
         PlayerStatusHud.Instance?.ShowToast(GameLocalization.T("Left the party.", "ออกจากปาร์ตี้แล้ว"), new Color(0.95f, 0.78f, 0.35f), 2.0f);
@@ -492,6 +505,7 @@ public sealed class PartyManager : MonoBehaviour
                 PlayerStatusHud.Instance?.ShowToast(
                     GameLocalization.Tf("{0} joined the party!", "{0} เข้าร่วมปาร์ตี้แล้ว!", senderName),
                     new Color(0.32f, 0.96f, 0.72f), 2.5f);
+                SyncLocalPlayerNetworkParty();
                 PartyChanged?.Invoke();
                 break;
 
@@ -534,8 +548,12 @@ public sealed class PartyManager : MonoBehaviour
                     }
                     else if (PartyLeader == senderRef)
                     {
-                        PartyLeader = _members[0];
+                        PlayerRef nextLeader = _members[0];
+                        for (int m = 1; m < _members.Count; m++)
+                            if (_members[m].RawEncoded < nextLeader.RawEncoded) nextLeader = _members[m];
+                        PartyLeader = nextLeader;
                     }
+                    SyncLocalPlayerNetworkParty();
                     PartyChanged?.Invoke();
                 }
                 break;
@@ -546,7 +564,9 @@ public sealed class PartyManager : MonoBehaviour
                 {
                     LocalPartyId = 0;
                     PartyLeader = PlayerRef.None;
+                    _optedOutOfAutoParty = true;
                     _members.Clear();
+                    SyncLocalPlayerNetworkParty();
                     PlayerStatusHud.Instance?.ShowToast(
                         GameLocalization.T("You were removed from the party.", "คุณถูกเชิญออกจากปาร์ตี้"),
                         new Color(1f, 0.45f, 0.35f), 2.8f);
@@ -560,6 +580,7 @@ public sealed class PartyManager : MonoBehaviour
                         PartyLeader = PlayerRef.None;
                         _members.Clear();
                     }
+                    SyncLocalPlayerNetworkParty();
                     PartyChanged?.Invoke();
                 }
                 break;
@@ -569,6 +590,7 @@ public sealed class PartyManager : MonoBehaviour
                 if (_members.Contains(senderRef))
                 {
                     PartyLeader = senderRef;
+                    SyncLocalPlayerNetworkParty();
                     PlayerStatusHud.Instance?.ShowToast(
                         GameLocalization.Tf("{0} is now the Party Leader.", "{0} เป็นหัวหน้าปาร์ตี้คนใหม่แล้ว", senderName),
                         new Color(0.95f, 0.84f, 0.32f), 2.4f);
@@ -620,9 +642,68 @@ public sealed class PartyManager : MonoBehaviour
         _pendingInviteExpiresAt = 0f;
     }
 
+    private bool _optedOutOfAutoParty;
+
+    private void TryAutoFormRoomParty()
+    {
+        if (_optedOutOfAutoParty || LocalPartyId != 0) return;
+        var local = PlayerCombat.Local;
+        if (local == null || !local.IsSpawned || local.Runner == null || !local.Runner.IsRunning) return;
+        if (PlayerCombat.All.Count < 2) return;
+
+        PlayerRef localRef = GetPlayerRef(local);
+        if (localRef == PlayerRef.None) return;
+
+        // 1) หากเพื่อนในห้องตั้งปาร์ตี้ห้องไว้แล้ว (มี NetworkPartyId != 0 และยังไม่เต็ม) ให้เข้าร่วมอัตโนมัติ
+        int existingPartyId = 0;
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            var pc = PlayerCombat.All[i];
+            if (pc == null || pc == local || !pc.IsSpawned || pc.NetworkPartyId == 0) continue;
+            existingPartyId = pc.NetworkPartyId;
+            break;
+        }
+
+        int roomPartyId = existingPartyId != 0
+            ? existingPartyId
+            : (Mathf.Abs((local.Runner.SessionInfo.IsValid ? local.Runner.SessionInfo.Name : "CoopRoom").GetHashCode()) % 899999 + 100000);
+
+        LocalPartyId = roomPartyId;
+        _members.Clear();
+        PlayerRef lowestRef = localRef;
+        for (int i = 0; i < PlayerCombat.All.Count && _members.Count < MaxPartySize; i++)
+        {
+            var pc = PlayerCombat.All[i];
+            if (pc == null || !pc.IsSpawned) continue;
+            // หากห้องมีปาร์ตี้เดิมอยู่แล้ว ให้ดึงเฉพาะคนที่อยู่ในปาร์ตี้นั้นจริง (ไม่ดึงคนที่กดออก NetworkPartyId == 0 มาสร้าง Ghost Party)
+            if (existingPartyId != 0 && pc != local && pc.NetworkPartyId != existingPartyId) continue;
+            PlayerRef r = GetPlayerRef(pc);
+            if (r == PlayerRef.None || _members.Contains(r)) continue;
+            _members.Add(r);
+            if (r.RawEncoded < lowestRef.RawEncoded) lowestRef = r;
+        }
+
+        if (_members.Count < 2)
+        {
+            LocalPartyId = 0;
+            _members.Clear();
+            return;
+        }
+
+        PlayerRef master = local.Runner.GetMasterClient();
+        PartyLeader = (master != PlayerRef.None && _members.Contains(master)) ? master : lowestRef;
+        SyncLocalPlayerNetworkParty();
+        PartyChanged?.Invoke();
+    }
+
     private void PruneDisconnectedMembers()
     {
-        if (LocalPartyId == 0 || _members.Count == 0) return;
+        if (LocalPartyId == 0)
+        {
+            TryAutoFormRoomParty();
+            return;
+        }
+        if (_members.Count == 0) return;
         bool changed = false;
         for (int i = _members.Count - 1; i >= 0; i--)
         {

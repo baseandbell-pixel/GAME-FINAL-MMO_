@@ -218,6 +218,8 @@ public static class CharacterProfileManager
     public static string GetManifestPath(string baseAccountKey)
     {
         string safeBase = string.IsNullOrEmpty(baseAccountKey) ? "LocalSandboxPlayer" : baseAccountKey;
+        foreach (char c in Path.GetInvalidFileNameChars())
+            safeBase = safeBase.Replace(c, '_');
         string dir = PlayerSaveManager.GetSaveDirectory();
         return Path.Combine(dir, safeBase + "_profiles.json");
     }
@@ -484,6 +486,7 @@ public static class CharacterProfileManager
 
         DeleteSlotSaveFiles(accountKey, slotIndex);
         PlayerSaveManager.RequestDeleteCloudSlot(slotIndex);
+        QuestSystemManager.RequestDeleteCloudQuestsForSlot(slotIndex);
         slot.isCreated = false;
         slot.profileName = "";
         slot.characterId = (int)CharacterIdentityId.Aurelia;
@@ -505,8 +508,10 @@ public static class CharacterProfileManager
             if (File.Exists(path)) File.Delete(path);
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
             if (File.Exists(path + ".tmp")) File.Delete(path + ".tmp");
-            string questPath = Path.Combine(Application.persistentDataPath, $"LocalQuestProgress_p{slotIndex + 1}.json");
-            if (File.Exists(questPath)) File.Delete(questPath);
+            string scopedQuestPath = QuestSystemManager.GetLocalQuestSavePath(slotIndex, accountKey);
+            if (File.Exists(scopedQuestPath)) File.Delete(scopedQuestPath);
+            string legacyQuestPath = Path.Combine(Application.persistentDataPath, $"LocalQuestProgress_p{slotIndex + 1}.json");
+            if (File.Exists(legacyQuestPath)) File.Delete(legacyQuestPath);
         }
         catch (Exception ex)
         {

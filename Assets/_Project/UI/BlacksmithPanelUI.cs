@@ -1222,6 +1222,7 @@ public class BlacksmithPanelUI : MonoBehaviour
         {
             var s = _inv.GetSlot(_fodderIndices[i]);
             if (s == null || s.IsEmpty || s.item == null) continue;
+            if (CraftingCatalog.IsForgeCatalyst(s.item)) continue;
             if (s.item.tier >= ItemTier.Rare || s.enhancementLevel > 0)
             {
                 valuableCount++;
@@ -1299,14 +1300,14 @@ public class BlacksmithPanelUI : MonoBehaviour
     private void RefreshLocalizedForgeStaticLabels()
     {
         if (_forgeFrameRoot == null) return;
-        Transform inner = _forgeFrameRoot.transform.Find("InnerLeather");
+        Transform inner = _forgeFrameRoot.transform.Find("ForgeLeatherInner");
         if (inner == null) return;
 
         Transform leftBg = inner.Find("TargetColumn/LeftInner");
         if (leftBg != null)
         {
-            SetChildTxt(leftBg, "Col1Title", GameLocalization.T("1. SELECT TARGET EQUIPMENT", "1. เลือกอุปกรณ์ที่ต้องการตีบวก"));
-            SetChildTxt(leftBg, "TargetPedestal/ClearTarget/Text", GameLocalization.T("Change / Clear Target", "เปลี่ยน / ล้างเป้าหมาย"));
+            SetChildTxt(leftBg, "EqTitle", GameLocalization.T("1. SELECT TARGET EQUIPMENT", "1. เลือกอุปกรณ์ที่ต้องการตีบวก"));
+            SetChildTxt(leftBg, "TargetPedestal/ClearTarget/Label", GameLocalization.T("Change / Clear Target", "เปลี่ยน / ล้างเป้าหมาย"));
             SetChildTxt(leftBg, "StatCompareParchment/StatTitle", GameLocalization.T("UPGRADE STAT PREVIEW (FLAT)", "ตัวอย่างค่าสถานะหลังตีบวก"));
             SetChildTxt(leftBg, "SafetyNoteBox/RuleInner/RuleTitle", GameLocalization.T("SAFE FORGE  •  NO BREAK / NO DOWNGRADE", "ตีบวกปลอดภัย  •  ไม่แตก / ไม่ลดขั้น"));
             SetChildTxt(leftBg, "SafetyNoteBox/RuleInner/RuleBody", GameLocalization.T(
@@ -1319,8 +1320,8 @@ public class BlacksmithPanelUI : MonoBehaviour
         {
             SetChildTxt(midBg, "BoostHeader", GameLocalization.T("2. 5-BAR MOLTEN BOOST GAUGE", "2. เกจหลอมเสริมโอกาส 5 ขั้น"));
             SetChildTxt(midBg, "FodderHeader", GameLocalization.T("3. SACRIFICE FODDER SLOTS  (1–5 Items • Click to Remove)", "3. ช่องใส่ของย่อย  (1–5 ชิ้น • คลิกเพื่อนำออก)"));
-            SetChildTxt(midBg, "AutoFillBtn/Text", GameLocalization.T("Auto-Fill 5 Bars (Normal/Rare)", "เติมอัตโนมัติ 5 แถบ (ทั่วไป/หายาก)"));
-            SetChildTxt(midBg, "ClearFodderBtn/Text", GameLocalization.T("Clear All", "ล้างทั้งหมด"));
+            SetChildTxt(midBg, "AutoFillBtn/Label", GameLocalization.T("Auto-Fill 5 Bars (Normal/Rare)", "เติมอัตโนมัติ 5 แถบ (ทั่วไป/หายาก)"));
+            SetChildTxt(midBg, "ClearFodderBtn/Label", GameLocalization.T("Clear All", "ล้างทั้งหมด"));
         }
 
         Transform bagCol = inner.Find("BagParchmentColumn");
@@ -1541,8 +1542,11 @@ public class BlacksmithPanelUI : MonoBehaviour
                     ? GrimoireTheme.ParchmentLight
                     : (finalPct >= 75 ? ForgeEmerald : (finalPct >= 45 ? GrimoireTheme.BrassGoldBright : ForgeAmber));
 
+                int catBonusPct = Mathf.Max(0, finalPct - (basePct + pityPct));
                 _pityInfoLabel.text = fodderSlots.Count > 0
-                    ? GameLocalization.Tf("Base ({0:0.00}B): {1}%  +  Pity: +{2}%  •  On Fail: +{3}% Pity", "พื้นฐาน ({0:0.00}): {1}%  +  แต้มสะสม: +{2}%  •  พลาดได้ +{3}%", boostBars, basePct, pityPct, failPityGain)
+                    ? (catBonusPct > 0
+                        ? GameLocalization.Tf("Base: {0}% + Pity: +{1}% + Catalyst: +{2}%  •  Fail: +{3}%", "พื้นฐาน: {0}% + สะสม: +{1}% + หินเสริม: +{2}%  •  พลาด +{3}%", basePct, pityPct, catBonusPct, failPityGain)
+                        : GameLocalization.Tf("Base ({0:0.00}B): {1}%  +  Pity: +{2}%  •  On Fail: +{3}% Pity", "พื้นฐาน ({0:0.00}): {1}%  +  แต้มสะสม: +{2}%  •  พลาดได้ +{3}%", boostBars, basePct, pityPct, failPityGain))
                     : GameLocalization.Tf("Saved Pity: +{0}% / +60%  •  Safe Forge (No Downgrade)", "แต้มสะสม: +{0}% / +60%  •  ปลอดภัย (ไม่ลดขั้น)", pityPct);
 
                 bool enoughGold = _inv.Gold >= spec.goldCost;
@@ -1827,7 +1831,7 @@ public class BlacksmithPanelUI : MonoBehaviour
             Refresh();
         }
 
-        if (s.item.tier >= ItemTier.Epic || s.enhancementLevel > 0)
+        if (s.item.tier >= ItemTier.Rare || s.enhancementLevel > 0)
         {
             GrimoireConfirmModalUI.Show(
                 GameLocalization.T("SALVAGE VALUABLE GEAR?", "ยืนยันการย่อยอุปกรณ์หายาก?"),

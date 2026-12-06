@@ -508,7 +508,7 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             var e = EnemyNPC.All[i];
-            if (e != null && e.IsBoss && !_subscribedBosses.Contains(e))
+            if (e != null && e.IsSpawned && e.Object != null && e.Object.IsValid && e.IsBoss && !_subscribedBosses.Contains(e))
             {
                 e.Died += OnBossDied;
                 _subscribedBosses.Add(e);
