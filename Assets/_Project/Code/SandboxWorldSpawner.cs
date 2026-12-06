@@ -19,6 +19,7 @@ public class SandboxWorldSpawner : MonoBehaviour
     public const int BossCampId = 100;
     public const float DefaultCampRespawnSeconds = 90f;   // 1:30 minutes
     public const float DefaultBossRespawnSeconds = 240f;  // 4:00 minutes
+    public const float PartialClearResetSeconds = 180f;   // 3:00 minutes abandoned partial-clear reset
 
     [Serializable]
     public class ItemSpawn
@@ -53,6 +54,7 @@ public class SandboxWorldSpawner : MonoBehaviour
         public bool AuthoritativeClearHandled;
         public float AuthoritativeClearAt = -10f;
         public float ZeroLivingDetectedAt = -1f;
+        public float PartialClearIdleSeconds;
 
         public string GetFormattedRespawnTime()
         {
@@ -662,6 +664,48 @@ public class SandboxWorldSpawner : MonoBehaviour
                     {
                         Destroy(camp.ActiveChest.gameObject);
                         camp.ActiveChest = null;
+                    }
+
+                    // รีเซ็ตแคมป์อัตโนมัติหากเคลียร์ไม่หมดแล้วทิ้งไว้ครบ 3 นาที (180 วินาที) พร้อมล้างตารางดาเมจเดิม
+                    int expectedCount = camp.SpawnPositions != null && camp.SpawnPositions.Length > 0 ? camp.SpawnPositions.Length : ExpectedCampSize;
+                    if (isMaster && living < expectedCount)
+                    {
+                        bool anyEngaged = false;
+                        for (int i = 0; i < EnemyNPC.All.Count; i++)
+                        {
+                            var e = EnemyNPC.All[i];
+                            if (e == null || !e.IsSpawned || !e.IsAlive || e.IsBoss || e.CampId != camp.CampId) continue;
+                            if (e.State == NpcState.Chasing || e.State == NpcState.Attacking)
+                            {
+                                anyEngaged = true;
+                                break;
+                            }
+                        }
+
+                        if (anyEngaged)
+                        {
+                            camp.PartialClearIdleSeconds = 0f;
+                        }
+                        else
+                        {
+                            camp.PartialClearIdleSeconds += dt;
+                            if (MonsterSpawnZone.ShouldResetPartiallyClearedCamp(living, expectedCount, anyEngaged: false, camp.PartialClearIdleSeconds, PartialClearResetSeconds))
+                            {
+                                for (int i = EnemyNPC.All.Count - 1; i >= 0; i--)
+                                {
+                                    var e = EnemyNPC.All[i];
+                                    if (e != null && e.IsSpawned && !e.IsBoss && e.CampId == camp.CampId && e.Object != null && e.Object.HasStateAuthority)
+                                        runner.Despawn(e.Object);
+                                }
+                                int respawned = SpawnCampEnemies(runner, camp);
+                                camp.PartialClearIdleSeconds = 0f;
+                                Debug.Log($"[WorldSpawner] {camp.CampName} abandoned partial clear for {PartialClearResetSeconds:0}s -> reset full camp ({respawned} enemies, cleared damage ledger).");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        camp.PartialClearIdleSeconds = 0f;
                     }
                 }
             }

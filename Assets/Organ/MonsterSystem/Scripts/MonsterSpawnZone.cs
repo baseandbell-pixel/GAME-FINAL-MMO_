@@ -113,8 +113,19 @@ public class MonsterSpawnZone : MonoBehaviour
     private LootChest _activeRewardChest;
     private MonsterSystemManager _parentManager;
     private int _difficultyTier; // 0 = Normal, 1 = Heroic (x1.55 HP), 2 = Mythic+ Endgame Lv.65-80 (x2.45 HP, +120% Gold)
+    public const float PartialClearResetSeconds = 180f;
+
     private float _firstMasterSeenAt = -1f;
     private float _nextDuplicateAuditAt = -1f;
+    private float _partialClearIdleSeconds;
+    private static readonly Dictionary<int, float> s_zoneLastDamageAt = new Dictionary<int, float>();
+
+    public static bool ShouldResetPartiallyClearedCamp(int livingCount, int targetCount, bool anyEngaged, float idleSeconds, float thresholdSeconds = PartialClearResetSeconds)
+    {
+        if (targetCount <= 1 || livingCount <= 0 || livingCount >= targetCount) return false;
+        if (anyEngaged) return false;
+        return idleSeconds >= thresholdSeconds;
+    }
 
     public int ZoneSignature => _zoneSignature;
 
@@ -798,12 +809,15 @@ public class MonsterSpawnZone : MonoBehaviour
             ledger[attacker] = prev + damageAmount;
         else
             ledger[attacker] = damageAmount;
+        s_zoneLastDamageAt[zoneSignature] = Time.time;
     }
 
     public static void ClearZoneDamageLedger(int zoneSignature)
     {
         if (zoneSignature != 0 && s_zoneDamageLedgers.TryGetValue(zoneSignature, out var ledger))
             ledger.Clear();
+        if (zoneSignature != 0)
+            s_zoneLastDamageAt.Remove(zoneSignature);
     }
 
     public static string BuildZoneContributorPayload(int zoneSignature, bool isBoss = false)
@@ -974,6 +988,7 @@ public class MonsterSpawnZone : MonoBehaviour
             if (_activeRewardChest != null)
             {
                 _activeRewardChest.transform.position = clearChestPos;
+                _activeRewardChest.bossDifficultyTier = _difficultyTier;
                 _activeRewardChest.ConfigureParticipation(contributors);
             }
         }
@@ -1199,8 +1214,60 @@ public class MonsterSpawnZone : MonoBehaviour
         if (living > 0)
         {
             _campWaveWaiting = false;
+
+            // รีเซ็ตแคมป์อัตโนมัติหากผู้เล่นเคลียร์ไม่หมดแล้วทิ้งไว้โดยไม่มีใครสู้ต่อครบ 3 นาที (180 วินาที)
+            if (!IsBossZone && living < _slots.Count)
+            {
+                bool anyEngaged = false;
+                for (int i = 0; i < _slots.Count; i++)
+                {
+                    var inst = _slots[i].ActiveInstance;
+                    if (inst == null || !inst.IsSpawned || !inst.IsAlive) continue;
+                    if (inst.State == NpcState.Chasing || inst.State == NpcState.Attacking)
+                    {
+                        anyEngaged = true;
+                        break;
+                    }
+                }
+                if (!anyEngaged && s_zoneLastDamageAt.TryGetValue(_zoneSignature, out float lastDmgAt) && (Time.time - lastDmgAt) < 10f)
+                    anyEngaged = true;
+
+                if (anyEngaged)
+                {
+                    _partialClearIdleSeconds = 0f;
+                }
+                else
+                {
+                    _partialClearIdleSeconds += Time.deltaTime;
+                    if (ShouldResetPartiallyClearedCamp(living, _slots.Count, anyEngaged: false, _partialClearIdleSeconds))
+                    {
+                        int respawnedMissing = 0;
+                        for (int i = 0; i < _slots.Count; i++)
+                        {
+                            var inst = _slots[i].ActiveInstance;
+                            if (inst == null || !inst.IsSpawned || !inst.IsAlive)
+                            {
+                                _slots[i].ActiveInstance = null;
+                                if (TrySpawnIntoSlot(runner, _slots[i], ignoreAntiPopIn: true))
+                                    respawnedMissing++;
+                            }
+                        }
+                        if (respawnedMissing > 0)
+                        {
+                            ClearZoneDamageLedger(_zoneSignature);
+                            _partialClearIdleSeconds = 0f;
+                            Debug.Log($"[MonsterSpawnZone] '{name}' abandoned partial clear for {PartialClearResetSeconds:0}s -> reset camp (+{respawnedMissing} monsters, cleared damage ledger).");
+                        }
+                    }
+                }
+            }
+            else
+            {
+                _partialClearIdleSeconds = 0f;
+            }
             return;
         }
+        _partialClearIdleSeconds = 0f;
 
         float now = Time.time;
         if (!_campWaveWaiting)

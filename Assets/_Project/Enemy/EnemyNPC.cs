@@ -3150,13 +3150,18 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
 
             if (shouldDropItem)
             {
+                int diffTier = this is MonsterEnemyNPC mNpc && mNpc.IsSpawned ? mNpc.BossDifficultyTierNet : 0;
+                PlayerCombat participantCombat = PartyManager.FindCombatByRef(participant);
+                int pLevel = (participantCombat != null && participantCombat.IsSpawned) ? participantCombat.NetworkLevel : 0;
                 rolledItem = LootDropSystem.RollDamageWeightedLoot(
                     IsBoss,
                     share,
                     isTopDps,
                     out rolledTier,
                     out odds,
-                    isChest: false);
+                    isChest: false,
+                    bossDifficultyTier: diffTier,
+                    looterLevel: pLevel);
             }
 
             Vector2 offset2D = UnityEngine.Random.insideUnitCircle * 1.15f;

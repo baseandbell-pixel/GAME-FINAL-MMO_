@@ -157,11 +157,14 @@ public class InventoryManager : MonoBehaviour
     private void Awake()
     {
         _combat = GetComponent<PlayerCombat>();
-        // บังคับความจุกระเป๋าขั้นต่ำเป็น 48 ช่อง พร้อมสำรองช่องภายในอีก 4 ช่องสำหรับอุปกรณ์ที่สวมใส่อยู่ (รวม 52 ช่องภายใน)
-        // เพื่อให้อุปกรณ์ที่สวมใส่ 4 ชิ้นไม่กินโควตา 48 ช่องของกระเป๋าหลัก (แก้บั๊กแสดง 44/48 แต่ขึ้น Inventory Full)
+        EnsureSlotsInitialized();
+    }
+
+    public void EnsureSlotsInitialized()
+    {
         if (capacity < DefaultBagCapacity) capacity = DefaultBagCapacity;
         int totalInternalSlots = capacity + EquipmentSlotCount;
-        for (int i = 0; i < totalInternalSlots; i++) _slots.Add(new InventorySlot());
+        while (_slots.Count < totalInternalSlots) _slots.Add(new InventorySlot());
     }
 
     private void Update()
@@ -1927,6 +1930,7 @@ public class InventoryManager : MonoBehaviour
 
     public InventorySlot GetSlot(int index)
     {
+        EnsureSlotsInitialized();
         if (index < 0 || index >= _slots.Count) return null;
         return _slots[index];
     }

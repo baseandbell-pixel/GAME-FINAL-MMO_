@@ -152,6 +152,14 @@ public static class LootDropSystem
     }
 
     /// <summary>
+    /// ตรวจเงื่อนไขโปรโมตดรอปบอสระดับ Legendary เป็น Mythic (เฉพาะบอสโหมด MYTHIC+ Tier 2 และผู้เล่น Lv.30+ เท่านั้น)
+    /// </summary>
+    public static bool ShouldPromoteBossDropToMythic(bool isBoss, int bossDifficultyTier, int playerLevel, float roll01)
+    {
+        return isBoss && bossDifficultyTier >= 2 && playerLevel >= 30 && roll01 < 0.30f;
+    }
+
+    /// <summary>
     /// สุ่มไอเทม 1 ชิ้นโดยถ่วงน้ำหนักตามสัดส่วนดาเมจของผู้เล่น (Damage-Contribution Weighted Roll)
     /// </summary>
     public static ItemData RollDamageWeightedLoot(
@@ -161,7 +169,9 @@ public static class LootDropSystem
         out ItemTier rolledTier,
         out WeightedTierOdds appliedOdds,
         float? fixedRoll01 = null,
-        bool isChest = false)
+        bool isChest = false,
+        int bossDifficultyTier = 0,
+        int looterLevel = -1)
     {
         appliedOdds = CalculatePlayerTierOdds(isBoss, damageShare, isTopDps, isChest);
         float roll = fixedRoll01.HasValue ? Mathf.Clamp01(fixedRoll01.Value) : Random.value;
@@ -179,11 +189,16 @@ public static class LootDropSystem
         else
             rolledTier = ItemTier.Legendary;
 
-        // โปรโมตดรอปบอสระดับ Legendary เป็น Mythic สำหรับคอนเทนต์ Endgame Lv.30+ (คงผลลัพธ์เดิมเมื่อส่ง fixedRoll01 ใน Unit Test)
+        // โปรโมตดรอปบอสระดับ Legendary เป็น Mythic เฉพาะโหมด MYTHIC+ (bossDifficultyTier >= 2) และผู้เล่น Lv.30+ (คงผลลัพธ์เดิมเมื่อส่ง fixedRoll01)
         if (isBoss && !fixedRoll01.HasValue && rolledTier == ItemTier.Legendary)
         {
-            var local = PlayerCombat.Local;
-            if (local != null && local.NetworkLevel >= 30 && Random.value < 0.30f)
+            int effectiveLevel = looterLevel;
+            if (effectiveLevel < 0)
+            {
+                var local = PlayerCombat.Local;
+                effectiveLevel = (local != null && local.IsSpawned) ? local.NetworkLevel : 0;
+            }
+            if (ShouldPromoteBossDropToMythic(isBoss, bossDifficultyTier, effectiveLevel, Random.value))
                 rolledTier = ItemTier.Mythic;
         }
 

@@ -148,6 +148,8 @@ public class LootChest : MonoBehaviour, IWorldInteractable
         RefreshParticipationLabel();
     }
 
+    public int bossDifficultyTier;
+
     /// <summary>
     /// ตรวจสอบว่าผู้เล่นที่ระบุ (PlayerRef) มีส่วนร่วมทำดาเมจและมีสิทธิ์เปิดกล่องนี้หรือไม่
     /// </summary>
@@ -156,8 +158,8 @@ public class LootChest : MonoBehaviour, IWorldInteractable
         contribution = default;
         if (!_hasParticipationLock)
         {
-            contribution = new ParticipantContribution { playerRawEncoded = playerRef.RawEncoded, damageShare = 1f, isTopDps = true };
-            return true;
+            contribution = new ParticipantContribution { playerRawEncoded = playerRef.RawEncoded, damageShare = 1f, isTopDps = false };
+            return false;
         }
         if (playerRef == PlayerRef.None) return false;
         return _eligibleContributors.TryGetValue(playerRef.RawEncoded, out contribution) && contribution.damageShare > 0f;
@@ -442,13 +444,17 @@ public class LootChest : MonoBehaviour, IWorldInteractable
         for (int i = 0; i < count; i++)
         {
             // ใช้ตารางดรอปเฉพาะหีบสมบัติ (isChest: true -> แคมป์ 62/25/10/3%, บอส 35/40/18/7% ถ่วงน้ำหนักตาม DPS)
+            var localLooter = PlayerCombat.Local;
+            int looterLvl = (localLooter != null && localLooter.IsSpawned) ? localLooter.NetworkLevel : 0;
             ItemData rolled = LootDropSystem.RollDamageWeightedLoot(
                 isBossChest,
                 effectiveShare,
                 effectiveTopDps,
                 out ItemTier rolledTier,
                 out _,
-                isChest: true);
+                isChest: true,
+                bossDifficultyTier: bossDifficultyTier,
+                looterLevel: looterLvl);
 
             if (rolled == null) continue;
 

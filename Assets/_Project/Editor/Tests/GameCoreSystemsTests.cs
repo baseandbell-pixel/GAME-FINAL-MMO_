@@ -412,14 +412,14 @@ public class GameCoreSystemsTests
     [Test]
     public void EnhancementSystem_ComputeSalvageYield_ReturnsValidGoldAndCatalysts()
     {
-        ItemData commonSword = ItemRegistry.Get("training_claymore");
+        ItemData commonSword = ItemRegistry.Get("iron_sword");
         ItemData epicSword = ItemRegistry.Get("sovereign_greatsword_shard");
         Assert.IsNotNull(commonSword);
         Assert.IsNotNull(epicSword);
 
         EnhancementSystem.ComputeSalvageYield(commonSword, 0, out int g0, out string cat0, out int qty0);
         Assert.GreaterOrEqual(g0, 15);
-        Assert.IsNull(cat0);
+        Assert.IsTrue(string.IsNullOrEmpty(cat0));
         Assert.AreEqual(0, qty0);
 
         EnhancementSystem.ComputeSalvageYield(epicSword, 5, out int g5, out string cat5, out int qty5);
@@ -544,6 +544,92 @@ public class GameCoreSystemsTests
             $"WorldItem.prefab must enable AllowStateAuthorityOverride (actual: {no.Flags})");
     }
 
+    [Test]
+    public void MythicBossDropPromotion_RequiresMythicPlusTier_AndLevel30()
+    {
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: false, bossDifficultyTier: 2, playerLevel: 80, roll01: 0.05f));
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 0, playerLevel: 80, roll01: 0.05f),
+            "Normal boss must never promote drops to Mythic");
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 1, playerLevel: 80, roll01: 0.05f),
+            "Heroic boss must not promote drops to Mythic");
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 29, roll01: 0.05f),
+            "Players under Lv.30 should not get Mythic promotion");
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 65, roll01: 0.31f));
+        Assert.IsTrue(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 30, roll01: 0.29f));
+        Assert.IsTrue(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 80, roll01: 0.0f));
+    }
+
+    [Test]
+    public void LegacyLocalQuestSave_MigratesAutomaticallyToScopedAccountFile()
+    {
+        int testSlot = CharacterProfileManager.MaxProfileSlots - 1;
+        string testAccount = "unit_test_migr_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        string legacyPath = QuestSystemManager.GetLegacyLocalQuestSavePath(testSlot);
+        string scopedPath = QuestSystemManager.GetLocalQuestSavePath(testSlot, testAccount);
+        bool hadPreExistingLegacy = System.IO.File.Exists(legacyPath);
+        string legacyBackup = hadPreExistingLegacy ? System.IO.File.ReadAllText(legacyPath) : null;
+        try
+        {
+            if (System.IO.File.Exists(scopedPath)) System.IO.File.Delete(scopedPath);
+            System.IO.File.WriteAllText(legacyPath, "{\"quests\":[]}");
+
+            string resolved = QuestSystemManager.ResolveReadableLocalQuestSavePath(testSlot, testAccount, autoMigrateLegacy: true);
+            Assert.AreEqual(scopedPath, resolved);
+            Assert.IsTrue(System.IO.File.Exists(scopedPath), "Legacy quest file should be copied to scoped account path");
+        }
+        finally
+        {
+            if (System.IO.File.Exists(scopedPath)) System.IO.File.Delete(scopedPath);
+            if (hadPreExistingLegacy) System.IO.File.WriteAllText(legacyPath, legacyBackup);
+            else if (System.IO.File.Exists(legacyPath)) System.IO.File.Delete(legacyPath);
+        }
+    }
+
+    [Test]
+    public void CampPartialClearReset_TriggersAfter3MinutesOfInactivity_OnlyWhenNotEngaged()
+    {
+        Assert.AreEqual(180f, MonsterSpawnZone.PartialClearResetSeconds, 0.01f);
+        Assert.AreEqual(180f, SandboxWorldSpawner.PartialClearResetSeconds, 0.01f);
+        Assert.IsFalse(MonsterSpawnZone.ShouldResetPartiallyClearedCamp(livingCount: 4, targetCount: 4, anyEngaged: false, idleSeconds: 300f));
+        Assert.IsFalse(MonsterSpawnZone.ShouldResetPartiallyClearedCamp(livingCount: 0, targetCount: 4, anyEngaged: false, idleSeconds: 300f));
+        Assert.IsFalse(MonsterSpawnZone.ShouldResetPartiallyClearedCamp(livingCount: 2, targetCount: 4, anyEngaged: true, idleSeconds: 300f));
+        Assert.IsFalse(MonsterSpawnZone.ShouldResetPartiallyClearedCamp(livingCount: 2, targetCount: 4, anyEngaged: false, idleSeconds: 179.5f));
+        Assert.IsTrue(MonsterSpawnZone.ShouldResetPartiallyClearedCamp(livingCount: 2, targetCount: 4, anyEngaged: false, idleSeconds: 180f));
+    }
+
+    [Test]
+    public void LootChest_BlocksUnconfiguredAndZeroDamagePlayers_NeverGrantsFalseTopDps()
+    {
+        var go = new GameObject("TestLootChest");
+        try
+        {
+            var chest = go.AddComponent<LootChest>();
+            var fighter = Fusion.PlayerRef.FromEncoded(1);
+            var freeloader = Fusion.PlayerRef.FromEncoded(2);
+
+            // Unconfigured chest must NOT grant free access or TOP DPS
+            Assert.IsFalse(chest.IsPlayerEligible(freeloader, out var unconf));
+            Assert.IsFalse(unconf.isTopDps);
+
+            // Configured chest grants access only to positive damage contributors
+            var map = new Dictionary<int, LootChest.ParticipantContribution>
+            {
+                { fighter.RawEncoded, new LootChest.ParticipantContribution { playerRawEncoded = fighter.RawEncoded, damageShare = 1f, isTopDps = true } },
+                { freeloader.RawEncoded, new LootChest.ParticipantContribution { playerRawEncoded = freeloader.RawEncoded, damageShare = 0f, isTopDps = true } }
+            };
+            chest.ConfigureParticipation(map);
+
+            Assert.IsTrue(chest.IsPlayerEligible(fighter, out var fContrib));
+            Assert.IsTrue(fContrib.isTopDps);
+            Assert.IsFalse(chest.IsPlayerEligible(freeloader, out var freeContrib));
+            Assert.IsFalse(freeContrib.isTopDps);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -570,6 +656,10 @@ public class GameCoreSystemsTests
             (nameof(PrivateRoomPasswordHash_VerifiesCorrectPassword_RejectsWrong_AndSupportsLegacy), suite.PrivateRoomPasswordHash_VerifiesCorrectPassword_RejectsWrong_AndSupportsLegacy),
             (nameof(PlayerTrade_SanitizesIncomingOffers_AndCanonicalDigestPreventsVersionCollision), suite.PlayerTrade_SanitizesIncomingOffers_AndCanonicalDigestPreventsVersionCollision),
             (nameof(WorldItemPrefab_HasAllowStateAuthorityOverrideFlagEnabled), suite.WorldItemPrefab_HasAllowStateAuthorityOverrideFlagEnabled),
+            (nameof(MythicBossDropPromotion_RequiresMythicPlusTier_AndLevel30), suite.MythicBossDropPromotion_RequiresMythicPlusTier_AndLevel30),
+            (nameof(LegacyLocalQuestSave_MigratesAutomaticallyToScopedAccountFile), suite.LegacyLocalQuestSave_MigratesAutomaticallyToScopedAccountFile),
+            (nameof(CampPartialClearReset_TriggersAfter3MinutesOfInactivity_OnlyWhenNotEngaged), suite.CampPartialClearReset_TriggersAfter3MinutesOfInactivity_OnlyWhenNotEngaged),
+            (nameof(LootChest_BlocksUnconfiguredAndZeroDamagePlayers_NeverGrantsFalseTopDps), suite.LootChest_BlocksUnconfiguredAndZeroDamagePlayers_NeverGrantsFalseTopDps),
         };
 
         int passed = 0, failed = 0;

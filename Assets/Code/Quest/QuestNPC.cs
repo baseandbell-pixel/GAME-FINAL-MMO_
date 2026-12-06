@@ -1003,6 +1003,38 @@ public class QuestSystemManager : MonoBehaviour
         return slotIndex <= 0 ? "quests" : $"quests_p{slotIndex + 1}";
     }
 
+    public static string GetLegacyLocalQuestSavePath(int slotIndex)
+    {
+        int safeSlot = Mathf.Clamp(slotIndex, 0, CharacterProfileManager.MaxProfileSlots - 1);
+        return Path.Combine(Application.persistentDataPath, $"LocalQuestProgress_p{safeSlot + 1}.json");
+    }
+
+    public static string ResolveReadableLocalQuestSavePath(int slotIndex, string baseAccountKey = null, bool autoMigrateLegacy = true)
+    {
+        string scopedPath = GetLocalQuestSavePath(slotIndex, baseAccountKey);
+        if (File.Exists(scopedPath)) return scopedPath;
+
+        string legacyPath = GetLegacyLocalQuestSavePath(slotIndex);
+        if (File.Exists(legacyPath))
+        {
+            if (autoMigrateLegacy)
+            {
+                try
+                {
+                    File.Copy(legacyPath, scopedPath, overwrite: false);
+                    Debug.Log($"[Quest] Migrated legacy local quest save -> {Path.GetFileName(scopedPath)}");
+                    return scopedPath;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning($"[Quest] Legacy quest migration fallback read: {ex.Message}");
+                }
+            }
+            return legacyPath;
+        }
+        return scopedPath;
+    }
+
     private void LoadLocalQuestProgressForActiveProfile()
     {
         // รีเซ็ตสถานะทุกเควสต์ที่ลงทะเบียนไว้เป็น NotStarted ก่อนโหลดของ Profile นี้
@@ -1017,7 +1049,7 @@ public class QuestSystemManager : MonoBehaviour
             };
         }
 
-        string path = GetLocalQuestSavePath(_loadedProfileSlot);
+        string path = ResolveReadableLocalQuestSavePath(_loadedProfileSlot);
         if (File.Exists(path))
         {
             try
