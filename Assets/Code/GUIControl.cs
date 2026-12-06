@@ -14,8 +14,57 @@ public class GUIControl : MonoBehaviour
     public static GUIControl Instance { get; private set; }
 
     GoogleAPI api;
-    public string googleDesktopClientId = "502120269814-4isn5ldqrnpsn9rl9e2lkr3jkryf10c" + ".apps.googleusercontent.com";
-    public string googleDesktopClientSecret = "GOCSPX-" + "LKny796MI5o0F2RLoz_4gHHJ1fQk";
+    [Header("Google OAuth (prefer StreamingAssets/google_oauth_config.json — never commit real secret!)")]
+    public string googleDesktopClientId = "";
+    public string googleDesktopClientSecret = "";
+
+    [Serializable]
+    private sealed class GoogleOAuthFileConfig
+    {
+        public string clientId;
+        public string clientSecret;
+    }
+
+    /// <summary>
+    /// โหลด Google Desktop OAuth credentials จาก (1) Env Vars, (2) StreamingAssets/google_oauth_config.json (gitignored),
+    /// หรือ (3) Inspector fallback เพื่อไม่ให้ฝัง client_secret ไว้ในซอร์สโค้ด/Scene บน Git
+    /// </summary>
+    public bool ResolveGoogleOAuthCredentials(out string clientId, out string clientSecret)
+    {
+        clientId = Environment.GetEnvironmentVariable("TWS_GOOGLE_CLIENT_ID")?.Trim() ?? "";
+        clientSecret = Environment.GetEnvironmentVariable("TWS_GOOGLE_CLIENT_SECRET")?.Trim() ?? "";
+        if (!string.IsNullOrEmpty(clientId) && !string.IsNullOrEmpty(clientSecret))
+            return true;
+
+        try
+        {
+            string cfgPath = System.IO.Path.Combine(Application.streamingAssetsPath, "google_oauth_config.json");
+            if (System.IO.File.Exists(cfgPath))
+            {
+                var parsed = JsonUtility.FromJson<GoogleOAuthFileConfig>(System.IO.File.ReadAllText(cfgPath));
+                if (parsed != null)
+                {
+                    if (string.IsNullOrEmpty(clientId) && !string.IsNullOrWhiteSpace(parsed.clientId))
+                        clientId = parsed.clientId.Trim();
+                    if (string.IsNullOrEmpty(clientSecret) && !string.IsNullOrWhiteSpace(parsed.clientSecret))
+                        clientSecret = parsed.clientSecret.Trim();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[GUIControl] Failed reading StreamingAssets/google_oauth_config.json: {ex.Message}");
+        }
+
+        if (string.IsNullOrEmpty(clientId) && !string.IsNullOrWhiteSpace(googleDesktopClientId))
+            clientId = googleDesktopClientId.Trim();
+        if (string.IsNullOrEmpty(clientSecret) && !string.IsNullOrWhiteSpace(googleDesktopClientSecret))
+            clientSecret = googleDesktopClientSecret.Trim();
+
+        return !string.IsNullOrEmpty(clientId) && !string.IsNullOrEmpty(clientSecret)
+            && !clientId.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase)
+            && !clientSecret.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase);
+    }
 
     [Header("Login UI Panels")]
     public GameObject loginPanel;
@@ -831,9 +880,11 @@ public class GUIControl : MonoBehaviour
     public async void OnClickGoogleSignIn()
     {
         if (_busy) return;
-        if (string.IsNullOrEmpty(googleDesktopClientId) || string.IsNullOrEmpty(googleDesktopClientSecret))
+        if (!ResolveGoogleOAuthCredentials(out string resolvedClientId, out string resolvedClientSecret))
         {
-            SetStatus("Missing Google Client ID or Secret.");
+            SetStatus(GameLocalization.T(
+                "Missing Google OAuth config (place StreamingAssets/google_oauth_config.json).",
+                "ไม่พบไฟล์ตั้งค่า Google Sign-In (StreamingAssets/google_oauth_config.json)"));
             return;
         }
 
@@ -855,8 +906,8 @@ public class GUIControl : MonoBehaviour
             _oauthCts = new CancellationTokenSource();
 
             var oauth = new GoogleOAuthLoopback(
-                googleDesktopClientId,
-                googleDesktopClientSecret,
+                resolvedClientId,
+                resolvedClientSecret,
                 "openid", "email", "profile"
             );
             GoogleTokenResponse tokens = await oauth.SignInAsync(_oauthCts.Token);

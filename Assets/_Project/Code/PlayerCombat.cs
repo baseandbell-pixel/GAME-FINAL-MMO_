@@ -1137,15 +1137,17 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         }
         else if (IsLocallyControlled)
         {
-            RPC_AddGold(amount, source);
+            string safeSource = string.IsNullOrEmpty(source) ? "World" : (source.Length > 32 ? source.Substring(0, 32) : source);
+            RPC_AddGold(amount, safeSource);
         }
     }
 
     [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_AddGold(int amount, string source)
+    public void RPC_AddGold(int amount, NetworkString<_32> source)
     {
         if (!Object.HasStateAuthority || amount <= 0) return;
-        AddGold(amount, source);
+        int clamped = Mathf.Min(amount, MaxSafeGold);
+        AddGold(clamped, source.ToString());
     }
 
     public bool TrySpendGold(int amount)
@@ -3385,8 +3387,22 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         }
     }
 
+    public const float BossNpcDamageMaxRange = 42f;
+
+    /// <summary>
+    /// อนุญาตให้เฉพาะ StateAuthority ของมอนสเตอร์/บอส หรือเครื่องของเหยื่อเอง (สำหรับโปรเจกไทล์ฝั่ง local)
+    /// ยิง RPC ดาเมจ/DoT ใส่ผู้เล่นได้เท่านั้น — ป้องกันผู้เล่นคนที่ 3 ยิง RPC ปลอมสังหารเพื่อนในโหมด PvE
+    /// </summary>
+    public static bool IsValidNpcDamageSource(PlayerRef rpcSource, PlayerRef npcAuthority, PlayerRef victimAuthority)
+    {
+        if (rpcSource == PlayerRef.None) return true; // local invocation inside same authority
+        if (victimAuthority != PlayerRef.None && rpcSource == victimAuthority) return true;
+        if (npcAuthority != PlayerRef.None && rpcSource == npcAuthority) return true;
+        return npcAuthority == PlayerRef.None;
+    }
+
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_ReceiveNpcDamage(NetworkId npcId, int patternDamageOverride = 0)
+    public void RPC_ReceiveNpcDamage(NetworkId npcId, int patternDamageOverride = 0, RpcInfo info = default)
     {
         if (!Object.HasStateAuthority || IsDead) return;
         if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position))
@@ -3401,6 +3417,12 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             return;
         }
 
+        if (!IsValidNpcDamageSource(info.Source, npcObject.StateAuthority, Object.StateAuthority))
+        {
+            Debug.LogWarning($"[PlayerCombat] NPC damage rejected: unauthorized RPC source {info.Source} for NPC owned by {npcObject.StateAuthority}.");
+            return;
+        }
+
         var npc = npcObject.GetComponent<EnemyNPC>();
         if (npc == null || !npc.IsAlive)
         {
@@ -3408,7 +3430,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             return;
         }
 
-        float limit = npc.IsBoss ? 24f : Mathf.Max(14f, npc.AttackRange + NpcDamageRangeSlack);
+        float limit = npc.IsBoss ? BossNpcDamageMaxRange : Mathf.Max(14f, npc.AttackRange + NpcDamageRangeSlack);
         if ((npc.transform.position - transform.position).sqrMagnitude > limit * limit)
         {
             Debug.LogWarning($"[PlayerCombat] NPC damage rejected: {npc.name} out of range.");
@@ -3530,8 +3552,10 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         if (!Object.HasStateAuthority || IsDead || damage <= 0) return;
         if (Time.time - _lastStatusDotDamageAt < 0.65f) return;
 
-        // ตรวจสอบว่า sourceNpcId เป็นศัตรูที่ยังมีชีวิตอยู่และอยู่ในระยะต่อสู้จริง (กันการยิง RPC หลอกข้ามแมป)
+        // ตรวจสอบว่า sourceNpcId เป็นศัตรูที่ยังมีชีวิตอยู่ เจ้าของถูกต้อง และอยู่ในระยะต่อสู้จริง (กันการยิง RPC หลอกข้ามแมปหรือแกล้งเพื่อน)
         if (!sourceNpcId.IsValid || Runner == null || !Runner.TryFindObject(sourceNpcId, out NetworkObject npcObj) || npcObj == null)
+            return;
+        if (!IsValidNpcDamageSource(info.Source, npcObj.StateAuthority, Object.StateAuthority))
             return;
         var npc = npcObj.GetComponent<EnemyNPC>();
         if (npc == null || !npc.IsSpawned || !npc.IsAlive) return;

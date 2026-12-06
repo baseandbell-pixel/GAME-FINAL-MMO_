@@ -1,0 +1,14 @@
+<linker>
+  <!-- Preserve game code and private fields accessed via reflection (e.g., MonsterEnemyNPC -> EnemyNPC) for IL2CPP builds -->
+  <assembly fullname="Assembly-CSharp" preserve="all" />
+
+  <!-- Preserve Firebase Auth & Firestore [FirestoreData]/[FirestoreProperty] reflection metadata for IL2CPP builds -->
+  <assembly fullname="Firebase.App" preserve="all" />
+  <assembly fullname="Firebase.Auth" preserve="all" />
+  <assembly fullname="Firebase.Firestore" preserve="all" />
+  <assembly fullname="Firebase.TaskExtension" preserve="all" />
+
+  <!-- Preserve Photon Fusion 2 runtime serialization/RPC types -->
+  <assembly fullname="Fusion.Runtime" preserve="all" />
+  <assembly fullname="Fusion.Realtime" preserve="all" />
+</linker>

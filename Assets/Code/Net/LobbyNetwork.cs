@@ -12,6 +12,30 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
 
     public const int AvatarCount = 10;
     public const int MaxPlayers = 4;
+    public const string DefaultFixedRegion = "asia";
+
+    /// <summary>
+    /// คืนค่า FusionAppSettings ที่ล็อก AppVersion ตาม Application.version และบังคับ FixedRegion = "asia" (ถ้าไม่ได้ตั้งไว้)
+    /// เพื่อป้องกันคนเล่นคนละแพตช์ (เช่น 1.0.3 vs 1.0.4) หรืออยู่คนละ ISP ในไทยถูกโยนไปคนละ Region จนหาห้องกันไม่เจอ
+    /// </summary>
+    public static Fusion.Photon.Realtime.FusionAppSettings BuildScopedPhotonAppSettings()
+    {
+        var global = Fusion.Photon.Realtime.PhotonAppSettings.Global;
+        var copy = (global != null && global.AppSettings != null)
+            ? global.AppSettings.GetCopy()
+            : new Fusion.Photon.Realtime.FusionAppSettings();
+
+        string ver = Application.version;
+        if (!string.IsNullOrWhiteSpace(ver))
+            copy.AppVersion = ver.Trim();
+        else if (string.IsNullOrWhiteSpace(copy.AppVersion))
+            copy.AppVersion = "1.0.4";
+
+        if (string.IsNullOrWhiteSpace(copy.FixedRegion))
+            copy.FixedRegion = DefaultFixedRegion;
+
+        return copy;
+    }
 
     public static LobbyNetwork Instance { get; private set; }
     // Fired when Photon disconnects or shuts down unexpectedly while in a gameplay scene
@@ -149,7 +173,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         SetState(State.Connecting, "Connecting to Photon...");
         EnsureRunnerExists();
 
-        var result = await Runner.JoinSessionLobby(SessionLobby.Shared);
+        var scopedSettings = BuildScopedPhotonAppSettings();
+        var result = await Runner.JoinSessionLobby(SessionLobby.Shared, customAppSettings: scopedSettings);
         if (!result.Ok)
         {
             await DestroyRunnerSafelyAsync(Runner);
@@ -187,6 +212,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             PlayerCount = MaxPlayers,
             MatchmakingMode = Photon.Realtime.MatchmakingMode.FillRoom,
             EnableClientSessionCreation = true,
+            CustomPhotonAppSettings = BuildScopedPhotonAppSettings(),
             SceneManager = Runner.GetComponent<INetworkSceneManager>() ?? Runner.gameObject.AddComponent<NetworkSceneManagerDefault>(),
             ObjectProvider = Runner.GetComponent<INetworkObjectProvider>() ?? Runner.gameObject.AddComponent<NetworkObjectProviderDefault>(),
         });
@@ -252,6 +278,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             IsVisible = true,
             IsOpen = true,
             EnableClientSessionCreation = true,
+            CustomPhotonAppSettings = BuildScopedPhotonAppSettings(),
             SceneManager = Runner.GetComponent<INetworkSceneManager>() ?? Runner.gameObject.AddComponent<NetworkSceneManagerDefault>(),
             ObjectProvider = Runner.GetComponent<INetworkObjectProvider>() ?? Runner.gameObject.AddComponent<NetworkObjectProviderDefault>(),
         });
@@ -288,6 +315,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             GameMode = GameMode.Shared,
             SessionName = sessionName,
             EnableClientSessionCreation = false,
+            CustomPhotonAppSettings = BuildScopedPhotonAppSettings(),
             SceneManager = Runner.GetComponent<INetworkSceneManager>() ?? Runner.gameObject.AddComponent<NetworkSceneManagerDefault>(),
             ObjectProvider = Runner.GetComponent<INetworkObjectProvider>() ?? Runner.gameObject.AddComponent<NetworkObjectProviderDefault>(),
         });
@@ -633,6 +661,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                     GameMode = GameMode.Shared,
                     SessionName = LastSessionName,
                     EnableClientSessionCreation = false,
+                    CustomPhotonAppSettings = BuildScopedPhotonAppSettings(),
                     SceneManager = sceneMgr,
                     ObjectProvider = objProvider,
                 });
@@ -676,6 +705,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 IsVisible = true,
                 IsOpen = true,
                 EnableClientSessionCreation = true,
+                CustomPhotonAppSettings = BuildScopedPhotonAppSettings(),
                 SceneManager = sceneMgr,
                 ObjectProvider = objProvider,
             });

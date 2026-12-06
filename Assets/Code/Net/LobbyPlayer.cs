@@ -107,6 +107,7 @@ public class LobbyPlayer : NetworkBehaviour
         string clean = message.Trim().Replace("<", "[").Replace(">", "]");
         if (clean.Length > 64) clean = clean.Substring(0, 64);
         string sender = (!string.IsNullOrWhiteSpace(Nick.Value) ? Nick.Value : "Adventurer").Replace("<", "").Replace(">", "");
+        if (sender.Length > 32) sender = sender.Substring(0, 32);
         RPC_BroadcastLobbyChat(sender, clean);
     }
 
@@ -116,24 +117,25 @@ public class LobbyPlayer : NetworkBehaviour
         var net = LobbyNetwork.Instance;
         if (net == null || !net.IsFirstPlayer) return;
         string hostName = !string.IsNullOrWhiteSpace(Nick.Value) ? Nick.Value : "Host";
+        if (hostName.Length > 32) hostName = hostName.Substring(0, 32);
         target.RPC_ReceiveKick(hostName);
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    private void RPC_BroadcastLobbyChat(string sender, string message)
+    private void RPC_BroadcastLobbyChat(NetworkString<_32> sender, NetworkString<_64> message)
     {
-        OnLobbyChatReceived?.Invoke(sender, message);
+        OnLobbyChatReceived?.Invoke(sender.ToString(), message.ToString());
     }
 
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    private void RPC_ReceiveKick(string hostName, RpcInfo info = default)
+    private void RPC_ReceiveKick(NetworkString<_32> hostName, RpcInfo info = default)
     {
         var net = LobbyNetwork.Instance;
         if (net == null) return;
         if (net.MasterClient.IsRealPlayer && info.Source.IsRealPlayer && info.Source != net.MasterClient)
             return;
 
-        OnLocalKicked?.Invoke(hostName);
+        OnLocalKicked?.Invoke(hostName.ToString());
         net.LeaveLobby();
     }
 }

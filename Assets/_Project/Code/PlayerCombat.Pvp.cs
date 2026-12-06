@@ -218,6 +218,22 @@ public partial class PlayerCombat
             isCrit ? new Color(1.0f, 0.85f, 0.20f, 1f) : new Color(1.0f, 0.32f, 0.25f, 1f), isBoss: false);
     }
 
+    public const float PvpKillCreditCooldownSeconds = 4.0f;
+    private readonly Dictionary<int, (float lastAt, int lastDeathCount)> _pvpKillCreditGuard = new Dictionary<int, (float, int)>();
+
+    public bool TryRegisterPvpKillCredit(int victimKey, int victimDeathCount, float nowSeconds)
+    {
+        if (_pvpKillCreditGuard.TryGetValue(victimKey, out var prev))
+        {
+            if (victimDeathCount > 0 && victimDeathCount == prev.lastDeathCount)
+                return false;
+            if (nowSeconds - prev.lastAt < PvpKillCreditCooldownSeconds)
+                return false;
+        }
+        _pvpKillCreditGuard[victimKey] = (nowSeconds, victimDeathCount);
+        return true;
+    }
+
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
     public void RPC_NotifyPvpKill(NetworkId victimId, NetworkString<_32> victimName, RpcInfo info = default)
     {
@@ -227,6 +243,8 @@ public partial class PlayerCombat
             return;
         var victim = vicObj.GetComponent<PlayerCombat>();
         if (victim == null || !victim.IsDead) return;
+        if (!TryRegisterPvpKillCredit(victimId.GetHashCode(), victim.PvpDeaths, Time.unscaledTime))
+            return;
 
         PvpKills++;
         if (IsLocallyControlled)

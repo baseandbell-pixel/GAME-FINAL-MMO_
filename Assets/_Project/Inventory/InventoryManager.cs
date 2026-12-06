@@ -968,18 +968,21 @@ public class InventoryManager : MonoBehaviour
 
         var entry = _buybackHistory[buybackIndex];
         var item = entry.ResolveItem();
-        if (item == null)
+        if (item == null || entry.quantity <= 0)
         {
             _buybackHistory.RemoveAt(buybackIndex);
             return new ShopTransactionResult { succeeded = false, message = "Item definition not found." };
         }
 
-        if (_combat.NetworkGold < entry.buybackPrice)
+        long minBuybackLong = (long)ShopCatalog.GetUnitSellPrice(item, entry.enhancementLevel) * entry.quantity;
+        int safeBuybackPrice = (int)Math.Min(PlayerCombat.MaxSafeGold, Math.Max(minBuybackLong, Math.Max(0, entry.buybackPrice)));
+
+        if (_combat.NetworkGold < safeBuybackPrice)
         {
             return new ShopTransactionResult
             {
                 succeeded = false,
-                message = $"Need {entry.buybackPrice:N0} Gold to buy back {item.displayName} (have {_combat.NetworkGold:N0} G)."
+                message = $"Need {safeBuybackPrice:N0} Gold to buy back {item.displayName} (have {_combat.NetworkGold:N0} G)."
             };
         }
 
@@ -988,7 +991,7 @@ public class InventoryManager : MonoBehaviour
             return new ShopTransactionResult { succeeded = false, message = "Inventory bag is full! Free a slot before buyback." };
         }
 
-        if (!_combat.TrySpendGold(entry.buybackPrice))
+        if (!_combat.TrySpendGold(safeBuybackPrice))
         {
             return new ShopTransactionResult { succeeded = false, message = "Failed to spend Gold." };
         }
@@ -1014,7 +1017,7 @@ public class InventoryManager : MonoBehaviour
 
         if (!restored)
         {
-            _combat.AddGold(entry.buybackPrice, "BuybackRefund");
+            _combat.AddGold(safeBuybackPrice, "BuybackRefund");
             return new ShopTransactionResult { succeeded = false, message = "Inventory full — buyback refunded." };
         }
 
@@ -1023,12 +1026,12 @@ public class InventoryManager : MonoBehaviour
         PlayerSaveManager.RequestAutoSave("ShopBuyback");
 
         string enhTag = entry.enhancementLevel > 0 ? $" +{entry.enhancementLevel}" : "";
-        string msg = $"Bought back {entry.quantity}x {item.displayName}{enhTag} for {entry.buybackPrice:N0} G.";
+        string msg = $"Bought back {entry.quantity}x {item.displayName}{enhTag} for {safeBuybackPrice:N0} G.";
         Debug.Log($"[Shop] {msg}");
         return new ShopTransactionResult
         {
             succeeded = true,
-            goldDelta = -entry.buybackPrice,
+            goldDelta = -safeBuybackPrice,
             quantityMoved = entry.quantity,
             message = msg
         };
@@ -1151,7 +1154,8 @@ public class InventoryManager : MonoBehaviour
         if (taken <= 0)
             return new ShopTransactionResult { succeeded = false, message = "Failed to remove item from bag." };
 
-        int totalEarned = unitPrice * taken;
+        long totalEarnedLong = (long)unitPrice * taken;
+        int totalEarned = (int)Math.Min(PlayerCombat.MaxSafeGold, Math.Max(0L, totalEarnedLong));
         RecordBuyback(item, taken, enhLvl, failStacks, totalEarned);
         _combat.AddGold(totalEarned, "MerchantSell");
         Changed?.Invoke();
@@ -1175,15 +1179,16 @@ public class InventoryManager : MonoBehaviour
     public void GetBulkNormalSellPreview(out int itemCount, out int totalGold)
     {
         itemCount = 0;
-        totalGold = 0;
+        long totalGoldLong = 0L;
         for (int i = 0; i < _slots.Count; i++)
         {
             if (IsSlotEquipped(i)) continue;
             var s = _slots[i];
             if (s.isLocked || !ShopCatalog.IsBulkSellableNormalGear(s)) continue;
             itemCount += s.quantity;
-            totalGold += ShopCatalog.GetUnitSellPrice(s.item, 0) * s.quantity;
+            totalGoldLong += (long)ShopCatalog.GetUnitSellPrice(s.item, 0) * s.quantity;
         }
+        totalGold = (int)Math.Min(PlayerCombat.MaxSafeGold, Math.Max(0L, totalGoldLong));
     }
 
     /// <summary>
@@ -1195,19 +1200,20 @@ public class InventoryManager : MonoBehaviour
             return new ShopTransactionResult { succeeded = false, message = "Player is not ready." };
 
         int soldCount = 0;
-        int totalGold = 0;
+        long totalGoldLong = 0L;
         for (int i = 0; i < _slots.Count; i++)
         {
             if (IsSlotEquipped(i)) continue;
             var s = _slots[i];
             if (s.isLocked || !ShopCatalog.IsBulkSellableNormalGear(s)) continue;
             int qty = s.quantity;
-            int earned = ShopCatalog.GetUnitSellPrice(s.item, 0) * qty;
+            int earned = (int)Math.Min(PlayerCombat.MaxSafeGold, Math.Max(0L, (long)ShopCatalog.GetUnitSellPrice(s.item, 0) * qty));
             RecordBuyback(s.item, qty, 0, s.enhanceFailStacks, earned);
             s.Clear();
             soldCount += qty;
-            totalGold += earned;
+            totalGoldLong += earned;
         }
+        int totalGold = (int)Math.Min(PlayerCombat.MaxSafeGold, Math.Max(0L, totalGoldLong));
 
         if (soldCount <= 0)
             return new ShopTransactionResult { succeeded = false, message = "No un-enhanced Normal gear in bag to sell." };

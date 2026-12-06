@@ -589,8 +589,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 06dd22057bb71f74db670f0505021057, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GUIControl
-  googleDesktopClientId: 502120269814-4isn5tdqrnpsn9rl9e2lkr3kjkrqf18c.apps.googleusercontent.com
-  googleDesktopClientSecret: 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
+  googleDesktopClientId: 
+  googleDesktopClientSecret: 
   loginPanel: {fileID: 0}
   loginBG: {fileID: 0}
   signInWindow: {fileID: 0}
@@ -604,6 +604,7 @@ MonoBehaviour:
   regAccountInput: {fileID: 0}
   regEmailInput: {fileID: 0}
   regPassInput: {fileID: 0}
+  regConfirmPassInput: {fileID: 0}
   registerOkButton: {fileID: 0}
   registerCancelButton: {fileID: 0}
   debug: {fileID: 2614146895770574257}
@@ -614,6 +615,7 @@ MonoBehaviour:
   lobbyPanel: {fileID: 8333625433169260512}
   lobbyNetwork: {fileID: 0}
   mainMenu3DScene: {fileID: 0}
+  lobbyStage3D: {fileID: 0}
   optionsPanel: {fileID: 0}
   creditPanel: {fileID: 0}
   bgmSource: {fileID: 0}

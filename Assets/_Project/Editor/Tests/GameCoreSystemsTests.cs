@@ -866,6 +866,104 @@ public class GameCoreSystemsTests
         Assert.IsTrue(LobbyNetwork.VerifyRoomPassword("1234", legacyV1, isHashed: true, sessionId: "Room_AAA111"));
     }
 
+    [Test]
+    public void PhotonAppSettings_HasNonEmptyAppVersion_AndFixedRegion()
+    {
+        var scoped = LobbyNetwork.BuildScopedPhotonAppSettings();
+        Assert.IsNotNull(scoped);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(scoped.AppVersion), "Photon AppVersion must not be empty (prevents version mismatch desync)");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(scoped.FixedRegion), "Photon FixedRegion must not be empty (prevents friends splitting regions)");
+
+        var global = Fusion.Photon.Realtime.PhotonAppSettings.Global;
+        Assert.IsNotNull(global);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(global.AppSettings.AppVersion), "PhotonAppSettings.asset AppVersion must be set");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(global.AppSettings.FixedRegion), "PhotonAppSettings.asset FixedRegion must be set");
+    }
+
+    [Test]
+    public void NpcDamageSourceGuard_AllowsNpcAuthorityAndSelf_BlocksThirdPartySpoof()
+    {
+        var hostNpcAuth = Fusion.PlayerRef.FromEncoded(1);
+        var victim = Fusion.PlayerRef.FromEncoded(2);
+        var attackerThirdParty = Fusion.PlayerRef.FromEncoded(3);
+
+        Assert.IsTrue(PlayerCombat.IsValidNpcDamageSource(Fusion.PlayerRef.None, hostNpcAuth, victim));
+        Assert.IsTrue(PlayerCombat.IsValidNpcDamageSource(hostNpcAuth, hostNpcAuth, victim), "NPC StateAuthority must be allowed");
+        Assert.IsTrue(PlayerCombat.IsValidNpcDamageSource(victim, hostNpcAuth, victim), "Victim self-reported local projectile hit must be allowed");
+        Assert.IsFalse(PlayerCombat.IsValidNpcDamageSource(attackerThirdParty, hostNpcAuth, victim),
+            "3rd-party player must NOT be allowed to spoof NPC/DoT damage onto a teammate");
+        Assert.GreaterOrEqual(PlayerCombat.BossNpcDamageMaxRange, 40f,
+            "Boss NPC damage range cap must cover ranged Mage kiting/projectiles");
+    }
+
+    [Test]
+    public void PvpKillCredit_DeduplicatesSameVictimDeath_AndCooldownSpam()
+    {
+        var go = new GameObject("TestPvpKillDedup");
+        try
+        {
+            var pc = go.AddComponent<PlayerCombat>();
+            Assert.IsTrue(pc.TryRegisterPvpKillCredit(victimKey: 55, victimDeathCount: 1, nowSeconds: 100f));
+            Assert.IsFalse(pc.TryRegisterPvpKillCredit(victimKey: 55, victimDeathCount: 1, nowSeconds: 101f), "Same death count must be rejected");
+            Assert.IsFalse(pc.TryRegisterPvpKillCredit(victimKey: 55, victimDeathCount: 1, nowSeconds: 120f), "Same death count even later must be rejected");
+            Assert.IsFalse(pc.TryRegisterPvpKillCredit(victimKey: 55, victimDeathCount: 2, nowSeconds: 101f), "Within cooldown must be rejected");
+            Assert.IsTrue(pc.TryRegisterPvpKillCredit(victimKey: 55, victimDeathCount: 2, nowSeconds: 105f), "New death after cooldown must count");
+            Assert.IsTrue(pc.TryRegisterPvpKillCredit(victimKey: 99, victimDeathCount: 1, nowSeconds: 101f), "Different victim must count independently");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
+    [Test]
+    public void ShopCatalog_HasNoBuyToSalvageArbitrage()
+    {
+        foreach (var entry in ShopCatalog.Entries)
+        {
+            if (entry == null) continue;
+            var item = entry.ResolveItem();
+            Assert.IsNotNull(item, $"Shop entry '{entry.itemId}' missing in ItemRegistry");
+            if (!item.IsEquippable) continue;
+            EnhancementSystem.ComputeSalvageYield(item, 0, out int salvageGold, out string catId, out int catQty);
+            int catSell = 0;
+            if (!string.IsNullOrEmpty(catId) && catQty > 0)
+            {
+                var catItem = ItemRegistry.Get(catId);
+                if (catItem != null) catSell = ShopCatalog.GetUnitSellPrice(catItem, 0) * catQty;
+            }
+            Assert.Less(salvageGold + catSell, entry.buyPrice,
+                $"Buy->Salvage arbitrage on '{entry.itemId}': yield={salvageGold + catSell} >= buy={entry.buyPrice}");
+        }
+    }
+
+    [Test]
+    public void AssetHealth_NoDuplicateFinalTestFbx_NoCommittedOAuthSecret_AndTgaBudget()
+    {
+        Assert.IsFalse(System.IO.File.Exists("Assets/UI game Most/UI_Assets/FinalTestv1.fbx"),
+            "Duplicate FinalTestv1.fbx in UI_Assets must stay removed");
+
+        // Split prefix so this test file itself never trips secret scanners
+        string forbiddenPrefix = "GOC" + "SPX-";
+        foreach (string path in new[] { "Assets/Code/GUIControl.cs", "Assets/Scenes/Lobby.unity", "Assets/UI game Most/Canvas.prefab" })
+        {
+            if (!System.IO.File.Exists(path)) continue;
+            string txt = System.IO.File.ReadAllText(path);
+            Assert.IsFalse(txt.Contains(forbiddenPrefix), $"Hardcoded Google OAuth secret detected in {path}");
+        }
+
+        const long maxTgaBytes = 8L * 1024L * 1024L;
+        foreach (string dir in new[] { "Assets/Organ/EnemyOG/DemonBoss4", "Assets/Organ/EnemyOG/Feyloom" })
+        {
+            if (!System.IO.Directory.Exists(dir)) continue;
+            foreach (string fp in System.IO.Directory.GetFiles(dir, "*.tga", System.IO.SearchOption.AllDirectories))
+            {
+                long len = new System.IO.FileInfo(fp).Length;
+                Assert.LessOrEqual(len, maxTgaBytes, $"Oversized uncompressed TGA detected: {fp} ({len / 1048576.0:0.0} MB)");
+            }
+        }
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -904,6 +1002,11 @@ public class GameCoreSystemsTests
             (nameof(MonsterSpawnZone_AuthoritativeResetAndDestroy_ClearDamageLedgerAndTimestamp), suite.MonsterSpawnZone_AuthoritativeResetAndDestroy_ClearDamageLedgerAndTimestamp),
             (nameof(SharedPotionRefund_RefundsValidPendingShare_RejectsForgedDuplicateAndExpired), suite.SharedPotionRefund_RefundsValidPendingShare_RejectsForgedDuplicateAndExpired),
             (nameof(PrivateRoomPasswordHash_BindsSessionIdToSalt_PreventsCrossRoomCollision), suite.PrivateRoomPasswordHash_BindsSessionIdToSalt_PreventsCrossRoomCollision),
+            (nameof(PhotonAppSettings_HasNonEmptyAppVersion_AndFixedRegion), suite.PhotonAppSettings_HasNonEmptyAppVersion_AndFixedRegion),
+            (nameof(NpcDamageSourceGuard_AllowsNpcAuthorityAndSelf_BlocksThirdPartySpoof), suite.NpcDamageSourceGuard_AllowsNpcAuthorityAndSelf_BlocksThirdPartySpoof),
+            (nameof(PvpKillCredit_DeduplicatesSameVictimDeath_AndCooldownSpam), suite.PvpKillCredit_DeduplicatesSameVictimDeath_AndCooldownSpam),
+            (nameof(ShopCatalog_HasNoBuyToSalvageArbitrage), suite.ShopCatalog_HasNoBuyToSalvageArbitrage),
+            (nameof(AssetHealth_NoDuplicateFinalTestFbx_NoCommittedOAuthSecret_AndTgaBudget), suite.AssetHealth_NoDuplicateFinalTestFbx_NoCommittedOAuthSecret_AndTgaBudget),
         };
 
         int passed = 0, failed = 0;

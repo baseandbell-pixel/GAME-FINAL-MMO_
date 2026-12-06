@@ -484,7 +484,15 @@ public sealed class PartyManager : MonoBehaviour
                 break;
 
             case PartySignalAction.Accept:
-                if (partyId != LocalPartyId || senderRef == PlayerRef.None) return;
+                if (senderRef == PlayerRef.None) return;
+                if (partyId != LocalPartyId || LocalPartyId == 0 || !IsLocalLeader)
+                {
+                    // ปาร์ตี้ถูกยุบ/เปลี่ยนไปแล้ว — แจ้งกลับให้ผู้กดรับคำเชิญหลุดจากปาร์ตี้ผี (Phantom Party) ทันที
+                    var staleJoiner = FindCombatByRef(senderRef);
+                    if (staleJoiner != null && staleJoiner.IsSpawned)
+                        staleJoiner.RPC_PartySignal((int)PartySignalAction.Decline, partyId, localRef, GetDisplayName(local));
+                    return;
+                }
                 if (!_members.Contains(senderRef) && _members.Count < MaxPartySize)
                     _members.Add(senderRef);
 
@@ -511,6 +519,20 @@ public sealed class PartyManager : MonoBehaviour
 
             case PartySignalAction.Decline:
                 if (partyId != LocalPartyId) return;
+                if (!IsLocalLeader && senderRef == PartyLeader)
+                {
+                    // หัวหน้าแจ้งกลับว่าปาร์ตี้เดิมถูกยุบไปแล้วตอนกดรับคำเชิญ -> ยุบปาร์ตี้ผีทันที
+                    LocalPartyId = 0;
+                    PartyLeader = PlayerRef.None;
+                    _members.Clear();
+                    _leaderPartyMismatchTicks = 0;
+                    SyncLocalPlayerNetworkParty();
+                    PlayerStatusHud.Instance?.ShowToast(
+                        GameLocalization.T("That party is no longer active.", "ปาร์ตี้นี้ถูกยุบไปแล้ว"),
+                        new Color(1f, 0.65f, 0.35f), 2.4f);
+                    PartyChanged?.Invoke();
+                    break;
+                }
                 PlayerStatusHud.Instance?.ShowToast(
                     GameLocalization.Tf("{0} declined your party invite.", "{0} ปฏิเสธคำเชิญปาร์ตี้", senderName),
                     new Color(1f, 0.65f, 0.35f), 2.2f);
@@ -520,6 +542,7 @@ public sealed class PartyManager : MonoBehaviour
                     LocalPartyId = 0;
                     PartyLeader = PlayerRef.None;
                     _members.Clear();
+                    SyncLocalPlayerNetworkParty();
                     PartyChanged?.Invoke();
                 }
                 break;
@@ -642,6 +665,8 @@ public sealed class PartyManager : MonoBehaviour
         _pendingInviteExpiresAt = 0f;
     }
 
+    private int _leaderPartyMismatchTicks;
+
     private bool _optedOutOfAutoParty;
 
     private void TryAutoFormRoomParty()
@@ -739,6 +764,37 @@ public sealed class PartyManager : MonoBehaviour
             }
             SyncLocalPlayerNetworkParty();
             PartyChanged?.Invoke();
+        }
+
+        // กัน Phantom Party: หากเราไม่ใช่หัวหน้า และหัวหน้าที่ยังออนไลน์อยู่ไม่ได้อยู่ใน LocalPartyId เดียวกันต่อเนื่อง >= 4.5 วิ (3 รอบ) ให้หลุดอัตโนมัติ
+        if (LocalPartyId != 0 && !IsLocalLeader && PartyLeader != PlayerRef.None)
+        {
+            var leaderCombat = FindCombatByRef(PartyLeader);
+            if (leaderCombat != null && leaderCombat.IsSpawned && leaderCombat.NetworkPartyId != LocalPartyId)
+            {
+                _leaderPartyMismatchTicks++;
+                if (_leaderPartyMismatchTicks >= 3)
+                {
+                    LocalPartyId = 0;
+                    PartyLeader = PlayerRef.None;
+                    _members.Clear();
+                    _leaderPartyMismatchTicks = 0;
+                    SyncLocalPlayerNetworkParty();
+                    PlayerStatusHud.Instance?.ShowToast(
+                        GameLocalization.T("Left inactive party.", "ออกจากปาร์ตี้ที่ถูกยุบไปแล้ว"),
+                        new Color(0.95f, 0.78f, 0.35f), 2.2f);
+                    PartyChanged?.Invoke();
+                    return;
+                }
+            }
+            else
+            {
+                _leaderPartyMismatchTicks = 0;
+            }
+        }
+        else
+        {
+            _leaderPartyMismatchTicks = 0;
         }
 
         // ฟื้นฟูรายชื่อสมาชิกอัตโนมัติจาก [Networked] NetworkPartyId เมื่อเพื่อน Late-Join หรือ Reconnect กลับเข้าห้อง

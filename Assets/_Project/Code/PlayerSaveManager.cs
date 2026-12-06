@@ -126,6 +126,34 @@ public class PlayerSaveManager : MonoBehaviour
     public int CurrentSaveRevision => _currentSaveRevision;
     public string ActiveSavePath => GetSavePath(ResolveActivePlayerKey());
     public string LastSaveReason { get; private set; }
+    private float _lastCloudFallbackToastAt = -999f;
+    private bool _wasCloudSaveDeferred;
+    private const float CloudFallbackToastCooldownSeconds = 90f;
+
+    public bool LastLoadRecoveredFromBackup { get; private set; }
+
+    private void NotifyCloudFallbackToastIfDue()
+    {
+        _wasCloudSaveDeferred = true;
+        float now = Time.unscaledTime;
+        if (now - _lastCloudFallbackToastAt < CloudFallbackToastCooldownSeconds) return;
+        _lastCloudFallbackToastAt = now;
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.T(
+                "⚠ Cloud Save offline — saved safely to local backup (auto-retrying).",
+                "⚠ Cloud Save ขัดข้องชั่วคราว — บันทึกลงเครื่องไว้แล้ว (จะลองซิงก์ใหม่อัตโนมัติ)"),
+            new Color(1f, 0.78f, 0.30f), 3.6f);
+    }
+
+    private void NotifyCloudRecoveredIfNeeded()
+    {
+        if (!_wasCloudSaveDeferred) return;
+        _wasCloudSaveDeferred = false;
+        PlayerStatusHud.Instance?.ShowToast(
+            GameLocalization.T("☁ Cloud Save reconnected & synced!", "☁ เชื่อมต่อและซิงก์ Cloud Save สำเร็จแล้ว!"),
+            new Color(0.40f, 0.94f, 0.68f), 2.8f);
+    }
+
     public CloudSaveState CurrentSaveState { get; private set; } = CloudSaveState.Idle;
     public string LastSaveStatusText { get; private set; } = string.Empty;
     public static event Action<CloudSaveState, string> SaveStateChanged;
@@ -649,6 +677,7 @@ public class PlayerSaveManager : MonoBehaviour
                         _pendingCloudJson = null;
                     }
                     NotifySaveState(CloudSaveState.CloudSaved, $"Cloud Saved (Rev.{currentData.saveRevision})");
+                    NotifyCloudRecoveredIfNeeded();
                 }
                 catch (Exception ex)
                 {
@@ -662,6 +691,7 @@ public class PlayerSaveManager : MonoBehaviour
                         _pendingCloudJson = currentJson;
                     }
                     NotifySaveState(CloudSaveState.LocalBackupOnly, "Local Backup (Retry 30s)");
+                    NotifyCloudFallbackToastIfDue();
                     Debug.LogWarning($"[PlayerSaveManager] Firestore cloud save deferred (Local JSON saved safely, retry in {FirestoreRetryCooldownSeconds:0}s): {ex.Message}");
                     break;
                 }
@@ -806,6 +836,7 @@ public class PlayerSaveManager : MonoBehaviour
     public PlayerSaveData LoadFromDisk(string playerKey = null)
     {
         LastLoadWasTampered = false;
+        LastLoadRecoveredFromBackup = false;
         string key = string.IsNullOrEmpty(playerKey) ? ResolveActivePlayerKey() : playerKey;
         string path = GetSavePath(key);
         string bakPath = path + ".bak";
@@ -822,6 +853,7 @@ public class PlayerSaveManager : MonoBehaviour
             Debug.LogWarning($"[PlayerSaveManager] Integrity hash mismatch detected in '{path}'! Attempting recovery from clean backup...");
             if (TryReadJson(bakPath, out PlayerSaveData cleanBackup) && VerifyIntegrity(cleanBackup, out _))
             {
+                LastLoadRecoveredFromBackup = true;
                 Debug.LogWarning($"[PlayerSaveManager] Recovered verified clean save from backup '{bakPath}'.");
                 return cleanBackup;
             }
@@ -840,6 +872,7 @@ public class PlayerSaveManager : MonoBehaviour
             }
             else
             {
+                LastLoadRecoveredFromBackup = true;
                 Debug.LogWarning($"[PlayerSaveManager] Primary save corrupt/missing; recovered from backup '{bakPath}'.");
             }
             return backup;
@@ -999,7 +1032,16 @@ public class PlayerSaveManager : MonoBehaviour
         }
 
         string expected = ComputeIntegrityHash(data);
-        return string.Equals(data.integrityHash, expected, StringComparison.OrdinalIgnoreCase);
+        return FixedTimeEqualsIgnoreCase(data.integrityHash, expected);
+    }
+
+    private static bool FixedTimeEqualsIgnoreCase(string a, string b)
+    {
+        if (a == null || b == null || a.Length != b.Length) return false;
+        int diff = 0;
+        for (int i = 0; i < a.Length; i++)
+            diff |= char.ToLowerInvariant(a[i]) ^ char.ToLowerInvariant(b[i]);
+        return diff == 0;
     }
 
     public static bool DeleteSaveForTesting(string playerKey = null)
@@ -1024,6 +1066,9 @@ public class PlayerSaveManager : MonoBehaviour
             string raw = File.ReadAllText(path, Encoding.UTF8);
             if (string.IsNullOrWhiteSpace(raw)) return false;
             data = JsonUtility.FromJson<PlayerSaveData>(raw);
+            // JsonUtility keeps C# initializer (schemaVersion = 4) when old pre-v2 JSON omits "schemaVersion"
+            if (data != null && raw.IndexOf("\"schemaVersion\"", StringComparison.Ordinal) < 0)
+                data.schemaVersion = 1;
             return data != null;
         }
         catch (Exception e)

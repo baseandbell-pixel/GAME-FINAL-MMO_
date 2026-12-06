@@ -3563,11 +3563,11 @@ PrefabInstance:
       objectReference: {fileID: 996141012}
     - target: {fileID: 2740522305862786591, guid: ae6c8488d3ca3ce4ca981630803bdb75, type: 3}
       propertyPath: googleDesktopClientId
-      value: 502120269814-4isn5tdqrnpsn9rl9e2lkr3kjkrqf18c.apps.googleusercontent.com
+      value: 
       objectReference: {fileID: 0}
     - target: {fileID: 2740522305862786591, guid: ae6c8488d3ca3ce4ca981630803bdb75, type: 3}
       propertyPath: googleDesktopClientSecret
-      value: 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
+      value: 
       objectReference: {fileID: 0}
     - target: {fileID: 3411286969699681305, guid: ae6c8488d3ca3ce4ca981630803bdb75, type: 3}
       propertyPath: m_AnchorMax.y
