@@ -303,7 +303,7 @@ public sealed class PlayerSkillController : NetworkBehaviour
         _combat.SkillBlockStaminaMultiplier = poiseActive ? AureliaSkillCatalog.ValorBlockStaminaMultiplier : 1f;
 
         // 5. Poll Skill Inputs (ค่าเริ่มต้น [Q] = Skill 1, [X] = Skill 2, [Z] = Skill 3 — ปรับปุ่มได้ใน Settings → Keybinds)
-        if (!Application.isFocused || GameplayInput.IsBlocked || IsAnyTextFieldFocused())
+        if (!Application.isFocused || GameplayInput.IsBlocked || IsAnyTextFieldFocused() || FishingController.IsFishingModeActive)
             return;
 
         if (GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill1))

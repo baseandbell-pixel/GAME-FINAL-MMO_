@@ -73,6 +73,7 @@ public class SafeZone : MonoBehaviour
         if (autoSpawnTownNpcs)
         {
             TownNpcInteractable.EnsureDefaultTownNpcsAtSafeZone(this);
+            AnglerNpcInteractable.EnsureAnglerAtWaterfront(Center);
         }
     }
 

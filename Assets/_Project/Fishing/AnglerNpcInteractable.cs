@@ -1,0 +1,316 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+
+/// <summary>
+/// Angler NPC stationed on the dry shoreline of the lake/pond (2_Water_River_Moat_Lake).
+/// Implements IWorldInteractable ([G] Talk) to open the Fishing Shop (Rods/Reels/Baits),
+/// Fish Sell Counter, and 20-Species Fishpedia.
+/// </summary>
+[DisallowMultipleComponent]
+public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
+{
+    public static readonly List<AnglerNpcInteractable> All = new List<AnglerNpcInteractable>(4);
+    public static bool HasPlacedWaterfrontOutposts { get; private set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        All.Clear();
+        HasPlacedWaterfrontOutposts = false;
+    }
+
+    [SerializeField] private string displayNameEn = "Old Mariner Kai";
+    [SerializeField] private string displayNameTh = "ลุงไค ชาวประมง";
+    [SerializeField] private float interactionRadius = 4.6f;
+
+    private TextMeshPro _overheadLabel;
+    private float _bobPhase;
+    private GameObject _bodyVisual;
+    private Transform _displayRod;
+    private Quaternion _displayRodBaseRot = Quaternion.identity;
+
+    public InteractionChannel Channel => InteractionChannel.NpcTalk;
+    public int PriorityBias => 0;
+    public float InteractionRange => interactionRadius;
+    public Vector3 InteractionWorldPosition => transform.position;
+
+    public string DisplayName => GameLocalization.T(displayNameEn, displayNameTh);
+
+    private void OnEnable()
+    {
+        if (!All.Contains(this)) All.Add(this);
+        InteractionManager.Register(this);
+    }
+
+    private void OnDisable()
+    {
+        All.Remove(this);
+        InteractionManager.Unregister(this);
+    }
+
+    public bool CanInteractNow(PlayerCombat interactor)
+    {
+        return isActiveAndEnabled && interactor != null && interactor.IsSpawned && !interactor.IsDead && !GameplayInput.IsBlocked;
+    }
+
+    public Color GetPromptAccentColor(PlayerCombat interactor)
+    {
+        return new Color(0.24f, 0.90f, 0.98f, 1f);
+    }
+
+    public string GetPromptLabel(PlayerCombat interactor)
+    {
+        int bagCount = FishingInventoryState.FishBagCount;
+        if (!FishingInventoryState.HasRod)
+        {
+            return GameLocalization.T(
+                $"Talk • {displayNameEn} (FREE Fishing Rod!)",
+                $"คุย • {displayNameTh} (รับเบ็ดฟรี!)");
+        }
+        FishingInventoryState.GetActiveBountyProgress(out _, out _, out bool bountyReady);
+        if (bountyReady)
+        {
+            return GameLocalization.T(
+                $"{displayNameEn} — ★ Turn In Bounty! / Shop",
+                $"{displayNameTh} — ★ ส่งใบสั่งปลาได้แล้ว! / ร้านเบ็ด");
+        }
+        if (bagCount > 0)
+        {
+            return GameLocalization.T(
+                $"{displayNameEn} — Sell {bagCount} Fish / Shop",
+                $"{displayNameTh} — ขายปลา ({bagCount} ตัว) / ร้านเบ็ด");
+        }
+        return GameLocalization.T(
+            $"{displayNameEn} — Rod Shop & Fishpedia",
+            $"{displayNameTh} — ร้านเบ็ด & สมุดปลา");
+    }
+
+    public void ExecuteInteraction(PlayerCombat interactor)
+    {
+        if (!CanInteractNow(interactor)) return;
+        FishingUI ui = FishingUI.EnsureExists();
+        if (ui != null)
+            ui.OpenNpcModal(this);
+    }
+
+    private void Update()
+    {
+        // Face camera for crisp readable overhead label
+        if (_overheadLabel != null)
+        {
+            Camera cam = Camera.main;
+            if (cam != null)
+            {
+                Vector3 toCam = _overheadLabel.transform.position - cam.transform.position;
+                toCam.y = 0f;
+                if (toCam.sqrMagnitude > 0.001f)
+                    _overheadLabel.transform.rotation = Quaternion.LookRotation(toCam.normalized, Vector3.up);
+            }
+        }
+
+        // Subtle idle breath animation on NPC torso & gentle rod prop sway
+        if (_bodyVisual != null)
+        {
+            _bobPhase += Time.deltaTime * 2.2f;
+            Vector3 lp = _bodyVisual.transform.localPosition;
+            lp.y = Mathf.Sin(_bobPhase) * 0.015f;
+            _bodyVisual.transform.localPosition = lp;
+        }
+        if (_displayRod != null)
+        {
+            _displayRod.localRotation = _displayRodBaseRot * Quaternion.Euler(Mathf.Sin(Time.time * 1.6f) * 1.4f, 0f, Mathf.Cos(Time.time * 1.1f) * 0.8f);
+        }
+    }
+
+    public static AnglerNpcInteractable EnsureAnglerAtWaterfront(Vector3 preferredAnchor)
+    {
+        FishingEnvironment env = FishingEnvironment.EnsureExists();
+        if (env != null && !env.HasAnyWater)
+            env.ScanSceneWaterMeshes();
+
+        if (HasPlacedWaterfrontOutposts && All.Count > 0)
+        {
+            for (int i = 0; i < All.Count; i++)
+            {
+                if (All[i] != null) return All[i];
+            }
+        }
+
+        if (env != null && env.HasAnyWater)
+        {
+            // วาง NPC คนเดียวเท่านั้น ณ จุดริมทะเลสาบฝั่งขวาติดถนนดินตามรูปที่ 3
+            if (env.TryFindBestShorelineForNpc(preferredAnchor, out Vector3 dryPos, out Vector3 waterPos))
+            {
+                for (int i = All.Count - 1; i >= 0; i--)
+                {
+                    if (All[i] != null) Destroy(All[i].gameObject);
+                }
+                All.Clear();
+                HasPlacedWaterfrontOutposts = true;
+                return SpawnOutpostNpc("NPC_Angler_Kai", dryPos, waterPos, "Old Mariner Kai", "ลุงไค ชาวประมง");
+            }
+        }
+
+        if (All.Count > 0 && All[0] != null) return All[0];
+
+        Vector3 fallbackPos = preferredAnchor + new Vector3(11.5f, 0f, 5.5f);
+        fallbackPos.y = SandboxWorldSpawner.SampleGroundY(fallbackPos, preferredAnchor.y);
+        return SpawnOutpostNpc("NPC_Angler_Kai", fallbackPos, fallbackPos + Vector3.forward * 6f, "Old Mariner Kai", "ลุงไค ชาวประมง");
+    }
+
+    private static AnglerNpcInteractable SpawnOutpostNpc(string objName, Vector3 spawnPos, Vector3 lookAtWater, string nameEn, string nameTh)
+    {
+        GameObject go = new GameObject(objName);
+        go.transform.position = spawnPos;
+
+        Vector3 lookDir = lookAtWater - spawnPos;
+        lookDir.y = 0f;
+        if (lookDir.sqrMagnitude > 0.01f)
+            go.transform.rotation = Quaternion.LookRotation(lookDir.normalized, Vector3.up);
+
+        AnglerNpcInteractable npc = go.AddComponent<AnglerNpcInteractable>();
+        npc.displayNameEn = nameEn;
+        npc.displayNameTh = nameTh;
+        npc.BuildVisualsAndProps();
+        Debug.Log($"[AnglerNpc] Spawned {nameEn} ({objName}) on waterfront at {spawnPos:F1} facing {lookAtWater:F1}");
+        return npc;
+    }
+
+    private void BuildVisualsAndProps()
+    {
+        Shader litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+        Material coatMat = new Material(litShader) { color = new Color(0.14f, 0.34f, 0.44f, 1f) };
+        Material vestMat = new Material(litShader) { color = new Color(0.55f, 0.38f, 0.20f, 1f) };
+        Material skinMat = new Material(litShader) { color = new Color(0.86f, 0.68f, 0.54f, 1f) };
+        Material hatMat = new Material(litShader) { color = new Color(0.76f, 0.62f, 0.32f, 1f) };
+        Material woodMat = new Material(litShader) { color = new Color(0.42f, 0.27f, 0.14f, 1f) };
+        Material brassMat = new Material(litShader) { color = new Color(0.95f, 0.78f, 0.28f, 1f) };
+
+        _bodyVisual = new GameObject("AnglerBody");
+        _bodyVisual.transform.SetParent(transform, false);
+
+        GameObject npcModelPrefab = FishingAssetCatalog.ResolveAnglerNpcPrefab();
+        if (npcModelPrefab != null)
+        {
+            GameObject modelGo = Instantiate(npcModelPrefab, _bodyVisual.transform);
+            modelGo.name = "AnglerCharacterModel";
+            modelGo.transform.localPosition = Vector3.zero;
+            modelGo.transform.localRotation = Quaternion.identity;
+
+            foreach (Collider c in modelGo.GetComponentsInChildren<Collider>(true))
+                Destroy(c);
+            foreach (Rigidbody rb in modelGo.GetComponentsInChildren<Rigidbody>(true))
+                Destroy(rb);
+            foreach (Animator npcAnim in modelGo.GetComponentsInChildren<Animator>(true))
+                npcAnim.applyRootMotion = false;
+
+            Bounds b = new Bounds(modelGo.transform.position, Vector3.zero);
+            bool hasBounds = false;
+            foreach (Renderer r in modelGo.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!hasBounds) { b = r.bounds; hasBounds = true; }
+                else b.Encapsulate(r.bounds);
+            }
+            if (hasBounds && b.size.y > 0.01f)
+            {
+                float scaleFix = Mathf.Clamp(1.74f / b.size.y, 0.05f, 30f);
+                modelGo.transform.localScale *= scaleFix;
+
+                // จัดเท้าติดพื้น (y = 0) หลังสเกล
+                b = new Bounds(modelGo.transform.position, Vector3.zero);
+                hasBounds = false;
+                foreach (Renderer r in modelGo.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (!hasBounds) { b = r.bounds; hasBounds = true; }
+                    else b.Encapsulate(r.bounds);
+                }
+                if (hasBounds)
+                    modelGo.transform.position += new Vector3(0f, transform.position.y - b.min.y, 0f);
+            }
+
+            // หมวกฟางชาวประมงสวมบนศีรษะลุงไค
+            float hatY = hasBounds ? Mathf.Clamp(b.max.y - transform.position.y - 0.03f, 1.45f, 1.95f) : 1.70f;
+            CreatePart("HatBrim", PrimitiveType.Cylinder, new Vector3(0f, hatY, 0f), new Vector3(0.72f, 0.025f, 0.72f), hatMat, _bodyVisual.transform);
+            CreatePart("HatCrown", PrimitiveType.Cylinder, new Vector3(0f, hatY + 0.09f, 0f), new Vector3(0.36f, 0.09f, 0.36f), hatMat, _bodyVisual.transform);
+            CreatePart("HatBand", PrimitiveType.Cylinder, new Vector3(0f, hatY + 0.03f, 0f), new Vector3(0.38f, 0.03f, 0.38f), coatMat, _bodyVisual.transform);
+        }
+        else
+        {
+            // Fallback Stylized Body
+            CreatePart("Legs", PrimitiveType.Cylinder, new Vector3(0f, 0.45f, 0f), new Vector3(0.42f, 0.45f, 0.42f), vestMat, _bodyVisual.transform);
+            CreatePart("Torso", PrimitiveType.Capsule, new Vector3(0f, 1.12f, 0f), new Vector3(0.62f, 0.52f, 0.48f), coatMat, _bodyVisual.transform);
+            CreatePart("Head", PrimitiveType.Sphere, new Vector3(0f, 1.76f, 0f), new Vector3(0.40f, 0.42f, 0.40f), skinMat, _bodyVisual.transform);
+            CreatePart("HatBrim", PrimitiveType.Cylinder, new Vector3(0f, 1.94f, 0f), new Vector3(0.92f, 0.035f, 0.92f), hatMat, _bodyVisual.transform);
+            CreatePart("HatCrown", PrimitiveType.Cylinder, new Vector3(0f, 2.06f, 0f), new Vector3(0.44f, 0.12f, 0.44f), hatMat, _bodyVisual.transform);
+            CreatePart("HatBand", PrimitiveType.Cylinder, new Vector3(0f, 1.98f, 0f), new Vector3(0.46f, 0.04f, 0.46f), coatMat, _bodyVisual.transform);
+        }
+
+        // Bait Crate + Wooden Fish Bucket + Display Rod Prop next to the Angler
+        GameObject propCrate = CreatePart("BaitCrate", PrimitiveType.Cube, new Vector3(-0.95f, 0.28f, 0.35f), new Vector3(0.62f, 0.56f, 0.52f), woodMat, transform);
+        propCrate.AddComponent<BoxCollider>();
+
+        CreatePart("FishBucket", PrimitiveType.Cylinder, new Vector3(0.88f, 0.22f, 0.32f), new Vector3(0.42f, 0.22f, 0.42f), woodMat, transform);
+        CreatePart("LanternBody", PrimitiveType.Cube, new Vector3(-0.95f, 0.68f, 0.35f), new Vector3(0.18f, 0.24f, 0.18f), brassMat, transform);
+
+        GameObject lightGo = new GameObject("AnglerLanternLight");
+        lightGo.transform.SetParent(transform, false);
+        lightGo.transform.localPosition = new Vector3(-0.95f, 0.92f, 0.35f);
+        Light pointLight = lightGo.AddComponent<Light>();
+        pointLight.type = LightType.Point;
+        pointLight.color = new Color(1f, 0.80f, 0.45f, 1f);
+        pointLight.intensity = 2.0f;
+        pointLight.range = 7.0f;
+
+        // Leaning display fishing rod from friend's prefab!
+        GameObject rodPrefab = FishingAssetCatalog.ResolveRodPrefab();
+        if (rodPrefab != null)
+        {
+            GameObject displayRod = Instantiate(rodPrefab, transform);
+            displayRod.name = "DisplayRodProp";
+            displayRod.transform.localPosition = new Vector3(-0.62f, 0.08f, 0.36f);
+            displayRod.transform.localRotation = Quaternion.Euler(14f, 20f, -12f);
+
+            Bounds rb = new Bounds(displayRod.transform.position, Vector3.zero);
+            bool hasB = false;
+            foreach (Renderer r in displayRod.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!hasB) { rb = r.bounds; hasB = true; }
+                else rb.Encapsulate(r.bounds);
+            }
+            float maxD = hasB ? Mathf.Max(rb.size.x, Mathf.Max(rb.size.y, rb.size.z)) : 1f;
+            if (maxD > 0.001f)
+                displayRod.transform.localScale *= Mathf.Clamp(2.15f / maxD, 0.005f, 120f);
+            _displayRod = displayRod.transform;
+            _displayRodBaseRot = displayRod.transform.localRotation;
+        }
+
+        CapsuleCollider bodyCol = gameObject.AddComponent<CapsuleCollider>();
+        bodyCol.center = new Vector3(0f, 1.0f, 0f);
+        bodyCol.radius = 0.42f;
+        bodyCol.height = 2.0f;
+
+        // Overhead TMP Nameplate (มองเห็นจากระยะไกลขึ้น)
+        GameObject labelGo = new GameObject("OverheadLabel");
+        labelGo.transform.SetParent(transform, false);
+        labelGo.transform.localPosition = new Vector3(0f, 3.05f, 0f);
+        _overheadLabel = labelGo.AddComponent<TextMeshPro>();
+        _overheadLabel.text = $"<color=#46E6D2><b>ANGLER • {displayNameEn.ToUpperInvariant()}</b></color>\n<size=76%><color=#FFE299>[G] Buy Rod / Sell Fish</color></size>";
+        _overheadLabel.fontSize = 3.8f;
+        _overheadLabel.alignment = TextAlignmentOptions.Center;
+        _overheadLabel.rectTransform.sizeDelta = new Vector2(8.0f, 2.0f);
+    }
+
+    private static GameObject CreatePart(string name, PrimitiveType type, Vector3 localPos, Vector3 localScale, Material mat, Transform parent)
+    {
+        GameObject go = GameObject.CreatePrimitive(type);
+        go.name = name;
+        Destroy(go.GetComponent<Collider>());
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = localPos;
+        go.transform.localScale = localScale;
+        if (mat != null)
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+        return go;
+    }
+}

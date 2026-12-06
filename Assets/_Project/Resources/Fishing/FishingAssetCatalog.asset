@@ -1,0 +1,57 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b6fdac9384490704d90e3431de2428a4, type: 3}
+  m_Name: FishingAssetCatalog
+  m_EditorClassIdentifier: Assembly-CSharp::FishingAssetCatalog
+  rodPrefab: {fileID: 2288062979171090209, guid: 3239ef1a83510f04a827b300aaeb77b8, type: 3}
+  anglerNpcPrefab: {fileID: 4025193755796469163, guid: 1b9ac672a5a57e047a5415b74f67af71, type: 3}
+  fishPrefabs:
+  - fishId: fish_clown
+    prefab: {fileID: 8412817191890420847, guid: 65e0f450267806848a2eb2a40952879c, type: 3}
+  - fishId: fish_krensel
+    prefab: {fileID: 5767905144130277006, guid: 67a1a32f0748cdb448ff2d5359d71d2b, type: 3}
+  - fishId: fish_mandarin
+    prefab: {fileID: 4838729924170568902, guid: 068beeff622b9ca4783eb76a57f9fd7f, type: 3}
+  - fishId: fish_puffer
+    prefab: {fileID: 5430379413875201120, guid: 6ca86f0b3e4cf04438866d6d346229c4, type: 3}
+  - fishId: fish_koi
+    prefab: {fileID: 1571541250384066592, guid: 54b1c6feab0b21445be7ca3a222b9b3b, type: 3}
+  - fishId: fish_silver
+    prefab: {fileID: 7074801487360555482, guid: f670e93fe6d60404e845be09934e0664, type: 3}
+  - fishId: fish_thanos
+    prefab: {fileID: 6853623309481430054, guid: 50bcfc671b0830e44b975344c23b91a1, type: 3}
+  - fishId: fish_tilapia
+    prefab: {fileID: 1092783854305129029, guid: 6f2ec6b74fce8a54b8f0e61c5392c7ea, type: 3}
+  - fishId: fish_angler
+    prefab: {fileID: 6387052265570159814, guid: 78ccc1ca3c2adb24cb6d7cad21a007e3, type: 3}
+  - fishId: fish_batuhan
+    prefab: {fileID: 7549616570808009116, guid: a4d3e2b1c61edb14081f3bfc2e4c8113, type: 3}
+  - fishId: fish_jelly
+    prefab: {fileID: 5049516578373526762, guid: 34a05be62dfdd8e40b0563f9b3d0782e, type: 3}
+  - fishId: fish_tuna
+    prefab: {fileID: 6162788676488668843, guid: 3db30d4d883abfd4d92c9807e3fb9f72, type: 3}
+  - fishId: fish_alien
+    prefab: {fileID: 3043762954771888913, guid: d1717f8f5b959c0438e36a97ac95dec7, type: 3}
+  - fishId: fish_anglermonster
+    prefab: {fileID: 6945790377679614092, guid: 23a8e8bd03f73504aad452838b170c31, type: 3}
+  - fishId: fish_octopus
+    prefab: {fileID: 4134779079109235575, guid: ad3f634508ca68e478a79b8e656f88e0, type: 3}
+  - fishId: fish_starfish
+    prefab: {fileID: 5546688057543905297, guid: b5c02c929a6bb2543be5369363ec2811, type: 3}
+  - fishId: fish_bloop
+    prefab: {fileID: 8478874527580224554, guid: 9edc9bf9f48ad094f97b04b3a635e45d, type: 3}
+  - fishId: fish_leviathan
+    prefab: {fileID: 5461128435668104771, guid: 9093d4d6fcd4ff94daeed329a1804c33, type: 3}
+  - fishId: fish_jj
+    prefab: {fileID: 1807123081241844467, guid: 51d4261ffca238641868b6f04e07de66, type: 3}
+  - fishId: fish_reaper
+    prefab: {fileID: 958513728253854717, guid: b9a008669ee12fa4887bb2e0b801a2b8, type: 3}

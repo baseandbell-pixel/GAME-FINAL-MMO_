@@ -87,6 +87,7 @@ public sealed class GameAudioManager : MonoBehaviour
         s_uiHoverClip = null;
         s_sharedMenuBgmClip = null;
         Array.Clear(s_proceduralClips, 0, s_proceduralClips.Length);
+        Array.Clear(s_fishingClips, 0, s_fishingClips.Length);
     }
 
     public static void EnsureLoaded()
@@ -810,6 +811,53 @@ public sealed class GameAudioManager : MonoBehaviour
     {
         if (Instance != null && Instance._bgmSource != null && Instance._bgmSource.isPlaying)
             Instance._bgmSource.Stop();
+    }
+
+    public enum FishingAudioCue
+    {
+        Cast = 0,
+        Splash = 1,
+        Bite = 2,
+        ReelTick = 3,
+        LineSnap = 4,
+        CatchNormal = 5,
+        CatchRare = 6
+    }
+
+    private static readonly AudioClip[] s_fishingClips = new AudioClip[8];
+
+    /// <summary>เล่นเสียงระบบตกปลาแบบสังเคราะห์เฉพาะทาง (ไม่กระทบ 30 GameSfxCue หลัก)</summary>
+    public static void PlayFishingSfx(FishingAudioCue cue, float volumeScale = 1f)
+    {
+        EnsureLoaded();
+        var mgr = Instance ?? EnsureExists();
+        if (mgr == null) return;
+        float finalVol = Mathf.Clamp01(GetEffectiveSfxVolume() * volumeScale);
+        if (finalVol <= 0.001f) return;
+
+        int idx = (int)cue;
+        if (idx < 0 || idx >= s_fishingClips.Length) return;
+        if (s_fishingClips[idx] == null)
+        {
+            const int sr = ProcSampleRate;
+            s_fishingClips[idx] = cue switch
+            {
+                FishingAudioCue.Cast => BuildAirWhooshClip("Proc_FishCast", sr, 0.24f, 680f, 220f, 120f, 55f, 0.62f),
+                FishingAudioCue.Splash => BuildAirWhooshClip("Proc_FishSplash", sr, 0.28f, 920f, 340f, 180f, 70f, 0.72f),
+                FishingAudioCue.Bite => BuildWarmLuteChord("Proc_FishBite", sr, 0.22f, new[] { 587.33f, 880f }, 0.68f),
+                FishingAudioCue.ReelTick => BuildWarmUiTone("Proc_FishReelTick", sr, 0.036f, 760f, 520f, 0.34f),
+                FishingAudioCue.LineSnap => BuildHeavySlamClip("Proc_FishSnap", sr, 0.26f, 195f, 52f, 0.68f),
+                FishingAudioCue.CatchNormal => BuildWarmLuteChord("Proc_FishCatch", sr, 0.42f, new[] { 392f, 493.88f, 587.33f, 783.99f }, 0.58f),
+                FishingAudioCue.CatchRare => BuildWarmLuteChord("Proc_FishRare", sr, 0.68f, new[] { 440f, 554.37f, 659.25f, 880f, 1108.73f }, 0.66f),
+                _ => null
+            };
+        }
+        AudioClip clip = s_fishingClips[idx];
+        if (clip == null) return;
+        var src = mgr.NextSfxSource();
+        if (src == null) return;
+        src.pitch = cue == FishingAudioCue.ReelTick ? UnityEngine.Random.Range(0.92f, 1.12f) : UnityEngine.Random.Range(0.97f, 1.03f);
+        src.PlayOneShot(clip, finalVol);
     }
 
     private AudioSource NextSfxSource()

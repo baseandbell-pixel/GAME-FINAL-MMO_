@@ -62,7 +62,7 @@ public class SavedBestiaryEntryData
 [Serializable]
 public class PlayerSaveData
 {
-    public int schemaVersion = 4;
+    public int schemaVersion = 5;
     public int saveRevision = 0; // เลขเวอร์ชันเซฟแบบเพิ่มทางเดียว (ป้องกันการย้อนเซฟ / Rollback)
     public string playerKey;
     public string playerName;
@@ -96,6 +96,16 @@ public class PlayerSaveData
     public string dailyBountyUtcDate = "";
     public List<string> completedDailyBountyIds = new List<string>();
     public List<string> completedSideQuestIds = new List<string>();
+
+    // ข้อมูลระบบตกปลา (Schema v5: คันเบ็ด, รอก, เหยื่อ, กระเป๋าปลา, Fishpedia, Milestones และ Bounty)
+    public int fishingRodTier = -1;
+    public int fishingReelTier = 0;
+    public string fishingEquippedBaitId = "";
+    public int fishingMilestonesMask = 0;
+    public int fishingBountiesCompleted = 0;
+    public List<SavedFishingBaitCount> fishingBaits = new List<SavedFishingBaitCount>();
+    public List<CaughtFishRecord> fishingBag = new List<CaughtFishRecord>();
+    public List<FishpediaEntryData> fishingPedia = new List<FishpediaEntryData>();
 
     // ค่าแฮช SHA-256 สำหรับตรวจสอบความสมบูรณ์ของไฟล์เซฟ (ป้องกันการเปิดไฟล์ JSON แก้ค่าสเตตัส/เงิน/ตีบวก)
     public string integrityHash = "";
@@ -131,7 +141,7 @@ public class PlayerSaveManager : MonoBehaviour
     public static event Action<CloudSaveState, string> SaveStateChanged;
 
     private const string SaveIntegritySalt = "GMMO_V1_SAVE_SEAL_94A7";
-    private const int CurrentSchemaVersion = 4;
+    private const int CurrentSchemaVersion = 5;
     private const float FirestoreRetryCooldownSeconds = 30f;
 
     // พิกัด Safe Zone สำรองให้ตรงกับเมืองหลักของแผนที่ FinalTestv1 เสมอ
@@ -372,6 +382,7 @@ public class PlayerSaveManager : MonoBehaviour
             if (loaded.level >= PlayerCombat.MaxLevel) loaded.experience = 0;
 
             combat.ApplySaveData(loaded);
+            FishingInventoryState.RestoreSaveData(loaded);
             inv.RestoreSaveData(loaded);
             TeleportWaystone.RestoreSaveData(loaded);
             BossBestiaryTracker.RestoreSaveData(loaded);
@@ -774,6 +785,7 @@ public class PlayerSaveManager : MonoBehaviour
         inv.ExportSaveData(data);
         TeleportWaystone.ExportSaveData(data);
         BossBestiaryTracker.ExportSaveData(data);
+        FishingInventoryState.ExportSaveData(data);
 
         // คำนวณลายเซ็น SHA-256 เพื่อตรวจสอบความถูกต้องของข้อมูลเซฟในครั้งถัดไป
         data.integrityHash = ComputeIntegrityHash(data);
@@ -970,6 +982,30 @@ public class PlayerSaveManager : MonoBehaviour
                     sb.Append(be.speciesId ?? string.Empty).Append(':').Append(be.killCount).Append(';');
                 }
             }
+        }
+        if (data.schemaVersion >= 5)
+        {
+            sb.Append("#FISH:").Append(data.fishingRodTier).Append(':').Append(data.fishingReelTier).Append(';');
+            if (data.fishingBag != null)
+            {
+                for (int i = 0; i < data.fishingBag.Count; i++)
+                {
+                    var fb = data.fishingBag[i];
+                    if (fb == null) continue;
+                    sb.Append(fb.fishId ?? string.Empty).Append(':').Append(fb.sellGold).Append(';');
+                }
+            }
+            if (data.fishingPedia != null)
+            {
+                for (int i = 0; i < data.fishingPedia.Count; i++)
+                {
+                    var fp = data.fishingPedia[i];
+                    if (fp == null) continue;
+                    sb.Append(fp.fishId ?? string.Empty).Append(':').Append(fp.caughtCount).Append(';');
+                }
+            }
+            if (data.fishingMilestonesMask != 0 || data.fishingBountiesCompleted != 0)
+                sb.Append("#FM:").Append(data.fishingMilestonesMask).Append(':').Append(data.fishingBountiesCompleted).Append(';');
         }
 
         using (var sha = SHA256.Create())

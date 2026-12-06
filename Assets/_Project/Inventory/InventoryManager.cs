@@ -570,6 +570,15 @@ public class InventoryManager : MonoBehaviour
             return false;
         }
 
+        // คันเบ็ดตกปลา (Fishing Rods) — กดใช้จากกระเป๋าหรือแถบ Hotbar [2-7] เพื่อถือ/เก็บเบ็ดในมือโดยไม่ถูกใช้หมด!
+        if (FishingCatalog.TryGetRodTierByItemId(item.itemId, out int rodTier))
+        {
+            FishingInventoryState.SetEquippedRodTier(rodTier);
+            if (this == Local)
+                FishingController.LocalInstance?.ToggleFishingModeForHotbar(rodTier);
+            return true;
+        }
+
         // หินตีบวก (Forge Catalyst / Sovereign Forge Catalyst) สามารถกด [Use] ในกระเป๋าเพื่อเสริมพลังอาวุธชั่วคราว (Temper Buff) ได้ทันที
         // นอกเหนือจากนำไปใช้เพิ่มโอกาส +2.5/+4.0 Bars & +10%/+15% ที่ช่างตีเหล็ก [G]
         if (isCatalyst)
@@ -1400,6 +1409,8 @@ public class InventoryManager : MonoBehaviour
         int added = Mathf.Max(0, recipe.resultQuantity - leftover);
         ValidateHotbarBindings();
         AutoMergeStackablesInBag(silent: true);
+        if (FishingInventoryState.HasRod)
+            GrantFishingRodToBagAndHotbar(FishingCatalog.GetRod(FishingInventoryState.OwnedRodTier).rodId);
         RecomputeBonus();
         Changed?.Invoke();
         PlayerSaveManager.RequestAutoSave($"Craft_{recipe.recipeId}");
@@ -1721,6 +1732,8 @@ public class InventoryManager : MonoBehaviour
 
         ValidateHotbarBindings();
         AutoMergeStackablesInBag(silent: true);
+        if (FishingInventoryState.HasRod)
+            GrantFishingRodToBagAndHotbar(FishingCatalog.GetRod(FishingInventoryState.OwnedRodTier).rodId);
         RecomputeBonus();
         Changed?.Invoke();
     }
@@ -1808,6 +1821,74 @@ public class InventoryManager : MonoBehaviour
         if (AssignHotbarSlot(targetHotbar, inventorySlotIndex))
         {
             assignedHotbarSlot = targetHotbar;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// เพิ่มคันเบ็ดเข้ากระเป๋าผู้เล่นและผูกเข้าแถบ Hotbar ด้านล่าง [2-7] อัตโนมัติ (หรือแทนที่ช่องเดิมเมื่ออัปเกรด)
+    /// </summary>
+    public bool GrantFishingRodToBagAndHotbar(string rodId, string previousRodId = null)
+    {
+        if (string.IsNullOrEmpty(rodId)) return false;
+        ItemRegistry.EnsureFishingRodItemsRegistered();
+        var item = ItemRegistry.Get(rodId);
+        if (item == null) return false;
+
+        int reusedHotbarSlot = -1;
+        if (!string.IsNullOrEmpty(previousRodId))
+        {
+            var prevItem = ItemRegistry.Get(previousRodId);
+            for (int s = 0; s < _slots.Count; s++)
+            {
+                if (_slots[s] != null && !_slots[s].IsEmpty && _slots[s].item == prevItem)
+                {
+                    for (int h = 0; h < HotbarCapacity; h++)
+                    {
+                        if (_hotbarSlotIndices[h] == s || _hotbarInstanceIds[h] == _slots[s].instanceId)
+                        {
+                            reusedHotbarSlot = h;
+                            break;
+                        }
+                    }
+                    ConsumeSlotAtExactIndex(s, _slots[s].quantity);
+                    break;
+                }
+            }
+        }
+
+        // ถ้ามีเบ็ดระดับนี้อยู่แล้ว ให้ผูก Hotbar เฉยๆ ไม่เพิ่มซ้ำ
+        int existingIdx = -1;
+        for (int s = 0; s < _slots.Count; s++)
+        {
+            if (_slots[s] != null && !_slots[s].IsEmpty && _slots[s].item == item)
+            {
+                existingIdx = s;
+                break;
+            }
+        }
+
+        if (existingIdx < 0)
+        {
+            if (AddItem(item, 1) <= 0) return false;
+            for (int s = 0; s < _slots.Count; s++)
+            {
+                if (_slots[s] != null && !_slots[s].IsEmpty && _slots[s].item == item)
+                {
+                    existingIdx = s;
+                    break;
+                }
+            }
+        }
+
+        if (existingIdx >= 0)
+        {
+            if (reusedHotbarSlot >= 0)
+                AssignHotbarSlot(reusedHotbarSlot, existingIdx);
+            else
+                TryAutoAssignConsumableToHotbar(existingIdx, out _);
+            Changed?.Invoke();
             return true;
         }
         return false;

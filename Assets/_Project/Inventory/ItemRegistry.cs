@@ -286,6 +286,7 @@ public static class ItemRegistry
         }
 
         EnsureTieredItemsRegistered();
+        EnsureFishingRodItemsRegistered();
         Debug.Log($"[ItemRegistry] Loaded {_byId.Count} active item definitions across 4 Rarity Tiers (Junk items excluded).");
     }
 
@@ -492,5 +493,122 @@ public static class ItemRegistry
         item.moveSpeedBonus = speedBonus;
         item.critChanceBonus = critBonus;
         item.droppable = true;
+    }
+
+    public static Sprite GetOrCreateFishingRodIcon(ItemTier tier)
+    {
+        Color accent = tier switch
+        {
+            ItemTier.Rare => new Color(0.28f, 0.78f, 1.0f, 1f),
+            ItemTier.Epic => new Color(0.78f, 0.36f, 1.0f, 1f),
+            ItemTier.Legendary => new Color(1.0f, 0.80f, 0.22f, 1f),
+            _ => new Color(0.84f, 0.72f, 0.44f, 1f)
+        };
+        const int sz = 64;
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        Color[] px = new Color[sz * sz];
+        Color wood = Color.Lerp(new Color(0.56f, 0.36f, 0.18f, 1f), accent, 0.45f);
+        Color handle = new Color(0.24f, 0.14f, 0.08f, 1f);
+        Color lineCol = new Color(0.88f, 0.96f, 1f, 0.92f);
+        Color bobRed = new Color(0.95f, 0.22f, 0.20f, 1f);
+        Color bobWhite = new Color(0.98f, 0.97f, 0.92f, 1f);
+
+        for (int y = 0; y < sz; y++)
+        {
+            for (int x = 0; x < sz; x++)
+            {
+                px[y * sz + x] = Color.clear;
+            }
+        }
+
+        // วาดคันเบ็ดโค้งเฉียงจากล่างซ้าย (10,10) ไปบนขวา (52,54)
+        for (int i = 0; i <= 120; i++)
+        {
+            float t = i / 120f;
+            float cx = Mathf.Lerp(10f, 52f, t);
+            float cy = Mathf.Lerp(10f, 54f, t) + Mathf.Sin(t * Mathf.PI) * 5.5f;
+            float radius = t < 0.24f ? 3.0f : Mathf.Lerp(2.2f, 0.85f, t);
+            Color c = t < 0.24f ? handle : (t > 0.82f ? accent : wood);
+
+            int minX = Mathf.Max(0, Mathf.FloorToInt(cx - radius - 1f));
+            int maxX = Mathf.Min(sz - 1, Mathf.CeilToInt(cx + radius + 1f));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(cy - radius - 1f));
+            int maxY = Mathf.Min(sz - 1, Mathf.CeilToInt(cy + radius + 1f));
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x, y), new Vector2(cx, cy));
+                    if (d <= radius) px[y * sz + x] = c;
+                }
+            }
+        }
+
+        // รอกกลมตรงโคนคันเบ็ด
+        for (int y = 14; y <= 26; y++)
+            for (int x = 16; x <= 28; x++)
+                if (Vector2.Distance(new Vector2(x, y), new Vector2(22f, 20f)) <= 4.5f)
+                    px[y * sz + x] = accent;
+
+        // สายเอ็นจากปลายคัน (52,54) ลงมาหาทุ่น (48,18)
+        for (int y = 20; y <= 53; y++)
+        {
+            int x = Mathf.RoundToInt(Mathf.Lerp(48f, 52f, (y - 20f) / 33f));
+            if (x >= 0 && x < sz) px[y * sz + x] = lineCol;
+        }
+
+        // ทุ่นตกปลาสีแดง/ขาว (48,16)
+        for (int y = 10; y <= 22; y++)
+        {
+            for (int x = 42; x <= 54; x++)
+            {
+                if (Vector2.Distance(new Vector2(x, y), new Vector2(48f, 16f)) <= 4.8f)
+                    px[y * sz + x] = y >= 16 ? bobRed : bobWhite;
+            }
+        }
+
+        tex.SetPixels(px);
+        tex.Apply(false, true);
+        return Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f), 64f);
+    }
+
+    public static void EnsureFishingRodItemsRegistered()
+    {
+        for (int i = 0; i < FishingCatalog.Rods.Length; i++)
+        {
+            var r = FishingCatalog.Rods[i];
+            ItemTier tier = r.tier switch
+            {
+                1 => ItemTier.Rare,
+                2 => ItemTier.Epic,
+                3 => ItemTier.Legendary,
+                _ => ItemTier.Normal
+            };
+            Color col = r.tier switch
+            {
+                1 => new Color(0.28f, 0.78f, 1.0f),
+                2 => new Color(0.76f, 0.34f, 1.0f),
+                3 => new Color(1.0f, 0.78f, 0.16f),
+                _ => new Color(0.84f, 0.72f, 0.44f)
+            };
+            RegisterOrUpdate(
+                r.rodId,
+                r.nameEn,
+                r.descEn,
+                "Put on Bottom Hotbar [2-7] or click [Use] in Bag to hold rod in hand. Cast into the Crescent Lake!",
+                ItemType.Consumable,
+                tier,
+                col,
+                stackable: false,
+                maxStack: 1);
+
+            if (_byId.TryGetValue(r.rodId, out var rodItem) && rodItem != null)
+            {
+                rodItem.droppable = false;
+                if (rodItem.icon == null)
+                    rodItem.icon = GetOrCreateFishingRodIcon(tier);
+            }
+        }
     }
 }

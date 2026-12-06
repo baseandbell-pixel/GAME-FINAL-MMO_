@@ -678,6 +678,8 @@ public class PlayerAnimationDriver : MonoBehaviour
     /// </summary>
     private void UpdateSwordVisuals(bool armed)
     {
+        if (FishingController.IsActiveForCombat(_combat))
+            armed = false;
         if (swordHand != null && swordHand.activeSelf != armed)
             swordHand.SetActive(armed);
         if (swordBack != null && swordBack.activeSelf == armed)

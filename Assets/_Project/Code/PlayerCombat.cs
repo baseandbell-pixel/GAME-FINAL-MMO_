@@ -304,6 +304,22 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     [Networked]
     public float NetworkBastionUntil { get; set; } = -100f;
 
+    // ---- Networked Fishing Visual Sync (ซิงก์เบ็ด ทุ่น แรงตึงสาย และปลาที่ตกได้ให้เพื่อนเห็นในโหมด Co-op) ----
+    [Networked]
+    public byte NetworkFishingState { get; set; }
+
+    [Networked]
+    public byte NetworkFishingRodTier { get; set; }
+
+    [Networked]
+    public Vector3 NetworkFishingBobberPos { get; set; }
+
+    [Networked]
+    public float NetworkFishingTension { get; set; }
+
+    [Networked]
+    public int NetworkCaughtFishIndex { get; set; } = -1;
+
     public float PvpDisableRemainingSeconds => (_isSpawned && PvpDisableReadyAt > 0.1f) ? Mathf.Max(0f, PvpDisableReadyAt - CurrentSyncedTime) : 0f;
 
     private float CurrentSyncedTime => (Runner != null && Runner.IsRunning) ? (float)Runner.SimulationTime : Time.time;
@@ -1013,6 +1029,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             PartyManager.EnsureExists();
             PvpSystemHud.EnsureExists();
         }
+        FishingController.EnsureForPlayer(this);
 
         if (Object.HasStateAuthority)
         {
@@ -1559,7 +1576,17 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         // ตรวจจับปุ่ม [1] สำหรับชักดาบ / เก็บดาบด้วยตนเองนอกเขตปลอดภัย
         if (PollWeaponTogglePressed())
         {
-            TryToggleWeaponDraw();
+            if (FishingController.IsFishingModeActive)
+                FishingController.ExitLocalFishingMode();
+            else
+                TryToggleWeaponDraw();
+        }
+
+        if (FishingController.IsFishingModeActive)
+        {
+            _bufferedUntil = -1f;
+            SetBlockingInput(false);
+            return;
         }
 
         if (PollDodgePressed())
@@ -3779,6 +3806,32 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         if (!_isSpawned) return;
         string sender = PartyManager.GetDisplayName(this);
         CoopChatUI.ReceiveNetworkMessage(sender, message.ToString(), channelType, Object.StateAuthority);
+    }
+
+    /// <summary>
+    /// ประกาศโชว์ความสำเร็จให้เพื่อนทุกคนในห้อง Co-op เห็นเมื่อจับปลาหายาก (Rare / Epic / Legendary)
+    /// </summary>
+    [Rpc(RpcSources.InputAuthority | RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastFishingCatch(NetworkString<_64> fishTitle, float weightKg, int rarityIdx)
+    {
+        if (!_isSpawned) return;
+        string angler = PartyManager.GetDisplayName(this);
+        string fishName = fishTitle.ToString();
+        FishRarity rar = (FishRarity)Mathf.Clamp(rarityIdx, 0, 4);
+        Color col = FishingCatalog.GetRarityColor(rar);
+        string rLbl = FishingCatalog.GetRarityLabel(rar);
+
+        string line = GameLocalization.Tf(
+            "[{0}] Caught {1} ({2:0.00} kg)!",
+            "[{0}] ตกได้ {1} ({2:0.00} กก.)!",
+            rLbl, fishName, weightKg);
+
+        CoopChatUI.ReceiveNetworkMessage(angler, line, 0, Object.StateAuthority);
+        FishingController.RecordCoopRoomCatch(angler, fishName, weightKg, rar);
+        if (!IsLocallyControlled)
+        {
+            PlayerStatusHud.Instance?.ShowToast($"★ {angler}: {line}", col, 3.6f);
+        }
     }
 
     /// <summary>

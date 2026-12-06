@@ -21,6 +21,7 @@ public enum MarkerKind
     WaystoneUnlocked,
     NpcMerchant,
     NpcBlacksmith,
+    NpcAngler,
     NpcQuestAvailable,
     NpcQuestTurnIn
 }
@@ -654,6 +655,19 @@ public class MapManager : MonoBehaviour
                 position = npc.transform.position,
                 kind = isMerchant ? MarkerKind.NpcMerchant : MarkerKind.NpcBlacksmith,
                 label = isMerchant ? "Shop (Merchant)" : "Blacksmith"
+            });
+        }
+
+        // แสดงหมุด NPC ชาวประมงริมบึง (Angler Kai)
+        for (int i = 0; i < AnglerNpcInteractable.All.Count; i++)
+        {
+            var angler = AnglerNpcInteractable.All[i];
+            if (angler == null || !angler.isActiveAndEnabled) continue;
+            into.Add(new MapMarker
+            {
+                position = angler.transform.position,
+                kind = MarkerKind.NpcAngler,
+                label = "Angler (Fishing)"
             });
         }
 
