@@ -239,7 +239,12 @@ public static class ShopCatalog
         { "dragonscale_bulwark", 1000 },
         { "boss_soul_eater_bulwark", 1120 },
         { "dragon_slayer_relic", 1050 },
-        { "sovereign_war_greaves", 950 }
+        { "sovereign_war_greaves", 950 },
+        { "fish_meal_common", 18 },
+        { "fish_meal_uncommon", 32 },
+        { "fish_meal_rare", 65 },
+        { "fish_meal_epic", 140 },
+        { "fish_meal_legendary", 320 }
     };
 
     private static Dictionary<string, ShopEntry> s_entryById;
@@ -282,6 +287,8 @@ public static class ShopCatalog
     public static int GetUnitSellPrice(ItemData item, int enhancementLevel = 0)
     {
         if (item == null) return 0;
+        if (FishingCatalog.TryGetRodTierByItemId(item.itemId, out _))
+            return 0;
 
         int baseSell;
         if (!string.IsNullOrEmpty(item.itemId) && s_baseSellPrices.TryGetValue(item.itemId, out int explicitPrice))
@@ -328,8 +335,15 @@ public static class ShopCatalog
     public static bool RequiresSellConfirmation(ItemData item, int enhancementLevel)
     {
         if (item == null) return false;
+        return RequiresSellConfirmation(item.itemId, item.IsEquippable, item.tier, enhancementLevel);
+    }
+
+    public static bool RequiresSellConfirmation(string itemId, bool isEquippable, ItemTier tier, int enhancementLevel)
+    {
         if (enhancementLevel > 0) return true;
-        return item.IsEquippable && item.tier >= ItemTier.Rare;
+        if (!string.IsNullOrEmpty(itemId) && itemId.StartsWith("fish_meal_", StringComparison.OrdinalIgnoreCase) && tier >= ItemTier.Rare)
+            return true;
+        return isEquippable && tier >= ItemTier.Rare;
     }
 
     /// <summary>

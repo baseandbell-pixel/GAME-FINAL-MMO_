@@ -20,6 +20,15 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
         HasPlacedWaterfrontOutposts = false;
     }
 
+    public static void ResetOutpostPlacementStatic()
+    {
+        for (int i = All.Count - 1; i >= 0; i--)
+        {
+            if (All[i] == null) All.RemoveAt(i);
+        }
+        HasPlacedWaterfrontOutposts = false;
+    }
+
     [SerializeField] private string displayNameEn = "Old Mariner Kai";
     [SerializeField] private string displayNameTh = "ลุงไค ชาวประมง";
     [SerializeField] private float interactionRadius = 4.6f;
@@ -29,6 +38,17 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
     private GameObject _bodyVisual;
     private Transform _displayRod;
     private Quaternion _displayRodBaseRot = Quaternion.identity;
+    private readonly List<Material> _runtimeMaterials = new List<Material>(8);
+
+    private void OnDestroy()
+    {
+        for (int i = 0; i < _runtimeMaterials.Count; i++)
+        {
+            if (_runtimeMaterials[i] != null)
+                Destroy(_runtimeMaterials[i]);
+        }
+        _runtimeMaterials.Clear();
+    }
 
     public InteractionChannel Channel => InteractionChannel.NpcTalk;
     public int PriorityBias => 0;
@@ -41,17 +61,21 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
     {
         if (!All.Contains(this)) All.Add(this);
         InteractionManager.Register(this);
+        GameLocalization.LanguageChanged += RefreshOverheadLabel;
+        RefreshOverheadLabel();
     }
 
     private void OnDisable()
     {
         All.Remove(this);
         InteractionManager.Unregister(this);
+        GameLocalization.LanguageChanged -= RefreshOverheadLabel;
     }
 
     public bool CanInteractNow(PlayerCombat interactor)
     {
-        return isActiveAndEnabled && interactor != null && interactor.IsSpawned && !interactor.IsDead && !GameplayInput.IsBlocked;
+        return isActiveAndEnabled && interactor != null && interactor.IsSpawned && !interactor.IsDead
+            && !GameplayInput.IsBlocked && !FishingController.IsActivelyFishing;
     }
 
     public Color GetPromptAccentColor(PlayerCombat interactor)
@@ -99,7 +123,7 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
         // Face camera for crisp readable overhead label
         if (_overheadLabel != null)
         {
-            Camera cam = Camera.main;
+            Camera cam = MultiplayerPerformanceManager.CachedMainCamera ?? Camera.main;
             if (cam != null)
             {
                 Vector3 toCam = _overheadLabel.transform.position - cam.transform.position;
@@ -179,13 +203,21 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
 
     private void BuildVisualsAndProps()
     {
-        Shader litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        Material coatMat = new Material(litShader) { color = new Color(0.14f, 0.34f, 0.44f, 1f) };
-        Material vestMat = new Material(litShader) { color = new Color(0.55f, 0.38f, 0.20f, 1f) };
-        Material skinMat = new Material(litShader) { color = new Color(0.86f, 0.68f, 0.54f, 1f) };
-        Material hatMat = new Material(litShader) { color = new Color(0.76f, 0.62f, 0.32f, 1f) };
-        Material woodMat = new Material(litShader) { color = new Color(0.42f, 0.27f, 0.14f, 1f) };
-        Material brassMat = new Material(litShader) { color = new Color(0.95f, 0.78f, 0.28f, 1f) };
+        Material baseLit = UrpMaterialHelper.GetLitMaterial();
+        Material CreateMat(Color col)
+        {
+            if (baseLit == null) return null;
+            var m = new Material(baseLit) { color = col };
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", col);
+            _runtimeMaterials.Add(m);
+            return m;
+        }
+        Material coatMat = CreateMat(new Color(0.14f, 0.34f, 0.44f, 1f));
+        Material vestMat = CreateMat(new Color(0.55f, 0.38f, 0.20f, 1f));
+        Material skinMat = CreateMat(new Color(0.86f, 0.68f, 0.54f, 1f));
+        Material hatMat = CreateMat(new Color(0.76f, 0.62f, 0.32f, 1f));
+        Material woodMat = CreateMat(new Color(0.42f, 0.27f, 0.14f, 1f));
+        Material brassMat = CreateMat(new Color(0.95f, 0.78f, 0.28f, 1f));
 
         _bodyVisual = new GameObject("AnglerBody");
         _bodyVisual.transform.SetParent(transform, false);
@@ -226,10 +258,14 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
                     else b.Encapsulate(r.bounds);
                 }
                 if (hasBounds)
-                    modelGo.transform.position += new Vector3(0f, transform.position.y - b.min.y, 0f);
+                {
+                    float yShift = transform.position.y - b.min.y;
+                    modelGo.transform.position += new Vector3(0f, yShift, 0f);
+                    b.center += new Vector3(0f, yShift, 0f);
+                }
             }
 
-            // หมวกฟางชาวประมงสวมบนศีรษะลุงไค
+            // หมวกฟางชาวประมงสวมบนศีรษะลุงไค (คำนวณจาก Bounds หลังจัดลงพื้นจริงแล้ว)
             float hatY = hasBounds ? Mathf.Clamp(b.max.y - transform.position.y - 0.03f, 1.45f, 1.95f) : 1.70f;
             CreatePart("HatBrim", PrimitiveType.Cylinder, new Vector3(0f, hatY, 0f), new Vector3(0.72f, 0.025f, 0.72f), hatMat, _bodyVisual.transform);
             CreatePart("HatCrown", PrimitiveType.Cylinder, new Vector3(0f, hatY + 0.09f, 0f), new Vector3(0.36f, 0.09f, 0.36f), hatMat, _bodyVisual.transform);
@@ -295,10 +331,24 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
         labelGo.transform.SetParent(transform, false);
         labelGo.transform.localPosition = new Vector3(0f, 3.05f, 0f);
         _overheadLabel = labelGo.AddComponent<TextMeshPro>();
-        _overheadLabel.text = $"<color=#46E6D2><b>ANGLER • {displayNameEn.ToUpperInvariant()}</b></color>\n<size=76%><color=#FFE299>[G] Buy Rod / Sell Fish</color></size>";
         _overheadLabel.fontSize = 3.8f;
         _overheadLabel.alignment = TextAlignmentOptions.Center;
         _overheadLabel.rectTransform.sizeDelta = new Vector2(8.0f, 2.0f);
+        GameLocalization.EnsureTmpThaiSupport(_overheadLabel);
+        RefreshOverheadLabel();
+    }
+
+    private void RefreshOverheadLabel()
+    {
+        if (_overheadLabel == null) return;
+        string title = GameLocalization.T(
+            $"ANGLER • {displayNameEn.ToUpperInvariant()}",
+            displayNameTh);
+        string sub = GameLocalization.T(
+            "[G] Buy Rod / Sell Fish",
+            "[G] ซื้อเบ็ด / ขายปลา / สมุดปลา");
+        _overheadLabel.text = $"<color=#46E6D2><b>{title}</b></color>\n<size=76%><color=#FFE299>{sub}</color></size>";
+        _overheadLabel.overflowMode = TextOverflowModes.Overflow;
     }
 
     private static GameObject CreatePart(string name, PrimitiveType type, Vector3 localPos, Vector3 localScale, Material mat, Transform parent)

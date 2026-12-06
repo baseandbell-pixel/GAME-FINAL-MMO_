@@ -52,6 +52,7 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
     private GameObject _root;
     private CanvasGroup _group;
     private RectTransform _wheelRect;
+    private RectTransform _runeSpinnerRect;
     private RectTransform _compassRect;
     private Text _titleText;
     private Text _subtitleText;
@@ -347,7 +348,8 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
         float now = Time.unscaledTime;
 
         if (_wheelRect != null) _wheelRect.Rotate(0f, 0f, -18f * dt);
-        if (_compassRect != null) _compassRect.Rotate(0f, 0f, 26f * dt);
+        if (_runeSpinnerRect != null) _runeSpinnerRect.Rotate(0f, 0f, 22f * dt);
+        if (_compassRect != null) _compassRect.Rotate(0f, 0f, -26f * dt);
 
         if (now >= _nextTipRotateAt)
         {
@@ -453,6 +455,19 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
             _wheelRect.sizeDelta = new Vector2(280f, 280f);
         }
 
+        Sprite runeSp = GrimoireTheme.GetRuneSpinnerSprite();
+        if (runeSp != null)
+        {
+            var rune = MakeImage(rrt, "LoadingRuneSpinner", new Color(1.0f, 0.86f, 0.50f, 0.68f));
+            rune.sprite = runeSp;
+            rune.preserveAspect = true;
+            rune.raycastTarget = false;
+            _runeSpinnerRect = rune.rectTransform;
+            _runeSpinnerRect.anchorMin = _runeSpinnerRect.anchorMax = _runeSpinnerRect.pivot = new Vector2(0.5f, 0.5f);
+            _runeSpinnerRect.anchoredPosition = new Vector2(0f, 44f);
+            _runeSpinnerRect.sizeDelta = new Vector2(198f, 198f);
+        }
+
         Sprite compSp = GrimoireTheme.GetCompassRoseSprite();
         if (compSp != null)
         {
@@ -486,13 +501,14 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
         srt.anchoredPosition = new Vector2(0f, -168f);
         srt.sizeDelta = new Vector2(880f, 34f);
 
-        // หลอดความคืบหน้า Grimoire_CastBarFrame + ตัวเลขเปอร์เซ็นต์แสดงสถานะโหลดทรัพยากร
+        // หลอดความคืบหน้า Grimoire_LoadBarBrass + ตัวเลขเปอร์เซ็นต์แสดงสถานะโหลดทรัพยากร
         var barBox = new GameObject("ProgressBox", typeof(RectTransform));
         barBox.transform.SetParent(rrt, false);
         var bRt = (RectTransform)barBox.transform;
         bRt.anchorMin = bRt.anchorMax = bRt.pivot = new Vector2(0.5f, 0.5f);
         bRt.anchoredPosition = new Vector2(0f, -214f);
-        bRt.sizeDelta = new Vector2(620f, 24f);
+        Sprite loadBarSp = GrimoireTheme.GetLoadBarBrassSprite();
+        bRt.sizeDelta = loadBarSp != null ? new Vector2(580f, 52f) : new Vector2(620f, 24f);
 
         _percentText = MakeText(rrt, "ProgressPercent", "0%", 16, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
         _percentText.resizeTextForBestFit = true;
@@ -500,16 +516,37 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
         _percentText.resizeTextMaxSize = 18;
         var prt = _percentText.rectTransform;
         prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(0.5f, 0.5f);
-        prt.anchoredPosition = new Vector2(0f, -246f);
+        prt.anchoredPosition = new Vector2(0f, loadBarSp != null ? -254f : -246f);
         prt.sizeDelta = new Vector2(180f, 28f);
         UITheme.AddOutline(_percentText.gameObject);
 
-        var track = MakeImage(bRt, "Track", new Color(0.12f, 0.095f, 0.072f, 0.92f));
+        Sprite frameSp = loadBarSp ?? GrimoireTheme.GetCastBarFrameSprite();
+        if (loadBarSp != null)
+        {
+            var frame = MakeImage(bRt, "Frame", Color.white);
+            frame.sprite = loadBarSp;
+            frame.type = Image.Type.Simple;
+            frame.preserveAspect = false;
+            frame.raycastTarget = false;
+            Stretch(frame.rectTransform, 0f);
+        }
+
+        var track = MakeImage(bRt, "Track", loadBarSp != null ? Color.clear : new Color(0.12f, 0.095f, 0.072f, 0.92f));
         track.raycastTarget = false;
-        track.rectTransform.anchorMin = Vector2.zero;
-        track.rectTransform.anchorMax = Vector2.one;
-        track.rectTransform.offsetMin = new Vector2(10f, 5f);
-        track.rectTransform.offsetMax = new Vector2(-10f, -5f);
+        if (loadBarSp != null)
+        {
+            track.rectTransform.anchorMin = new Vector2(0.115f, 0.27f);
+            track.rectTransform.anchorMax = new Vector2(0.885f, 0.73f);
+            track.rectTransform.offsetMin = Vector2.zero;
+            track.rectTransform.offsetMax = Vector2.zero;
+        }
+        else
+        {
+            track.rectTransform.anchorMin = Vector2.zero;
+            track.rectTransform.anchorMax = Vector2.one;
+            track.rectTransform.offsetMin = new Vector2(10f, 5f);
+            track.rectTransform.offsetMax = new Vector2(-10f, -5f);
+        }
 
         _progressFill = MakeImage(track.transform, "Fill", GoldBright);
         _progressFill.sprite = UITheme.GetFillSprite();
@@ -519,11 +556,10 @@ public sealed class GrimoireLoadingScreenUI : MonoBehaviour
         _progressFill.rectTransform.offsetMin = Vector2.zero;
         _progressFill.rectTransform.offsetMax = Vector2.zero;
 
-        Sprite castFrame = GrimoireTheme.GetCastBarFrameSprite();
-        if (castFrame != null)
+        if (loadBarSp == null && frameSp != null)
         {
             var frame = MakeImage(bRt, "Frame", new Color(0.98f, 0.90f, 0.74f, 0.96f));
-            GrimoireTheme.ApplySliced(frame, castFrame, new Color(0.98f, 0.90f, 0.74f, 0.96f));
+            GrimoireTheme.ApplySliced(frame, frameSp, new Color(0.98f, 0.90f, 0.74f, 0.96f));
             frame.raycastTarget = false;
             Stretch(frame.rectTransform, 0f);
         }

@@ -245,11 +245,11 @@ public static class FishingCatalog
         new FishSpeciesDef
         {
             fishId = "fish_tuna", nameEn = "Stormcrest Bluefin", nameTh = "ปลาทูน่าครีบน้ำเงิน",
-            descEn = "High-speed pelagic torpedo requiring steady line tension control.",
-            descTh = "นักว่ายน้ำความเร็วสูง ต้องเลี้ยงแรงตึงสายเอ็นให้ดีไม่งั้นเอ็นขาด!",
-            rarity = FishRarity.Rare, primaryZone = FishingZoneKind.Deep, appearsInAnyZone = true,
+            descEn = "High-speed coastal predator patrolling headlands and open water.",
+            descTh = "นักล่าความเร็วสูงแห่งชายฝั่งและน่านน้ำเปิด ต้องเลี้ยงแรงตึงสายเอ็นให้ดี!",
+            rarity = FishRarity.Rare, primaryZone = FishingZoneKind.Coast, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 12.0f, maxWeightKg = 48.0f,
-            basePriceGold = 105, pricePerKgGold = 7.5f, wildness = 1.15f, baseWeightOdds = 1.05f,
+            basePriceGold = 105, pricePerKgGold = 7.5f, wildness = 1.15f, baseWeightOdds = 1.12f,
             prefabAssetPath = "Assets/Fish/Rare/Tuna/TunaFish.prefab",
             badgeColor = new Color(0.26f, 0.72f, 1.00f, 1f)
         },
@@ -291,11 +291,11 @@ public static class FishingCatalog
         new FishSpeciesDef
         {
             fishId = "fish_starfish", nameEn = "Dread Starfish", nameTh = "ปลาดาวอสูรหนาม",
-            descEn = "Armored benthic horror washed in from deep currents during storms.",
-            descTh = "ปลาดาวอสูรเกราะหนาม มักถูกคลื่นพัดเข้าฝั่งช่วงฝนฟ้าคะนอง",
-            rarity = FishRarity.Epic, primaryZone = FishingZoneKind.Coast, appearsInAnyZone = true,
+            descEn = "Armored coastal predator washed onto rocky shores during rainstorms.",
+            descTh = "ปลาดาวอสูรเกราะหนามเฉพาะโซนชายฝั่ง มักโผล่ริมโขดหินช่วงฝนตก",
+            rarity = FishRarity.Epic, primaryZone = FishingZoneKind.Coast, appearsInAnyZone = false,
             envPreference = FishEnvironmentPreference.RainPreferred, minWeightKg = 4.5f, maxWeightKg = 16.5f,
-            basePriceGold = 185, pricePerKgGold = 22f, wildness = 1.35f, baseWeightOdds = 1.00f,
+            basePriceGold = 215, pricePerKgGold = 24f, wildness = 1.35f, baseWeightOdds = 1.15f,
             prefabAssetPath = "Assets/Fish/Epic/StarFish/StarFishMonster.prefab",
             badgeColor = new Color(0.76f, 0.34f, 1.00f, 1f)
         },
@@ -432,17 +432,17 @@ public static class FishingCatalog
         new FishingBaitSpec
         {
             baitId = "bait_glowfly",
-            nameEn = "Glowfly Night Lure", nameTh = "เหยื่อหิ่งห้อยเรืองแสง",
-            descEn = "-30% Wait • +22% Rare/Epic • Attracts Night species even at dusk!",
-            descTh = "ลดเวลารอ 30% • โชค Rare/Epic +22% • ดึงดูดปลากลางคืนได้ง่ายขึ้น!",
+            nameEn = "Glowfly Twilight Lure", nameTh = "เหยื่อหิ่งห้อยเรืองแสง",
+            descEn = "-30% Wait • +22% Rare/Epic • Lures Night fish even at Dusk!",
+            descTh = "ลดเวลารอ 30% • โชค Rare/Epic +22% • ล่อปลากลางคืนได้ตั้งแต่ช่วงโพล้เพล้!",
             buyCostPer5 = 95, waitSpeedBonus = 0.30f, rarityLuckBonus = 0.22f, luresNightFish = true, targetBiasRarity = FishRarity.Rare
         },
         new FishingBaitSpec
         {
             baitId = "bait_kraken",
-            nameEn = "Royal Leviathan Chum", nameTh = "เหยื่อหมักจักรพรรดิ",
-            descEn = "-40% Wait • +42% Epic/Legendary Luck! Built for trophy hunting.",
-            descTh = "ลดเวลารอ 40% • เพิ่มโอกาสปลาระดับ Epic/Legendary +42%!",
+            nameEn = "Royal Kraken Chum", nameTh = "เหยื่อหมักคราเคน",
+            descEn = "-40% Wait • +42% Epic/Legendary Luck & lures Night fish at Dusk!",
+            descTh = "ลดเวลารอ 40% • เพิ่มโอกาสปลาระดับ Epic/Legendary +42% • ล่อปลากลางคืนช่วงโพล้เพล้!",
             buyCostPer5 = 220, waitSpeedBonus = 0.40f, rarityLuckBonus = 0.42f, luresNightFish = true, targetBiasRarity = FishRarity.Legendary
         }
     };
@@ -497,6 +497,8 @@ public static class FishingCatalog
         public string bountyId;
         public string titleEn;
         public string titleTh;
+        public string requiredFishId = string.Empty; // เจาะจงสายพันธุ์ (ว่าง = ไม่จำกัดพันธุ์)
+        public int requiredZoneKind = -1;            // -1 = ทุกโซน, 0..3 = ตรงกับ FishingZoneKind
         public FishRarity minRarity;
         public float minWeightKg;
         public int requiredCount;
@@ -517,19 +519,22 @@ public static class FishingCatalog
 
     public static readonly FishpediaMilestoneSpec[] Milestones =
     {
-        new FishpediaMilestoneSpec { requiredSpecies = 5, rewardGold = 180, rewardExp = 120, rewardBaitId = "bait_worm", rewardBaitQty = 5 },
-        new FishpediaMilestoneSpec { requiredSpecies = 10, rewardGold = 450, rewardExp = 280, rewardBaitId = "bait_glowfly", rewardBaitQty = 5 },
-        new FishpediaMilestoneSpec { requiredSpecies = 15, rewardGold = 950, rewardExp = 550, rewardBaitId = "bait_kraken", rewardBaitQty = 5 },
-        new FishpediaMilestoneSpec { requiredSpecies = 20, rewardGold = 2500, rewardExp = 1200, rewardBaitId = "bait_kraken", rewardBaitQty = 10 }
+        new FishpediaMilestoneSpec { requiredSpecies = 5, rewardGold = 120, rewardExp = 120, rewardBaitId = "bait_worm", rewardBaitQty = 5 },
+        new FishpediaMilestoneSpec { requiredSpecies = 10, rewardGold = 320, rewardExp = 280, rewardBaitId = "bait_glowfly", rewardBaitQty = 5 },
+        new FishpediaMilestoneSpec { requiredSpecies = 15, rewardGold = 680, rewardExp = 550, rewardBaitId = "bait_kraken", rewardBaitQty = 5 },
+        new FishpediaMilestoneSpec { requiredSpecies = 20, rewardGold = 1500, rewardExp = 1200, rewardBaitId = "bait_kraken", rewardBaitQty = 10 }
     };
 
     public static readonly FishingBountyDef[] AnglerBounties =
     {
         new FishingBountyDef { bountyId = "b_harvest", titleEn = "Wharf Supply: Deliver 3 Fish", titleTh = "เสบียงท่าเรือ: ส่งปลา 3 ตัว", minRarity = FishRarity.Common, minWeightKg = 0f, requiredCount = 3, rewardGold = 110, rewardExp = 75, rewardBaitId = "bait_worm", rewardBaitQty = 3 },
+        new FishingBountyDef { bountyId = "b_swamp_marsh", titleEn = "Swamp Survey: 2x Swamp Zone Fish", titleTh = "สำรวจบึงกก: ปลาจากโซนหนองน้ำ 2 ตัว", requiredZoneKind = (int)FishingZoneKind.Swamp, minRarity = FishRarity.Common, minWeightKg = 0f, requiredCount = 2, rewardGold = 160, rewardExp = 110, rewardBaitId = "bait_worm", rewardBaitQty = 4 },
         new FishingBountyDef { bountyId = "b_uncommon", titleEn = "Fresh Catch: 2x Uncommon+ Fish", titleTh = "ปลาคัดเกรด: ปลาไม่ธรรมดาขึ้นไป 2 ตัว", minRarity = FishRarity.Uncommon, minWeightKg = 0f, requiredCount = 2, rewardGold = 180, rewardExp = 120, rewardBaitId = "bait_glowfly", rewardBaitQty = 3 },
         new FishingBountyDef { bountyId = "b_heavy", titleEn = "Big Catch: 1x Fish >= 8.0 kg", titleTh = "ปลาน้ำหนักใหญ่: หนัก >= 8.0 กก. 1 ตัว", minRarity = FishRarity.Common, minWeightKg = 8.0f, requiredCount = 1, rewardGold = 240, rewardExp = 160, rewardBaitId = "bait_glowfly", rewardBaitQty = 4 },
+        new FishingBountyDef { bountyId = "b_deep_hunt", titleEn = "Abyssal Cast: 1x Deep Zone Fish", titleTh = "เย่อห้วงลึก: ปลาจากน้ำลึกกลางบ่อ 1 ตัว", requiredZoneKind = (int)FishingZoneKind.Deep, minRarity = FishRarity.Common, minWeightKg = 0f, requiredCount = 1, rewardGold = 290, rewardExp = 200, rewardBaitId = "bait_glowfly", rewardBaitQty = 5 },
         new FishingBountyDef { bountyId = "b_rare", titleEn = "Scholar's Study: 1x Rare+ Fish", titleTh = "งานวิจัยลุงไค: ปลาหายาก (Rare+) 1 ตัว", minRarity = FishRarity.Rare, minWeightKg = 0f, requiredCount = 1, rewardGold = 320, rewardExp = 220, rewardBaitId = "bait_kraken", rewardBaitQty = 2 },
-        new FishingBountyDef { bountyId = "b_feast", titleEn = "Tavern Feast: 4x Lake Fish", titleTh = "งานเลี้ยงโรงเตี๊ยม: ปลาทะเลสาบ 4 ตัว", minRarity = FishRarity.Common, minWeightKg = 0f, requiredCount = 4, rewardGold = 165, rewardExp = 110, rewardBaitId = "bait_glowfly", rewardBaitQty = 3 },
+        new FishingBountyDef { bountyId = "b_puffer_order", titleEn = "Alchemist Order: 1x Spiny Pufferfish", titleTh = "คำสั่งปรุงยา: ปลาปักเป้าหนาม 1 ตัว", requiredFishId = "fish_puffer", minRarity = FishRarity.Common, minWeightKg = 0f, requiredCount = 1, rewardGold = 210, rewardExp = 150, rewardBaitId = "bait_glowfly", rewardBaitQty = 4 },
+        new FishingBountyDef { bountyId = "b_feast", titleEn = "Tavern Feast: 4x Lake Fish", titleTh = "งานเลี้ยงโรงเตี๊ยม: ปลาทะเลสาบ 4 ตัว", requiredZoneKind = (int)FishingZoneKind.Lake, minRarity = FishRarity.Common, minWeightKg = 0f, requiredCount = 4, rewardGold = 220, rewardExp = 140, rewardBaitId = "bait_glowfly", rewardBaitQty = 3 },
         new FishingBountyDef { bountyId = "b_apex", titleEn = "Apex Trophy: 1x Epic+ Beast", titleTh = "ล่าจ้าวบึง: ปลา Epic/Legendary 1 ตัว", minRarity = FishRarity.Epic, minWeightKg = 0f, requiredCount = 1, rewardGold = 650, rewardExp = 420, rewardBaitId = "bait_kraken", rewardBaitQty = 4 }
     };
 
@@ -542,27 +547,68 @@ public static class FishingCatalog
     public static void GetFishMealStats(FishSpeciesDef def, float weightKg, out int healHp, out float restoreSta, out int attackBuffBonus, out float buffDurationSec)
     {
         int tier = def != null ? (int)def.rarity : 0;
-        healHp = 22 + tier * 18 + Mathf.RoundToInt(Mathf.Min(40f, weightKg * 1.2f));
-        restoreSta = 25f + tier * 15f;
-        if (tier >= (int)FishRarity.Rare)
+        // สดจากกระเป๋า (Eat): แปรผันเล็กน้อยตามน้ำหนักปลา (kg) และสอดคล้องกับ Bento เสมอ
+        int weightBonus = Mathf.RoundToInt(Mathf.Min(32f, weightKg * 1.1f));
+        healHp = tier switch
+        {
+            (int)FishRarity.Legendary => 165 + weightBonus,
+            (int)FishRarity.Epic => 120 + weightBonus,
+            (int)FishRarity.Rare => 85 + weightBonus,
+            (int)FishRarity.Uncommon => 55 + Mathf.RoundToInt(Mathf.Min(16f, weightKg * 0.9f)),
+            _ => 38 + Mathf.RoundToInt(Mathf.Min(12f, weightKg * 0.8f))
+        };
+        restoreSta = tier switch
+        {
+            (int)FishRarity.Legendary => 105f,
+            (int)FishRarity.Epic => 82f,
+            (int)FishRarity.Rare => 62f,
+            (int)FishRarity.Uncommon => 42f,
+            _ => 32f
+        };
+        if (tier >= (int)FishRarity.Uncommon)
         {
             attackBuffBonus = tier switch
             {
-                (int)FishRarity.Legendary => 24,
-                (int)FishRarity.Epic => 15,
-                _ => 8
+                (int)FishRarity.Legendary => 16,
+                (int)FishRarity.Epic => 12,
+                (int)FishRarity.Rare => 8,
+                _ => 4
             };
             buffDurationSec = tier switch
             {
                 (int)FishRarity.Legendary => 180f,
-                (int)FishRarity.Epic => 120f,
-                _ => 75f
+                (int)FishRarity.Epic => 150f,
+                (int)FishRarity.Rare => 120f,
+                _ => 60f
             };
         }
         else
         {
             attackBuffBonus = 0;
             buffDurationSec = 0f;
+        }
+    }
+
+    /// <summary>ค่าพลังมาตรฐานของข้าวกล่องปลา (Bento) ที่ตรงกับ ItemRegistry fish_meal_* 100%</summary>
+    public static void GetPackedBentoStats(FishRarity rarity, out int healHp, out float restoreSta, out int attackBuffBonus, out float buffDurationSec)
+    {
+        switch (rarity)
+        {
+            case FishRarity.Legendary:
+                healHp = 190; restoreSta = 110f; attackBuffBonus = 16; buffDurationSec = 180f;
+                break;
+            case FishRarity.Epic:
+                healHp = 135; restoreSta = 85f; attackBuffBonus = 12; buffDurationSec = 150f;
+                break;
+            case FishRarity.Rare:
+                healHp = 95; restoreSta = 65f; attackBuffBonus = 8; buffDurationSec = 120f;
+                break;
+            case FishRarity.Uncommon:
+                healHp = 65; restoreSta = 45f; attackBuffBonus = 4; buffDurationSec = 60f;
+                break;
+            default:
+                healHp = 45; restoreSta = 35f; attackBuffBonus = 0; buffDurationSec = 0f;
+                break;
         }
     }
 
@@ -601,11 +647,29 @@ public static class FishingCatalog
         _ => GameLocalization.T("Common", "ทั่วไป")
     };
 
+    public static string GetBentoItemIdForRarity(FishRarity r) => r switch
+    {
+        FishRarity.Uncommon => "fish_meal_uncommon",
+        FishRarity.Rare => "fish_meal_rare",
+        FishRarity.Epic => "fish_meal_epic",
+        FishRarity.Legendary => "fish_meal_legendary",
+        _ => "fish_meal_common"
+    };
+
+    public static string RollGoldenHotspotLootItemId(System.Random rng = null)
+    {
+        double u = rng != null ? rng.NextDouble() : NextUnityRandom01();
+        if (u < 0.16) return "forge_catalyst";
+        if (u < 0.34) return "reinforced_greatsword_oil";
+        if (u < 0.65) return "stamina_elixir";
+        return "health_potion";
+    }
+
     public static string GetZoneLabel(FishingZoneKind z) => z switch
     {
-        FishingZoneKind.Swamp => GameLocalization.T("Lake Reeds & Shallows", "กอหญ้า & ริมฝั่งทะเลสาบ"),
+        FishingZoneKind.Swamp => GameLocalization.T("Swamp Reeds", "บึงกก & ริมหนองน้ำ"),
         FishingZoneKind.Coast => GameLocalization.T("Lake Shoreline", "ขอบหาดทะเลสาบ"),
-        FishingZoneKind.Deep => GameLocalization.T("Deep Lake Center", "กลางทะเลสาบน้ำลึก"),
+        FishingZoneKind.Deep => GameLocalization.T("Deep Lake Abyss", "น้ำลึกกลางทะเลสาบ"),
         _ => GameLocalization.T("Crescent Lake", "ทะเลสาบจันทร์เสี้ยว")
     };
 
@@ -619,12 +683,16 @@ public static class FishingCatalog
         int rodTier,
         string baitId,
         System.Random rng = null,
-        float hotspotLuckBonus = 0f)
+        float hotspotLuckBonus = 0f,
+        FishingHotspotKind hotspotKind = FishingHotspotKind.School)
     {
         var rod = GetRod(rodTier);
         var bait = GetBait(baitId);
         float luck = rod.rareLuckBonus + (bait != null ? bait.rarityLuckBonus : 0f) + Mathf.Max(0f, hotspotLuckBonus);
         bool nightAttractor = (bait != null && bait.luresNightFish);
+        bool allowNightNow = timeOfDay == FishingTimeOfDay.Night ||
+                             hotspotKind == FishingHotspotKind.StormVortex ||
+                             (nightAttractor && timeOfDay == FishingTimeOfDay.Dusk);
 
         float totalWeight = 0f;
         float[] weights = new float[AllFish.Length];
@@ -632,38 +700,49 @@ public static class FishingCatalog
         for (int i = 0; i < AllFish.Length; i++)
         {
             var f = AllFish[i];
-            // ผู้เล่นตกได้เฉพาะในทะเลสาบใหญ่ (Image 2) จึงเปิดโอกาสให้ปลาทุกสายพันธุ์สุ่มเจอได้ในทะเลสาบ/ฝั่ง/น้ำลึก
-            if (f.primaryZone != zone && !f.appearsInAnyZone && zone != FishingZoneKind.Deep && zone != FishingZoneKind.Lake)
+            // ปลาเฉพาะถิ่น (appearsInAnyZone == false เช่น ปลาห้วงลึก Deep) จะเกิดเฉพาะในโซนหลักของตัวเองเท่านั้น เพื่อให้เบ็ดระดับสูงมีคุณค่า!
+            if (f.primaryZone != zone && !f.appearsInAnyZone)
             {
                 weights[i] = 0f;
                 continue;
             }
 
-            // เงื่อนไขเวลา (ปลากลางคืนมีโอกาสออกน้อยมากตอนกลางวัน เว้นแต่ใช้เหยื่อเรืองแสง)
-            if (f.envPreference == FishEnvironmentPreference.NightOnly && timeOfDay != FishingTimeOfDay.Night && !nightAttractor)
+            // เงื่อนไขเวลา: ปลากลางคืนออกช่วงกลางคืน, วงพายุ หรือช่วงโพล้เพล้ถ้าใช้เหยื่อเรืองแสง (ไม่ออกกลางวัน)
+            if (f.envPreference == FishEnvironmentPreference.NightOnly && !allowNightNow)
             {
                 weights[i] = 0f;
                 continue;
             }
 
+            bool isKrakenBait = bait != null && string.Equals(bait.baitId, "bait_kraken", StringComparison.OrdinalIgnoreCase);
             float rarityBase = f.rarity switch
             {
-                FishRarity.Common => Mathf.Max(14f, 48f - luck * 26f),
-                FishRarity.Uncommon => 26f + luck * 6f,
-                FishRarity.Rare => 13f * (1f + luck * 1.45f),
-                FishRarity.Epic => 5.5f * (1f + luck * 2.15f),
-                FishRarity.Legendary => 1.8f * (1f + luck * 2.85f) + (zone == FishingZoneKind.Deep ? 1.2f : 0f),
+                FishRarity.Common => isKrakenBait ? Mathf.Max(6f, 36f - luck * 28f) : Mathf.Max(22f, 54f - luck * 22f),
+                FishRarity.Uncommon => isKrakenBait ? (24f + luck * 6f) : (27f + luck * 8f),
+                FishRarity.Rare => 12.5f * (1f + luck * (isKrakenBait ? 1.55f : 1.15f)),
+                FishRarity.Epic => 4.2f * (1f + luck * (isKrakenBait ? 1.95f : 1.55f)),
+                FishRarity.Legendary => 1.15f * (1f + luck * (isKrakenBait ? 2.65f : 2.0f)) + (zone == FishingZoneKind.Deep ? 0.65f : 0f),
                 _ => 20f
             };
 
-            float zoneMult = f.primaryZone == zone ? 1.65f : (f.appearsInAnyZone ? 0.78f : 0.48f);
+            float zoneMult = f.primaryZone == zone ? 1.68f : (f.appearsInAnyZone ? 0.78f : 1.0f);
             float envMult = 1.0f;
             if (f.envPreference == FishEnvironmentPreference.NightOnly)
-                envMult = timeOfDay == FishingTimeOfDay.Night ? 1.75f : 0.55f;
+            {
+                envMult = timeOfDay == FishingTimeOfDay.Night ? 1.75f : (hotspotKind == FishingHotspotKind.StormVortex ? 1.35f : 0.90f);
+            }
             else if (f.envPreference == FishEnvironmentPreference.RainPreferred)
-                envMult = timeOfDay == FishingTimeOfDay.Dusk ? 1.40f : 1.0f;
+            {
+                envMult = weather == FishingWeatherKind.Rain
+                    ? (timeOfDay == FishingTimeOfDay.Dusk ? 1.80f : 1.55f)
+                    : (timeOfDay == FishingTimeOfDay.Dusk ? 1.30f : 0.92f);
+            }
             else if (f.envPreference == FishEnvironmentPreference.NightOrRain)
-                envMult = timeOfDay == FishingTimeOfDay.Night ? 1.55f : (timeOfDay == FishingTimeOfDay.Dusk ? 1.20f : 0.85f);
+            {
+                envMult = timeOfDay == FishingTimeOfDay.Night
+                    ? 1.55f
+                    : (weather == FishingWeatherKind.Rain ? 1.45f : (timeOfDay == FishingTimeOfDay.Dusk ? 1.20f : 0.72f));
+            }
 
             if (bait != null && bait.targetBiasRarity.HasValue && f.rarity == bait.targetBiasRarity.Value)
                 envMult *= 1.30f;
@@ -687,6 +766,11 @@ public static class FishingCatalog
 
     public static void RollWeightAndValue(FishSpeciesDef fish, int rodTier, out float weightKg, out int sellGold, System.Random rng = null)
     {
+        RollWeightAndValue(fish, rodTier, out weightKg, out sellGold, rng, null);
+    }
+
+    public static void RollWeightAndValue(FishSpeciesDef fish, int rodTier, out float weightKg, out int sellGold, System.Random rng, string baitId)
+    {
         if (fish == null)
         {
             weightKg = 1f;
@@ -694,11 +778,129 @@ public static class FishingCatalog
             return;
         }
         float u = rng != null ? (float)rng.NextDouble() : NextUnityRandom01();
-        // เบ้เล็กน้อยให้โอกาสติดปลาใหญ่เพิ่มตามระดับเบ็ด (Big Catch feel)
-        float luckShift = Mathf.Clamp01(0.15f * rodTier);
-        float curved = Mathf.Lerp(u * u * 0.65f + u * 0.35f, Mathf.Pow(u, 0.72f), luckShift);
+        // เบ้เล็กน้อยให้โอกาสติดปลาใหญ่เพิ่มตามระดับเบ็ด + เหยื่อคราเคน/หิ่งห้อย
+        float baitWeightBonus = string.Equals(baitId, "bait_kraken", StringComparison.OrdinalIgnoreCase)
+            ? 0.30f
+            : (string.Equals(baitId, "bait_glowfly", StringComparison.OrdinalIgnoreCase) ? 0.12f : 0f);
+        float luckShift = Mathf.Clamp01(0.15f * rodTier + baitWeightBonus);
+        float curved = Mathf.Lerp(u * u * 0.65f + u * 0.35f, Mathf.Pow(u, 0.70f), luckShift);
         weightKg = Mathf.Round(Mathf.Lerp(fish.minWeightKg, fish.maxWeightKg, Mathf.Clamp01(curved)) * 100f) / 100f;
         sellGold = Mathf.Max(5, Mathf.RoundToInt(fish.basePriceGold + weightKg * fish.pricePerKgGold));
+    }
+
+    /// <summary>
+    /// คำนวณโอกาสดรอปอุปกรณ์/ไอเทมต่อสู้จากการตกปลา (ตั้งใจให้ต่ำและยากกว่าการตีมอน/เปิดหีบมาก เพราะเกมเพลย์หลักคือการตกปลา):
+    ///  - ปลา Common กลางวันแบบเหวี่ยง/วัดปกติ ไม่มีสิทธิ์ดรอปไอเทมต่อสู้ (0%)
+    ///  - หากผ่านเงื่อนไขยาก (Rare+ หรือ Golden Cast หรือ Perfect Hook หรืออยู่ใน Hotspot) มีโอกาสเพียง ~1.2%..5.5% เท่านั้น!
+    /// </summary>
+    public static float CalculateFishingCombatDropChance(
+        FishSpeciesDef fish,
+        int rodTier,
+        bool wasGoldenCast,
+        bool wasPerfectHook,
+        bool wasInHotspot,
+        FishingHotspotKind hotspotKind,
+        float vfxDropMultiplier = 1f)
+    {
+        if (fish == null) return 0f;
+        bool qualified = fish.rarity >= FishRarity.Uncommon || wasGoldenCast || wasPerfectHook || wasInHotspot;
+        if (!qualified) return 0f;
+
+        float chance = 0.012f; // ฐานต่ำกว่าการตีมอน (~30%) ถึง 25 เท่า!
+        chance += fish.rarity switch
+        {
+            FishRarity.Legendary => 0.028f,
+            FishRarity.Epic => 0.018f,
+            FishRarity.Rare => 0.010f,
+            FishRarity.Uncommon => 0.004f,
+            _ => 0f
+        };
+        if (wasPerfectHook) chance += 0.006f;
+        if (wasGoldenCast) chance += 0.005f;
+        if (rodTier >= 2) chance += 0.003f * (rodTier - 1);
+        if (wasInHotspot && hotspotKind == FishingHotspotKind.StormVortex) chance += 0.005f;
+
+        float mult = Mathf.Clamp(vfxDropMultiplier, 1f, 3.5f);
+        return Mathf.Clamp(chance * mult, 0.008f, 0.18f);
+    }
+
+    /// <summary>
+    /// สุ่มดรอปอุปกรณ์/อาวุธ/ชุด/น้ำยาต่อสู้จริงจากคลัง ItemRegistry (น้อยและยากกว่าการฟาร์มมอนมาก; เอฟเฟคเบ็ดระดับสูงช่วยเพิ่มโอกาสเด่นชัด!)
+    /// </summary>
+    public static bool TryRollFishingCombatDropTier(
+        FishSpeciesDef fish,
+        FishingZoneKind zone,
+        int rodTier,
+        bool wasGoldenCast,
+        bool wasPerfectHook,
+        bool wasInHotspot,
+        FishingHotspotKind hotspotKind,
+        out ItemTier droppedTier,
+        System.Random rng = null,
+        float vfxDropMultiplier = 1f)
+    {
+        droppedTier = ItemTier.Normal;
+        float dropChance = CalculateFishingCombatDropChance(fish, rodTier, wasGoldenCast, wasPerfectHook, wasInHotspot, hotspotKind, vfxDropMultiplier);
+        if (dropChance <= 0f) return false;
+
+        double rollTrigger = rng != null ? rng.NextDouble() : NextUnityRandom01();
+        if (rollTrigger >= dropChance) return false;
+
+        double tierRoll = rng != null ? rng.NextDouble() : NextUnityRandom01();
+        bool peakCondition = fish != null && fish.rarity >= FishRarity.Epic && zone == FishingZoneKind.Deep && wasPerfectHook;
+        float tierLuckShift = Mathf.Clamp((vfxDropMultiplier - 1f) * 0.45f, 0f, 1.0f);
+
+        double legProb = (fish != null && fish.rarity == FishRarity.Legendary && wasPerfectHook && (zone == FishingZoneKind.Deep || (wasInHotspot && hotspotKind == FishingHotspotKind.StormVortex)))
+            ? (0.015 + 0.012 * tierLuckShift)
+            : (0.002 + 0.005 * tierLuckShift);
+        double epicProb = (peakCondition ? 0.055 : (fish != null && fish.rarity >= FishRarity.Rare ? 0.025 : 0.012)) + 0.020 * tierLuckShift;
+        double rareProb = ((fish != null && fish.rarity >= FishRarity.Rare) ? 0.20 : 0.13) + 0.06 * tierLuckShift;
+
+        if (tierRoll < legProb)
+            droppedTier = ItemTier.Legendary;
+        else if (tierRoll < legProb + epicProb)
+            droppedTier = ItemTier.Epic;
+        else if (tierRoll < legProb + epicProb + rareProb)
+            droppedTier = ItemTier.Rare;
+        else
+            droppedTier = ItemTier.Normal;
+
+        return true;
+    }
+
+    public static ItemData RollFishingCombatDrop(
+        FishSpeciesDef fish,
+        FishingZoneKind zone,
+        int rodTier,
+        bool wasGoldenCast,
+        bool wasPerfectHook,
+        bool wasInHotspot,
+        FishingHotspotKind hotspotKind,
+        out ItemTier droppedTier,
+        System.Random rng = null,
+        float vfxDropMultiplier = 1f)
+    {
+        if (!TryRollFishingCombatDropTier(fish, zone, rodTier, wasGoldenCast, wasPerfectHook, wasInHotspot, hotspotKind, out droppedTier, rng, vfxDropMultiplier))
+            return null;
+
+        ItemData rolled = ItemRegistry.GetRandomItemOfTier(droppedTier, rng);
+        if (rolled == null) return null;
+        return ItemRegistry.ResolveClassMatchedReward(rolled);
+    }
+
+    /// <summary>สุ่มโอกาสได้ตั๋วกาชาปองเอฟเฟคเบ็ดจากปลาหายาก (Rare 25% / Epic 55% / Legendary 100%)</summary>
+    public static bool TryRollGachaTicketOnCatch(FishRarity rarity, System.Random rng = null)
+    {
+        double chance = rarity switch
+        {
+            FishRarity.Legendary => 1.00,
+            FishRarity.Epic => 0.55,
+            FishRarity.Rare => 0.25,
+            _ => 0.0
+        };
+        if (chance <= 0.0) return false;
+        double u = rng != null ? rng.NextDouble() : NextUnityRandom01();
+        return u < chance;
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

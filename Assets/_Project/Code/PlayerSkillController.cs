@@ -1384,7 +1384,11 @@ public sealed class PlayerSkillController : NetworkBehaviour
         if (_combat != null && _combat.GmOneHitKill)
             npc.RPC_GmInstantKill();
         else
-            npc.RPC_TakeSkillDamage(rawDamage, isCrit: empowered, (byte)SkillSlotIndex.Skill2, empowered, hitPoint, hitDir);
+            npc.RPC_TakeSkillDamage(
+                (npc != null && npc.IsBoss && FishingInventoryState.HasDeepSetMastery && _combat != null && _combat.IsLocallyControlled)
+                    ? Mathf.Max(1, Mathf.RoundToInt(rawDamage * 1.06f))
+                    : rawDamage,
+                isCrit: empowered, (byte)SkillSlotIndex.Skill2, empowered, hitPoint, hitDir);
 
         if (staggerDur > 0.05f)
             npc.RPC_ApplySkillStagger(staggerDur, allowBossStagger: empowered);
@@ -1548,7 +1552,11 @@ public sealed class PlayerSkillController : NetworkBehaviour
             if (_combat != null && _combat.GmOneHitKill)
                 npc.RPC_GmInstantKill();
             else
-                npc.RPC_TakeSkillDamage(rawDamage, isCrit, (byte)slot, empowered, hitPoint, hitDir);
+                npc.RPC_TakeSkillDamage(
+                    (npc != null && npc.IsBoss && FishingInventoryState.HasDeepSetMastery && _combat != null && _combat.IsLocallyControlled)
+                        ? Mathf.Max(1, Mathf.RoundToInt(rawDamage * 1.06f))
+                        : rawDamage,
+                    isCrit, (byte)slot, empowered, hitPoint, hitDir);
 
             if (staggerDuration > 0.05f)
             {

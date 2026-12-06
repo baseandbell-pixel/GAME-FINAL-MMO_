@@ -196,6 +196,11 @@ public static class CharacterProfileManager
         IsLockedInWorld = false;
     }
 
+    public static void ClearPendingLobbyProfileSlot()
+    {
+        PendingLobbyProfileSlot = -1;
+    }
+
     /// <summary>สร้างชื่อคีย์เซฟที่แยกเฉพาะแต่ละ Profile (Slot 0 คงคีย์เดิมเพื่อไม่ให้เซฟเก่าหาย, Slot 1+ แยกไฟล์ใหม่หมด)</summary>
     public static string ResolveSaveKeyForSlot(string baseAccountKey, int slotIndex)
     {

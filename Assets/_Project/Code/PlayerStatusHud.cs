@@ -51,6 +51,7 @@ public class PlayerStatusHud : MonoBehaviour
     private Text _expText;
     private Text _goldText;
     private Text _pointsNoticeText;
+    private GameObject _statAlertDiamond;
     private float _hpTrailFrac = 1f;
     private float _staTrailFrac = 1f;
     private bool _trailsInitialized;
@@ -264,6 +265,18 @@ public class PlayerStatusHud : MonoBehaviour
             _levelBadgeText = MakeText(lvlBg.transform, "LevelText", "Lv.1", 12, FontStyle.Bold, TextAnchor.MiddleCenter,
                 UITheme.BrushedGoldBright, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             UITheme.AddOutline(_levelBadgeText.gameObject);
+        }
+
+        Sprite diamondSp = GrimoireTheme.GetAlertDiamondGoldSprite();
+        if (diamondSp != null && _avatarFrameBorder != null)
+        {
+            var alertImg = MakeImage(_avatarFrameBorder.transform, "StatPointAlertDiamond", Color.white);
+            alertImg.sprite = diamondSp;
+            alertImg.preserveAspect = true;
+            alertImg.raycastTarget = false;
+            PlaceTopLeft(alertImg.rectTransform, 64f, 2f, 22f, 22f);
+            _statAlertDiamond = alertImg.gameObject;
+            _statAlertDiamond.SetActive(false);
         }
 
         // ชื่อผู้เล่นและสถานะความพร้อมรบ
@@ -988,6 +1001,13 @@ public class PlayerStatusHud : MonoBehaviour
                     _expText.text = $"EXP  {curExp} / {nextExp}  ({Mathf.RoundToInt(expFrac * 100f)}%)";
                 }
             }
+        }
+
+        if (_statAlertDiamond != null)
+        {
+            bool showStatGem = _combat.NetworkUnspentStatPoints > 0;
+            if (_statAlertDiamond.activeSelf != showStatGem)
+                _statAlertDiamond.SetActive(showStatGem);
         }
 
         if (_pointsNoticeText != null)

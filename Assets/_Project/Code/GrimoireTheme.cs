@@ -622,6 +622,118 @@ public static class GrimoireTheme
         }
     }
 
+    // =========================================================================
+    // New 4-Sheet UI / Fishing / HUD Sprites
+    // =========================================================================
+
+    public static Sprite GetBannerWideRedSprite() => LoadSliced("Grimoire_BannerWideRed", new Vector4(76, 20, 76, 20));
+    public static Sprite GetWoodCardDarkSprite() => LoadSliced("Grimoire_WoodCardDark", new Vector4(52, 52, 52, 52));
+    public static Sprite GetStarGoldSprite() => LoadSimple("Grimoire_StarGold");
+    public static Sprite GetStarIronSprite() => LoadSimple("Grimoire_StarIron");
+
+    public static Sprite GetBaitIconSprite(string baitId)
+    {
+        if (string.IsNullOrEmpty(baitId)) return null;
+        string lower = baitId.ToLowerInvariant();
+        if (lower.Contains("worm")) return LoadSimple("Grimoire_BaitWorm");
+        if (lower.Contains("firefly") || lower.Contains("glowfly")) return LoadSimple("Grimoire_BaitGlowfly");
+        if (lower.Contains("kraken") || lower.Contains("tentacle")) return LoadSimple("Grimoire_BaitKraken");
+        return null;
+    }
+
+    public static Sprite GetMedalSprite(ItemTier tier)
+    {
+        return tier switch
+        {
+            ItemTier.Normal => LoadSimple("Grimoire_MedalCommon"),
+            ItemTier.Rare => LoadSimple("Grimoire_MedalRare"),
+            ItemTier.Epic => LoadSimple("Grimoire_MedalEpic"),
+            ItemTier.Legendary => LoadSimple("Grimoire_MedalLegendary"),
+            _ => LoadSimple("Grimoire_MedalCommon")
+        };
+    }
+
+    public static Sprite GetMedalSprite(int tierIndex)
+    {
+        return tierIndex switch
+        {
+            0 => LoadSimple("Grimoire_MedalCommon"),
+            1 => LoadSimple("Grimoire_MedalRare"),
+            2 => LoadSimple("Grimoire_MedalEpic"),
+            3 => LoadSimple("Grimoire_MedalLegendary"),
+            _ => LoadSimple("Grimoire_MedalCommon")
+        };
+    }
+
+    public static Sprite GetFishCatchBarGreenSprite() => LoadSliced("Grimoire_FishCatchBarGreen", new Vector4(10, 34, 10, 34));
+    public static Sprite GetQteOuterRingSprite() => LoadSimple("Grimoire_QteOuterRing");
+    public static Sprite GetQteInnerRingSprite() => LoadSimple("Grimoire_QteInnerRing");
+    public static Sprite GetSealPersonalBestSprite() => LoadSimple("Grimoire_SealPersonalBest");
+    public static Sprite GetRibbonCatchBannerSprite() => LoadSimple("Grimoire_RibbonCatchBanner");
+
+    public static Sprite GetZoneBadgeSprite(int zoneIndex)
+    {
+        return zoneIndex switch
+        {
+            1 => LoadSimple("Grimoire_ZoneSwamp"),
+            2 => LoadSimple("Grimoire_ZoneCoast"),
+            3 => LoadSimple("Grimoire_ZoneDeep"),
+            _ => LoadSimple("Grimoire_ZoneLake")
+        };
+    }
+
+    public static Sprite GetTargetFrameSprite() => LoadSliced("Grimoire_TargetFrame", new Vector4(68, 22, 68, 22));
+    public static Sprite GetEnemyHpThinSprite() => LoadSliced("Grimoire_EnemyHpThin", new Vector4(38, 6, 38, 6));
+    public static Sprite GetLoadBarBrassSprite() => LoadSliced("Grimoire_LoadBarBrass", new Vector4(76, 18, 76, 18));
+    public static Sprite GetRollDiceSprite() => LoadSimple("Grimoire_RollDice");
+    public static Sprite GetRollCoinsSprite() => LoadSimple("Grimoire_RollCoins");
+    public static Sprite GetRollPassSprite() => LoadSimple("Grimoire_RollPass");
+    public static Sprite GetRespawnBannerSprite() => LoadSliced("Grimoire_RespawnBanner", new Vector4(76, 28, 76, 28));
+    public static Sprite GetRuneSpinnerSprite() => LoadSimple("Grimoire_RuneSpinner");
+    public static Sprite GetAlertDotRedSprite() => LoadSimple("Grimoire_AlertDotRed");
+    public static Sprite GetAlertDiamondGoldSprite() => LoadSimple("Grimoire_AlertDiamondGold");
+
+    public static Sprite GetKeyPromptSprite(string keyLabel)
+    {
+        if (string.IsNullOrEmpty(keyLabel)) return null;
+        string clean = keyLabel.Trim().Trim('[', ']').ToUpperInvariant();
+        return clean switch
+        {
+            "E" => LoadSimple("Grimoire_KeyE"),
+            "F" => LoadSimple("Grimoire_KeyF"),
+            "R" => LoadSimple("Grimoire_KeyR"),
+            "TAB" => LoadSimple("Grimoire_KeyTab"),
+            "SPACE" => LoadSimple("Grimoire_KeySpace"),
+            "LMB" => LoadSimple("Grimoire_MouseLMB"),
+            "RMB" => LoadSimple("Grimoire_MouseRMB"),
+            _ => null
+        };
+    }
+
+    public static Sprite GetMousePromptSprite(bool rightButton)
+        => LoadSimple(rightButton ? "Grimoire_MouseRMB" : "Grimoire_MouseLMB");
+
+    public static Sprite GetTradeFrameSprite() => LoadSliced("Grimoire_TradeFrame", new Vector4(48, 48, 48, 48));
+    public static Sprite GetLockSprite(bool locked) => LoadSimple(locked ? "Grimoire_LockGreenClosed" : "Grimoire_LockIronOpen");
+    public static Sprite GetGuildShieldSprite() => LoadSimple("Grimoire_GuildShield");
+    public static Sprite GetCrestWingedSwordSprite() => LoadSimple("Grimoire_CrestWingedSword");
+    public static Sprite GetCrestLionSprite() => LoadSimple("Grimoire_CrestLion");
+    public static Sprite GetMarketRowSprite(bool selected)
+        => LoadSliced(selected ? "Grimoire_MarketRowSelected" : "Grimoire_MarketRowNormal", new Vector4(36, 16, 36, 16));
+    public static Sprite GetMarketIconBoxSprite(bool selected)
+        => LoadSliced(selected ? "Grimoire_MarketIconBoxSelected" : "Grimoire_MarketIconBoxNormal", new Vector4(14, 14, 14, 14));
+    public static Sprite GetMailSprite(bool opened) => LoadSimple(opened ? "Grimoire_MailOpen" : "Grimoire_MailClosed");
+
+    public static Sprite GetStatusGemSprite(int statusIndex)
+    {
+        return statusIndex switch
+        {
+            0 => LoadSimple("Grimoire_StatusGemOnline"),
+            1 => LoadSimple("Grimoire_StatusGemAfk"),
+            _ => LoadSimple("Grimoire_StatusGemOffline")
+        };
+    }
+
     private static Sprite LoadSliced(string assetName, Vector4 border)
     {
         string key = assetName + "_sliced";

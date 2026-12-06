@@ -62,7 +62,7 @@ public class SavedBestiaryEntryData
 [Serializable]
 public class PlayerSaveData
 {
-    public int schemaVersion = 5;
+    public int schemaVersion = 8;
     public int saveRevision = 0; // เลขเวอร์ชันเซฟแบบเพิ่มทางเดียว (ป้องกันการย้อนเซฟ / Rollback)
     public string playerKey;
     public string playerName;
@@ -97,15 +97,27 @@ public class PlayerSaveData
     public List<string> completedDailyBountyIds = new List<string>();
     public List<string> completedSideQuestIds = new List<string>();
 
-    // ข้อมูลระบบตกปลา (Schema v5: คันเบ็ด, รอก, เหยื่อ, กระเป๋าปลา, Fishpedia, Milestones และ Bounty)
+    // ข้อมูลระบบตกปลา (Schema v5-v6 + EquippedRodTier / CatchStreak)
     public int fishingRodTier = -1;
+    public int fishingEquippedRodTier = -1;
     public int fishingReelTier = 0;
     public string fishingEquippedBaitId = "";
     public int fishingMilestonesMask = 0;
     public int fishingBountiesCompleted = 0;
+    public int fishingCatchStreak = 0;
+    public int fishingBestCatchStreak = 0;
     public List<SavedFishingBaitCount> fishingBaits = new List<SavedFishingBaitCount>();
     public List<CaughtFishRecord> fishingBag = new List<CaughtFishRecord>();
     public List<FishpediaEntryData> fishingPedia = new List<FishpediaEntryData>();
+
+    // ข้อมูลตู้กาชาปองและเอฟเฟคคันเบ็ด (Schema v7)
+    public string fishingEquippedRodVfxId = "";
+    public int fishingGachaTickets = 0;
+    public int fishingGachaPullCount = 0;
+    public int fishingGachaEpicPity = 0;
+    public int fishingGachaLegendPity = 0;
+    public int fishingVfxMilestonesMask = 0;
+    public List<string> fishingOwnedRodVfxIds = new List<string>();
 
     // ค่าแฮช SHA-256 สำหรับตรวจสอบความสมบูรณ์ของไฟล์เซฟ (ป้องกันการเปิดไฟล์ JSON แก้ค่าสเตตัส/เงิน/ตีบวก)
     public string integrityHash = "";
@@ -141,7 +153,7 @@ public class PlayerSaveManager : MonoBehaviour
     public static event Action<CloudSaveState, string> SaveStateChanged;
 
     private const string SaveIntegritySalt = "GMMO_V1_SAVE_SEAL_94A7";
-    private const int CurrentSchemaVersion = 5;
+    private const int CurrentSchemaVersion = 8;
     private const float FirestoreRetryCooldownSeconds = 30f;
 
     // พิกัด Safe Zone สำรองให้ตรงกับเมืองหลักของแผนที่ FinalTestv1 เสมอ
@@ -149,6 +161,7 @@ public class PlayerSaveManager : MonoBehaviour
     private const float DefaultSafeZoneRadius = 310.0f;
     private static readonly Vector3 DefaultSafeZoneReconnectOffset = new Vector3(0f, 0.15f, 34.0f);
 
+    public bool IsRestoring => _restoringNow;
     private bool _dirty;
     private float _nextPeriodicSaveTime;
     private bool _restoringNow;
@@ -256,7 +269,10 @@ public class PlayerSaveManager : MonoBehaviour
             _hasPendingCloudUpload = false;
             if (!string.IsNullOrEmpty(_pendingCloudUid) && _pendingCloudData != null && !string.IsNullOrEmpty(_pendingCloudJson))
             {
-                _ = PushSaveToFirestoreAsync(_pendingCloudUid, _pendingCloudData, _pendingCloudJson);
+                if (_pendingCloudData.saveRevision < _currentSaveRevision)
+                    ClearPendingCloudUpload();
+                else
+                    _ = PushSaveToFirestoreAsync(_pendingCloudUid, _pendingCloudData, _pendingCloudJson);
             }
         }
     }
@@ -347,6 +363,7 @@ public class PlayerSaveManager : MonoBehaviour
             // ล้าง Static Waystones และ Bestiary ที่อาจค้างมาจาก Profile อื่นในเซสชันเดียวกัน (กันข้อมูลรั่วข้าม Profile!)
             TeleportWaystone.ResetUnlockedForTesting();
             BossBestiaryTracker.ResetSessionCacheForNewProfile();
+            FishingInventoryState.ResetToDefaults(notify: false);
             // แจกชุดเริ่มต้นสำหรับผู้เล่นใหม่ (ดาบ Iron GreatSword สวมใส่ในช่อง WEAPON + ยาเลือด Healing Potion x3 ผูกปุ่มลัดช่อง [2])
             GrantFirstTimeStarterKit(inv);
             Debug.Log($"[PlayerSaveManager] FIRST-TIME PLAYER '{key}' -> cleared waystones, granted starter kit, keeping New Player Start Point {combat.transform.position} and creating initial save.");
@@ -367,6 +384,7 @@ public class PlayerSaveManager : MonoBehaviour
 
         LastLoadWasReturningPlayer = true;
         _currentSaveRevision = Mathf.Max(_currentSaveRevision, loaded.saveRevision);
+        ClearPendingCloudUpload();
         _restoringNow = true;
         try
         {
@@ -382,7 +400,7 @@ public class PlayerSaveManager : MonoBehaviour
             if (loaded.level >= PlayerCombat.MaxLevel) loaded.experience = 0;
 
             combat.ApplySaveData(loaded);
-            FishingInventoryState.RestoreSaveData(loaded);
+            FishingInventoryState.RestoreSaveData(loaded, LastLoadWasTampered);
             inv.RestoreSaveData(loaded);
             TeleportWaystone.RestoreSaveData(loaded);
             BossBestiaryTracker.RestoreSaveData(loaded);
@@ -445,7 +463,11 @@ public class PlayerSaveManager : MonoBehaviour
     {
         if (_cloudSyncInFlight || string.IsNullOrEmpty(firebaseUid)) return;
         var db = TryGetFirestoreDb();
-        if (db == null) return;
+        if (db == null)
+        {
+            _hasCompletedInitialCloudReconcile = true;
+            return;
+        }
 
         _cloudSyncInFlight = true;
         try
@@ -471,11 +493,9 @@ public class PlayerSaveManager : MonoBehaviour
                 PlayerSaveData cloudData = JsonUtility.FromJson<PlayerSaveData>(cloudJson);
                 if (cloudData != null && cloudData.hasInitializedOnce && IsSaveCompatibleWithActiveProfile(cloudData))
                 {
-                    if (!VerifyIntegrity(cloudData, out _))
-                    {
-                        Debug.LogWarning("[PlayerSaveManager] Cloud save integrity hash mismatch — applying strict stat/gear sanitization.");
-                        LastLoadWasTampered = true;
-                    }
+                    bool cloudValid = VerifyIntegrity(cloudData, out bool cloudLegacyUnsigned);
+                    // Cloud payload ต้องมี SHA-256 ถูกต้องเสมอ (ยกเลิก v1 unsigned บน Cloud)
+                    bool cloudTampered = !cloudValid || cloudLegacyUnsigned;
 
                     int localRev = (localData != null && localData.hasInitializedOnce) ? localData.saveRevision : -1;
                     long localTicks = (localData != null && localData.hasInitializedOnce) ? localData.lastSavedUtcTicks : 0L;
@@ -497,6 +517,12 @@ public class PlayerSaveManager : MonoBehaviour
 
                     if (cloudIsNewer)
                     {
+                        if (cloudTampered)
+                        {
+                            Debug.LogWarning("[PlayerSaveManager] Cloud save integrity hash mismatch — applying strict stat/gear sanitization.");
+                            LastLoadWasTampered = true;
+                        }
+                        ClearPendingCloudUpload();
                         LastSyncUsedFirestore = true;
                         _hasCompletedInitialCloudReconcile = true;
                         ApplyLoadedDataToPlayer(cloudData, combat, inv, sourceLabel: $"Firestore (players/{firebaseUid}/profile/save)");
@@ -543,9 +569,18 @@ public class PlayerSaveManager : MonoBehaviour
         }
     }
 
+    private void ClearPendingCloudUpload()
+    {
+        _hasPendingCloudUpload = false;
+        _pendingCloudUid = null;
+        _pendingCloudData = null;
+        _pendingCloudJson = null;
+    }
+
     private async Task PushSaveToFirestoreAsync(string firebaseUid, PlayerSaveData data, string json)
     {
         if (string.IsNullOrEmpty(firebaseUid) || data == null || string.IsNullOrEmpty(json)) return;
+        if (data.saveRevision < _currentSaveRevision) return;
         // รอให้การอ่าน/เทียบเวอร์ชันจาก Cloud ครั้งแรกเสร็จก่อน และเก็บคิวรออัปโหลดไว้แทนการทิ้ง!
         if (!_hasCompletedInitialCloudReconcile)
         {
@@ -992,7 +1027,9 @@ public class PlayerSaveManager : MonoBehaviour
                 {
                     var fb = data.fishingBag[i];
                     if (fb == null) continue;
-                    sb.Append(fb.fishId ?? string.Empty).Append(':').Append(fb.sellGold).Append(';');
+                    sb.Append(fb.fishId ?? string.Empty).Append(':').Append(fb.sellGold);
+                    if (fb.isFavorite) sb.Append(":F");
+                    sb.Append(';');
                 }
             }
             if (data.fishingPedia != null)
@@ -1006,6 +1043,55 @@ public class PlayerSaveManager : MonoBehaviour
             }
             if (data.fishingMilestonesMask != 0 || data.fishingBountiesCompleted != 0)
                 sb.Append("#FM:").Append(data.fishingMilestonesMask).Append(':').Append(data.fishingBountiesCompleted).Append(';');
+        }
+        if (data.schemaVersion >= 6)
+        {
+            sb.Append("#FB6:").Append(data.fishingEquippedBaitId ?? string.Empty).Append(';');
+            if (data.fishingBaits != null)
+            {
+                for (int i = 0; i < data.fishingBaits.Count; i++)
+                {
+                    var b = data.fishingBaits[i];
+                    if (b == null) continue;
+                    sb.Append(b.baitId ?? string.Empty).Append(':').Append(b.count).Append(';');
+                }
+            }
+            if (data.fishingBag != null)
+            {
+                for (int i = 0; i < data.fishingBag.Count; i++)
+                {
+                    var fb = data.fishingBag[i];
+                    if (fb == null) continue;
+                    sb.Append(Mathf.RoundToInt(fb.weightKg * 100f)).Append(';');
+                }
+            }
+            if (data.fishingPedia != null)
+            {
+                for (int i = 0; i < data.fishingPedia.Count; i++)
+                {
+                    var fp = data.fishingPedia[i];
+                    if (fp == null) continue;
+                    sb.Append(Mathf.RoundToInt(fp.bestWeightKg * 100f)).Append(';');
+                }
+            }
+        }
+        if (data.schemaVersion >= 7)
+        {
+            sb.Append("#FG7:")
+              .Append(data.fishingEquippedRodVfxId ?? string.Empty).Append(':')
+              .Append(data.fishingGachaTickets).Append(':')
+              .Append(data.fishingGachaPullCount).Append(':')
+              .Append(data.fishingGachaEpicPity).Append(':')
+              .Append(data.fishingGachaLegendPity).Append(';');
+            if (data.fishingOwnedRodVfxIds != null)
+            {
+                for (int i = 0; i < data.fishingOwnedRodVfxIds.Count; i++)
+                    sb.Append(data.fishingOwnedRodVfxIds[i] ?? string.Empty).Append(';');
+            }
+        }
+        if (data.schemaVersion >= 8)
+        {
+            sb.Append("#FG8:").Append(data.fishingVfxMilestonesMask).Append(';');
         }
 
         using (var sha = SHA256.Create())
@@ -1028,6 +1114,14 @@ public class PlayerSaveManager : MonoBehaviour
         {
             if (data.schemaVersion < 2)
             {
+                bool hasPostV1Fields =
+                    data.saveRevision > 0 ||
+                    data.characterIdentityId != 0 ||
+                    data.profileCreatedUtcTicks > 0L ||
+                    data.fishingGachaPullCount > 0 ||
+                    data.fishingGachaTickets > 0 ||
+                    (data.fishingOwnedRodVfxIds != null && data.fishingOwnedRodVfxIds.Count > 0);
+                if (hasPostV1Fields) return false;
                 isLegacyUnsigned = true;
                 return true;
             }

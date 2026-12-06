@@ -10,7 +10,7 @@ using UnityEngine.Rendering;
 ///   1. Cast       (CastingCharge -> BobberInFlight + dry-land check)
 ///   2. Wait       (WaitingForBite + bait/rod wait reduction + bobber ripple)
 ///   3. Bite/Hook  (BiteHookWindow + water splash + ! reaction alert)
-///   4. Reel       (ReelingMinigame: Tracking Zone + Line Tension + [E] Surge QTE)
+///   4. Reel       (ReelingMinigame: Tracking Zone + Line Tension + [RMB] Surge QTE)
 ///   5. Catch      (CatchResult: 3D fish leap reveal + Fishpedia & Fish Bag save)
 ///
 /// Controls (when Fishing Rod is equipped via [K] or Angler HUD):
@@ -21,6 +21,7 @@ using UnityEngine.Rendering;
 ///   - [RMB] during Red Surge : Counter Fish Surge (-36% tension, +17% progress)
 ///   - [J]           Cycle Bait   |   [L] Open Fishpedia Logbook
 /// </summary>
+[DefaultExecutionOrder(50)]
 [DisallowMultipleComponent]
 public sealed class FishingController : MonoBehaviour
 {
@@ -47,6 +48,16 @@ public sealed class FishingController : MonoBehaviour
         public readonly FishingZoneKind Zone;
         public readonly FishingTimeOfDay TimeOfDay;
         public readonly FishingWeatherKind Weather;
+        public readonly FishingHotspotKind HotspotKind;
+        public readonly bool WasInHotspot;
+        public readonly bool WasGoldenCast;
+        public readonly bool WasPerfectHook;
+        public readonly int StreakCount;
+        public readonly int OverflowReleaseGold;
+        public readonly string BonusTreasureItemName;
+        public readonly string BonusCombatDropName;
+        public readonly ItemTier BonusCombatDropTier;
+        public readonly bool BonusGachaTicketGranted;
 
         public CatchSummary(
             FishSpeciesDef species,
@@ -57,7 +68,17 @@ public sealed class FishingController : MonoBehaviour
             bool bagWasFull,
             FishingZoneKind zone,
             FishingTimeOfDay timeOfDay,
-            FishingWeatherKind weather)
+            FishingWeatherKind weather,
+            FishingHotspotKind hotspotKind = FishingHotspotKind.School,
+            bool wasInHotspot = false,
+            bool wasGoldenCast = false,
+            bool wasPerfectHook = false,
+            int streakCount = 0,
+            int overflowReleaseGold = 0,
+            string bonusTreasureItemName = null,
+            string bonusCombatDropName = null,
+            ItemTier bonusCombatDropTier = ItemTier.Normal,
+            bool bonusGachaTicketGranted = false)
         {
             Species = species;
             WeightKg = weightKg;
@@ -68,6 +89,16 @@ public sealed class FishingController : MonoBehaviour
             Zone = zone;
             TimeOfDay = timeOfDay;
             Weather = weather;
+            HotspotKind = hotspotKind;
+            WasInHotspot = wasInHotspot;
+            WasGoldenCast = wasGoldenCast;
+            WasPerfectHook = wasPerfectHook;
+            StreakCount = streakCount;
+            OverflowReleaseGold = overflowReleaseGold;
+            BonusTreasureItemName = bonusTreasureItemName ?? string.Empty;
+            BonusCombatDropName = bonusCombatDropName ?? string.Empty;
+            BonusCombatDropTier = bonusCombatDropTier;
+            BonusGachaTicketGranted = bonusGachaTicketGranted;
         }
     }
 
@@ -101,13 +132,20 @@ public sealed class FishingController : MonoBehaviour
     {
         public string AnglerName;
         public string FishName;
+        public string FishId;
         public float WeightKg;
         public FishRarity Rarity;
+
+        public string ResolveLocalizedFishName()
+        {
+            var def = !string.IsNullOrEmpty(FishId) ? FishingCatalog.GetFish(FishId) : null;
+            return def != null ? GameLocalization.T(def.nameEn, def.nameTh) : FishName;
+        }
     }
 
     public static CoopRoomCatchRecord? CoopHeaviestCatch { get; private set; }
 
-    public static void RecordCoopRoomCatch(string anglerName, string fishName, float weightKg, FishRarity rarity)
+    public static void RecordCoopRoomCatch(string anglerName, string fishName, float weightKg, FishRarity rarity, string fishId = null)
     {
         if (!CoopHeaviestCatch.HasValue || weightKg >= CoopHeaviestCatch.Value.WeightKg)
         {
@@ -115,6 +153,7 @@ public sealed class FishingController : MonoBehaviour
             {
                 AnglerName = string.IsNullOrEmpty(anglerName) ? "Angler" : anglerName,
                 FishName = fishName ?? "",
+                FishId = fishId ?? "",
                 WeightKg = weightKg,
                 Rarity = rarity
             };
@@ -172,17 +211,32 @@ public sealed class FishingController : MonoBehaviour
         }
     }
 
+    private static int s_catchDismissedFrame = -1;
+    public static bool WasCatchDismissedThisFrame => Time.frameCount == s_catchDismissedFrame;
+    public static bool ConsumeCatchDismissedThisFrame() => WasCatchDismissedThisFrame;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
     {
         LocalInstance = null;
         CoopHeaviestCatch = null;
+        s_catchDismissedFrame = -1;
+    }
+
+    public static void ResetRoomStateOnSceneLoad()
+    {
+        CoopHeaviestCatch = null;
+        s_catchDismissedFrame = -1;
+        if (LocalInstance != null)
+            LocalInstance._syncedBagRod = false;
     }
 
     public static bool IsActiveForCombat(PlayerCombat combat)
     {
-        if (combat == null || LocalInstance == null) return false;
-        return LocalInstance._combat == combat && LocalInstance.State != FishingState.StanceOff;
+        if (combat == null) return false;
+        if (LocalInstance != null && LocalInstance._combat == combat)
+            return LocalInstance.State != FishingState.StanceOff;
+        return !combat.IsLocallyControlled && combat.IsSpawned && combat.NetworkFishingState != (byte)FishingState.StanceOff;
     }
 
     public static void ExitLocalFishingMode()
@@ -241,9 +295,16 @@ public sealed class FishingController : MonoBehaviour
     public float CastChargeNormalized { get; private set; }
     public bool AimTargetIsWater { get; private set; }
     public bool AimTargetInHotspot { get; private set; }
+    public FishingHotspotKind AimTargetHotspotKind { get; private set; }
     public bool IsBobberInHotspot { get; private set; }
+    public FishingHotspotKind BobberHotspotKind { get; private set; }
     public FishingZoneKind AimTargetZone { get; private set; }
+    public FishingZoneKind ActiveWaterZone => _activeWaterZone;
     public Vector3 AimLandingPoint { get; private set; }
+    public bool LastCastWasGolden { get; private set; }
+    public bool LastHookWasPerfect { get; private set; }
+    public bool MinigameFishStunned => Time.time < _fishStunUntil;
+    public int NearbyCoopAnglers { get; private set; }
 
     public float WaitRemainingSeconds { get; private set; }
     public float WaitTotalSeconds { get; private set; }
@@ -285,9 +346,21 @@ public sealed class FishingController : MonoBehaviour
     private float _trackerVelocity;
     private float _tensionOverloadTimer;
     private float _nextSurgeAt;
+    private float _fishStunUntil;
     private float _nextReelTickAudioAt;
     private float _catchShownAt;
     private float _suppressKeyUntil;
+    private float _nextAimSampleAt;
+    private float _nextCoopAnglerCheckAt;
+    private float _nextBagRodSyncRetryAt;
+    private string _pendingBiteBaitId = string.Empty;
+    private string _hookedBaitId = string.Empty;
+    private Vector3 _lastAimSamplePlayerPos;
+    private Vector3 _lastAimSampleDir;
+    private float _lastAimSampleCharge = -1f;
+    private AnimatorCullingMode _savedAnimCullingMode = AnimatorCullingMode.CullUpdateTransforms;
+    private bool _overrodeAnimCulling;
+    private readonly Dictionary<string, GameObject> _caughtFishPool = new Dictionary<string, GameObject>(16);
 
     // 3D World Visuals
     private Transform _rightUpperArmBone;
@@ -302,15 +375,19 @@ public sealed class FishingController : MonoBehaviour
     private readonly Transform[] _fingerDistal = new Transform[5];
     private float _fishingPoseBlend;
     private float _leftAssistBlend;
+    private FishingState _remotePrevState = FishingState.StanceOff;
     private int _remoteCaughtIdx = -1;
     private int _appliedRodTierAccent = -1;
     private Material _rodTipAccentMat;
+    private Material _caughtFishFallbackMat;
+    private readonly RaycastHit[] _aimWallHits = new RaycastHit[8];
     private GameObject _rodTipAccentObj;
     private GameObject _rodPivotObj;
     private GameObject _rodInstance;
     private Animator _rodAnimator;
     private Transform _rodGripAnchor;
     private Transform _rodTipAnchor;
+    private FishingRodVfxAssembler _rodVfxAssembler;
     private Quaternion _rodBaseLocalRot = Quaternion.identity;
     private Quaternion _rodBendLocalRot = Quaternion.identity;
     private bool _syncedBagRod;
@@ -327,6 +404,9 @@ public sealed class FishingController : MonoBehaviour
 
     private readonly List<WaterRippleInstance> _ripples = new List<WaterRippleInstance>(16);
     private readonly List<SplashDroplet> _droplets = new List<SplashDroplet>(32);
+    private readonly Queue<WaterRippleInstance> _ripplePool = new Queue<WaterRippleInstance>(24);
+    private readonly Queue<GameObject> _dropletPool = new Queue<GameObject>(48);
+    private MaterialPropertyBlock _rippleMpb;
 
     private Material _lineMat;
     private Material _bobberRedMat;
@@ -356,6 +436,10 @@ public sealed class FishingController : MonoBehaviour
     {
         ReleaseMovementLockIfOwned();
         CleanupAllWorldVisuals();
+        UpdateAnimatorCullingState(false);
+        HookedFish = null;
+        MinigameSurgeActive = false;
+        State = FishingState.StanceOff;
         if (LocalInstance == this) LocalInstance = null;
     }
 
@@ -364,6 +448,7 @@ public sealed class FishingController : MonoBehaviour
         ReleaseMovementLockIfOwned();
         CleanupAllWorldVisuals();
         CleanupSharedMaterials();
+        UpdateAnimatorCullingState(false);
         if (LocalInstance == this) LocalInstance = null;
     }
 
@@ -374,27 +459,34 @@ public sealed class FishingController : MonoBehaviour
         if (!_combat.IsLocallyControlled)
         {
             UpdateRemotePeerFishingVisuals();
+            UpdateAnimatorCullingState(State != FishingState.StanceOff);
             return;
         }
 
-        if (!_syncedBagRod && FishingInventoryState.HasRod && InventoryManager.Local != null && InventoryManager.Local.IsActivated)
+        bool saveReady = PlayerSaveManager.Instance == null || PlayerSaveManager.Instance.HasLoadedOrInitialized;
+        if (!_syncedBagRod && saveReady && Time.time >= _nextBagRodSyncRetryAt && FishingInventoryState.HasRod && InventoryManager.Local != null && InventoryManager.Local.IsActivated)
         {
-            _syncedBagRod = true;
-            InventoryManager.Local.GrantFishingRodToBagAndHotbar(FishingCatalog.GetRod(FishingInventoryState.OwnedRodTier).rodId);
+            if (InventoryManager.Local.GrantFishingRodToBagAndHotbar(FishingCatalog.GetRod(FishingInventoryState.EquippedRodTier).rodId))
+                _syncedBagRod = true;
+            else
+                _nextBagRodSyncRetryAt = Time.time + 0.75f;
         }
 
         if (_combat.IsDead)
         {
             if (State != FishingState.StanceOff)
                 ExitFishingMode();
+            UpdateAnimatorCullingState(false);
             SyncLocalNetworkedState();
             return;
         }
 
-        // Auto-cancel fishing if player gets hit while casting/reeling
+        // Auto-cancel fishing if player gets hit while holding rod / casting / reeling
         float hp = _combat.NetworkHealth;
-        if (_lastObservedHealth > 0f && hp < _lastObservedHealth - 0.5f && IsActivelyFishing)
+        if (_lastObservedHealth > 0f && hp < _lastObservedHealth - 0.5f && State != FishingState.StanceOff)
         {
+            if (State == FishingState.BiteHookWindow || State == FishingState.ReelingMinigame)
+                FishingInventoryState.ResetCatchStreak();
             ShowToast(
                 GameLocalization.T("Interrupted! Rod stowed.", "ถูกโจมตี! เก็บเบ็ดอัตโนมัติ"),
                 new Color(1f, 0.45f, 0.3f, 1f),
@@ -404,17 +496,21 @@ public sealed class FishingController : MonoBehaviour
         _lastObservedHealth = hp;
 
         // Close / cancel if major UI panels open
-        bool uiBlocking = (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen) ||
+        bool uiBlocking = GameplayInput.IsBlocked ||
+                          (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen) ||
                           (MapManager.Instance != null && MapManager.Instance.IsWorldMapOpen) ||
                           (FishingUI.Instance != null && FishingUI.Instance.IsNpcModalOpen);
 
         if (uiBlocking)
         {
-            if (IsActivelyFishing && State != FishingState.CatchResult)
+            if (State == FishingState.CatchResult)
+                DismissCatchPopup();
+            else if (IsActivelyFishing)
                 ReturnToIdle();
             // ซ่อนโมเดลเบ็ดชั่วคราวตอนเปิดสมุดกระเป๋า [I] เพื่อไม่ให้ติดไปในหน้าพรีวิวตัวละคร 3D
             if (State != FishingState.StanceOff)
                 SetRodVisible(false);
+            UpdateAnimatorCullingState(false);
             UpdateRipplesAndDroplets(Time.deltaTime);
             SyncLocalNetworkedState();
             return;
@@ -425,8 +521,10 @@ public sealed class FishingController : MonoBehaviour
         }
 
         PollRodToggleInput();
+        UpdateNearbyCoopAnglersCount();
         UpdateStateMachine();
         UpdateVisuals();
+        UpdateAnimatorCullingState(State != FishingState.StanceOff);
         UpdateRipplesAndDroplets(Time.deltaTime);
         UpdateCaughtFishShowcase(Time.deltaTime);
         SyncLocalNetworkedState();
@@ -439,6 +537,7 @@ public sealed class FishingController : MonoBehaviour
 
         _combat.NetworkFishingState = (byte)State;
         _combat.NetworkFishingRodTier = (byte)FishingInventoryState.EquippedRodTier;
+        _combat.NetworkFishingRodVfxIdx = FishingRodVfxCatalog.ToNetworkIndex(FishingInventoryState.EquippedRodVfxId);
         _combat.NetworkFishingTension = State == FishingState.ReelingMinigame ? MinigameLineTension : 0f;
 
         if (State >= FishingState.BobberInFlight && State <= FishingState.ReelingMinigame && _bobberObj != null && _bobberObj.activeSelf)
@@ -456,6 +555,7 @@ public sealed class FishingController : MonoBehaviour
         if (_combat == null || _combat.IsDead)
         {
             State = FishingState.StanceOff;
+            _remotePrevState = FishingState.StanceOff;
             HideBobberAndLine();
             SetRodVisible(false);
             if (_remoteCaughtIdx != -1)
@@ -471,6 +571,18 @@ public sealed class FishingController : MonoBehaviour
         FishingState remoteState = raw <= (byte)FishingState.CatchResult ? (FishingState)raw : FishingState.StanceOff;
         State = remoteState;
         MinigameLineTension = _combat.NetworkFishingTension;
+        if (remoteState == FishingState.CastingCharge)
+            CastChargeNormalized = 0.55f + 0.35f * Mathf.Sin(Time.time * 4.5f);
+        else if (remoteState == FishingState.BobberInFlight && _remotePrevState != FishingState.BobberInFlight)
+        {
+            _flightStartTime = Time.time;
+            _rodVfxAssembler?.TriggerCastBurst();
+        }
+        else if (remoteState == FishingState.CatchResult && _remotePrevState != FishingState.CatchResult)
+        {
+            _rodVfxAssembler?.TriggerCatchBurst();
+        }
+        _remotePrevState = remoteState;
 
         if (remoteState == FishingState.StanceOff)
         {
@@ -584,11 +696,17 @@ public sealed class FishingController : MonoBehaviour
             return false;
         }
 
-        if (_combat.IsAttackLocked)
+        if (_combat.IsAttackLocked || _combat.IsSkillCasting)
             return false;
 
-        if (_combat.IsWeaponDrawn)
-            _combat.TrySetWeaponDrawn(false);
+        if (_combat.IsWeaponDrawn && !_combat.TrySetWeaponDrawn(false))
+        {
+            ShowToast(
+                GameLocalization.T("Finish sheathing your weapon first!", "กรุณารอเก็บอาวุธให้เสร็จก่อนถือเบ็ด"),
+                new Color(1f, 0.78f, 0.35f, 1f),
+                1.8f);
+            return false;
+        }
 
         EnsureRodVisual();
         SetRodVisible(true);
@@ -610,9 +728,11 @@ public sealed class FishingController : MonoBehaviour
         ClearCaughtFishShowcase();
         HideBobberAndLine();
         HideAimMarker();
-        SetRodVisible(false);
         HookedFish = null;
+        _pendingBiteBaitId = string.Empty;
+        _hookedBaitId = string.Empty;
         MinigameSurgeActive = false;
+        SetRodVisible(false);
         State = FishingState.StanceOff;
     }
 
@@ -620,9 +740,33 @@ public sealed class FishingController : MonoBehaviour
     {
         if (State == FishingState.CatchResult)
         {
+            s_catchDismissedFrame = Time.frameCount;
             ClearCaughtFishShowcase();
             ReturnToIdle();
         }
+    }
+
+    private void UpdateNearbyCoopAnglersCount()
+    {
+        if (Time.time < _nextCoopAnglerCheckAt) return;
+        _nextCoopAnglerCheckAt = Time.time + 0.5f;
+
+        int nearby = 0;
+        Vector3 myPos = transform.position;
+        var list = PlayerCombat.All;
+        for (int i = 0; i < list.Count; i++)
+        {
+            PlayerCombat other = list[i];
+            if (other == null || other == _combat || other.IsLocallyControlled || !other.IsSpawned || other.IsDead)
+                continue;
+            if (other.NetworkFishingState == (byte)FishingState.StanceOff)
+                continue;
+            Vector3 d = other.transform.position - myPos;
+            d.y = 0f;
+            if (d.sqrMagnitude <= 18f * 18f)
+                nearby++;
+        }
+        NearbyCoopAnglers = nearby;
     }
 
     public void ReturnToIdle()
@@ -630,7 +774,10 @@ public sealed class FishingController : MonoBehaviour
         ReleaseMovementLockIfOwned();
         HideBobberAndLine();
         HookedFish = null;
+        _pendingBiteBaitId = string.Empty;
+        _hookedBaitId = string.Empty;
         MinigameSurgeActive = false;
+        _fishStunUntil = -1f;
         CastChargeNormalized = 0f;
         _suppressKeyUntil = Time.time + 0.18f;
         if (State != FishingState.StanceOff)
@@ -644,6 +791,8 @@ public sealed class FishingController : MonoBehaviour
     private void PollRodToggleInput()
     {
         if (!Application.isFocused || GameplayInput.IsBlocked || IsAnyTextFieldFocused()) return;
+        if (GameSystemMenuUI.Instance != null && (GameSystemMenuUI.Instance.IsMenuOpen || GameSystemMenuUI.Instance.IsDisconnectModalOpen)) return;
+        if (CoopChatUI.Instance != null && CoopChatUI.Instance.IsTyping) return;
 
         var kb = Keyboard.current;
         if (kb == null) return;
@@ -660,8 +809,27 @@ public sealed class FishingController : MonoBehaviour
             return;
         }
 
-        if (kb.escapeKey.wasPressedThisFrame && State != FishingState.StanceOff)
+        // ปุ่มเปิดสมุดปลาตรง (ค่าเริ่มต้น [L]) ใช้งานได้นอกช่วงมินิเกมวัดเบ็ด/เย่อปลา
+        if (!FishingUI.WasModalClosedThisFrame && kb[KeyPrefs.LogbookKey].wasPressedThisFrame && State != FishingState.BiteHookWindow && State != FishingState.ReelingMinigame)
         {
+            if (State == FishingState.CatchResult)
+                DismissCatchPopup();
+            FishingUI.EnsureExists()?.OpenFishpediaStandalone();
+            return;
+        }
+
+        // ปุ่มสลับเหยื่อที่ตั้งไว้ (ค่าเริ่มต้น [J]) ทำงานเฉพาะตอนถือคันเบ็ดพร้อมเหวี่ยง เพื่อไม่ชนกับ UI อื่นนอกโหมดตกปลา
+        if (State == FishingState.StanceIdle && kb[KeyPrefs.BaitCycleKey].wasPressedThisFrame)
+        {
+            FishingInventoryState.CycleEquippedBait();
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            NotifyBaitEquippedToast();
+            return;
+        }
+
+        if (kb.escapeKey.wasPressedThisFrame && !GameplayInput.WasEscapeConsumedThisFrame && State != FishingState.StanceOff)
+        {
+            GameplayInput.MarkEscapeConsumed();
             if (State == FishingState.CatchResult)
                 DismissCatchPopup();
             else if (IsActivelyFishing)
@@ -679,10 +847,22 @@ public sealed class FishingController : MonoBehaviour
             return;
         }
 
-        // Update live water aim preview whenever Idle or Charging
+        // Update live water aim preview cleanly (throttled to avoid spamming raycasts every frame when idle)
         if (State == FishingState.StanceIdle || State == FishingState.CastingCharge)
         {
-            UpdateAimTargetSample(State == FishingState.CastingCharge ? CastChargeNormalized : 0.45f);
+            float targetCharge = State == FishingState.CastingCharge ? CastChargeNormalized : 0.45f;
+            Vector3 aimDir = ResolveAimHorizontalForward();
+            bool moved = (transform.position - _lastAimSamplePlayerPos).sqrMagnitude > 0.0064f
+                         || Vector3.Dot(aimDir, _lastAimSampleDir) < 0.9985f
+                         || Mathf.Abs(targetCharge - _lastAimSampleCharge) > 0.025f;
+            if (moved || Time.time >= _nextAimSampleAt)
+            {
+                _nextAimSampleAt = Time.time + 0.06f;
+                _lastAimSamplePlayerPos = transform.position;
+                _lastAimSampleDir = aimDir;
+                _lastAimSampleCharge = targetCharge;
+                UpdateAimTargetSample(targetCharge);
+            }
             UpdateAimMarkerVisual();
         }
         else
@@ -728,6 +908,7 @@ public sealed class FishingController : MonoBehaviour
             State = FishingState.CastingCharge;
             EngageMovementLock();
             PlayRodAnimation("ReelOut");
+            GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.CastCharge, 0.65f);
         }
     }
 
@@ -736,13 +917,23 @@ public sealed class FishingController : MonoBehaviour
         EngageMovementLock();
         FaceTowardAimDirection();
 
-        if (IsPrimaryActionHeld())
+        // ยกเลิกการง้างเบ็ดก่อนเหวี่ยงได้ด้วย [RMB]
+        var mouse = Mouse.current;
+        if (mouse != null && mouse.rightButton.wasPressedThisFrame)
+        {
+            ShowToast(GameLocalization.T("Cast cancelled.", "ยกเลิกการเหวี่ยงเบ็ด"), new Color(0.84f, 0.88f, 0.94f, 1f), 1.5f);
+            ReturnToIdle();
+            return;
+        }
+
+        if (Application.isFocused && !GameplayInput.IsBlocked && IsPrimaryActionHeld())
         {
             CastChargeNormalized = Mathf.Min(1f, CastChargeNormalized + Time.deltaTime * 1.15f);
             return;
         }
 
-        // Released -> Throw Bobber!
+        // Released -> Throw Bobber! (เช็กโซนพลังสีทอง Golden Cast ช่วง 82%..96%)
+        LastCastWasGolden = CastChargeNormalized >= 0.82f && CastChargeNormalized <= 0.96f;
         UpdateAimTargetSample(CastChargeNormalized);
         LaunchBobberCast();
     }
@@ -771,7 +962,8 @@ public sealed class FishingController : MonoBehaviour
             _fishingLine.enabled = true;
 
         State = FishingState.BobberInFlight;
-        GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.Cast);
+        _rodVfxAssembler?.TriggerCastBurst();
+        GameAudioManager.PlayFishingSfx(LastCastWasGolden ? GameAudioManager.FishingAudioCue.PerfectCast : GameAudioManager.FishingAudioCue.Cast);
     }
 
     private void HandleBobberInFlightState()
@@ -801,18 +993,32 @@ public sealed class FishingController : MonoBehaviour
             SpawnSplashDroplets(new Vector3(_flightEndPos.x, waterY + 0.06f, _flightEndPos.z), 9, 3.2f);
             GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.Splash);
 
-            // Calculate wait duration reduced by Rod, Bait & Hotspot
+            // Calculate wait duration reduced by Rod, Bait, Hotspot, Golden Cast & Co-op Party Anglers
             IsBobberInHotspot = env.IsPointInHotspot(_flightEndPos);
+            BobberHotspotKind = IsBobberInHotspot ? env.ActiveHotspotKind : FishingHotspotKind.School;
             FishingRodSpec rod = FishingCatalog.GetRod(FishingInventoryState.EquippedRodTier);
             FishingBaitSpec bait = FishingCatalog.GetBait(FishingInventoryState.EquippedBaitId);
             float rawWait = Mathf.Lerp(3.2f, 8.6f, (float)_rng.NextDouble());
-            float speedFactor = Mathf.Max(0.28f, 1f - rod.waitReductionRatio - (bait != null ? bait.waitSpeedBonus : 0f));
+            FishingInventoryState.GetActiveVfxBonuses(out float vfxWaitRed, out _, out _, out _, out _);
+            float speedFactor = Mathf.Max(0.22f, 1f - rod.waitReductionRatio - (bait != null ? bait.waitSpeedBonus : 0f) - vfxWaitRed);
+            if (LastCastWasGolden) speedFactor *= 0.84f;
+            if (NearbyCoopAnglers > 0) speedFactor *= 0.84f;
             if (IsBobberInHotspot)
             {
                 speedFactor *= 0.72f;
-                ShowToast(GameLocalization.T("★ Hotspot! Faster bite & +35% Rare Luck!", "★ วงฝูงปลา! ปลากินไวขึ้น & โอกาสหายาก +35%!"), new Color(0.35f, 0.96f, 0.88f, 1f), 2.4f);
+                string spotMsg = BobberHotspotKind switch
+                {
+                    FishingHotspotKind.GoldenTreasure => GameLocalization.T("★ Golden Ripple! 1.5x Value & Treasure Chest chance!", "★ วงสมบัติทองคำ! ราคาปลา x1.5 และมีโอกาสตกได้สมบัติ!"),
+                    FishingHotspotKind.StormVortex => GameLocalization.T("★ Storm Vortex! Night species & High Rare luck!", "★ วงพายุสายฟ้า! ตกปลากลางคืนได้ + โชคหายากพุ่งสูง!"),
+                    _ => GameLocalization.T("★ Hotspot! Faster bite & +35% Rare Luck!", "★ วงฝูงปลา! ปลากินไวขึ้น & โอกาสหายาก +35%!")
+                };
+                ShowToast(spotMsg, FishingEnvironment.GetHotspotColor(BobberHotspotKind), 2.8f);
             }
-            WaitTotalSeconds = Mathf.Clamp(rawWait * speedFactor, 0.95f, 9.0f);
+            else if (LastCastWasGolden)
+            {
+                ShowToast(GameLocalization.T("★ Golden Cast! +18% Lucky Depth & Faster Bite!", "★ จังหวะเหวี่ยงทองคำ! โอกาสหายาก +18% และตอดไวขึ้น!"), new Color(1f, 0.88f, 0.34f, 1f), 2.2f);
+            }
+            WaitTotalSeconds = Mathf.Clamp(rawWait * speedFactor, 0.85f, 8.8f);
             WaitRemainingSeconds = WaitTotalSeconds;
             _nextRippleAt = Time.time + 0.75f;
 
@@ -871,25 +1077,30 @@ public sealed class FishingController : MonoBehaviour
         FishingTimeOfDay timeOfDay = env != null ? env.CurrentTimeOfDay : FishingTimeOfDay.Day;
         FishingWeatherKind weather = env != null ? env.CurrentWeather : FishingWeatherKind.Clear;
 
-        string activeBait = FishingInventoryState.ConsumeActiveBaitForCast();
-        if (!string.IsNullOrEmpty(activeBait) && FishingInventoryState.GetBaitCount(activeBait) <= 0)
-        {
-            var usedSpec = FishingCatalog.GetBait(activeBait);
-            string bName = usedSpec != null ? GameLocalization.T(usedSpec.nameEn, usedSpec.nameTh) : activeBait;
-            ShowToast(
-                GameLocalization.Tf("Used last {0}! Press [J] or visit Kai for more bait.", "ใช้ {0} ชิ้นสุดท้ายแล้ว! กด [J] เปลี่ยนเหยื่อหรือซื้อเพิ่มที่ลุงไค", bName),
-                new Color(1f, 0.78f, 0.35f, 1f),
-                3.0f);
-        }
-        float hotspotLuck = IsBobberInHotspot ? 0.35f : 0f;
+        // ตรวจเหยื่อที่ใช้ดึงดูดปลาตอนตอด (ยังไม่หักชิ้นจริงจนกว่าจะกดวัดเบ็ดเข้ามินิเกม!)
+        string peekBait = FishingInventoryState.EquippedBaitId;
+        _pendingBiteBaitId = (!string.IsNullOrEmpty(peekBait) && FishingInventoryState.GetBaitCount(peekBait) > 0)
+            ? peekBait
+            : string.Empty;
+
+        float hotspotLuck = IsBobberInHotspot
+            ? (BobberHotspotKind == FishingHotspotKind.StormVortex ? 0.55f : (BobberHotspotKind == FishingHotspotKind.GoldenTreasure ? 0.25f : 0.35f))
+            : 0f;
+        float goldenCastLuck = LastCastWasGolden ? 0.18f : 0f;
+        float partyLuck = NearbyCoopAnglers > 0 ? Mathf.Min(0.24f, NearbyCoopAnglers * 0.14f) : 0f;
+        if (IsBobberInHotspot && NearbyCoopAnglers > 0)
+            partyLuck += 0.10f; // โบนัสตกเป็นปาร์ตี้กลางวงฝูงปลา Co-op!
+        float streakLuck = FishingInventoryState.GetStreakLuckBonus();
+        FishingInventoryState.GetActiveVfxBonuses(out _, out _, out _, out float vfxRareLuck, out _);
         HookedFish = FishingCatalog.RollFishForCast(
             _activeWaterZone,
             timeOfDay,
             weather,
             FishingInventoryState.EquippedRodTier,
-            activeBait,
+            _pendingBiteBaitId,
             _rng,
-            hotspotLuck);
+            hotspotLuck + goldenCastLuck + partyLuck + streakLuck + vfxRareLuck,
+            IsBobberInHotspot ? BobberHotspotKind : FishingHotspotKind.School);
         if (IsBobberInHotspot && env != null)
             env.NotifyHotspotCatchUsed();
 
@@ -919,43 +1130,73 @@ public sealed class FishingController : MonoBehaviour
 
         if (CanPollActionKeys() && WasPrimaryActionPressed())
         {
-            BeginReelingMinigame();
+            bool perfectHook = (BiteTotalSeconds - BiteRemainingSeconds) <= 0.45f;
+            BeginReelingMinigame(perfectHook);
             return;
         }
 
         if (BiteRemainingSeconds <= 0f)
         {
+            FishingInventoryState.ResetCatchStreak();
+            _pendingBiteBaitId = string.Empty;
             ShowToast(
                 GameLocalization.T("Too slow! The fish got away!", "ตวัดเบ็ดไม่ทัน! ปลาหนีไปแล้ว"),
                 new Color(1f, 0.55f, 0.35f, 1f),
                 2.5f);
-            GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.Splash, 0.65f);
+            GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.FishEscape, 0.72f);
             ReturnToIdle();
         }
     }
 
-    private void BeginReelingMinigame()
+    private void BeginReelingMinigame(bool isPerfectHook = false)
     {
+        // หักเหยื่อ 1 ชิ้นเมื่อวัดเบ็ดติดจริง พร้อมเก็บชนิดเหยื่อไว้คำนวณน้ำหนักใน CompleteCatch()
+        _hookedBaitId = _pendingBiteBaitId;
+        _pendingBiteBaitId = string.Empty;
+        string consumedBait = FishingInventoryState.ConsumeActiveBaitForCast();
+        if (!string.IsNullOrEmpty(consumedBait))
+        {
+            if (string.IsNullOrEmpty(_hookedBaitId)) _hookedBaitId = consumedBait;
+            if (FishingInventoryState.GetBaitCount(consumedBait) <= 0)
+            {
+                var usedSpec = FishingCatalog.GetBait(consumedBait);
+                string bName = usedSpec != null ? GameLocalization.T(usedSpec.nameEn, usedSpec.nameTh) : consumedBait;
+                ShowToast(
+                    GameLocalization.Tf("Used last {0}! Press [J] or visit Kai for more bait.", "ใช้ {0} ชิ้นสุดท้ายแล้ว! กด [J] เปลี่ยนเหยื่อหรือซื้อเพิ่มที่ลุงไค", bName),
+                    new Color(1f, 0.78f, 0.35f, 1f),
+                    3.0f);
+            }
+        }
+
         FishingRodSpec rod = FishingCatalog.GetRod(FishingInventoryState.EquippedRodTier);
         FishingReelSpec reel = FishingCatalog.GetReel(FishingInventoryState.EquippedReelTier);
 
+        LastHookWasPerfect = isPerfectHook;
         float wild = HookedFish.wildness;
-        MinigameTrackerSize = Mathf.Clamp(0.26f * reel.trackerHeightScale - wild * 0.035f, 0.16f, 0.40f);
+        MinigameTrackerSize = Mathf.Clamp(0.27f * reel.trackerHeightScale - wild * 0.038f, 0.16f, 0.42f);
         MinigameTrackerPos = 0.48f;
         MinigameFishPos = 0.50f;
-        _fishTargetPos = 0.62f;
-        _fishNextDecisionAt = Time.time + 0.45f;
+        _fishTargetPos = 0.64f;
+        _fishNextDecisionAt = Time.time + 0.40f;
         _fishSpeedBoost = 1f;
         _trackerVelocity = 0f;
+        _fishStunUntil = -1f;
 
-        MinigameCatchProgress = 0.28f;
-        MinigameLineTension = 0.22f;
+        MinigameCatchProgress = isPerfectHook ? 0.36f : 0.28f;
+        MinigameLineTension = isPerfectHook ? 0.14f : 0.22f;
         _tensionOverloadTimer = 0f;
 
         MinigameSurgeActive = false;
         MinigameSurgeRemaining = 0f;
         _nextSurgeAt = Time.time + Mathf.Lerp(2.9f, 4.6f, (float)_rng.NextDouble());
         _nextReelTickAudioAt = Time.time + 0.1f;
+
+        if (isPerfectHook)
+        {
+            Vector3 sp = _bobberObj != null ? _bobberObj.transform.position : _flightEndPos;
+            SpawnWaterRipple(sp, 0.35f, 3.0f, 0.7f, new Color(0.35f, 1f, 0.62f, 0.92f));
+            ShowToast(GameLocalization.T("★ PERFECT HOOK! (+36% Starting Catch)", "★ วัดเบ็ดสมบูรณ์แบบ! (เริ่มที่ 36%!)"), new Color(0.42f, 1f, 0.62f, 1f), 1.9f);
+        }
 
         PlayRodAnimation("ReelOut");
         GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.Splash, 1.05f);
@@ -970,14 +1211,14 @@ public sealed class FishingController : MonoBehaviour
         FishingReelSpec reel = FishingCatalog.GetReel(FishingInventoryState.EquippedReelTier);
 
         float dt = Time.deltaTime;
-        bool holdingReel = IsPrimaryActionHeld();
+        bool holdingReel = Application.isFocused && !GameplayInput.IsBlocked && !IsAnyTextFieldFocused() && IsPrimaryActionHeld();
         MinigameIsHoldingReel = holdingReel;
 
-        // 1. Surge QTE trigger & [E] counter
-        if (!MinigameSurgeActive && Time.time >= _nextSurgeAt && HookedFish.wildness >= 0.32f)
+        // 1. Surge QTE trigger & [RMB] Counter Stun!
+        if (!MinigameSurgeActive && !MinigameFishStunned && Time.time >= _nextSurgeAt && HookedFish.wildness >= 0.40f)
         {
             MinigameSurgeActive = true;
-            MinigameSurgeRemaining = 1.85f;
+            MinigameSurgeRemaining = 1.95f;
             GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.Bite, 0.78f);
         }
 
@@ -985,45 +1226,49 @@ public sealed class FishingController : MonoBehaviour
         {
             MinigameSurgeRemaining -= dt;
             var mouse = Mouse.current;
-            if (mouse != null && mouse.rightButton.wasPressedThisFrame && !GameplayInput.IsBlocked)
+            if (CanPollActionKeys() && mouse != null && mouse.rightButton.wasPressedThisFrame)
             {
-                // Successful QTE Counter!
+                // Successful QTE Counter -> ปลาติดสตัน + ลดแรงตึง + พุ่งเข้าฝั่ง!
                 MinigameSurgeActive = false;
                 MinigameLineTension = Mathf.Max(0.05f, MinigameLineTension - 0.36f);
                 MinigameCatchProgress = Mathf.Min(1f, MinigameCatchProgress + 0.17f);
+                _fishStunUntil = Time.time + 1.25f;
                 _tensionOverloadTimer = 0f;
                 _nextSurgeAt = Time.time + Mathf.Lerp(3.4f, 5.4f, (float)_rng.NextDouble());
 
                 Vector3 bPos = _bobberObj != null ? _bobberObj.transform.position : _flightEndPos;
-                SpawnWaterRipple(bPos, 0.3f, 2.5f, 0.75f, new Color(0.45f, 1f, 0.75f, 0.9f));
+                SpawnWaterRipple(bPos, 0.3f, 2.7f, 0.75f, new Color(0.45f, 1f, 0.75f, 0.92f));
                 SpawnSplashDroplets(bPos, 12, 4.2f);
-                GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.Splash, 0.95f);
+                GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.SurgeCounter, 0.95f);
+                ShowToast(GameLocalization.T("★ SURGE COUNTERED! Fish Stunned!", "★ สวนกลับสำเร็จ! ปลาติดมึนงง!"), new Color(0.45f, 1f, 0.76f, 1f), 1.4f);
                 if (_combat != null)
                     _combat.TriggerLocalDirectionalHitFeedback(transform.forward, 0f, 0.18f, 0.18f, 1.2f);
             }
             else if (MinigameSurgeRemaining <= 0f)
             {
                 MinigameSurgeActive = false;
-                _nextSurgeAt = Time.time + Mathf.Lerp(3.2f, 5.0f, (float)_rng.NextDouble());
+                _nextSurgeAt = Time.time + Mathf.Lerp(2.4f, 4.0f, (float)_rng.NextDouble());
             }
         }
 
-        // 2. Fish AI position movement (balanced so Tracker speed 2.12/s can always pursue even Legendary fish!)
-        if (Time.time >= _fishNextDecisionAt)
+        // 2. Fish AI position movement (slowed heavily if stunned by [RMB] Counter!)
+        if (!MinigameFishStunned && Time.time >= _fishNextDecisionAt)
         {
-            float decisionDelay = Mathf.Lerp(0.38f, 1.05f, 1f - HookedFish.wildness * 0.45f) + (float)_rng.NextDouble() * 0.45f;
+            float decisionDelay = Mathf.Lerp(0.36f, 1.00f, 1f - HookedFish.wildness * 0.45f) + (float)_rng.NextDouble() * 0.42f;
             _fishNextDecisionAt = Time.time + decisionDelay;
-            float span = Mathf.Lerp(0.16f, 0.42f, Mathf.Clamp01(HookedFish.wildness * 0.55f));
+            float span = Mathf.Lerp(0.18f, 0.44f, Mathf.Clamp01(HookedFish.wildness * 0.55f));
             float offset = ((float)_rng.NextDouble() * 2f - 1f) * span;
             _fishTargetPos = Mathf.Clamp(MinigameFishPos + offset, 0.07f, 0.93f);
             _fishSpeedBoost = (HookedFish.wildness > 0.75f && _rng.NextDouble() < 0.30) ? 1.32f : 1.0f;
         }
 
-        float fishBaseSpeed = (0.28f + HookedFish.wildness * 0.56f) * rod.fishCalmFactor * _fishSpeedBoost;
-        if (MinigameSurgeActive) fishBaseSpeed *= 1.22f;
+        FishingInventoryState.GetActiveVfxBonuses(out _, out float vfxCalm, out _, out _, out _);
+        float fishBaseSpeed = (0.28f + HookedFish.wildness * 0.54f) * rod.fishCalmFactor * Mathf.Clamp(1f - vfxCalm, 0.78f, 1f) * _fishSpeedBoost;
+        if (MinigameSurgeActive) fishBaseSpeed *= 1.24f;
+        if (MinigameFishStunned) fishBaseSpeed *= 0.20f;
         MinigameFishPos = Mathf.MoveTowards(MinigameFishPos, _fishTargetPos, fishBaseSpeed * dt);
 
-        // 3. Player Tracker Bar physics (Snappy Stardew-style spring feel: v_max ~ 2.12/s)
+        // 3. Player Tracker Bar physics
         float accel = holdingReel ? 6.8f : -5.6f;
         _trackerVelocity += accel * dt;
         _trackerVelocity *= Mathf.Exp(-3.2f * dt);
@@ -1045,31 +1290,34 @@ public sealed class FishingController : MonoBehaviour
         bool inZone = Mathf.Abs(MinigameFishPos - MinigameTrackerPos) <= (halfT + 0.028f);
         MinigameFishInZone = inZone;
 
-        // 4. Line Tension physics (Readable ~2.0-3.0s ramp, rewarding pulse-reeling and [E] counter!)
+        // 4. Line Tension physics
         if (holdingReel)
         {
-            float baseTensionGain = (0.20f + HookedFish.wildness * 0.24f) / Mathf.Max(0.85f, reel.maxTensionCapacity);
-            if (!inZone) baseTensionGain *= 1.20f;
-            if (MinigameSurgeActive) baseTensionGain *= 1.38f;
+            float baseTensionGain = (0.19f + HookedFish.wildness * 0.23f) / Mathf.Max(0.85f, reel.maxTensionCapacity);
+            if (!inZone) baseTensionGain *= 1.22f;
+            if (MinigameSurgeActive) baseTensionGain *= 1.40f;
+            if (MinigameFishStunned) baseTensionGain *= 0.45f;
             MinigameLineTension = Mathf.Min(1f, MinigameLineTension + baseTensionGain * dt);
 
             if (Time.time >= _nextReelTickAudioAt)
             {
                 _nextReelTickAudioAt = Time.time + (MinigameLineTension > 0.72f ? 0.14f : 0.24f);
-                GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.ReelTick, 0.55f + MinigameLineTension * 0.35f);
+                float tensionPitch = Mathf.Lerp(0.86f, 1.42f, MinigameLineTension);
+                GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.ReelTick, 0.50f + MinigameLineTension * 0.40f, tensionPitch);
             }
         }
         else
         {
-            float drain = 0.48f * Mathf.Max(0.9f, reel.maxTensionCapacity * 0.9f);
+            float drain = 0.50f * Mathf.Max(0.9f, reel.maxTensionCapacity * 0.9f);
             MinigameLineTension = Mathf.Max(0f, MinigameLineTension - drain * dt);
         }
 
         if (MinigameLineTension >= 0.985f)
         {
             _tensionOverloadTimer += dt;
-            if (_tensionOverloadTimer >= 0.42f)
+            if (_tensionOverloadTimer >= 0.45f)
             {
+                FishingInventoryState.ResetCatchStreak();
                 GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.LineSnap);
                 ShowToast(
                     GameLocalization.T(
@@ -1086,10 +1334,11 @@ public sealed class FishingController : MonoBehaviour
             _tensionOverloadTimer = Mathf.Max(0f, _tensionOverloadTimer - dt * 1.5f);
         }
 
-        // 5. Catch Progress
+        // 5. Catch Progress (คงความสนุกลื่นมือแบบเดิม: อยู่ในแถบเขียวดึงขึ้นตลอด, กดคลิกซ้ายกรอไวขึ้น, สตันช่วยเร่ง!)
         if (inZone)
         {
-            float gainRate = (0.25f + reel.reelSpeedBonus * 0.17f) * (holdingReel ? 1.15f : 0.78f);
+            float stunBonus = MinigameFishStunned ? 1.25f : 1.0f;
+            float gainRate = (0.25f + reel.reelSpeedBonus * 0.17f) * (holdingReel ? 1.15f : 0.78f) * stunBonus;
             MinigameCatchProgress += gainRate * dt;
         }
         else
@@ -1131,7 +1380,8 @@ public sealed class FishingController : MonoBehaviour
 
         if (MinigameCatchProgress <= 0f)
         {
-            GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.Splash, 0.75f);
+            FishingInventoryState.ResetCatchStreak();
+            GameAudioManager.PlayFishingSfx(GameAudioManager.FishingAudioCue.FishEscape, 0.78f);
             ShowToast(
                 GameLocalization.T("The fish slipped off the hook!", "ปลาหลุดจากเบ็ดแล้ว!"),
                 new Color(1f, 0.55f, 0.35f, 1f),
@@ -1146,12 +1396,92 @@ public sealed class FishingController : MonoBehaviour
         FishingTimeOfDay tod = env != null ? env.CurrentTimeOfDay : FishingTimeOfDay.Day;
         FishingWeatherKind weather = env != null ? env.CurrentWeather : FishingWeatherKind.Clear;
 
+        FishingInventoryState.IncrementCatchStreak();
         FishingCatalog.RollWeightAndValue(
             HookedFish,
             FishingInventoryState.EquippedRodTier,
             out float weightKg,
             out int sellGold,
-            _rng);
+            _rng,
+            _hookedBaitId);
+        _hookedBaitId = string.Empty;
+
+        FishingInventoryState.GetActiveVfxBonuses(out _, out _, out float vfxGoldPct, out _, out float vfxDropMult);
+        float valMult = FishingInventoryState.GetStreakGoldMultiplier() + vfxGoldPct;
+        if (IsBobberInHotspot && BobberHotspotKind == FishingHotspotKind.GoldenTreasure)
+            valMult *= 1.50f;
+        sellGold = Mathf.Max(5, Mathf.RoundToInt(sellGold * valMult));
+
+        // วงสมบัติสีทอง (GoldenTreasure) มีโอกาสสุ่มได้หีบสมบัติ/ยา/แร่ตีบวกแถมเข้ากระเป๋าหลัก!
+        string bonusTreasureName = string.Empty;
+        if (IsBobberInHotspot && BobberHotspotKind == FishingHotspotKind.GoldenTreasure && _rng.NextDouble() < 0.40)
+        {
+            string treasureId = FishingCatalog.RollGoldenHotspotLootItemId(_rng);
+            ItemData treasure = ItemRegistry.Get(treasureId);
+            var inv = InventoryManager.Local;
+            if (treasure != null && inv != null && inv.IsActivated && inv.AddItem(treasure, 1) == 0)
+            {
+                bonusTreasureName = treasure.displayName;
+                ShowToast(
+                    GameLocalization.Tf("★ Treasure Fished Up: {0}!", "★ ตกได้สมบัติใต้น้ำ: {0}!", bonusTreasureName),
+                    new Color(1f, 0.86f, 0.24f, 1f),
+                    3.2f);
+            }
+        }
+
+        // โอกาสดรอปอุปกรณ์/อาวุธ/ชุด/น้ำยาต่อสู้จริง (น้อยและยากกว่าการตีมอนสเตอร์มาก เพื่อรักษาแกนเกมตกปลา)
+        string bonusCombatDropName = string.Empty;
+        ItemTier bonusCombatDropTier = ItemTier.Normal;
+        ItemData combatRelic = FishingCatalog.RollFishingCombatDrop(
+            HookedFish,
+            _activeWaterZone,
+            FishingInventoryState.EquippedRodTier,
+            LastCastWasGolden,
+            LastHookWasPerfect,
+            IsBobberInHotspot,
+            BobberHotspotKind,
+            out ItemTier rolledDropTier,
+            _rng,
+            vfxDropMult);
+        if (combatRelic != null)
+        {
+            var inv = InventoryManager.Local;
+            if (inv != null && inv.IsActivated)
+            {
+                if (inv.AddItem(combatRelic, 1) == 0)
+                {
+                    bonusCombatDropName = combatRelic.displayName;
+                    bonusCombatDropTier = rolledDropTier;
+                    if (string.IsNullOrEmpty(bonusTreasureName))
+                    {
+                        ShowToast(
+                            GameLocalization.Tf("★ Sunken Combat Relic: {0}!", "★ ตกได้อุปกรณ์ต่อสู้หายาก: {0}!", bonusCombatDropName),
+                            ItemData.GetTierColor(rolledDropTier),
+                            3.6f);
+                    }
+                }
+                else
+                {
+                    int salvageGold = rolledDropTier switch
+                    {
+                        ItemTier.Legendary => 180,
+                        ItemTier.Epic => 90,
+                        ItemTier.Rare => 45,
+                        _ => 20
+                    };
+                    inv.AddGold(salvageGold);
+                    ShowToast(
+                        GameLocalization.Tf("Bag full! Salvaged sunken {0} (+{1} G)", "กระเป๋าหลักเต็ม! ย่อย {0} เป็นเงิน +{1} G", combatRelic.displayName, salvageGold),
+                        new Color(1f, 0.78f, 0.34f, 1f),
+                        3.2f);
+                }
+            }
+        }
+
+        // ปลาหายากมีโอกาสให้ตั๋วสุ่มตู้กาชาปองเอฟเฟคคันเบ็ด (Rare 25% / Epic 55% / Legendary 100%)
+        bool bonusTicket = FishingCatalog.TryRollGachaTicketOnCatch(HookedFish.rarity, _rng);
+        if (bonusTicket)
+            FishingInventoryState.GrantGachaTickets(1);
 
         FishingInventoryState.RecordCatch(
             HookedFish,
@@ -1160,7 +1490,8 @@ public sealed class FishingController : MonoBehaviour
             _activeWaterZone,
             out bool isNewDiscovery,
             out bool isNewBest,
-            out bool bagFull);
+            out bool bagFull,
+            out int overflowGold);
 
         LastCatchSummary = new CatchSummary(
             HookedFish,
@@ -1171,7 +1502,19 @@ public sealed class FishingController : MonoBehaviour
             bagFull,
             _activeWaterZone,
             tod,
-            weather);
+            weather,
+            BobberHotspotKind,
+            IsBobberInHotspot,
+            LastCastWasGolden,
+            LastHookWasPerfect,
+            FishingInventoryState.CatchStreak,
+            overflowGold,
+            bonusTreasureName,
+            bonusCombatDropName,
+            bonusCombatDropTier,
+            bonusTicket);
+
+        _rodVfxAssembler?.TriggerCatchBurst();
 
         bool isRarePlus = HookedFish.rarity >= FishRarity.Rare;
         GameAudioManager.PlayFishingSfx(isRarePlus ? GameAudioManager.FishingAudioCue.CatchRare : GameAudioManager.FishingAudioCue.CatchNormal);
@@ -1180,8 +1523,7 @@ public sealed class FishingController : MonoBehaviour
             _combat.TriggerLocalDirectionalHitFeedback(Vector3.up, 0f, 0.24f, 0.28f, 2.0f);
             if (_combat.Object != null && _combat.Object.IsValid && _combat.Runner != null && _combat.Runner.IsRunning)
             {
-                string fTitle = GameLocalization.T(HookedFish.nameEn, HookedFish.nameTh);
-                _combat.RPC_BroadcastFishingCatch(fTitle, weightKg, (int)HookedFish.rarity);
+                _combat.RPC_BroadcastFishingCatch(HookedFish.fishId, weightKg, (int)HookedFish.rarity);
             }
         }
 
@@ -1214,13 +1556,33 @@ public sealed class FishingController : MonoBehaviour
         float distance = Mathf.Lerp(4.2f, rod.maxCastDistance, Mathf.Clamp01(charge01));
 
         Vector3 aimDir = ResolveAimHorizontalForward();
-        Vector3 targetXZ = transform.position + aimDir * distance;
-
         FishingEnvironment env = FishingEnvironment.EnsureExists();
-        if (env != null && env.IsPointOverWater(targetXZ, out float waterY, out FishingZoneKind zone))
+
+        float clampedDist = distance;
+        Vector3 rayOrigin = transform.position + Vector3.up * 1.35f;
+        int hitCount = Physics.RaycastNonAlloc(rayOrigin, aimDir, _aimWallHits, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < hitCount; i++)
+        {
+            Collider c = _aimWallHits[i].collider;
+            if (c == null || c.isTrigger || c.transform.IsChildOf(transform)) continue;
+            if (env != null && env.IsWaterCollider(c)) continue;
+            if (c.GetComponentInParent<PlayerCombat>() != null ||
+                c.GetComponentInParent<AnglerNpcInteractable>() != null ||
+                c.GetComponentInParent<EnemyNPC>() != null ||
+                c.GetComponentInParent<TownNpcInteractable>() != null ||
+                c.GetComponentInParent<QuestNPC>() != null)
+                continue;
+            if (_aimWallHits[i].distance < clampedDist)
+                clampedDist = Mathf.Max(0.8f, _aimWallHits[i].distance - 0.35f);
+        }
+
+        Vector3 targetXZ = transform.position + aimDir * clampedDist;
+
+        if (env != null && env.IsPointOverWater(targetXZ, out float waterY, out FishingZoneKind zone) && waterY <= transform.position.y + 1.5f)
         {
             AimTargetIsWater = true;
             AimTargetInHotspot = env.IsPointInHotspot(targetXZ);
+            AimTargetHotspotKind = env.ActiveHotspotKind;
             AimTargetZone = zone;
             AimLandingPoint = new Vector3(targetXZ.x, waterY, targetXZ.z);
         }
@@ -1288,6 +1650,7 @@ public sealed class FishingController : MonoBehaviour
             GameObject shaft = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             shaft.name = "FallbackRodShaft";
             Destroy(shaft.GetComponent<Collider>());
+            UrpMaterialHelper.ApplyLitColor(shaft.GetComponent<Renderer>(), new Color(0.55f, 0.38f, 0.22f, 1f));
             shaft.transform.SetParent(_rodPivotObj.transform, false);
             shaft.transform.localScale = new Vector3(0.035f, 0.95f, 0.035f);
             shaft.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
@@ -1308,6 +1671,11 @@ public sealed class FishingController : MonoBehaviour
         _rodBendLocalRot = Quaternion.identity;
         SyncRodToRightPalmAndUpdateLine();
         _rodBaseLocalRot = _rodPivotObj.transform.localRotation;
+
+        _rodVfxAssembler = _rodPivotObj.GetComponent<FishingRodVfxAssembler>();
+        if (_rodVfxAssembler == null)
+            _rodVfxAssembler = _rodPivotObj.AddComponent<FishingRodVfxAssembler>();
+        _rodVfxAssembler.ConfigureAnchors(_rodGripAnchor, _rodTipAnchor);
     }
 
     private void ResolveHandPalmBones()
@@ -1466,7 +1834,10 @@ public sealed class FishingController : MonoBehaviour
         // 5) ประคองด้วยมือซ้ายช่วงเย่อปลา + หมุนรอกเป็นวงกลมเบาๆ (2-Hand Reeling Assist & Crank)
         if (_leftAssistBlend > 0.01f && _leftUpperArmBone != null && _leftLowerArmBone != null && _leftHandBone != null)
         {
-            Vector3 crankOffset = (State == FishingState.ReelingMinigame && MinigameIsHoldingReel)
+            bool isRemotePeer = _combat != null && !_combat.IsLocallyControlled;
+            bool isCranking = State == FishingState.ReelingMinigame &&
+                (isRemotePeer ? (_combat.NetworkFishingTension > 0.03f || Mathf.Sin(Time.time * 2.6f) > -0.2f) : MinigameIsHoldingReel);
+            Vector3 crankOffset = isCranking
                 ? (transform.up * Mathf.Sin(Time.time * 11.5f) * 0.042f + transform.forward * Mathf.Cos(Time.time * 11.5f) * 0.042f)
                 : Vector3.zero;
             Vector3 rodAssistPoint = _rightHandSocket.position + transform.forward * 0.14f + transform.right * 0.02f + crankOffset;
@@ -1495,10 +1866,28 @@ public sealed class FishingController : MonoBehaviour
             ? _combat.NetworkFishingRodTier
             : FishingInventoryState.EquippedRodTier;
 
+        string activeVfxId = (_combat != null && !_combat.IsLocallyControlled)
+            ? (FishingRodVfxCatalog.FromNetworkIndex(_combat.NetworkFishingRodVfxIdx)?.vfxId ?? string.Empty)
+            : FishingInventoryState.EquippedRodVfxId;
+
+        if (_rodVfxAssembler != null)
+        {
+            _rodVfxAssembler.ConfigureAnchors(_rodGripAnchor, _rodTipAnchor);
+            _rodVfxAssembler.ApplyEffect(activeVfxId, tier);
+        }
+
         if (tier <= 0)
         {
             if (_rodTipAccentObj != null && _rodTipAccentObj.activeSelf)
                 _rodTipAccentObj.SetActive(false);
+            if (_appliedRodTierAccent != tier && _rodInstance != null)
+            {
+                foreach (var r in _rodInstance.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r != null && r.gameObject != _rodTipAccentObj)
+                        r.SetPropertyBlock(null);
+                }
+            }
             _appliedRodTierAccent = tier;
             return;
         }
@@ -1511,9 +1900,12 @@ public sealed class FishingController : MonoBehaviour
             _rodTipAccentObj.transform.SetParent(_rodTipAnchor, false);
             _rodTipAccentObj.transform.localPosition = Vector3.zero;
             _rodTipAccentObj.transform.localScale = new Vector3(0.036f, 0.036f, 0.036f);
-            Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            _rodTipAccentMat = new Material(s);
-            _rodTipAccentObj.GetComponent<Renderer>().sharedMaterial = _rodTipAccentMat;
+            Material unlit = UrpMaterialHelper.GetUnlitOpaqueMaterial();
+            if (unlit != null)
+            {
+                _rodTipAccentMat = new Material(unlit);
+                _rodTipAccentObj.GetComponent<Renderer>().sharedMaterial = _rodTipAccentMat;
+            }
         }
 
         if (!_rodTipAccentObj.activeSelf)
@@ -1813,6 +2205,7 @@ public sealed class FishingController : MonoBehaviour
     {
         if (_rodPivotObj != null && _rodPivotObj.activeSelf != visible)
             _rodPivotObj.SetActive(visible);
+        _rodVfxAssembler?.SetVisible(visible);
     }
 
     private void PlayRodAnimation(string stateName)
@@ -1829,9 +2222,12 @@ public sealed class FishingController : MonoBehaviour
 
             if (_bobberWhiteMat == null)
             {
-                Shader s = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-                _bobberWhiteMat = new Material(s) { color = new Color(0.97f, 0.96f, 0.92f, 1f) };
-                _bobberRedMat = new Material(s) { color = new Color(0.92f, 0.18f, 0.16f, 1f) };
+                Material lit = UrpMaterialHelper.GetLitMaterial();
+                if (lit != null)
+                {
+                    _bobberWhiteMat = new Material(lit) { color = new Color(0.97f, 0.96f, 0.92f, 1f) };
+                    _bobberRedMat = new Material(lit) { color = new Color(0.92f, 0.18f, 0.16f, 1f) };
+                }
             }
 
             GameObject bottom = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -1870,8 +2266,12 @@ public sealed class FishingController : MonoBehaviour
 
             if (_lineMat == null)
             {
-                Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-                _lineMat = new Material(s) { color = new Color(0.92f, 0.96f, 1f, 0.85f) };
+                Material trans = UrpMaterialHelper.GetUnlitTransparentMaterial();
+                if (trans != null)
+                {
+                    _lineMat = new Material(trans) { color = new Color(0.92f, 0.96f, 1f, 0.85f) };
+                    UrpMaterialHelper.ConfigureUrpTransparent(_lineMat);
+                }
             }
             _fishingLine.sharedMaterial = _lineMat;
             _fishingLine.enabled = false;
@@ -1905,7 +2305,6 @@ public sealed class FishingController : MonoBehaviour
         }
 
         _rodBendLocalRot = Quaternion.Euler(bendX, 0f, wobbleZ);
-        SyncRodToRightPalmAndUpdateLine();
     }
 
     private void UpdateAimMarkerVisual()
@@ -1920,11 +2319,14 @@ public sealed class FishingController : MonoBehaviour
 
             EnsureRingAssets();
             _aimMarkerRend = _aimMarkerObj.GetComponent<Renderer>();
-            Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            _aimMarkerMat = new Material(s);
-            if (_ringTex != null) _aimMarkerMat.mainTexture = _ringTex;
-            ConfigureTransparentMaterial(_aimMarkerMat);
-            _aimMarkerRend.sharedMaterial = _aimMarkerMat;
+            Material trans = UrpMaterialHelper.GetUnlitTransparentMaterial();
+            if (trans != null)
+            {
+                _aimMarkerMat = new Material(trans);
+                if (_ringTex != null) _aimMarkerMat.mainTexture = _ringTex;
+                UrpMaterialHelper.ConfigureUrpTransparent(_aimMarkerMat);
+                _aimMarkerRend.sharedMaterial = _aimMarkerMat;
+            }
         }
 
         _aimMarkerObj.SetActive(true);
@@ -1934,9 +2336,18 @@ public sealed class FishingController : MonoBehaviour
 
         if (_aimMarkerMat != null)
         {
-            _aimMarkerMat.color = AimTargetIsWater
-                ? new Color(0.28f, 0.95f, 1f, State == FishingState.CastingCharge ? 0.92f : 0.62f)
-                : new Color(1f, 0.34f, 0.28f, 0.65f);
+            if (AimTargetIsWater && AimTargetInHotspot)
+            {
+                Color hc = FishingEnvironment.GetHotspotColor(AimTargetHotspotKind);
+                hc.a = State == FishingState.CastingCharge ? 0.96f : 0.78f;
+                _aimMarkerMat.color = hc;
+            }
+            else
+            {
+                _aimMarkerMat.color = AimTargetIsWater
+                    ? new Color(0.28f, 0.95f, 1f, State == FishingState.CastingCharge ? 0.92f : 0.62f)
+                    : new Color(1f, 0.34f, 0.28f, 0.65f);
+            }
         }
     }
 
@@ -1959,17 +2370,32 @@ public sealed class FishingController : MonoBehaviour
     private void SpawnCaughtFishShowcase(FishSpeciesDef fish, float weightKg)
     {
         ClearCaughtFishShowcase();
+        if (fish == null) return;
 
         _caughtFishStartPos = _bobberObj != null ? _bobberObj.transform.position : _flightEndPos;
         _caughtFishAnimAge = 0f;
 
+        float weightNorm = Mathf.InverseLerp(fish.minWeightKg, fish.maxWeightKg, weightKg);
+        float desiredLen = Mathf.Lerp(0.58f, 1.08f, weightNorm) * (fish.rarity >= FishRarity.Epic ? 1.18f : 1f);
+
+        if (_caughtFishPool.TryGetValue(fish.fishId, out GameObject pooled) && pooled != null)
+        {
+            pooled.transform.position = _caughtFishStartPos;
+            pooled.transform.rotation = Quaternion.identity;
+            pooled.transform.localScale = Vector3.one * desiredLen;
+            pooled.SetActive(true);
+            _caughtFishShowObj = pooled;
+            return;
+        }
+
         GameObject prefab = FishingAssetCatalog.ResolveFishPrefab(fish.fishId);
         if (prefab != null)
         {
-            // ห่อด้วย Pivot กลางเพื่อให้ปลาทุกชนิด (รวม Alien fish) หมุนอยู่กับที่เหนือหัวไม่เหวี่ยงหลุดจอ
+            // ห่อด้วย Pivot กลางขนาดฐาน 1.0 ม. เพื่อให้ปลาทุกชนิด (รวม Alien fish) หมุนอยู่กับที่เหนือหัวไม่เหวี่ยงหลุดจอและนำมาใช้ซ้ำได้
             GameObject pivotWrapper = new GameObject($"CaughtFishPivot_{fish.fishId}");
             pivotWrapper.transform.position = _caughtFishStartPos;
             pivotWrapper.transform.rotation = Quaternion.identity;
+            pivotWrapper.transform.localScale = Vector3.one;
 
             GameObject meshGo = Instantiate(prefab, pivotWrapper.transform);
             meshGo.name = $"CaughtFish_{fish.fishId}";
@@ -1989,10 +2415,8 @@ public sealed class FishingController : MonoBehaviour
                 else b.Encapsulate(r.bounds);
             }
             float maxDim = anyR ? Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)) : 1f;
-            float weightNorm = Mathf.InverseLerp(fish.minWeightKg, fish.maxWeightKg, weightKg);
-            float desiredLen = Mathf.Lerp(0.58f, 1.08f, weightNorm) * (fish.rarity >= FishRarity.Epic ? 1.18f : 1f);
             if (maxDim > 0.001f)
-                meshGo.transform.localScale *= Mathf.Clamp(desiredLen / maxDim, 0.02f, 25f);
+                meshGo.transform.localScale *= Mathf.Clamp(1.0f / maxDim, 0.02f, 25f);
 
             Bounds nb = new Bounds(pivotWrapper.transform.position, Vector3.zero);
             bool any2 = false;
@@ -2004,14 +2428,25 @@ public sealed class FishingController : MonoBehaviour
             if (any2)
                 meshGo.transform.position += (pivotWrapper.transform.position - nb.center);
 
+            pivotWrapper.transform.localScale = Vector3.one * desiredLen;
+            _caughtFishPool[fish.fishId] = pivotWrapper;
             _caughtFishShowObj = pivotWrapper;
         }
         else
         {
-            _caughtFishShowObj = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            Destroy(_caughtFishShowObj.GetComponent<Collider>());
-            _caughtFishShowObj.transform.localScale = new Vector3(0.32f, 0.5f, 0.25f);
-            _caughtFishShowObj.GetComponent<Renderer>().material.color = FishingCatalog.GetRarityColor(fish.rarity);
+            GameObject capPivot = new GameObject($"CaughtFishFallback_{fish.fishId}");
+            capPivot.transform.position = _caughtFishStartPos;
+            capPivot.transform.localScale = Vector3.one * desiredLen;
+
+            GameObject cap = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            cap.name = "FallbackMesh";
+            Destroy(cap.GetComponent<Collider>());
+            cap.transform.SetParent(capPivot.transform, false);
+            cap.transform.localPosition = Vector3.zero;
+            cap.transform.localScale = Vector3.one * 0.45f;
+            UrpMaterialHelper.ApplyLitColor(cap.GetComponent<Renderer>(), FishingCatalog.GetRarityColor(fish.rarity));
+            _caughtFishPool[fish.fishId] = capPivot;
+            _caughtFishShowObj = capPivot;
         }
     }
 
@@ -2035,53 +2470,91 @@ public sealed class FishingController : MonoBehaviour
     {
         if (_caughtFishShowObj != null)
         {
-            Destroy(_caughtFishShowObj);
+            _caughtFishShowObj.SetActive(false);
             _caughtFishShowObj = null;
+        }
+        if (_caughtFishFallbackMat != null)
+        {
+            Destroy(_caughtFishFallbackMat);
+            _caughtFishFallbackMat = null;
         }
     }
 
-    // ------------------------------------------------------------------ Water Ripples & Splash Droplets
+    // ------------------------------------------------------------------ Water Ripples & Splash Droplets (Pooled, Zero-Alloc MaterialPropertyBlock)
 
     private void SpawnWaterRipple(Vector3 pos, float startScale, float endScale, float duration, Color color)
     {
         EnsureRingAssets();
-        GameObject go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-        go.name = "WaterRipple";
-        Destroy(go.GetComponent<Collider>());
-        go.transform.position = pos;
-        go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-        go.transform.localScale = Vector3.one * startScale;
-
-        Renderer r = go.GetComponent<Renderer>();
-        r.sharedMaterial = new Material(_rippleMatTemplate) { color = color };
-        _ripples.Add(new WaterRippleInstance
+        WaterRippleInstance inst;
+        if (_ripplePool.Count > 0)
         {
-            Go = go,
-            Rend = r,
-            Age = 0f,
-            Duration = duration,
-            StartScale = startScale,
-            EndScale = endScale,
-            BaseColor = color
-        });
+            inst = _ripplePool.Dequeue();
+            if (inst.Go != null) inst.Go.SetActive(true);
+        }
+        else
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = "WaterRipple";
+            Destroy(go.GetComponent<Collider>());
+            Renderer r = go.GetComponent<Renderer>();
+            r.sharedMaterial = _rippleMatTemplate;
+            inst = new WaterRippleInstance { Go = go, Rend = r };
+        }
+
+        if (inst.Go != null)
+        {
+            inst.Go.transform.position = pos;
+            inst.Go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            inst.Go.transform.localScale = Vector3.one * startScale;
+        }
+        inst.Age = 0f;
+        inst.Duration = duration;
+        inst.StartScale = startScale;
+        inst.EndScale = endScale;
+        inst.BaseColor = color;
+
+        if (inst.Rend != null)
+        {
+            _rippleMpb ??= new MaterialPropertyBlock();
+            inst.Rend.GetPropertyBlock(_rippleMpb);
+            _rippleMpb.SetColor("_BaseColor", color);
+            _rippleMpb.SetColor("_Color", color);
+            inst.Rend.SetPropertyBlock(_rippleMpb);
+        }
+        _ripples.Add(inst);
     }
 
     private void SpawnSplashDroplets(Vector3 origin, int count, float speed)
     {
         if (_dropletMat == null)
         {
-            Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            _dropletMat = new Material(s) { color = new Color(0.84f, 0.96f, 1f, 0.92f) };
+            Material trans = UrpMaterialHelper.GetUnlitTransparentMaterial();
+            if (trans != null)
+            {
+                _dropletMat = new Material(trans) { color = new Color(0.84f, 0.96f, 1f, 0.85f) };
+                UrpMaterialHelper.ConfigureUrpTransparent(_dropletMat);
+            }
         }
 
         for (int i = 0; i < count; i++)
         {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Destroy(go.GetComponent<Collider>());
+            GameObject go;
+            if (_dropletPool.Count > 0)
+            {
+                go = _dropletPool.Dequeue();
+                if (go != null) go.SetActive(true);
+            }
+            else
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Destroy(go.GetComponent<Collider>());
+                go.GetComponent<Renderer>().sharedMaterial = _dropletMat;
+            }
+            if (go == null) continue;
+
             go.transform.position = origin;
             float sz = Mathf.Lerp(0.05f, 0.11f, (float)_rng.NextDouble());
             go.transform.localScale = Vector3.one * sz;
-            go.GetComponent<Renderer>().sharedMaterial = _dropletMat;
 
             float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
             float outSpd = Mathf.Lerp(0.4f, 1.0f, (float)_rng.NextDouble()) * speed * 0.55f;
@@ -2098,6 +2571,7 @@ public sealed class FishingController : MonoBehaviour
 
     private void UpdateRipplesAndDroplets(float dt)
     {
+        _rippleMpb ??= new MaterialPropertyBlock();
         for (int i = _ripples.Count - 1; i >= 0; i--)
         {
             WaterRippleInstance rp = _ripples[i];
@@ -2111,14 +2585,27 @@ public sealed class FishingController : MonoBehaviour
                 {
                     Color c = rp.BaseColor;
                     c.a = rp.BaseColor.a * (1f - t);
-                    rp.Rend.sharedMaterial.color = c;
+                    rp.Rend.GetPropertyBlock(_rippleMpb);
+                    _rippleMpb.SetColor("_BaseColor", c);
+                    _rippleMpb.SetColor("_Color", c);
+                    rp.Rend.SetPropertyBlock(_rippleMpb);
                 }
             }
             if (t >= 1f)
             {
-                if (rp.Rend != null && rp.Rend.sharedMaterial != null) Destroy(rp.Rend.sharedMaterial);
-                if (rp.Go != null) Destroy(rp.Go);
                 _ripples.RemoveAt(i);
+                if (rp.Go != null)
+                {
+                    if (_ripplePool.Count < 24)
+                    {
+                        rp.Go.SetActive(false);
+                        _ripplePool.Enqueue(rp);
+                    }
+                    else
+                    {
+                        Destroy(rp.Go);
+                    }
+                }
             }
         }
 
@@ -2131,8 +2618,19 @@ public sealed class FishingController : MonoBehaviour
                 d.Go.transform.position += d.Velocity * dt;
             if (d.Age >= d.Duration)
             {
-                if (d.Go != null) Destroy(d.Go);
                 _droplets.RemoveAt(i);
+                if (d.Go != null)
+                {
+                    if (_dropletPool.Count < 48)
+                    {
+                        d.Go.SetActive(false);
+                        _dropletPool.Enqueue(d.Go);
+                    }
+                    else
+                    {
+                        Destroy(d.Go);
+                    }
+                }
             }
         }
     }
@@ -2164,23 +2662,39 @@ public sealed class FishingController : MonoBehaviour
 
         if (_rippleMatTemplate == null)
         {
-            Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            _rippleMatTemplate = new Material(s);
-            _rippleMatTemplate.mainTexture = _ringTex;
-            ConfigureTransparentMaterial(_rippleMatTemplate);
+            Material trans = UrpMaterialHelper.GetUnlitTransparentMaterial();
+            if (trans != null)
+            {
+                _rippleMatTemplate = new Material(trans);
+                _rippleMatTemplate.mainTexture = _ringTex;
+                UrpMaterialHelper.ConfigureUrpTransparent(_rippleMatTemplate);
+            }
+        }
+    }
+
+    private void UpdateAnimatorCullingState(bool keepAlwaysAnimate)
+    {
+        if (_playerAnimator == null) return;
+        if (keepAlwaysAnimate)
+        {
+            if (!_overrodeAnimCulling)
+            {
+                _savedAnimCullingMode = _playerAnimator.cullingMode;
+                _overrodeAnimCulling = true;
+            }
+            if (_playerAnimator.cullingMode != AnimatorCullingMode.AlwaysAnimate)
+                _playerAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        }
+        else if (_overrodeAnimCulling)
+        {
+            _playerAnimator.cullingMode = _savedAnimCullingMode;
+            _overrodeAnimCulling = false;
         }
     }
 
     private static void ConfigureTransparentMaterial(Material m)
     {
-        if (m == null) return;
-        if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
-        if (m.HasProperty("_Blend")) m.SetFloat("_Blend", 0f);
-        m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-        m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-        m.SetInt("_ZWrite", 0);
-        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        m.renderQueue = 3050;
+        UrpMaterialHelper.ConfigureUrpTransparent(m);
     }
 
     // ------------------------------------------------------------------ Helpers
@@ -2196,7 +2710,7 @@ public sealed class FishingController : MonoBehaviour
 
     private void ReleaseMovementLockIfOwned()
     {
-        if (_weLockedMovement && _capsule != null)
+        if (_weLockedMovement && _capsule != null && (_combat == null || !_combat.IsDead))
         {
             _capsule.MovementLocked = false;
         }
@@ -2267,6 +2781,11 @@ public sealed class FishingController : MonoBehaviour
     private void CleanupAllWorldVisuals()
     {
         ClearCaughtFishShowcase();
+        foreach (var kv in _caughtFishPool)
+        {
+            if (kv.Value != null) Destroy(kv.Value);
+        }
+        _caughtFishPool.Clear();
         if (_rodPivotObj != null) { Destroy(_rodPivotObj); _rodPivotObj = null; }
         if (_bobberObj != null) { Destroy(_bobberObj); _bobberObj = null; }
         if (_fishingLine != null) { Destroy(_fishingLine.gameObject); _fishingLine = null; }
@@ -2274,15 +2793,24 @@ public sealed class FishingController : MonoBehaviour
 
         for (int i = 0; i < _ripples.Count; i++)
         {
-            if (_ripples[i].Rend != null && _ripples[i].Rend.sharedMaterial != null) Destroy(_ripples[i].Rend.sharedMaterial);
             if (_ripples[i].Go != null) Destroy(_ripples[i].Go);
         }
         _ripples.Clear();
+        while (_ripplePool.Count > 0)
+        {
+            var r = _ripplePool.Dequeue();
+            if (r?.Go != null) Destroy(r.Go);
+        }
         for (int i = 0; i < _droplets.Count; i++)
         {
             if (_droplets[i].Go != null) Destroy(_droplets[i].Go);
         }
         _droplets.Clear();
+        while (_dropletPool.Count > 0)
+        {
+            var d = _dropletPool.Dequeue();
+            if (d != null) Destroy(d);
+        }
     }
 
     private void CleanupSharedMaterials()

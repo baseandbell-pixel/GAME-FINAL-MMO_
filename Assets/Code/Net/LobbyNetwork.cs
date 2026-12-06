@@ -411,6 +411,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         _cachedSessions.Clear();
         MasterClient = PlayerRef.None;
         _lastMaster = PlayerRef.None;
+        FishingController.ResetRoomStateOnSceneLoad();
+        AnglerNpcInteractable.ResetOutpostPlacementStatic();
     }
 
     public void OnPlayerJoined(NetworkRunner runner, PlayerRef player) { }

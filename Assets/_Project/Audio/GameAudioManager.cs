@@ -44,6 +44,8 @@ public sealed class GameAudioManager : MonoBehaviour
     [SerializeField] private AudioSource _uiSource;
     [SerializeField] private AudioSource[] _sfxPool;
 
+    private AudioSource _fishingCueSource;
+    private AudioSource _fishingTickSource;
     private int _sfxCursor;
     private readonly float[] _lastCuePlayTime = new float[Enum.GetValues(typeof(GameSfxCue)).Length];
 
@@ -258,6 +260,8 @@ public sealed class GameAudioManager : MonoBehaviour
                 if (_sfxPool[i] != null) _sfxPool[i].outputAudioMixerGroup = sfxMixerGroup;
             }
         }
+        if (_fishingCueSource != null && sfxMixerGroup != null) _fishingCueSource.outputAudioMixerGroup = sfxMixerGroup;
+        if (_fishingTickSource != null && sfxMixerGroup != null) _fishingTickSource.outputAudioMixerGroup = sfxMixerGroup;
     }
 
     public static void SetLibrary(GameAudioLibrary newLibrary)
@@ -821,18 +825,30 @@ public sealed class GameAudioManager : MonoBehaviour
         ReelTick = 3,
         LineSnap = 4,
         CatchNormal = 5,
-        CatchRare = 6
+        CatchRare = 6,
+        CastCharge = 7,
+        PerfectCast = 8,
+        SurgeCounter = 9,
+        FishEscape = 10,
+        BountyTurnIn = 11
     }
 
-    private static readonly AudioClip[] s_fishingClips = new AudioClip[8];
+    private static readonly AudioClip[] s_fishingClips = new AudioClip[12];
 
-    /// <summary>เล่นเสียงระบบตกปลาแบบสังเคราะห์เฉพาะทาง (ไม่กระทบ 30 GameSfxCue หลัก)</summary>
+    /// <summary>เล่นเสียงระบบตกปลาแบบสังเคราะห์เฉพาะทาง (แยก Channel + ใช้ SfxVolume ตรงไม่คูณ MasterVolume ซ้ำซ้อน)</summary>
     public static void PlayFishingSfx(FishingAudioCue cue, float volumeScale = 1f)
+    {
+        PlayFishingSfx(cue, volumeScale, 1f);
+    }
+
+    /// <summary>เล่นเสียงระบบตกปลาพร้อมกำหนดตัวคูณความสูงเสียง (pitchScale) ตามจังหวะแรงตึงสาย</summary>
+    public static void PlayFishingSfx(FishingAudioCue cue, float volumeScale, float pitchScale)
     {
         EnsureLoaded();
         var mgr = Instance ?? EnsureExists();
         if (mgr == null) return;
-        float finalVol = Mathf.Clamp01(GetEffectiveSfxVolume() * volumeScale);
+        // AudioListener.volume คุม MasterVolume แล้ว จึงคูณเฉพาะ SfxVolume เหมือน Play()/PlayCombatHit()
+        float finalVol = Mathf.Clamp01(SfxVolume * volumeScale);
         if (finalVol <= 0.001f) return;
 
         int idx = (int)cue;
@@ -849,15 +865,44 @@ public sealed class GameAudioManager : MonoBehaviour
                 FishingAudioCue.LineSnap => BuildHeavySlamClip("Proc_FishSnap", sr, 0.26f, 195f, 52f, 0.68f),
                 FishingAudioCue.CatchNormal => BuildWarmLuteChord("Proc_FishCatch", sr, 0.42f, new[] { 392f, 493.88f, 587.33f, 783.99f }, 0.58f),
                 FishingAudioCue.CatchRare => BuildWarmLuteChord("Proc_FishRare", sr, 0.68f, new[] { 440f, 554.37f, 659.25f, 880f, 1108.73f }, 0.66f),
+                FishingAudioCue.CastCharge => BuildWarmUiTone("Proc_FishCastCharge", sr, 0.055f, 360f, 520f, 0.28f),
+                FishingAudioCue.PerfectCast => BuildWarmLuteChord("Proc_FishPerfectCast", sr, 0.34f, new[] { 587.33f, 880f, 1174.66f }, 0.56f),
+                FishingAudioCue.SurgeCounter => BuildWarmLuteChord("Proc_FishSurge", sr, 0.28f, new[] { 523.25f, 783.99f, 1046.5f }, 0.72f),
+                FishingAudioCue.FishEscape => BuildWarmLuteChord("Proc_FishEscape", sr, 0.36f, new[] { 392f, 349.23f, 293.66f }, 0.52f),
+                FishingAudioCue.BountyTurnIn => BuildWarmLuteChord("Proc_FishBounty", sr, 0.44f, new[] { 523.25f, 659.25f, 783.99f, 1046.5f }, 0.60f),
                 _ => null
             };
         }
         AudioClip clip = s_fishingClips[idx];
         if (clip == null) return;
-        var src = mgr.NextSfxSource();
+
+        AudioSource src = cue == FishingAudioCue.ReelTick ? mgr.EnsureFishingTickSource() : mgr.EnsureFishingCueSource();
         if (src == null) return;
-        src.pitch = cue == FishingAudioCue.ReelTick ? UnityEngine.Random.Range(0.92f, 1.12f) : UnityEngine.Random.Range(0.97f, 1.03f);
+        float baseJitter = cue == FishingAudioCue.ReelTick ? UnityEngine.Random.Range(0.92f, 1.12f) : UnityEngine.Random.Range(0.97f, 1.03f);
+        src.pitch = Mathf.Clamp(baseJitter * pitchScale, 0.65f, 1.65f);
         src.PlayOneShot(clip, finalVol);
+    }
+
+    private AudioSource EnsureFishingCueSource()
+    {
+        if (_fishingCueSource == null)
+        {
+            _fishingCueSource = FindOrCreate2DSource("FishingCue_AudioSource", loop: false);
+            if (_fishingCueSource != null && sfxMixerGroup != null)
+                _fishingCueSource.outputAudioMixerGroup = sfxMixerGroup;
+        }
+        return _fishingCueSource;
+    }
+
+    private AudioSource EnsureFishingTickSource()
+    {
+        if (_fishingTickSource == null)
+        {
+            _fishingTickSource = FindOrCreate2DSource("FishingTick_AudioSource", loop: false);
+            if (_fishingTickSource != null && sfxMixerGroup != null)
+                _fishingTickSource.outputAudioMixerGroup = sfxMixerGroup;
+        }
+        return _fishingTickSource;
     }
 
     private AudioSource NextSfxSource()

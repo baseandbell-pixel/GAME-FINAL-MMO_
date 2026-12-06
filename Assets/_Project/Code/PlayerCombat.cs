@@ -312,6 +312,9 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     public byte NetworkFishingRodTier { get; set; }
 
     [Networked]
+    public byte NetworkFishingRodVfxIdx { get; set; }
+
+    [Networked]
     public Vector3 NetworkFishingBobberPos { get; set; }
 
     [Networked]
@@ -413,7 +416,9 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     /// <summary>
     /// อัตราฟื้นฟู Stamina ต่อวินาทีรวมโบนัสจากค่า END (+4% ต่อแต้ม END ทำให้ค่า END คุ้มค่าเสมอแม้ MaxStamina ชนเพดาน 150)
     /// </summary>
-    public float TotalStaminaRegenRate => staminaRegenRate * (1f + (_isSpawned ? Mathf.Min(StatPointsEND, MaxSingleStatValue) * 0.04f : 0f));
+    public float TotalStaminaRegenRate => staminaRegenRate
+        * (1f + (_isSpawned ? Mathf.Min(StatPointsEND, MaxSingleStatValue) * 0.04f : 0f))
+        * (IsLocallyControlled && FishingInventoryState.HasCoastSetMastery ? 1.10f : 1f);
 
     /// <summary>
     /// ตัวคูณลดการใช้ Stamina ตอนกลิ้งหลบและรับแรงปะทะขณะตั้งการ์ดจากค่า END (-1.5% ต่อแต้ม END สูงสุดลด 30% ที่ END 20)
@@ -1896,12 +1901,26 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     public void ApplyAttackBuff(int bonusDamage, float durationSeconds)
     {
         if (bonusDamage <= 0 || durationSeconds <= 0f) return;
-        _attackBuffBonus = Mathf.Clamp(bonusDamage, 1, 35);
-        _attackBuffUntil = Time.time + Mathf.Clamp(durationSeconds, 1f, 300f);
+        int clampedBonus = Mathf.Clamp(bonusDamage, 1, 35);
+        float clampedDuration = Mathf.Clamp(durationSeconds, 1f, 300f);
+        float remaining = Mathf.Max(0f, _attackBuffUntil - Time.time);
+
+        if (remaining > 0f && _attackBuffBonus > clampedBonus)
+        {
+            // ป้องกันบัฟปลาตัวเล็กหรือยาอ่อนกว่ามาทับ/ลดค่าบัฟโจมตีแรงกว่าที่ยังทำงานอยู่
+            GameDebug.Log($"[PlayerCombat] Kept stronger existing +{_attackBuffBonus} ATK buff ({remaining:0}s remaining) instead of +{clampedBonus}.");
+            return;
+        }
+
+        bool sameTier = remaining > 0f && clampedBonus == _attackBuffBonus;
+        _attackBuffBonus = clampedBonus;
+        _attackBuffUntil = sameTier
+            ? Mathf.Max(_attackBuffUntil, Time.time + clampedDuration)
+            : Time.time + clampedDuration;
         if (_isSpawned && Object.HasStateAuthority)
             NetworkAttackBuffBonus = _attackBuffBonus;
         ProgressionChanged?.Invoke();
-        GameDebug.Log($"[PlayerCombat] Applied +{_attackBuffBonus} Attack Buff for {durationSeconds:0}s.");
+        GameDebug.Log($"[PlayerCombat] Applied +{_attackBuffBonus} Attack Buff for {_attackBuffUntil - Time.time:0}s.");
     }
 
     /// <summary>
@@ -2025,6 +2044,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     public bool TrySetWeaponDrawn(bool drawn)
     {
         if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting) return false;
+        if (drawn && FishingController.IsFishingModeActive) return false;
         if (Time.time < _nextWeaponToggleTime) return false;
 
         bool inSafe = IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position);
@@ -2825,6 +2845,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         if (parryWindowReady) _parryCounterReadyUntil = -100f;
 
         int finalDamage = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult));
+        if (IsLocallyControlled && npc.IsBoss && FishingInventoryState.HasDeepSetMastery)
+            finalDamage = Mathf.Max(1, Mathf.RoundToInt(finalDamage * 1.06f));
         _lastCombatActivityTime = Time.time;
 
         int reportComboStep = isHeavyCast ? 3 : comboStep;
@@ -2875,11 +2897,14 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             diff.y = 0f;
             if (diff.magnitude > splashRadius) continue;
 
+            int targetSplash = (IsLocallyControlled && other.IsBoss && FishingInventoryState.HasDeepSetMastery)
+                ? Mathf.Max(1, Mathf.RoundToInt(splashDmg * 1.06f))
+                : splashDmg;
             Vector3 dir = diff.sqrMagnitude > 0.001f ? diff.normalized : transform.forward;
             if (GmOneHitKill)
                 other.RPC_GmInstantKill();
             else
-                other.RPC_TakeDamageWithCrit(splashDmg, false, 3, pt, dir);
+                other.RPC_TakeDamageWithCrit(targetSplash, false, 3, pt, dir);
         }
 
         if (IsPvpFlagged && Object != null && Object.IsValid)
@@ -3341,6 +3366,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             out bool isCrit,
             out bool isParryCounter,
             out float appliedMult);
+        if (IsLocallyControlled && npc.IsBoss && FishingInventoryState.HasDeepSetMastery)
+            finalDamage = Mathf.Max(1, Mathf.RoundToInt(finalDamage * 1.06f));
 
         // เมื่อใช้โบนัสฟันสวนกลับหลัง Perfect Parry แล้ว ให้ล้างหน้าต่างทันที (1 Perfect Parry = 1 Counter CRIT)
         if (isParryCounter && parryWindowReady)
@@ -3431,10 +3458,12 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     public void HealSelf(int amount)
     {
         if (!_isSpawned || !Object.HasStateAuthority || IsDead || amount <= 0) return;
-        int effectiveAmount = amount;
+        int effectiveAmount = (IsLocallyControlled && FishingInventoryState.HasSwampSetMastery)
+            ? Mathf.Max(1, Mathf.RoundToInt(amount * 1.15f))
+            : amount;
         if (IsLocallyControlled && BossStatusEffectController.LocalInstance != null && BossStatusEffectController.LocalInstance.IsCursed)
         {
-            effectiveAmount = Mathf.Max(1, Mathf.RoundToInt(amount * BossStatusEffectController.LocalInstance.HealingEfficiencyMultiplier));
+            effectiveAmount = Mathf.Max(1, Mathf.RoundToInt(effectiveAmount * BossStatusEffectController.LocalInstance.HealingEfficiencyMultiplier));
             FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 2.15f,
                 GameLocalization.T("CURSED (-50% HEAL)", "คำสาป (-50% ฮีล)"), new Color(0.28f, 0.96f, 0.52f, 1f), isBoss: false);
         }
@@ -3816,7 +3845,9 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     {
         if (!_isSpawned) return;
         string angler = PartyManager.GetDisplayName(this);
-        string fishName = fishTitle.ToString();
+        string rawIdOrTitle = fishTitle.ToString();
+        FishSpeciesDef def = FishingCatalog.GetFish(rawIdOrTitle);
+        string fishName = def != null ? GameLocalization.T(def.nameEn, def.nameTh) : rawIdOrTitle;
         FishRarity rar = (FishRarity)Mathf.Clamp(rarityIdx, 0, 4);
         Color col = FishingCatalog.GetRarityColor(rar);
         string rLbl = FishingCatalog.GetRarityLabel(rar);
@@ -3827,7 +3858,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             rLbl, fishName, weightKg);
 
         CoopChatUI.ReceiveNetworkMessage(angler, line, 0, Object.StateAuthority);
-        FishingController.RecordCoopRoomCatch(angler, fishName, weightKg, rar);
+        FishingController.RecordCoopRoomCatch(angler, fishName, weightKg, rar, def != null ? def.fishId : null);
         if (!IsLocallyControlled)
         {
             PlayerStatusHud.Instance?.ShowToast($"★ {angler}: {line}", col, 3.6f);

@@ -2,6 +2,13 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
+public enum FishingHotspotKind
+{
+    School = 0,         // วงฝูงปลาสีฟ้า: ตอดไว +28% และเพิ่มโชค +35%
+    GoldenTreasure = 1, // วงสมบัติสีทอง: ราคาปลา x1.50 และลุ้นหีบสมบัติ/แร่ตีบวก!
+    StormVortex = 2     // วงพายุสายฟ้า: ล่อปลากลางคืน/พายุ & เพิ่มโชคระดับสูง +55%!
+}
+
 /// <summary>
 /// จัดการโซนน้ำในฉากจริง (เช่น 2_Water_River_Moat_Lake, 2_Water_Swamp_Pools), ตรวจจุดตกทุ่นว่าลงน้ำหรือบก,
 /// หาจุดริมฝั่งแห้งสำหรับวาง NPC นักตกปลา, และขับเคลื่อนวงจรเวลา + สภาพอากาศ (Day / Dusk / Night + Clear / Rain)
@@ -20,24 +27,32 @@ public sealed class FishingEnvironment : MonoBehaviour
     }
 
     private readonly List<WaterVolume> _waters = new List<WaterVolume>(4);
+    private readonly Dictionary<long, float> _shoreDistCache = new Dictionary<long, float>(256);
     private bool _scanned;
 
-    // วงจรเวลา 1 รอบ = 6 นาทีจริง (Day 3m -> Dusk 1m -> Night 2m) — ปิดฝน/หิมะถาวรเพื่อความสบายตา
+    // วงจรเวลา 1 รอบ = 6 นาทีจริง (Day 3m -> Dusk 1m -> Night 2m) ซิงก์ตรงกันทั้งห้อง Co-op ด้วย UTC
     private const float CycleSeconds = 360f;
+    private const long WeatherCycleSeconds = 180L;
     private float _cycleOffsetSeconds;
 
     public FishingTimeOfDay CurrentTimeOfDay { get; private set; } = FishingTimeOfDay.Day;
     public FishingWeatherKind CurrentWeather { get; private set; } = FishingWeatherKind.Clear;
+    public int SecondsUntilNextPhase { get; private set; }
     public bool HasAnyWater => _waters.Count > 0;
 
-    // วงน้ำฝูงปลากระโดดสุ่ม (Fishing Hotspot) — ซิงก์ตำแหน่งเดียวกันข้ามเครื่อง Co-op ด้วย UTC Time Slot
+    // วงน้ำฝูงปลากระโดดสุ่ม (Fishing Hotspot) — ซิงก์ตำแหน่ง + ชนิดวงเดียวกันข้ามเครื่อง Co-op ด้วย UTC Time Slot
     public bool HasActiveHotspot { get; private set; }
+    public FishingHotspotKind ActiveHotspotKind { get; private set; } = FishingHotspotKind.School;
     public Vector3 ActiveHotspotPos { get; private set; }
-    public float ActiveHotspotRadius { get; private set; } = 4.2f;
+    public float ActiveHotspotRadius { get; private set; } = 4.4f;
+    public int HotspotRemainingSeconds { get; private set; }
     private long _activeHotspotSlot = -1;
+    private FishingHotspotKind _appliedHotspotVisualKind = (FishingHotspotKind)(-1);
+    private float _nextHotspotAttemptAt;
     private GameObject _hotspotMarkerGo;
     private Material _hotspotMat;
     private Texture2D _hotspotTex;
+    private readonly List<GameObject> _createdWaterProbeObjects = new List<GameObject>(4);
 
     public static long ComputeHotspotUtcSlot(long unixSeconds) => unixSeconds / 75L;
     public static int ComputeHotspotSeed(long slot) => unchecked((int)(slot * 1103515245L + 12345L));
@@ -66,7 +81,7 @@ public sealed class FishingEnvironment : MonoBehaviour
             return;
         }
         Instance = this;
-        _cycleOffsetSeconds = 40f; // เริ่มต้นตอนกลางวันสว่างสดใส
+        _cycleOffsetSeconds = 0f;
     }
 
     private void OnDestroy()
@@ -74,6 +89,13 @@ public sealed class FishingEnvironment : MonoBehaviour
         if (_hotspotMarkerGo != null) Destroy(_hotspotMarkerGo);
         if (_hotspotMat != null) Destroy(_hotspotMat);
         if (_hotspotTex != null) Destroy(_hotspotTex);
+        for (int i = 0; i < _createdWaterProbeObjects.Count; i++)
+        {
+            if (_createdWaterProbeObjects[i] != null)
+                Destroy(_createdWaterProbeObjects[i]);
+        }
+        _createdWaterProbeObjects.Clear();
+        _shoreDistCache.Clear();
         if (Instance == this) Instance = null;
     }
 
@@ -85,14 +107,34 @@ public sealed class FishingEnvironment : MonoBehaviour
     }
 
     private float _rescanCooldown;
+    private int _rescanAttempts;
+
+    private long GetSyncedClockSeconds(out long weatherSeconds)
+    {
+        var combat = PlayerCombat.Local;
+        if (combat != null && combat.Runner != null && combat.Runner.IsRunning && !combat.Runner.IsSinglePlayer)
+        {
+            string sessionName = combat.Runner.SessionInfo.IsValid ? combat.Runner.SessionInfo.Name : "CoopRoom";
+            int sessionSeed = Math.Abs(sessionName.GetHashCode()) % 10000;
+            long simSec = Math.Max(0L, (long)Math.Floor(combat.Runner.SimulationTime));
+            long synced = simSec + sessionSeed * 60L;
+            weatherSeconds = synced;
+            return synced;
+        }
+
+        long utc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        weatherSeconds = utc;
+        return Math.Max(0L, utc + (long)_cycleOffsetSeconds);
+    }
 
     private void Update()
     {
-        if (!_scanned || _waters.Count == 0)
+        if ((!_scanned || _waters.Count == 0) && _rescanAttempts < 4)
         {
             _rescanCooldown -= Time.deltaTime;
             if (_rescanCooldown <= 0f)
             {
+                _rescanAttempts++;
                 _rescanCooldown = 2.0f;
                 ScanSceneWaterMeshes();
                 if (_waters.Count > 0 && !AnglerNpcInteractable.HasPlacedWaterfrontOutposts)
@@ -100,15 +142,37 @@ public sealed class FishingEnvironment : MonoBehaviour
             }
         }
 
-        // คำนวณเวลาในโลกเกมซิงก์ตามนาฬิกา UTC (ปิดสภาพอากาศฝน/หิมะถาวรตามที่ผู้เล่นสั่ง)
-        long unixSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        float cyc = (float)((unixSec + (long)_cycleOffsetSeconds) % (long)CycleSeconds);
-        CurrentTimeOfDay = cyc < 180f
-            ? FishingTimeOfDay.Day
-            : (cyc < 240f ? FishingTimeOfDay.Dusk : FishingTimeOfDay.Night);
-        CurrentWeather = FishingWeatherKind.Clear;
+        // ซิงก์ช่วงเวลา & สภาพอากาศด้วย Fusion SimulationTime เมื่อเล่น Co-op ออนไลน์ (ไม่เพี้ยนตามนาฬิกา OS เครื่อง)
+        long totalSec = GetSyncedClockSeconds(out long weatherSec);
+        float cyc = (float)(totalSec % (long)CycleSeconds);
+        if (cyc < 180f)
+        {
+            CurrentTimeOfDay = FishingTimeOfDay.Day;
+            SecondsUntilNextPhase = Mathf.CeilToInt(180f - cyc);
+        }
+        else if (cyc < 240f)
+        {
+            CurrentTimeOfDay = FishingTimeOfDay.Dusk;
+            SecondsUntilNextPhase = Mathf.CeilToInt(240f - cyc);
+        }
+        else
+        {
+            CurrentTimeOfDay = FishingTimeOfDay.Night;
+            SecondsUntilNextPhase = Mathf.CeilToInt(CycleSeconds - cyc);
+        }
 
-        UpdateHotspotVisualAndLifecycle();
+        // สภาพอากาศละอองฝน (~33% ของรอบเวลาทุก 3 นาที) ปราศจากพายุหิมะบังตา แต่เพิ่มปลาฝน/ปลากลางคืนให้ออกจริง
+        long wSlot = weatherSec / WeatherCycleSeconds;
+        int wHash = Math.Abs(ComputeHotspotSeed(wSlot ^ 0x5A17)) % 9;
+        CurrentWeather = wHash < 3 ? FishingWeatherKind.Rain : FishingWeatherKind.Clear;
+
+        UpdateHotspotVisualAndLifecycle(weatherSec);
+    }
+
+    private static bool IsOnlineMultiplayerSession()
+    {
+        var combat = PlayerCombat.Local;
+        return combat != null && combat.Runner != null && combat.Runner.IsRunning && !combat.Runner.IsSinglePlayer;
     }
 
     public bool IsPointInHotspot(Vector3 worldPos)
@@ -124,21 +188,35 @@ public sealed class FishingEnvironment : MonoBehaviour
         // คงตำแหน่ง Hotspot ตาม UTC Slot เพื่อให้เพื่อนทุกคนในห้อง Co-op เห็นวงฝูงปลาตำแหน่งเดียวกันเสมอ
     }
 
-    private void UpdateHotspotVisualAndLifecycle()
+    private void UpdateHotspotVisualAndLifecycle(long clockSec)
     {
         if (_waters.Count == 0) return;
 
-        long curSlot = ComputeHotspotUtcSlot(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        if (!HasActiveHotspot || curSlot != _activeHotspotSlot)
+        long curSlot = ComputeHotspotUtcSlot(clockSec);
+        HotspotRemainingSeconds = (int)(75L - (clockSec % 75L));
+        if ((!HasActiveHotspot && Time.time >= _nextHotspotAttemptAt) ||
+            (HasActiveHotspot && curSlot != _activeHotspotSlot && Time.time >= _nextHotspotAttemptAt))
+        {
             TrySpawnNextHotspot(curSlot);
+        }
 
-        if (!HasActiveHotspot) return;
+        if (!HasActiveHotspot)
+        {
+            if (_hotspotMarkerGo != null && _hotspotMarkerGo.activeSelf)
+                _hotspotMarkerGo.SetActive(false);
+            return;
+        }
 
         if (_hotspotMarkerGo == null)
             BuildHotspotRingMarker();
 
         if (_hotspotMarkerGo != null)
         {
+            if (_hotspotMat != null && _appliedHotspotVisualKind != ActiveHotspotKind)
+            {
+                _appliedHotspotVisualKind = ActiveHotspotKind;
+                _hotspotMat.color = GetHotspotColor(ActiveHotspotKind);
+            }
             if (!_hotspotMarkerGo.activeSelf) _hotspotMarkerGo.SetActive(true);
             _hotspotMarkerGo.transform.position = ActiveHotspotPos + Vector3.up * 0.06f;
             float pulse = ActiveHotspotRadius * 2.0f + Mathf.Sin(Time.time * 3.4f) * 0.45f;
@@ -147,27 +225,91 @@ public sealed class FishingEnvironment : MonoBehaviour
         }
     }
 
+    public static Color GetHotspotColor(FishingHotspotKind kind) => kind switch
+    {
+        FishingHotspotKind.GoldenTreasure => new Color(1.00f, 0.84f, 0.22f, 0.90f),
+        FishingHotspotKind.StormVortex => new Color(0.76f, 0.44f, 1.00f, 0.88f),
+        _ => new Color(0.32f, 0.98f, 0.90f, 0.85f)
+    };
+
+    public static string GetHotspotLabel(FishingHotspotKind kind) => kind switch
+    {
+        FishingHotspotKind.GoldenTreasure => GameLocalization.T("Golden Treasure Ripple (1.5x Gold + Chests)", "วงสมบัติสีทอง (ราคา x1.5 + ลุ้นไอเทม)"),
+        FishingHotspotKind.StormVortex => GameLocalization.T("Storm Surge Vortex (High Rare & Night Fish!)", "วงพายุสายฟ้า (โชคหายาก + ล่อปลากลางคืน!)"),
+        _ => GameLocalization.T("Blue Fish School (+35% Luck, Fast Bite)", "วงฝูงปลาสีฟ้า (ตอดไว + โชค +35%)")
+    };
+
     private void TrySpawnNextHotspot(long utcSlot = -1)
     {
         if (_waters.Count == 0) return;
-        Bounds b = _waters[0].bounds;
-        if (utcSlot < 0) utcSlot = ComputeHotspotUtcSlot(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        if (utcSlot < 0)
+        {
+            GetSyncedClockSeconds(out long wSec);
+            utcSlot = ComputeHotspotUtcSlot(wSec);
+        }
         var detRng = new System.Random(ComputeHotspotSeed(utcSlot));
 
-        for (int attempt = 0; attempt < 32; attempt++)
+        double kindRoll = detRng.NextDouble();
+        FishingHotspotKind nextKind = kindRoll < 0.55
+            ? FishingHotspotKind.School
+            : (kindRoll < 0.80 ? FishingHotspotKind.GoldenTreasure : FishingHotspotKind.StormVortex);
+
+        // เลือกบ่อน้ำกระจายตามพื้นที่ผิวน้ำจริง (ไม่กระจุกอยู่แค่ _waters[0])
+        float totalArea = 0f;
+        for (int i = 0; i < _waters.Count; i++)
         {
-            float rx = Mathf.Lerp(b.min.x + 4f, b.max.x - 4f, (float)detRng.NextDouble());
-            float rz = Mathf.Lerp(b.min.z + 4f, b.max.z - 4f, (float)detRng.NextDouble());
+            if (_waters[i].go == null) continue;
+            Bounds wb = _waters[i].bounds;
+            totalArea += Mathf.Max(4f, wb.size.x * wb.size.z);
+        }
+
+        for (int attempt = 0; attempt < 36; attempt++)
+        {
+            WaterVolume chosen = _waters[0];
+            if (totalArea > 0.1f && _waters.Count > 1)
+            {
+                float pick = (float)detRng.NextDouble() * totalArea;
+                float accum = 0f;
+                for (int i = 0; i < _waters.Count; i++)
+                {
+                    if (_waters[i].go == null) continue;
+                    accum += Mathf.Max(4f, _waters[i].bounds.size.x * _waters[i].bounds.size.z);
+                    if (pick <= accum)
+                    {
+                        chosen = _waters[i];
+                        break;
+                    }
+                }
+            }
+
+            Bounds b = chosen.bounds;
+            float rx = Mathf.Lerp(b.min.x + 2.5f, b.max.x - 2.5f, (float)detRng.NextDouble());
+            float rz = Mathf.Lerp(b.min.z + 2.5f, b.max.z - 2.5f, (float)detRng.NextDouble());
             Vector3 cand = new Vector3(rx, b.center.y, rz);
-            if (IsPointOverWater(cand, out float waterY, out _))
+            if (IsPointOverWaterRaw(cand, out float waterY, out _))
             {
                 ActiveHotspotPos = new Vector3(rx, waterY, rz);
-                ActiveHotspotRadius = 4.2f;
+                ActiveHotspotKind = nextKind;
+                ActiveHotspotRadius = nextKind == FishingHotspotKind.GoldenTreasure ? 4.2f : 4.6f;
                 HasActiveHotspot = true;
                 _activeHotspotSlot = utcSlot;
                 return;
             }
         }
+        // ล้างสถานะ Hotspot เก่าออกเพื่อไม่ให้วนยิง Raycast 36 เส้นทุกเฟรมเมื่อหาจุดไม่เจอ
+        HasActiveHotspot = false;
+        _activeHotspotSlot = utcSlot;
+        _nextHotspotAttemptAt = Time.time + 5.0f;
+    }
+
+    public bool IsWaterCollider(Collider col)
+    {
+        if (col == null) return false;
+        for (int i = 0; i < _waters.Count; i++)
+        {
+            if (_waters[i].col == col) return true;
+        }
+        return false;
     }
 
     private void BuildHotspotRingMarker()
@@ -191,36 +333,31 @@ public sealed class FishingEnvironment : MonoBehaviour
                 float outer = Mathf.Exp(-Mathf.Pow((d - 0.84f) * 14f, 2f));
                 float inner = Mathf.Exp(-Mathf.Pow((d - 0.54f) * 12f, 2f)) * 0.65f;
                 float a = Mathf.Clamp01(outer + inner);
-                px[y * sz + x] = new Color(1f, 0.90f, 0.38f, a * 0.72f);
+                px[y * sz + x] = new Color(1f, 0.96f, 0.86f, a * 0.78f);
             }
         }
         _hotspotTex.SetPixels(px);
         _hotspotTex.Apply(false, true);
 
-        Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-        _hotspotMat = new Material(s) { mainTexture = _hotspotTex, color = new Color(0.32f, 0.98f, 0.90f, 0.85f) };
-        if (_hotspotMat.HasProperty("_Surface")) _hotspotMat.SetFloat("_Surface", 1f);
-        if (_hotspotMat.HasProperty("_SrcBlend")) _hotspotMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-        if (_hotspotMat.HasProperty("_DstBlend")) _hotspotMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-        if (_hotspotMat.HasProperty("_ZWrite")) _hotspotMat.SetInt("_ZWrite", 0);
-        _hotspotMat.renderQueue = 3000;
-
-        _hotspotMarkerGo.GetComponent<Renderer>().sharedMaterial = _hotspotMat;
+        Material baseUnlit = UrpMaterialHelper.GetUnlitTransparentMaterial();
+        if (baseUnlit != null)
+        {
+            _hotspotMat = new Material(baseUnlit) { mainTexture = _hotspotTex, color = GetHotspotColor(ActiveHotspotKind) };
+            UrpMaterialHelper.ConfigureUrpTransparent(_hotspotMat);
+            _hotspotMat.color = GetHotspotColor(ActiveHotspotKind);
+            _hotspotMat.renderQueue = 3020;
+            _hotspotMarkerGo.GetComponent<Renderer>().sharedMaterial = _hotspotMat;
+        }
     }
 
-    public void SetWeather(FishingWeatherKind weather, float duration = 95f)
-    {
-        CurrentWeather = FishingWeatherKind.Clear;
-    }
-
-    /// <summary>สลับช่วงเวลาในบ่อ (ใช้ทดสอบหรือใช้จากเมนู/ปุ่มจำลองอากาศ)</summary>
     public void CycleTimeForPreview()
     {
-        long unixSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        float cur = (float)((unixSec + (long)_cycleOffsetSeconds) % (long)CycleSeconds);
-        if (cur < 180f) _cycleOffsetSeconds += (185f - cur);
-        else if (cur < 240f) _cycleOffsetSeconds += (245f - cur);
-        else _cycleOffsetSeconds += (CycleSeconds - cur + 10f);
+        // จำกัดเฉพาะโหมดเล่นคนเดียวเท่านั้น เพื่อป้องกันเวลาเพี้ยนไม่ตรงกับเพื่อนในห้อง Co-op
+        if (IsOnlineMultiplayerSession()) return;
+        long cur = (DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (long)_cycleOffsetSeconds) % (long)CycleSeconds;
+        if (cur < 180) _cycleOffsetSeconds += (185 - cur);
+        else if (cur < 240) _cycleOffsetSeconds += (245 - cur);
+        else _cycleOffsetSeconds += ((long)CycleSeconds - cur + 10);
     }
 
     public string GetTimeWeatherDisplayLabel()
@@ -231,16 +368,40 @@ public sealed class FishingEnvironment : MonoBehaviour
             FishingTimeOfDay.Night => GameLocalization.T("Night", "กลางคืน"),
             _ => GameLocalization.T("Day", "กลางวัน")
         };
-        return $"{tLabel} • {GameLocalization.T("Clear", "ฟ้าใส")}";
+        string wLabel = CurrentWeather == FishingWeatherKind.Rain
+            ? GameLocalization.T("Drizzle", "ละอองฝน")
+            : GameLocalization.T("Clear", "ฟ้าใส");
+        return $"{tLabel} • {wLabel}";
+    }
+
+    public string GetNextPhaseCountdownLabel()
+    {
+        string nextPhase = CurrentTimeOfDay switch
+        {
+            FishingTimeOfDay.Day => GameLocalization.T("Dusk", "โพล้เพล้"),
+            FishingTimeOfDay.Dusk => GameLocalization.T("Night", "กลางคืน"),
+            _ => GameLocalization.T("Day", "กลางวัน")
+        };
+        int mins = SecondsUntilNextPhase / 60;
+        int secs = SecondsUntilNextPhase % 60;
+        return GameLocalization.Tf("{0} in {1:00}:{2:00}", "{0} ใน {1:00}:{2:00}", nextPhase, mins, secs);
     }
 
     public void ScanSceneWaterMeshes()
     {
         _scanned = true;
         _waters.Clear();
+        _shoreDistCache.Clear();
+        for (int i = 0; i < _createdWaterProbeObjects.Count; i++)
+        {
+            if (_createdWaterProbeObjects[i] != null) Destroy(_createdWaterProbeObjects[i]);
+        }
+        _createdWaterProbeObjects.Clear();
 
-        // ตกปลาได้เฉพาะทะเลสาบ 2_Water_River_Moat_Lake (รูปที่ 2) เท่านั้น! ที่อื่นห้ามตก
         RegisterWaterObjectByName("2_Water_River_Moat_Lake", FishingZoneKind.Lake);
+        RegisterWaterObjectByName("2_Water_Swamp_Pools", FishingZoneKind.Swamp);
+        RegisterWaterObjectByName("SwampWater", FishingZoneKind.Swamp);
+        RegisterWaterObjectByName("MarshWater", FishingZoneKind.Swamp);
     }
 
     private void RegisterWaterObjectByName(string objectName, FishingZoneKind kind)
@@ -258,10 +419,29 @@ public sealed class FishingEnvironment : MonoBehaviour
     private void AddWaterRenderer(Renderer r, FishingZoneKind kind)
     {
         var col = r.GetComponent<Collider>();
-        if (col == null) col = r.gameObject.AddComponent<MeshCollider>();
-        // Unity PhysX ไม่อนุญาตให้ตั้ง isTrigger=true บน non-convex MeshCollider
-        if (col is BoxCollider || col is SphereCollider || col is CapsuleCollider || (col is MeshCollider mc && mc.convex))
-            col.isTrigger = true;
+        if (col == null)
+        {
+            var mf = r.GetComponent<MeshFilter>();
+            if (mf != null && mf.sharedMesh != null)
+            {
+                // สร้าง WaterProbeCollider บน Layer Water (4) + excludeLayers = ~0 เพื่อไม่ให้กลายเป็นพื้นแข็งขวางตัวละคร/กล้อง!
+                var probeGo = new GameObject($"{r.name}_WaterProbeCollider");
+                probeGo.layer = 4; // Water layer
+                probeGo.transform.SetParent(r.transform, false);
+                var mcProbe = probeGo.AddComponent<MeshCollider>();
+                mcProbe.sharedMesh = mf.sharedMesh;
+                mcProbe.excludeLayers = ~0;
+                col = mcProbe;
+                _createdWaterProbeObjects.Add(probeGo);
+            }
+        }
+        else
+        {
+            if (col is BoxCollider || col is SphereCollider || col is CapsuleCollider || (col is MeshCollider mc && mc.convex))
+                col.isTrigger = true;
+            else
+                col.excludeLayers = ~0;
+        }
         _waters.Add(new WaterVolume
         {
             go = r.gameObject,
@@ -271,10 +451,7 @@ public sealed class FishingEnvironment : MonoBehaviour
         });
     }
 
-    /// <summary>
-    /// ตรวจสอบว่าจุดที่ทุ่นลอยตกลงไปอยู่บนผิวน้ำจริงหรือไม่ (เทียบกับ 2_Water_River_Moat_Lake / 2_Water_Swamp_Pools + พื้นดิน)
-    /// </summary>
-    public bool IsPointOverWater(Vector3 worldPos, out float waterSurfaceY, out FishingZoneKind zone)
+    private bool IsPointOverWaterRaw(Vector3 worldPos, out float waterSurfaceY, out WaterVolume matchedWater)
     {
         if (!_scanned) ScanSceneWaterMeshes();
 
@@ -314,37 +491,86 @@ public sealed class FishingEnvironment : MonoBehaviour
                 continue;
 
             waterSurfaceY = hitWaterY;
-            // ถ้าระยะห่างจากฝั่ง/ขอบน้ำมาก (> 14m จากขอบบ่อ) จัดเป็นโซน Deep!
-            float shoreDist = EstimateShoreProximity(w, worldPos, hitWaterY);
-            zone = shoreDist >= 13.5f
-                ? FishingZoneKind.Deep
-                : (shoreDist <= 2.8f && w.kind == FishingZoneKind.Lake ? FishingZoneKind.Coast : w.kind);
+            matchedWater = w;
             return true;
         }
 
         waterSurfaceY = worldPos.y;
-        zone = FishingZoneKind.Lake;
+        matchedWater = default;
         return false;
     }
 
-    private static float EstimateShoreProximity(WaterVolume w, Vector3 p, float waterY)
+    /// <summary>
+    /// ตรวจสอบว่าจุดที่ทุ่นลอยตกลงไปอยู่บนผิวน้ำจริงหรือไม่ และแยกแยะโซน Coast / Swamp / Lake / Deep
+    /// </summary>
+    public bool IsPointOverWater(Vector3 worldPos, out float waterSurfaceY, out FishingZoneKind zone)
     {
-        float bestShore = 20f;
-        for (int a = 0; a < 8; a++)
+        if (!IsPointOverWaterRaw(worldPos, out float hitWaterY, out WaterVolume w))
         {
-            float ang = a * (Mathf.PI * 0.25f);
+            waterSurfaceY = worldPos.y;
+            zone = FishingZoneKind.Lake;
+            return false;
+        }
+
+        waterSurfaceY = hitWaterY;
+        float shoreDist = GetCachedShoreProximity(worldPos, hitWaterY);
+        if (w.kind == FishingZoneKind.Swamp)
+        {
+            zone = shoreDist >= 13.5f ? FishingZoneKind.Deep : FishingZoneKind.Swamp;
+            return true;
+        }
+
+        if (shoreDist >= 13.5f)
+        {
+            zone = FishingZoneKind.Deep;
+        }
+        else if (shoreDist <= 3.2f)
+        {
+            // แบ่งแนวริมฝั่งด้านตะวันตก/ใต้ (ใกล้พุ่มกกและแอ่งตื้น) เป็น Swamp เพื่อให้ปลาสายหนองน้ำออกได้จริงในฉาก
+            bool isMarshyBank = worldPos.x < w.bounds.center.x || worldPos.z < w.bounds.center.z - w.bounds.extents.z * 0.25f;
+            zone = isMarshyBank ? FishingZoneKind.Swamp : FishingZoneKind.Coast;
+        }
+        else
+        {
+            zone = w.kind;
+        }
+        return true;
+    }
+
+    private float GetCachedShoreProximity(Vector3 p, float waterY)
+    {
+        // แคชระยะห่างจากฝั่งเป็นกริด 2x2m เพื่อลด Raycast ระหว่างเล็งเบ็ดลง >90%
+        int qx = Mathf.RoundToInt(p.x * 0.5f);
+        int qz = Mathf.RoundToInt(p.z * 0.5f);
+        long key = ((long)qx << 32) ^ (uint)qz;
+        if (_shoreDistCache.TryGetValue(key, out float cached))
+            return cached;
+
+        if (_shoreDistCache.Count >= 768)
+            _shoreDistCache.Clear();
+
+        float bestShore = 20f;
+        const int directions = 6;
+        float stepDeg = (Mathf.PI * 2f) / directions;
+        for (int a = 0; a < directions; a++)
+        {
+            float ang = a * stepDeg;
             Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
-            for (float d = 2.5f; d <= 16f; d += 2.5f)
+            // ตรวจ 4 ระยะ (2.8, 6.0, 10.0, 14.0m) -> สูงสุด 24 Raycasts ครั้งแรกแล้วจำแคชไว้
+            for (int stepIdx = 0; stepIdx < 4; stepIdx++)
             {
+                float d = stepIdx switch { 0 => 2.8f, 1 => 6.0f, 2 => 10.0f, _ => 14.0f };
+                if (d >= bestShore) break;
                 Vector3 sample = p + dir * d;
                 float g = SandboxWorldSpawner.SampleGroundY(sample, waterY);
                 if (g > waterY + 0.12f)
                 {
-                    if (d < bestShore) bestShore = d;
+                    bestShore = d;
                     break;
                 }
             }
         }
+        _shoreDistCache[key] = bestShore;
         return bestShore;
     }
 
@@ -371,7 +597,6 @@ public sealed class FishingEnvironment : MonoBehaviour
             Bounds b = _waters[0].bounds;
             float waterY = b.center.y;
 
-            // จุดอ้างอิงถนนดินที่เชื่อมกับปลายฝั่งขวา (+X) ของทะเลสาบตามรูปที่ 3
             Vector3 roadAnchor = new Vector3(b.max.x + 2f, waterY, b.center.z - b.extents.z * 0.15f);
             GameObject roadGo = GameObject.Find("2A_Continent_Dirt_Roads");
             Collider roadCol = roadGo != null ? (roadGo.GetComponent<Collider>() ?? roadGo.GetComponentInChildren<Collider>(true)) : null;
@@ -382,17 +607,16 @@ public sealed class FishingEnvironment : MonoBehaviour
             bool found = false;
 
             const int gridSteps = 22;
-            float stepX = Mathf.Max(4f, b.size.x / gridSteps);
-            float stepZ = Mathf.Max(4f, b.size.z / gridSteps);
+            float stepX = Mathf.Max(1.2f, b.size.x / gridSteps);
+            float stepZ = Mathf.Max(1.2f, b.size.z / gridSteps);
 
             for (int gx = gridSteps / 2; gx <= gridSteps; gx++)
             {
                 for (int gz = 0; gz <= gridSteps; gz++)
                 {
                     Vector3 waterSample = new Vector3(b.min.x + gx * stepX, waterY, b.min.z + gz * stepZ);
-                    if (!IsPointOverWater(waterSample, out float wy, out _)) continue;
+                    if (!IsPointOverWaterRaw(waterSample, out float wy, out _)) continue;
 
-                    // มองหาฝั่งแห้งทางด้านขวา/ล่างขวา (+X, -Z) ตรงขอบหญ้าสีเขียวติดถนนและหาดทรายตามรูปที่ 3
                     for (int a = 0; a < 8; a++)
                     {
                         float ang = a * (Mathf.PI * 0.25f);
@@ -400,16 +624,15 @@ public sealed class FishingEnvironment : MonoBehaviour
                         for (float d = 3.5f; d <= 16f; d += 3.0f)
                         {
                             Vector3 probe = new Vector3(waterSample.x + toDry.x * d, wy, waterSample.z + toDry.z * d);
-                            if (IsPointOverWater(probe, out _, out _)) continue;
+                            if (IsPointOverWaterRaw(probe, out _, out _)) continue;
 
                             Vector3 dryCand = probe + toDry * 2.4f;
-                            if (IsPointOverWater(dryCand, out _, out _)) break;
+                            if (IsPointOverWaterRaw(dryCand, out _, out _)) break;
 
                             float gy = SandboxWorldSpawner.SampleGroundY(dryCand, wy + 0.6f);
                             if (gy >= wy + 0.05f && gy <= wy + 3.4f)
                             {
                                 dryCand.y = gy;
-                                // ให้คะแนนสูงสุดกับขอบหญ้าฝั่งตะวันออก (+X) ที่ใกล้หัวถนนเชื่อมฝั่งขวาและอยู่ขอบล่างของหัวถนน (ตรงกับรูปที่ 3)
                                 float eastFactor = (dryCand.x - b.center.x);
                                 float roadProximity = roadCol != null
                                     ? -Mathf.Abs(Vector3.Distance(dryCand, roadCol.ClosestPoint(dryCand)) - 7.5f) * 2.2f
@@ -442,7 +665,7 @@ public sealed class FishingEnvironment : MonoBehaviour
             eastFallback.y = SandboxWorldSpawner.SampleGroundY(eastFallback, waterY);
             dryPos = eastFallback;
             lookAtWaterPos = b.center;
-            return false;
+            return !IsPointOverWaterRaw(eastFallback, out _, out _);
         }
 
         dryPos = preferredAnchor + new Vector3(14f, 0f, -4f);

@@ -154,7 +154,7 @@ public sealed class InteractionManager : MonoBehaviour
         ResolveTargetsForCurrentFrame(force: true);
 
         var player = PlayerCombat.Local;
-        if (player == null || !player.IsSpawned || player.IsDead || GameplayInput.IsBlocked || !Application.isFocused)
+        if (player == null || !player.IsSpawned || player.IsDead || GameplayInput.IsBlocked || FishingController.IsActivelyFishing || !Application.isFocused)
         {
             ResetHoldState();
             return;

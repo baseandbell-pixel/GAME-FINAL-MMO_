@@ -111,10 +111,15 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         brt.anchoredPosition = new Vector2(0f, 12f);
         brt.sizeDelta = new Vector2(0f, 196f);
 
-        // ริบบิ้นแดง DEFEATED สัดส่วนแท้ 3.70:1 (518 x 140)
-        Sprite crimsonBanner = GrimoireTheme.GetBannerCrimsonSprite();
+        // ป้ายคืนชีพ Grimoire_RespawnBanner (418x130) หรือ Fallback CrimsonRibbon
+        Sprite respawnBanner = GrimoireTheme.GetRespawnBannerSprite();
+        Sprite crimsonBanner = respawnBanner ?? GrimoireTheme.GetBannerCrimsonSprite();
         var ribbon = MakeImage(band.transform, "DefeatedRibbon", crimsonBanner != null ? Color.white : UITheme.CrimsonDanger);
-        if (crimsonBanner != null)
+        if (respawnBanner != null)
+        {
+            GrimoireTheme.ApplySliced(ribbon, respawnBanner, Color.white);
+        }
+        else if (crimsonBanner != null)
         {
             ribbon.sprite = crimsonBanner;
             ribbon.type = Image.Type.Simple;
@@ -132,7 +137,9 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
 
         _deathTitleText = MakeText(ribbon.transform, "DefeatedTitle", GameLocalization.T("YOU WERE DEFEATED", "คุณพ่ายแพ้ในการต่อสู้"), 24, FontStyle.Bold,
             TextAnchor.MiddleCenter, GrimoireTheme.BrassGoldBright,
-            Vector2.zero, Vector2.one, new Vector2(108f, 56f), new Vector2(-108f, -24f));
+            Vector2.zero, Vector2.one,
+            respawnBanner != null ? new Vector2(88f, 22f) : new Vector2(108f, 56f),
+            respawnBanner != null ? new Vector2(-88f, -22f) : new Vector2(-108f, -24f));
         _deathTitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
         GameLocalization.EnsureThaiVerticalSafe(_deathTitleText);
         UITheme.AddOutline(_deathTitleText.gameObject, new Color(0.05f, 0.01f, 0.01f, 0.96f), 1.5f);

@@ -1383,6 +1383,9 @@ public class GUIControl : MonoBehaviour
         if (lobbyNetwork != null)
             lobbyNetwork.LeaveLobby();
 
+        CharacterProfileManager.ResetSessionSelection();
+        CharacterProfileManager.ClearPendingLobbyProfileSlot();
+
         if (api == null) api = GoogleAPI.instance;
         if (api != null)
         {

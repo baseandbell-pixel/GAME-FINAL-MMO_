@@ -281,7 +281,8 @@ public class InventoryManager : MonoBehaviour
             if (item.stackable && enhancementLevel == 0)
                 AutoMergeStackablesInBag(silent: true);
             Debug.Log($"[Inventory] +{added}x {item.displayName}{(enhancementLevel > 0 ? $" +{enhancementLevel}" : "")} [{ItemData.GetTierDisplayName(item.tier)}]");
-            if (_activated && this == Local && PlayerStatusHud.Instance != null)
+            bool isRestoringSave = PlayerSaveManager.Instance != null && PlayerSaveManager.Instance.IsRestoring;
+            if (_activated && this == Local && !isRestoringSave && PlayerStatusHud.Instance != null)
                 PlayerStatusHud.Instance.ShowLootFeed(item, added, enhancementLevel);
             Changed?.Invoke();
             PlayerSaveManager.RequestAutoSave("AddItem");
@@ -658,8 +659,16 @@ public class InventoryManager : MonoBehaviour
 
         if (item.staminaRestoreAmount > 0)
         {
-            _combat.RestoreStamina(item.staminaRestoreAmount);
-            appliedAny = true;
+            if (_combat.NetworkStamina < _combat.MaxStamina - 0.05f)
+            {
+                _combat.RestoreStamina(item.staminaRestoreAmount);
+                appliedAny = true;
+            }
+            else if (!appliedAny && item.attackBuffBonus <= 0)
+            {
+                Debug.LogWarning("[Inventory] Health & Stamina are already full - consumable not wasted.");
+                return false;
+            }
         }
 
         if (item.attackBuffBonus > 0)
@@ -1410,7 +1419,7 @@ public class InventoryManager : MonoBehaviour
         ValidateHotbarBindings();
         AutoMergeStackablesInBag(silent: true);
         if (FishingInventoryState.HasRod)
-            GrantFishingRodToBagAndHotbar(FishingCatalog.GetRod(FishingInventoryState.OwnedRodTier).rodId);
+            GrantFishingRodToBagAndHotbar(FishingCatalog.GetRod(FishingInventoryState.EquippedRodTier).rodId);
         RecomputeBonus();
         Changed?.Invoke();
         PlayerSaveManager.RequestAutoSave($"Craft_{recipe.recipeId}");
@@ -1733,7 +1742,7 @@ public class InventoryManager : MonoBehaviour
         ValidateHotbarBindings();
         AutoMergeStackablesInBag(silent: true);
         if (FishingInventoryState.HasRod)
-            GrantFishingRodToBagAndHotbar(FishingCatalog.GetRod(FishingInventoryState.OwnedRodTier).rodId);
+            GrantFishingRodToBagAndHotbar(FishingCatalog.GetRod(FishingInventoryState.EquippedRodTier).rodId);
         RecomputeBonus();
         Changed?.Invoke();
     }
@@ -1803,7 +1812,7 @@ public class InventoryManager : MonoBehaviour
             }
         }
 
-        // ถ้าเต็มทั้ง 6 ช่อง ให้แทนช่องที่ไม่ได้ผูกยาไว้ก่อน หรือช่องสุดท้าย
+        // ถ้าเต็มทั้ง 6 ช่อง ให้แทนช่องที่ไม่ได้ผูกยา/เบ็ดไว้ก่อน หากทุกช่องมีของใช้งานอยู่แล้วให้คงแถบ [2-7] เดิมไว้
         if (targetHotbar < 0)
         {
             for (int h = 0; h < HotbarCapacity; h++)
@@ -1815,7 +1824,7 @@ public class InventoryManager : MonoBehaviour
                     break;
                 }
             }
-            if (targetHotbar < 0) targetHotbar = 0;
+            if (targetHotbar < 0) return false;
         }
 
         if (AssignHotbarSlot(targetHotbar, inventorySlotIndex))
@@ -1827,7 +1836,7 @@ public class InventoryManager : MonoBehaviour
     }
 
     /// <summary>
-    /// เพิ่มคันเบ็ดเข้ากระเป๋าผู้เล่นและผูกเข้าแถบ Hotbar ด้านล่าง [2-7] อัตโนมัติ (หรือแทนที่ช่องเดิมเมื่ออัปเกรด)
+    /// เพิ่มคันเบ็ดเข้ากระเป๋าผู้เล่นและผูกเข้าแถบ Hotbar ด้านล่าง [2-7] อัตโนมัติ (หรือแทนที่ช่องเดิมเมื่ออัปเกรด/สลับ Tier)
     /// </summary>
     public bool GrantFishingRodToBagAndHotbar(string rodId, string previousRodId = null)
     {
@@ -1836,42 +1845,52 @@ public class InventoryManager : MonoBehaviour
         var item = ItemRegistry.Get(rodId);
         if (item == null) return false;
 
+        int existingIdx = -1;
         int reusedHotbarSlot = -1;
-        if (!string.IsNullOrEmpty(previousRodId))
+        bool hasAnyOtherRod = false;
+        for (int s = 0; s < _slots.Count; s++)
         {
-            var prevItem = ItemRegistry.Get(previousRodId);
-            for (int s = 0; s < _slots.Count; s++)
+            var sl = _slots[s];
+            if (sl == null || sl.IsEmpty || sl.item == null) continue;
+            if (sl.item == item)
             {
-                if (_slots[s] != null && !_slots[s].IsEmpty && _slots[s].item == prevItem)
-                {
-                    for (int h = 0; h < HotbarCapacity; h++)
-                    {
-                        if (_hotbarSlotIndices[h] == s || _hotbarInstanceIds[h] == _slots[s].instanceId)
-                        {
-                            reusedHotbarSlot = h;
-                            break;
-                        }
-                    }
-                    ConsumeSlotAtExactIndex(s, _slots[s].quantity);
-                    break;
-                }
+                if (existingIdx < 0) existingIdx = s;
+                continue;
+            }
+            if (FishingCatalog.TryGetRodTierByItemId(sl.item.itemId, out _) ||
+                (!string.IsNullOrEmpty(previousRodId) && string.Equals(sl.item.itemId, previousRodId, StringComparison.OrdinalIgnoreCase)))
+            {
+                hasAnyOtherRod = true;
             }
         }
 
-        // ถ้ามีเบ็ดระดับนี้อยู่แล้ว ให้ผูก Hotbar เฉยๆ ไม่เพิ่มซ้ำ
-        int existingIdx = -1;
-        for (int s = 0; s < _slots.Count; s++)
+        // ตรวจพื้นที่ก่อนลบเบ็ดเดิม เพื่อป้องกันลบของเก่าทิ้งหากกระเป๋าเต็มและไม่มีช่องว่างจากเบ็ดเก่า
+        if (existingIdx < 0 && !hasAnyOtherRod && !CanAdd(item, 1))
+            return false;
+
+        // ล้างคันเบ็ด Tier อื่นออกให้เหลือเฉพาะคันที่เลือกใช้งาน พร้อมจำช่อง Hotbar เดิมไว้สวมต่อทันที
+        for (int s = _slots.Count - 1; s >= 0; s--)
         {
-            if (_slots[s] != null && !_slots[s].IsEmpty && _slots[s].item == item)
+            var sl = _slots[s];
+            if (sl == null || sl.IsEmpty || sl.item == null || sl.item == item) continue;
+            bool isOtherRod = FishingCatalog.TryGetRodTierByItemId(sl.item.itemId, out _) ||
+                              (!string.IsNullOrEmpty(previousRodId) && string.Equals(sl.item.itemId, previousRodId, StringComparison.OrdinalIgnoreCase));
+            if (!isOtherRod) continue;
+
+            for (int h = 0; h < HotbarCapacity; h++)
             {
-                existingIdx = s;
-                break;
+                if (_hotbarSlotIndices[h] == s || _hotbarInstanceIds[h] == sl.instanceId)
+                {
+                    reusedHotbarSlot = h;
+                    break;
+                }
             }
+            ConsumeSlotAtExactIndex(s, sl.quantity);
         }
 
         if (existingIdx < 0)
         {
-            if (AddItem(item, 1) <= 0) return false;
+            if (AddItem(item, 1) > 0) return false; // AddItem returns remaining unadded count; > 0 means it did not fit!
             for (int s = 0; s < _slots.Count; s++)
             {
                 if (_slots[s] != null && !_slots[s].IsEmpty && _slots[s].item == item)
@@ -1884,11 +1903,25 @@ public class InventoryManager : MonoBehaviour
 
         if (existingIdx >= 0)
         {
+            // หากคันเบ็ดถูกผูกอยู่บน Hotbar แล้ว (และไม่ได้ย้ายช่องจากคันเก่า) ไม่ต้องเขียนซ้ำ
+            bool alreadyOnHotbar = false;
+            var curSlot = _slots[existingIdx];
+            for (int h = 0; h < HotbarCapacity; h++)
+            {
+                if (_hotbarSlotIndices[h] == existingIdx || (curSlot != null && _hotbarInstanceIds[h] == curSlot.instanceId))
+                {
+                    alreadyOnHotbar = true;
+                    break;
+                }
+            }
+
             if (reusedHotbarSlot >= 0)
                 AssignHotbarSlot(reusedHotbarSlot, existingIdx);
-            else
+            else if (!alreadyOnHotbar)
                 TryAutoAssignConsumableToHotbar(existingIdx, out _);
-            Changed?.Invoke();
+
+            if (!alreadyOnHotbar || reusedHotbarSlot >= 0)
+                Changed?.Invoke();
             return true;
         }
         return false;

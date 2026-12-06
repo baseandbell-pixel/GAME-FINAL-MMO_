@@ -38,7 +38,14 @@ public sealed class InteractionPromptUI : MonoBehaviour
         }
         Instance = this;
         ApplyGrimoireTheme();
-        if (promptRoot != null) promptRoot.SetActive(false);
+        if (promptRoot != null)
+        {
+            foreach (Graphic g in promptRoot.GetComponentsInChildren<Graphic>(true))
+            {
+                if (g != null) g.raycastTarget = false;
+            }
+            promptRoot.SetActive(false);
+        }
         if (holdProgressRoot != null) holdProgressRoot.SetActive(false);
     }
 
@@ -66,6 +73,11 @@ public sealed class InteractionPromptUI : MonoBehaviour
             GameLocalization.EnsureTmpThaiSupport(actionLabelText);
     }
 
+    private bool _capturedDefaultBadge;
+    private Sprite _defaultKeySprite;
+    private Image.Type _defaultKeyType;
+    private Vector2 _defaultKeySize;
+
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
@@ -74,6 +86,14 @@ public sealed class InteractionPromptUI : MonoBehaviour
     private void LateUpdate()
     {
         if (promptRoot == null) return;
+
+        if (!_capturedDefaultBadge && keyBadgeBackground != null)
+        {
+            _capturedDefaultBadge = true;
+            _defaultKeySprite = keyBadgeBackground.sprite;
+            _defaultKeyType = keyBadgeBackground.type;
+            _defaultKeySize = keyBadgeBackground.rectTransform.sizeDelta;
+        }
 
         var player = PlayerCombat.Local;
         if (player == null || !player.IsSpawned || player.IsDead || GameplayInput.IsBlocked)
@@ -109,10 +129,38 @@ public sealed class InteractionPromptUI : MonoBehaviour
             _lastKey = key;
             _lastRequiresHold = requiresHold;
             _lastLanguage = curLang;
+
+            Sprite keyCapSp = !requiresHold ? GrimoireTheme.GetKeyPromptSprite(key.ToString()) : null;
+            if (keyBadgeBackground != null && _capturedDefaultBadge)
+            {
+                if (keyCapSp != null)
+                {
+                    keyBadgeBackground.sprite = keyCapSp;
+                    keyBadgeBackground.type = Image.Type.Simple;
+                    keyBadgeBackground.preserveAspect = true;
+                    float targetW = key == Key.Space ? 86f : (key == Key.Tab ? 62f : _defaultKeySize.x);
+                    keyBadgeBackground.rectTransform.sizeDelta = new Vector2(targetW, _defaultKeySize.y);
+                }
+                else
+                {
+                    keyBadgeBackground.sprite = _defaultKeySprite;
+                    keyBadgeBackground.type = _defaultKeyType;
+                    keyBadgeBackground.preserveAspect = false;
+                    keyBadgeBackground.rectTransform.sizeDelta = _defaultKeySize;
+                }
+            }
+
             if (keyBadgeText != null)
-                keyBadgeText.text = requiresHold
-                    ? GameLocalization.Tf("Hold {0}", "กดค้าง {0}", key)
-                    : key.ToString();
+            {
+                bool showTxt = keyCapSp == null;
+                keyBadgeText.gameObject.SetActive(showTxt);
+                if (showTxt)
+                {
+                    keyBadgeText.text = requiresHold
+                        ? GameLocalization.Tf("Hold {0}", "กดค้าง {0}", key)
+                        : key.ToString();
+                }
+            }
         }
 
         string label = target.GetPromptLabel(player);

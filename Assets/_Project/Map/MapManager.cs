@@ -202,14 +202,14 @@ public class MapManager : MonoBehaviour
                     {
                         InventoryUI.Instance.SetActiveTab(InventoryUI.HubTab.WorldMap);
                     }
-                    else if (!localDead && !GameplayInput.IsBlocked)
+                    else if (!localDead && !GameplayInput.IsBlocked && !FishingController.IsActivelyFishing)
                     {
                         InventoryUI.Instance.OpenToWorldMapTab();
                     }
                 }
                 else
                 {
-                    if (!IsWorldMapOpen && localDead)
+                    if (!IsWorldMapOpen && (localDead || GameplayInput.IsBlocked || FishingController.IsActivelyFishing))
                         return;
                     ToggleWorldMap();
                 }

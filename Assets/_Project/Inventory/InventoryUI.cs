@@ -1144,7 +1144,7 @@ public class InventoryUI : MonoBehaviour
 
         if (kb.iKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)
         {
-            if (!_open && localDead) return;
+            if (!_open && (localDead || FishingController.IsActivelyFishing || GameplayInput.IsBlocked)) return;
 
             if (_open && _activeTab != HubTab.Character)
                 SetActiveTab(HubTab.Character);
@@ -2311,6 +2311,13 @@ public class InventoryUI : MonoBehaviour
     private static string BuildCompendiumUsageGuide(ItemData item)
     {
         string desc = string.IsNullOrEmpty(item.description) ? "" : item.description + "\n\n";
+        if (FishingCatalog.TryGetRodTierByItemId(item.itemId, out _))
+        {
+            return desc +
+                "• Place on Hotbar [2-7] OR press [K] near any lake, swamp, or coast to draw this Fishing Rod.\n" +
+                "• Hold [LMB] to cast into the water, watch for bites, and click/hold [LMB] to reel! Press [RMB] to Surge Counter during blue glow.\n" +
+                "• Visit Angler Kai [G] or [L] to view Fishpedia, upgrade Rod & Reel, buy bait, or turn in daily bounties.";
+        }
         if (item.type == ItemType.Consumable)
         {
             return desc +

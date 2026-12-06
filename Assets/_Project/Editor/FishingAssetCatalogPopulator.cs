@@ -1,6 +1,8 @@
 #if UNITY_EDITOR
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEngine;
 
 /// <summary>
@@ -8,8 +10,15 @@ using UnityEngine;
 /// เพื่อให้เวลาสร้าง Build จริง (Standalone .exe) เกมยังโหลดโมเดล 3D ปลาและเบ็ดได้ครบโดยไม่ต้องแก้โครงสร้างไฟล์ของเพื่อน
 /// </summary>
 [InitializeOnLoad]
-public static class FishingAssetCatalogPopulator
+public sealed class FishingAssetCatalogPopulator : IPreprocessBuildWithReport
 {
+    public int callbackOrder => 0;
+
+    public void OnPreprocessBuild(BuildReport report)
+    {
+        EnsurePopulated();
+    }
+
     private const string AssetPath = "Assets/_Project/Resources/Fishing/FishingAssetCatalog.asset";
 
     static FishingAssetCatalogPopulator()
