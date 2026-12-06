@@ -39,13 +39,18 @@ public class GameSceneController : MonoBehaviour
     bool _spawnRequested;
     bool _popupRequested;
     float _nextSpawnAttempt;
+    float _nextRunnerFindAt;
 
     void Update()
     {
         if (_runner == null)
         {
             _runner = LobbyNetwork.Instance != null ? LobbyNetwork.Instance.Runner : null;
-            if (_runner == null) _runner = FindAnyObjectByType<NetworkRunner>();
+            if (_runner == null && Time.unscaledTime >= _nextRunnerFindAt)
+            {
+                _nextRunnerFindAt = Time.unscaledTime + 0.5f;
+                _runner = FindAnyObjectByType<NetworkRunner>();
+            }
         }
 
         if (_runner == null || !_runner.IsRunning) return;

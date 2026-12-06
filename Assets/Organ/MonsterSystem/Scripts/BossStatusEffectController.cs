@@ -87,6 +87,7 @@ public class BossStatusEffectController : MonoBehaviour
     private float _bannerTimer;
     private float _bannerTotal;
     private GameObject _aggroPillRoot;
+    private Image _aggroPillImage;
     private Text _aggroPillText;
     private GameObject _coopAggroBeacon;
     private float _nextAggroScanAt;
@@ -617,8 +618,8 @@ public class BossStatusEffectController : MonoBehaviour
         if (_aggroPillRoot != null && _aggroPillRoot.activeSelf)
         {
             float pulse = 0.90f + Mathf.Sin(Time.unscaledTime * 6.5f) * 0.10f;
-            var img = _aggroPillRoot.GetComponent<Image>();
-            if (img != null) img.color = new Color(1f, pulse, pulse, 1f);
+            if (_aggroPillImage == null) _aggroPillImage = _aggroPillRoot.GetComponent<Image>();
+            if (_aggroPillImage != null) _aggroPillImage.color = new Color(1f, pulse, pulse, 1f);
         }
 
         // หมุนป้าย Co-op Teammate Aggro Badge เข้าหากล้องตลอดเวลา

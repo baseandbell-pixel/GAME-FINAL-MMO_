@@ -420,7 +420,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             int raw = _isSpawned
                 ? maxHealth + GetLevelHealthBonus(ClampedLevel) + StatPointsVIT * 6 + NetworkGearMaxHealthBonus
                 : maxHealth;
-            float classMult = IsMageCaster ? 0.78f : 1.25f;
+            float classMult = IsMageCaster ? 0.84f : 1.25f;
             return Mathf.Max(50, Mathf.RoundToInt(raw * classMult));
         }
     }

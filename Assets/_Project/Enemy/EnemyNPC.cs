@@ -444,6 +444,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         IsSpawned = true;
         if (!All.Contains(this)) All.Add(this);
         _damageDealtMap.Clear();
+        ClearDamageSyncThrottles();
         _deathAnimPlayed = false;
         _lastWorldPos = transform.position;
         _smoothedAnimSpeed = 0f;
@@ -611,49 +612,53 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     }
 
     /// <summary>
-    /// คำนวณค่าพลังฐาน (Base Stats 1.0x) ของบอสตามเลเวลโซน Endgame (Lv.20–30)
-    /// ปรับสมดุลใหม่: Lv.22 = HP 2,160 / ATK 52, Lv.25 = HP 2,700 / ATK 58, DEF 14, EXP 1,600 (แรงและท้าทายกว่า Camp 6 Golem เสมอ)
+    /// คำนวณค่าพลังฐาน (Base Stats 1.0x) ของบอสตามเลเวลโซน:
+    ///   - Lv.20–30 (Normal/Heroic): คงสูตรเดิม 100% (Lv.22 = HP 2,160 / ATK 52, Lv.25 = HP 2,700 / ATK 58, Lv.30 = HP 3,600 / ATK 68)
+    ///   - Lv.31–80 (Mythic+ Endgame): ใช้ Soft-Cap สอดคล้องกับ PlayerCombat เพื่อไม่ให้คูณซ้อนกับ x2.45 HP / x1.45 ATK จนกลายเป็นฟองน้ำ 160k HP หรือ One-shot
     /// </summary>
     public static void ComputeBossBaseStats(int zoneLevel, out int baseHp, out int baseAtk, out int baseDef, out int expReward)
     {
         int lvl = Mathf.Clamp(zoneLevel, 20, PlayerCombat.MaxLevel);
         int over20 = Mathf.Max(0, lvl - 20);
-        baseHp = 1800 + over20 * 180;
-        baseAtk = 48 + over20 * 2;
-        baseDef = 12 + (over20 / 2);
-        expReward = 1100 + over20 * 100;
+        int baseOver20 = Mathf.Min(over20, 10);
+        int endgameOver30 = Mathf.Max(0, lvl - 30);
+        baseHp = 1800 + baseOver20 * 180 + endgameOver30 * 40;
+        baseAtk = 48 + baseOver20 * 2 + Mathf.RoundToInt(endgameOver30 * 0.50f);
+        baseDef = 12 + (baseOver20 / 2) + (endgameOver30 / 5);
+        expReward = 1100 + baseOver20 * 100 + endgameOver30 * 140;
     }
 
     /// <summary>
-    /// คำนวณค่าพลังมอนสเตอร์ทั่วไปด้วยเส้นโค้งเรียบเนียนเดียวตลอด Lv.1–30 (ตัดกำแพงกระโดด Lv.10->11 ทิ้ง):
-    ///   - Lv.1: HP 75, ATK 10, DEF 0, EXP 50 -> ฟันตายใน ~4–5 ฮิต
-    ///   - Lv.10: HP 277, ATK 23, DEF 4, EXP 212 -> ฟันตายใน ~8–9 ฮิต
-    ///   - Lv.20: HP 597, ATK 38, DEF 9, EXP 392 -> แข็งแกร่งก่อนเจอบอสแต่ไม่ตีแรงกว่าบอส
+    /// คำนวณค่าพลังมอนสเตอร์ทั่วไปด้วยเส้นโค้งเรียบเนียน:
+    ///   - Lv.1–30: คงสูตรเดิม 100% (Lv.1 HP 75/ATK 10, Lv.10 HP 277/ATK 23, Lv.20 HP 597/ATK 38)
+    ///   - Lv.31–80: Soft-Cap เชิงเส้น ป้องกันพหุนามกำลังสองพุ่งเกินพลังผู้เล่น
     /// </summary>
     public static void ComputeNormalEnemyBaseStats(int zoneLevel, out int baseHp, out int baseAtk, out int baseDef, out int expReward)
     {
         int lvl = Mathf.Clamp(zoneLevel, 1, PlayerCombat.MaxLevel);
         int step = lvl - 1;
-        baseHp = 75 + step * 18 + (step * step) / 2;
-        baseAtk = 10 + Mathf.RoundToInt(step * 1.45f);
-        baseDef = step / 2;
-        expReward = 50 + step * 18;
+        int baseStep = Mathf.Min(step, 29);
+        int endgameOver30 = Mathf.Max(0, lvl - 30);
+        baseHp = 75 + baseStep * 18 + (baseStep * baseStep) / 2 + endgameOver30 * 22;
+        baseAtk = 10 + Mathf.RoundToInt(baseStep * 1.45f) + Mathf.RoundToInt(endgameOver30 * 0.65f);
+        baseDef = (baseStep / 2) + (endgameOver30 / 5);
+        expReward = 50 + baseStep * 18 + endgameOver30 * 28;
     }
 
     /// <summary>
-    /// ตัวคูณ Co-op สำหรับบอสแบบสมดุล MMORPG:
-    ///   - HP เพิ่มสูงตามจำนวนผู้เล่น (+85% ต่อคน: 1x, 1.85x, 2.70x, 3.55x) เพื่อความมันส์ในการรุมสู้
-    ///   - ATK เพิ่มอย่างพอเหมาะ (+15% ต่อคน) ไม่ให้บอสตี One-shot ทันทีเมื่อเล่น 3–4 คน
-    ///   - DEF เพิ่มเล็กน้อย (+10% ต่อคน) เพื่อไม่ให้เพื่อนเลเวลน้อยตีเข้าแค่ -1 จนอดเปิดกล่องบอส
+    /// ตัวคูณ Co-op สำหรับบอสแบบสมดุล MMORPG (ปรับตาม Uptime จริงของปาร์ตี้ 2–4 คนที่ต้องชุบเพื่อน/หลบ AoE/แชร์วง Soak):
+    ///   - HP: +70% ต่อคน (1.00x, 1.70x, 2.40x, 3.10x) — สนุกท้าทายและไม่ยืดเยื้อเป็นฟองน้ำ
+    ///   - ATK: +10% ต่อคน (1.00x, 1.10x, 1.20x, 1.30x) — ป้องกันบอส Mythic+ One-shot สายเวทย์เมื่อเล่น 4 คน
+    ///   - DEF: +8% ต่อคน (1.00x, 1.08x, 1.16x, 1.24x) — ให้เพื่อนเลเวลน้อยยังตีเข้าจริงและได้สิทธิ์เปิดกล่อง
     /// </summary>
     public static float ComputeCoopBossHealthMultiplier(int coopPlayerCount)
-        => 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.85f;
+        => 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.70f;
 
     public static float ComputeCoopBossAttackMultiplier(int coopPlayerCount)
-        => 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.15f;
+        => 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.10f;
 
     public static float ComputeCoopBossDefenseMultiplier(int coopPlayerCount)
-        => 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.10f;
+        => 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.08f;
 
     /// <summary>
     /// กำหนดค่าพลังของมอนสเตอร์และบอสตามเลเวลคงที่ประจำพื้นที่ (3-Tier Zone-Based Level สำหรับ Lv.1–30)
@@ -1116,6 +1121,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         _uniqueDamageDealers.Clear();
         _simulatedAliveParticipants.Clear();
         _damageDealtMap.Clear();
+        ClearDamageSyncThrottles();
         _syncedBossDamageBoard.Clear();
         _simulatedNameOverrides.Clear();
         if (IsSpawned && Object != null && Object.IsValid && Object.HasStateAuthority)

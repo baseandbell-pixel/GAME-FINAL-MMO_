@@ -149,7 +149,8 @@ public class MMOGuardBreakVFX : MonoBehaviour
         // เพื่อให้แรงสั่น MicroCameraShake ปรากฏชัดเจนไม่ถูกกล้องตามตัวละครเขียนทับ
         if (shakeTimeRemaining <= 0f) return;
 
-        Camera cam = Camera.main;
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
+        if (cam == null) cam = Camera.main;
         if (cam == null) return;
 
         float normalizedElapsed = 1f - Mathf.Clamp01(shakeTimeRemaining / Mathf.Max(0.001f, shakeTotalDuration));

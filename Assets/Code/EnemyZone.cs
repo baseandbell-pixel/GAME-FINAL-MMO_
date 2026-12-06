@@ -7,11 +7,14 @@ public class EnemyZone : MonoBehaviour
 
     CombatState player;
     bool inside;
+    float _nextFindAt;
 
     void Update()
     {
         if (player == null)
         {
+            if (Time.unscaledTime < _nextFindAt) return;
+            _nextFindAt = Time.unscaledTime + 0.5f;
             player = FindAnyObjectByType<CombatState>();
             if (player == null) return;
         }

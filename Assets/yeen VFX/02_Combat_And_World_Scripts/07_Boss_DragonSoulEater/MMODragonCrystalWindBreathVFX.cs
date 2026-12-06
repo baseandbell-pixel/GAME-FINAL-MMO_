@@ -968,6 +968,8 @@ public class HauntingSoulOrbRunner : MonoBehaviour
         _onImpact = onImpact;
     }
 
+    private static readonly RaycastHit[] s_sphereCastBuffer = new RaycastHit[16];
+
     private void Update()
     {
         if (_impacted) return;
@@ -990,16 +992,16 @@ public class HauntingSoulOrbRunner : MonoBehaviour
 
         if (dist > 0.0001f)
         {
-            RaycastHit[] hits = Physics.SphereCastAll(transform.position, _hitRadius, delta / dist, dist, _hitMask, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < hits.Length; i++)
+            int hitCount = Physics.SphereCastNonAlloc(transform.position, _hitRadius, delta / dist, s_sphereCastBuffer, dist, _hitMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hitCount; i++)
             {
-                if (hits[i].collider == null) continue;
-                if (hits[i].collider.transform.IsChildOf(transform)) continue;
-                if (_isSelf != null && _isSelf(hits[i].collider)) continue;
+                if (s_sphereCastBuffer[i].collider == null) continue;
+                if (s_sphereCastBuffer[i].collider.transform.IsChildOf(transform)) continue;
+                if (_isSelf != null && _isSelf(s_sphereCastBuffer[i].collider)) continue;
 
                 _impacted = true;
-                transform.position = hits[i].point;
-                _onImpact?.Invoke(hits[i].point, hits[i].normal);
+                transform.position = s_sphereCastBuffer[i].point;
+                _onImpact?.Invoke(s_sphereCastBuffer[i].point, s_sphereCastBuffer[i].normal);
                 return;
             }
         }

@@ -519,6 +519,7 @@ public partial class MonsterEnemyNPC
             {
                 MonsterLootDropEntry entry = cfg.lootDrops[i];
                 if (entry == null || entry.item == null || entry.dropRatePercent <= 0f) continue;
+                if (!LootDropSystem.IsItemTierAllowedForDrop(isBoss: false, entry.item.tier)) continue;
 
                 float effectiveRate = Mathf.Max(0f, entry.dropRatePercent * dropRateMult);
                 cursor += effectiveRate;
@@ -538,6 +539,7 @@ public partial class MonsterEnemyNPC
                 if (spawnedCount >= maxCap) break;
                 MonsterLootDropEntry entry = cfg.lootDrops[i];
                 if (entry == null || entry.item == null || entry.dropRatePercent <= 0f) continue;
+                if (!LootDropSystem.IsItemTierAllowedForDrop(isBoss: false, entry.item.tier)) continue;
 
                 float effectiveRate = Mathf.Clamp(entry.dropRatePercent * dropRateMult, 0f, 100f);
                 if (Random.value * 100f < effectiveRate)

@@ -819,7 +819,8 @@ public class CriticalPopTextAnimator : MonoBehaviour
         transform.position += Vector3.up * (speedCurve * Time.deltaTime);
 
         // หันหน้าเข้าหากล้องผู้เล่นเสมอ (ไม่กลับด้าน)
-        Camera mainCam = Camera.main;
+        Camera mainCam = MultiplayerPerformanceManager.CachedMainCamera;
+        if (mainCam == null) mainCam = Camera.main;
         if (mainCam != null)
         {
             transform.rotation = mainCam.transform.rotation;

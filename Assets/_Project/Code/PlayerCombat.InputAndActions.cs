@@ -16,9 +16,69 @@ public partial class PlayerCombat
 {
     // ------------------------------------------------------------------ 1. local input & stamina tick
 
-    // แฟล็กแจ้งผู้ฟัง (เช่น YeenVFXAutoIntegrator) ว่าการเพิ่ม HP รอบนี้มาจากการพักฟื้นอัตโนมัติใน SafeZone ไม่ใช่การดื่มยาเลือด
+    // ค่าคงที่ระบบฟื้นฟูเลือดอัตโนมัติ (SafeZone เร็ว + นอกเขตปลอดภัยค่อยๆ ฟื้นหลังจบการต่อสู้)
+    public const float SafeZoneRegenPercentPerSec = 0.15f;
+    public const float OutOfCombatRegenDelaySeconds = 4.5f;
+    public const float OutOfCombatPvpRegenDelaySeconds = 8.0f;
+    public const float OutOfCombatRegenPercentPerSec = 0.045f;
+    public const float OutOfCombatRegenTickIntervalSeconds = 0.50f;
+    private const float OutOfCombatMobThreatRangeSqr = 16f * 16f;
+    private const float OutOfCombatBossThreatRangeSqr = 26f * 26f;
+
+    // แฟล็กแจ้งผู้ฟัง (เช่น YeenVFXAutoIntegrator) ว่าการเพิ่ม HP รอบนี้มาจากการพักฟื้นอัตโนมัติ (SafeZone / หลังจบไฟต์) ไม่ใช่การดื่มยาเลือด
     public bool IsSafeZoneRegenTick { get; private set; }
+    public bool IsOutOfCombatRegenActive { get; private set; }
     private float _safeZoneHpRegenCarry;
+    private float _outOfCombatRegenTickTimer;
+    private float _nextRegenThreatScanAt;
+    private bool _cachedNearbyRegenThreat;
+
+    /// <summary>
+    /// คำนวณอัตราฟื้นฟู HP อัตโนมัติต่อวินาที (Pure helper สำหรับทั้ง Runtime และ EditMode Test):
+    ///   - SafeZone: +15% MaxHP/วิ (ขั้นต่ำ 10 HP/วิ)
+    ///   - หลังจบไฟต์นอก SafeZone (พ้นช่วงต่อสู้ >= 4.5 วิ, ไม่มีมอน/บอสไล่ล่าใกล้ตัว, ไม่อยู่ใน PvP cooldown):
+    ///     ค่อยๆ เพิ่ม +4.5% MaxHP/วิ (ขั้นต่ำ 4 HP/วิ — ใช้เวลา ~20 วิจาก 10%->100%, ไม่เต็มทันทีและยังคงความสำคัญของยาเลือดในไฟต์)
+    /// </summary>
+    public static float ComputePassiveHpRegenPerSecond(
+        int maxHealth,
+        bool inSafeZone,
+        bool isDead,
+        float secondsSinceCombat,
+        bool hasNearbyHostile,
+        bool isInPvpCooldown,
+        bool isActionBusy)
+    {
+        if (isDead || maxHealth <= 0) return 0f;
+        if (inSafeZone) return Mathf.Max(10f, maxHealth * SafeZoneRegenPercentPerSec);
+        if (isActionBusy || isInPvpCooldown || hasNearbyHostile) return 0f;
+        if (secondsSinceCombat < OutOfCombatRegenDelaySeconds) return 0f;
+        return Mathf.Max(4f, maxHealth * OutOfCombatRegenPercentPerSec);
+    }
+
+    private bool HasNearbyAggroedHostileCached(float now)
+    {
+        if (now < _nextRegenThreatScanAt) return _cachedNearbyRegenThreat;
+        _nextRegenThreatScanAt = now + 0.25f;
+        _cachedNearbyRegenThreat = false;
+
+        Vector3 myPos = transform.position;
+        var enemies = EnemyNPC.All;
+        for (int i = 0; i < enemies.Count; i++)
+        {
+            var e = enemies[i];
+            if (e == null || !e.IsAlive) continue;
+            if (e.State != NpcState.Chasing && e.State != NpcState.Attacking) continue;
+            Vector3 diff = e.transform.position - myPos;
+            diff.y = 0f;
+            float rangeSqr = e.IsBoss ? OutOfCombatBossThreatRangeSqr : OutOfCombatMobThreatRangeSqr;
+            if (diff.sqrMagnitude <= rangeSqr)
+            {
+                _cachedNearbyRegenThreat = true;
+                break;
+            }
+        }
+        return _cachedNearbyRegenThreat;
+    }
 
     public bool IsLocallyControlled =>
         Object != null && Object.IsValid &&
@@ -47,30 +107,64 @@ public partial class PlayerCombat
             SetAuthorityWeaponDrawn(false);
         }
 
-        // ฟื้นฟู HP อัตโนมัติอย่างนุ่มนวลขณะพักอยู่ในเขตปลอดภัย (SafeZone Sanctuary Regen: +15% MaxHP/วิ)
-        if (inSafe && !IsDead && NetworkHealth < MaxHealth)
+        // ฟื้นฟู HP อัตโนมัติอย่างนุ่มนวล:
+        //   1) ใน SafeZone: +15% MaxHP/วิ (ฟื้นเร็วในเมือง)
+        //   2) นอก SafeZone หลังจบการต่อสู้ (>= 4.5 วิ ไม่มีศัตรูไล่ล่า): +4.5% MaxHP/วิ (รวมส่งทุก 0.5 วิเพื่อประหยัด bandwidth Fusion 2!)
+        int curMaxHp = MaxHealth;
+        if (!IsDead && NetworkHealth < curMaxHp)
         {
-            float healPerSec = Mathf.Max(10f, MaxHealth * 0.15f);
-            _safeZoneHpRegenCarry += healPerSec * Runner.DeltaTime;
-            int wholeHeal = Mathf.FloorToInt(_safeZoneHpRegenCarry);
-            if (wholeHeal > 0)
+            float now = Time.time;
+            bool actionBusy = IsSkillCasting || IsHitWindowOpen || IsAttackLocked || IsDodging;
+            bool pvpCooldown = IsPvpFlagged && LastPvpCombatTime > 0f && (now - LastPvpCombatTime < OutOfCombatPvpRegenDelaySeconds);
+            float sinceCombat = Mathf.Max(0f, now - _lastCombatActivityTime);
+            bool nearbyThreat = !inSafe && !actionBusy && !pvpCooldown && sinceCombat >= OutOfCombatRegenDelaySeconds
+                && HasNearbyAggroedHostileCached(now);
+
+            float healPerSec = ComputePassiveHpRegenPerSecond(
+                curMaxHp, inSafe, IsDead, sinceCombat, nearbyThreat, pvpCooldown, actionBusy);
+
+            if (healPerSec > 0f)
             {
-                _safeZoneHpRegenCarry -= wholeHeal;
-                IsSafeZoneRegenTick = true;
-                try
+                IsOutOfCombatRegenActive = !inSafe;
+                _safeZoneHpRegenCarry += healPerSec * Runner.DeltaTime;
+                _outOfCombatRegenTickTimer += Runner.DeltaTime;
+
+                bool readyToApply = inSafe
+                    ? (_safeZoneHpRegenCarry >= 1f)
+                    : (_outOfCombatRegenTickTimer >= OutOfCombatRegenTickIntervalSeconds || NetworkHealth + Mathf.FloorToInt(_safeZoneHpRegenCarry) >= curMaxHp);
+
+                if (readyToApply)
                 {
-                    NetworkHealth = Mathf.Min(MaxHealth, NetworkHealth + wholeHeal);
-                    HealthChanged?.Invoke(NetworkHealth, MaxHealth);
+                    int wholeHeal = Mathf.FloorToInt(_safeZoneHpRegenCarry);
+                    if (wholeHeal > 0)
+                    {
+                        _safeZoneHpRegenCarry -= wholeHeal;
+                        _outOfCombatRegenTickTimer = 0f;
+                        IsSafeZoneRegenTick = true;
+                        try
+                        {
+                            NetworkHealth = Mathf.Min(curMaxHp, NetworkHealth + wholeHeal);
+                            HealthChanged?.Invoke(NetworkHealth, curMaxHp);
+                        }
+                        finally
+                        {
+                            IsSafeZoneRegenTick = false;
+                        }
+                    }
                 }
-                finally
-                {
-                    IsSafeZoneRegenTick = false;
-                }
+            }
+            else
+            {
+                IsOutOfCombatRegenActive = false;
+                _safeZoneHpRegenCarry = 0f;
+                _outOfCombatRegenTickTimer = 0f;
             }
         }
         else
         {
+            IsOutOfCombatRegenActive = false;
             _safeZoneHpRegenCarry = 0f;
+            _outOfCombatRegenTickTimer = 0f;
         }
 
         TickStaminaRegen(Runner.DeltaTime);

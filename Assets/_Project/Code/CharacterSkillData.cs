@@ -121,8 +121,8 @@ public static class AureliaSkillCatalog
     public const float MaxValor = 100f;
     public const float ValorPoiseThreshold = 50f;
     public const float ValorBlockStaminaMultiplier = 0.80f; // ลด Stamina ตอนบล็อกลง 20% เมื่อ Valor >= 50
-    public const float ValorGainNormalHit = 8f;
-    public const float ValorGainComboFinisher = 20f;
+    public const float ValorGainNormalHit = 12f;
+    public const float ValorGainComboFinisher = 26f;
     public const float ValorGainPerfectParry = 35f;
     public const float ValorDecayDelaySeconds = 10f;
     public const float ValorDecayPerSecond = 8f;

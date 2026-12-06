@@ -1108,6 +1108,127 @@ public class GameCoreSystemsTests
         }
     }
 
+    [Test]
+    public void OutOfCombatHpRegen_GraduallyHealsAfterDelay_BlocksInCombatPvpAndNearbyThreat()
+    {
+        // Dead or invalid MaxHP -> 0
+        Assert.AreEqual(0f, PlayerCombat.ComputePassiveHpRegenPerSecond(500, inSafeZone: true, isDead: true, 99f, false, false, false));
+        Assert.AreEqual(0f, PlayerCombat.ComputePassiveHpRegenPerSecond(0, inSafeZone: false, isDead: false, 99f, false, false, false));
+
+        // SafeZone -> fast sanctuary heal (15% MaxHP/s, min 10)
+        Assert.AreEqual(75f, PlayerCombat.ComputePassiveHpRegenPerSecond(500, inSafeZone: true, isDead: false, 0f, true, true, true), 0.01f);
+
+        // Outside SafeZone: blocked during combat delay, nearby aggro hostile, PvP cooldown, or busy casting/attacking
+        Assert.AreEqual(0f, PlayerCombat.ComputePassiveHpRegenPerSecond(500, false, false, 4.4f, false, false, false));
+        Assert.AreEqual(0f, PlayerCombat.ComputePassiveHpRegenPerSecond(500, false, false, 12f, hasNearbyHostile: true, false, false));
+        Assert.AreEqual(0f, PlayerCombat.ComputePassiveHpRegenPerSecond(500, false, false, 12f, false, isInPvpCooldown: true, false));
+        Assert.AreEqual(0f, PlayerCombat.ComputePassiveHpRegenPerSecond(500, false, false, 12f, false, false, isActionBusy: true));
+
+        // After delay & safe from threats: gradual 4.5% MaxHP/s (not instant full!)
+        float ooc500 = PlayerCombat.ComputePassiveHpRegenPerSecond(500, false, false, PlayerCombat.OutOfCombatRegenDelaySeconds, false, false, false);
+        Assert.AreEqual(22.5f, ooc500, 0.01f);
+        Assert.Less(ooc500, 500f * 0.10f, "Out-of-combat regen must be gradual, not instant full-heal");
+
+        // Low MaxHP floor -> at least 4 HP/s
+        Assert.AreEqual(4f, PlayerCombat.ComputePassiveHpRegenPerSecond(60, false, false, 10f, false, false, false), 0.01f);
+    }
+
+    [Test]
+    public void LootDropSystem_CampsDropOnlyNormalRareEpic_LegendaryIsBossOnly()
+    {
+        Assert.AreEqual(0f, ItemRegistry.LegendaryChance, 0.0001f);
+        Assert.AreEqual(0f, ItemRegistry.EnemyLegendaryChance, 0.0001f);
+        Assert.GreaterOrEqual(ItemRegistry.BossLegendaryChance, 0.099f);
+
+        Assert.IsFalse(LootDropSystem.IsItemTierAllowedForDrop(isBoss: false, ItemTier.Legendary));
+        Assert.IsFalse(LootDropSystem.IsItemTierAllowedForDrop(isBoss: false, ItemTier.Mythic));
+        Assert.IsTrue(LootDropSystem.IsItemTierAllowedForDrop(isBoss: false, ItemTier.Epic));
+        Assert.IsTrue(LootDropSystem.IsItemTierAllowedForDrop(isBoss: true, ItemTier.Legendary));
+
+        // ItemRegistry.RollTieredLoot must cap at Epic even at fixedRoll01 = 1.0f
+        ItemRegistry.RollTieredLoot(out ItemTier tieredMax, fixedRoll01: 1.0f);
+        Assert.AreEqual(ItemTier.Epic, tieredMax);
+
+        // Regular camp enemies & camp chests must NEVER roll Legendary even for Top DPS with 100% share and roll = 1.0f
+        foreach (bool isChest in new[] { false, true })
+        {
+            var odds = LootDropSystem.CalculatePlayerTierOdds(isBoss: false, damageShare: 1f, isTopDps: true, isChest: isChest, bossDifficultyTier: 2);
+            Assert.AreEqual(0f, odds.legendaryChance, 0.0001f);
+            Assert.AreEqual(1f, odds.normalChance + odds.rareChance + odds.epicChance, 0.001f);
+
+            foreach (float r in new[] { 0f, 0.5f, 0.9f, 0.9999f, 1.0f })
+            {
+                var dropped = LootDropSystem.RollDamageWeightedLoot(isBoss: false, 1f, true, out ItemTier tier, out _, fixedRoll01: r, isChest: isChest, bossDifficultyTier: 2, looterLevel: 80);
+                Assert.IsNotNull(dropped);
+                Assert.Less(tier, ItemTier.Legendary, $"Non-boss (isChest={isChest}, roll={r}) must never drop Legendary/Mythic!");
+            }
+        }
+
+        // Boss drops MUST allow Legendary and scale up on Heroic & Mythic+
+        var bossNormal = LootDropSystem.CalculatePlayerTierOdds(isBoss: true, 1f, true, isChest: true, bossDifficultyTier: 0);
+        var bossHeroic = LootDropSystem.CalculatePlayerTierOdds(isBoss: true, 1f, true, isChest: true, bossDifficultyTier: 1);
+        var bossMythic = LootDropSystem.CalculatePlayerTierOdds(isBoss: true, 1f, true, isChest: true, bossDifficultyTier: 2);
+        Assert.Greater(bossNormal.legendaryChance, 0.05f);
+        Assert.Greater(bossHeroic.legendaryChance, bossNormal.legendaryChance);
+        Assert.GreaterOrEqual(bossMythic.legendaryChance, bossHeroic.legendaryChance);
+
+        LootDropSystem.RollDamageWeightedLoot(isBoss: true, 1f, true, out ItemTier bossMaxTier, out _, fixedRoll01: 0.9999f, isChest: true, bossDifficultyTier: 0, looterLevel: 30);
+        Assert.AreEqual(ItemTier.Legendary, bossMaxTier);
+
+        // Verify all non-boss MonsterAnimationConfig assets contain no Legendary/Mythic entries
+        foreach (var guid in AssetDatabase.FindAssets("t:MonsterAnimationConfig"))
+        {
+            var cfg = AssetDatabase.LoadAssetAtPath<MonsterAnimationConfig>(AssetDatabase.GUIDToAssetPath(guid));
+            if (cfg == null || cfg.isBoss || cfg.lootDrops == null) continue;
+            foreach (var d in cfg.lootDrops)
+            {
+                if (d == null || d.item == null) continue;
+                Assert.Less(d.item.tier, ItemTier.Legendary, $"Non-boss config '{cfg.monsterName}' contains Legendary+ drop '{d.item.itemId}'");
+            }
+        }
+    }
+
+    [Test]
+    public void BossAndNormalBaseStats_PreserveLv1To30_AndSoftCapMythicPlusEndgame()
+    {
+        // Lv.1-30 normal mobs preserved exactly
+        EnemyNPC.ComputeNormalEnemyBaseStats(1, out int hp1, out int atk1, out int def1, out int exp1);
+        Assert.AreEqual(75, hp1); Assert.AreEqual(10, atk1); Assert.AreEqual(0, def1); Assert.AreEqual(50, exp1);
+        EnemyNPC.ComputeNormalEnemyBaseStats(20, out int hp20, out int atk20, out int def20, out _);
+        Assert.AreEqual(597, hp20); Assert.AreEqual(38, atk20); Assert.AreEqual(9, def20);
+
+        // Lv.20-30 bosses preserved exactly
+        EnemyNPC.ComputeBossBaseStats(25, out int bhp25, out int batk25, out int bdef25, out int bexp25);
+        Assert.AreEqual(2700, bhp25); Assert.AreEqual(58, batk25); Assert.AreEqual(14, bdef25); Assert.AreEqual(1600, bexp25);
+
+        // Lv.75 Mythic+ boss soft-capped (preventing double-dip with x2.45 HP / x1.45 ATK)
+        EnemyNPC.ComputeBossBaseStats(75, out int bhp75, out int batk75, out int bdef75, out int bexp75);
+        Assert.Greater(bhp75, 3600);
+        Assert.LessOrEqual(bhp75, 6000, "Mythic+ Lv.75 base boss HP must be soft-capped to avoid 160k+ 4P sponge");
+        Assert.LessOrEqual(batk75, 100, "Mythic+ Lv.75 base boss ATK must be soft-capped to avoid instant one-shots");
+        Assert.LessOrEqual(bdef75, 30, "Mythic+ Lv.75 base boss DEF must stay penetrable for Lv.50-80 players");
+        Assert.Greater(bexp75, bexp25);
+
+        // Co-op 4-player boss scaling smooth & monotonic
+        Assert.AreEqual(1.00f, EnemyNPC.ComputeCoopBossHealthMultiplier(1), 0.001f);
+        Assert.AreEqual(3.10f, EnemyNPC.ComputeCoopBossHealthMultiplier(4), 0.001f);
+        Assert.AreEqual(1.30f, EnemyNPC.ComputeCoopBossAttackMultiplier(4), 0.001f);
+        Assert.AreEqual(1.24f, EnemyNPC.ComputeCoopBossDefenseMultiplier(4), 0.001f);
+
+        // Aurelia 3-hit combo (2 normal + 1 finisher) reaches Empowered Valor threshold (50) just like Elara
+        float aureliaComboValor = AureliaSkillCatalog.ValorGainNormalHit * 2f + AureliaSkillCatalog.ValorGainComboFinisher;
+        Assert.GreaterOrEqual(aureliaComboValor, AureliaSkillCatalog.ValorPoiseThreshold);
+    }
+
+    [Test]
+    public void BossDamageSyncThrottle_SendsFirstHitAndFlushImmediately_ThrottlesBursts()
+    {
+        Assert.IsTrue(EnemyNPC.ShouldSendThrottledDamageSync(isFirstHitFromPlayer: true, forceFlush: false, elapsedSinceLastSync: 0f, minIntervalSeconds: 0.25f));
+        Assert.IsTrue(EnemyNPC.ShouldSendThrottledDamageSync(isFirstHitFromPlayer: false, forceFlush: true, elapsedSinceLastSync: 0.01f, minIntervalSeconds: 0.25f));
+        Assert.IsFalse(EnemyNPC.ShouldSendThrottledDamageSync(isFirstHitFromPlayer: false, forceFlush: false, elapsedSinceLastSync: 0.10f, minIntervalSeconds: 0.25f));
+        Assert.IsTrue(EnemyNPC.ShouldSendThrottledDamageSync(isFirstHitFromPlayer: false, forceFlush: false, elapsedSinceLastSync: 0.25f, minIntervalSeconds: 0.25f));
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -1158,6 +1279,10 @@ public class GameCoreSystemsTests
             (nameof(BossInstantSummon_BlocksActiveBoss_AndImminentRespawn), suite.BossInstantSummon_BlocksActiveBoss_AndImminentRespawn),
             (nameof(PostBossMvpSummary_FormatsEnglishAndThaiCleanly_WithSupportAndTime), suite.PostBossMvpSummary_FormatsEnglishAndThaiCleanly_WithSupportAndTime),
             (nameof(QuestSystemManager_PrunesDestroyedSubscribedEnemies), suite.QuestSystemManager_PrunesDestroyedSubscribedEnemies),
+            (nameof(OutOfCombatHpRegen_GraduallyHealsAfterDelay_BlocksInCombatPvpAndNearbyThreat), suite.OutOfCombatHpRegen_GraduallyHealsAfterDelay_BlocksInCombatPvpAndNearbyThreat),
+            (nameof(LootDropSystem_CampsDropOnlyNormalRareEpic_LegendaryIsBossOnly), suite.LootDropSystem_CampsDropOnlyNormalRareEpic_LegendaryIsBossOnly),
+            (nameof(BossAndNormalBaseStats_PreserveLv1To30_AndSoftCapMythicPlusEndgame), suite.BossAndNormalBaseStats_PreserveLv1To30_AndSoftCapMythicPlusEndgame),
+            (nameof(BossDamageSyncThrottle_SendsFirstHitAndFlushImmediately_ThrottlesBursts), suite.BossDamageSyncThrottle_SendsFirstHitAndFlushImmediately_ThrottlesBursts),
         };
 
         int passed = 0, failed = 0;

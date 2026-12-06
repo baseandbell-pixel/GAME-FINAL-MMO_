@@ -231,23 +231,15 @@ public partial class EnemyNPC
         Vector3 slashDir = hitDir.sqrMagnitude > 0.001f ? hitDir.normalized : Vector3.forward;
         fxRoot.transform.rotation = Quaternion.LookRotation(slashDir, Vector3.up);
 
-        // 1) แสงแฟลชกลางจุดสัมผัส (นุ่มนวลแบบ Radial Glow ไม่เป็นก้อนเหลี่ยม)
-        var core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        core.name = "ImpactCore";
-        core.transform.SetParent(fxRoot.transform, false);
-        var coreCol = core.GetComponent<Collider>();
-        if (coreCol != null) Destroy(coreCol);
+        // 1) แสงแฟลชกลางจุดสัมผัส (ใช้ Shared Mesh แคชครั้งเดียว แทน CreatePrimitive + Destroy Collider 3 รอบต่อฮิต!)
+        var core = CreateCachedSparkPrimitive("ImpactCore", isSphere: true, fxRoot.transform);
         core.transform.localScale = Vector3.one * (heavy ? 0.24f : 0.16f);
         ApplyAdditiveSparkMaterial(core.GetComponent<Renderer>(), sparkColor);
 
         // 2) รอยเฉือนคมบางรูปกากบาทตามแนวใบดาบ
         for (int i = 0; i < 2; i++)
         {
-            var streak = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            streak.name = i == 0 ? "SlashStreakA" : "SlashStreakB";
-            streak.transform.SetParent(fxRoot.transform, false);
-            var sCol = streak.GetComponent<Collider>();
-            if (sCol != null) Destroy(sCol);
+            var streak = CreateCachedSparkPrimitive(i == 0 ? "SlashStreakA" : "SlashStreakB", isSphere: false, fxRoot.transform);
             streak.transform.localRotation = Quaternion.Euler(0f, 0f, i == 0 ? 34f : -56f);
             streak.transform.localScale = new Vector3(heavy ? 0.028f : 0.018f, heavy ? 0.95f : 0.62f, 0.015f);
             ApplyAdditiveSparkMaterial(streak.GetComponent<Renderer>(), sparkColor);
@@ -293,6 +285,28 @@ public partial class EnemyNPC
 
     private static readonly Dictionary<Color32, Material> _sSparkMaterialCache = new Dictionary<Color32, Material>();
     private static Texture2D _sSoftSparkTexture;
+    private static Mesh _sSparkSphereMesh;
+    private static Mesh _sSparkCubeMesh;
+
+    private static GameObject CreateCachedSparkPrimitive(string goName, bool isSphere, Transform parent)
+    {
+        Mesh mesh = isSphere ? _sSparkSphereMesh : _sSparkCubeMesh;
+        if (mesh == null)
+        {
+            var tmp = GameObject.CreatePrimitive(isSphere ? PrimitiveType.Sphere : PrimitiveType.Cube);
+            var mfTmp = tmp.GetComponent<MeshFilter>();
+            mesh = mfTmp != null ? mfTmp.sharedMesh : null;
+            Destroy(tmp);
+            if (isSphere) _sSparkSphereMesh = mesh;
+            else _sSparkCubeMesh = mesh;
+        }
+        var go = new GameObject(goName);
+        go.transform.SetParent(parent, false);
+        var mf = go.AddComponent<MeshFilter>();
+        mf.sharedMesh = mesh;
+        go.AddComponent<MeshRenderer>();
+        return go;
+    }
 
     private static Texture2D GetOrCreateSoftSparkTexture()
     {

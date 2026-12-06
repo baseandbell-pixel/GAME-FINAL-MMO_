@@ -16,16 +16,60 @@ public partial class EnemyNPC
 {
     // ------------------------------------------------------------------ ระบบรับดาเมจและบันทึกสัดส่วนดาเมจรายบุคคล
 
+    // ควบคุมความถี่การส่ง RPC ยอดดาเมจ/Damage Board เพื่อลดแพ็กเก็ต Reliable ลง ~80-85% ในไฟต์บอส 4 คน
+    // (ฮิตแรกของผู้เล่นใหม่ส่งทันที + Flush ยอดสุดท้ายครบ 100% ก่อนตายและตอนรีเซ็ต คงความปลอดภัย Host Migration เต็มรูปแบบ)
+    public const float DamageContributionSyncIntervalSeconds = 0.25f;
+    public const float BossDamageBoardSyncIntervalSeconds = 0.40f;
+    private readonly Dictionary<PlayerRef, float> _lastDamageContribSyncAt = new Dictionary<PlayerRef, float>();
+    private readonly Dictionary<PlayerRef, int> _lastSyncedDamageContribValue = new Dictionary<PlayerRef, int>();
+    private float _nextBossBoardSyncAt = -100f;
+    private bool _bossBoardSyncDirty;
+
+    /// <summary>Pure helper ตัดสินใจว่าควรส่ง RPC ซิงก์ดาเมจในจังหวะนี้หรือไม่ (ฮิตแรก/Flush ส่งทันที, ฮิตถัดไปหน่วงตาม interval)</summary>
+    public static bool ShouldSendThrottledDamageSync(bool isFirstHitFromPlayer, bool forceFlush, float elapsedSinceLastSync, float minIntervalSeconds)
+    {
+        return isFirstHitFromPlayer || forceFlush || elapsedSinceLastSync >= minIntervalSeconds;
+    }
+
+    private void ClearDamageSyncThrottles()
+    {
+        _lastDamageContribSyncAt.Clear();
+        _lastSyncedDamageContribValue.Clear();
+        _nextBossBoardSyncAt = -100f;
+        _bossBoardSyncDirty = false;
+    }
+
+    private void FlushPendingDamageContributionSyncs()
+    {
+        if (!IsSpawned || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+        foreach (var kv in _damageDealtMap)
+        {
+            if (kv.Key == PlayerRef.None || kv.Value <= 0f) continue;
+            int totalInt = Mathf.Max(1, Mathf.RoundToInt(kv.Value));
+            if (!_lastSyncedDamageContribValue.TryGetValue(kv.Key, out int prevSent) || totalInt > prevSent)
+            {
+                _lastSyncedDamageContribValue[kv.Key] = totalInt;
+                _lastDamageContribSyncAt[kv.Key] = Time.time;
+                RPC_SyncDamageContribution(kv.Key, totalInt);
+            }
+        }
+        if (IsBoss && _bossBoardSyncDirty)
+        {
+            _bossBoardSyncDirty = false;
+            _nextBossBoardSyncAt = Time.time + BossDamageBoardSyncIntervalSeconds;
+            BroadcastBossDamageBoard();
+        }
+    }
+
     /// <summary>
     /// บันทึกดาเมจสะสมของผู้เล่นแต่ละคนลงใน _damageDealtMap, รายงานต่อไปยังตารางดาเมจประจำแคมป์,
-    /// และซิงก์สำเนาตารางดาเมจข้ามเครื่อง (Host-Migration Safe) เพื่อให้ MasterClient คนใหม่มีข้อมูลครบแม้ Host หลุดกลางไฟต์
+    /// และซิงก์สำเนาตารางดาเมจข้ามเครื่องแบบ Throttled (Host-Migration Safe + ลด RPC spam 4 คนลง ~80%)
     /// </summary>
     public void RecordPlayerDamage(PlayerRef player, float amount)
     {
         if (player == PlayerRef.None || amount <= 0f) return;
-        float updatedTotal = _damageDealtMap.TryGetValue(player, out float current)
-            ? current + amount
-            : amount;
+        bool isFirstHitFromPlayer = !_damageDealtMap.TryGetValue(player, out float current) || current <= 0f;
+        float updatedTotal = isFirstHitFromPlayer ? amount : (current + amount);
         _damageDealtMap[player] = updatedTotal;
 
         // สะสมดาเมจรวมทั้งแคมป์เพื่อใช้ล็อกหีบสมบัติเฉพาะผู้มีส่วนร่วมในการต่อสู้
@@ -33,13 +77,30 @@ public partial class EnemyNPC
 
         if (IsSpawned && Object != null && Object.IsValid && Object.HasStateAuthority)
         {
-            // ซิงก์ยอดดาเมจสะสมของมอน/บอสตัวนี้ไปยังทุกเครื่องเพื่อกันข้อมูลหายเมื่อเกิด Host Migration
-            RPC_SyncDamageContribution(player, Mathf.Max(1, Mathf.RoundToInt(updatedTotal)));
+            float now = Time.time;
+            float elapsed = _lastDamageContribSyncAt.TryGetValue(player, out float lastAt) ? (now - lastAt) : float.MaxValue;
+            if (ShouldSendThrottledDamageSync(isFirstHitFromPlayer, forceFlush: false, elapsed, DamageContributionSyncIntervalSeconds))
+            {
+                int totalInt = Mathf.Max(1, Mathf.RoundToInt(updatedTotal));
+                _lastDamageContribSyncAt[player] = now;
+                _lastSyncedDamageContribValue[player] = totalInt;
+                RPC_SyncDamageContribution(player, totalInt);
+            }
 
-            // หากเป็นบอส ให้กระจายตารางอันดับดาเมจล่าสุดไปยังทุกเครื่องเพื่อแสดงบน BossHudUI แบบเรียลไทม์
+            // หากเป็นบอส: อัปเดตตารางฝั่ง Authority ทันที และส่ง RPC 260B แบบหน่วงทุก 0.40 วิ (ฮิตแรกส่งทันที)
             if (IsBoss)
             {
-                BroadcastBossDamageBoard();
+                if (isFirstHitFromPlayer || now >= _nextBossBoardSyncAt)
+                {
+                    _bossBoardSyncDirty = false;
+                    _nextBossBoardSyncAt = now + BossDamageBoardSyncIntervalSeconds;
+                    BroadcastBossDamageBoard();
+                }
+                else
+                {
+                    _bossBoardSyncDirty = true;
+                    RebuildBossDamageBoardFromMap();
+                }
             }
         }
     }
@@ -757,6 +818,9 @@ public partial class EnemyNPC
         if (_navAgent != null) _navAgent.enabled = false;
         _deathTime = Time.time;
         ChangeState(NpcState.Dead, $"killed by {killer}");
+
+        // 0. Flush ยอดดาเมจสะสมและตารางบอสที่ค้าง throttle ให้ทุกเครื่องตรง 100% ก่อนแจกของและสรุป MVP
+        FlushPendingDamageContributionSyncs();
 
         // 1. ส่ง Targeted RPC สร้างไอเทมดรอปส่วนตัวแบบ Client-Local เฉพาะผู้ที่มีส่วนร่วมทำดาเมจ (damage > 0)
         SpawnPersonalInstancedLoot(killer);

@@ -616,6 +616,8 @@ public class MMOMageFireballVFX : MonoBehaviour
             detonated = false;
         }
 
+        private static readonly RaycastHit[] s_sphereCastBuffer = new RaycastHit[16];
+
         private void Update()
         {
             if (detonated) return;
@@ -625,32 +627,33 @@ public class MMOMageFireballVFX : MonoBehaviour
 
             Vector3 currentPos = transform.position;
 
-            // ใช้ Physics.SphereCastAll ตรวจจับการชนล่วงหน้าเพื่อกันลูกไฟความเร็วสูงพุ่งทะลุศัตรู
-            RaycastHit[] hits = Physics.SphereCastAll(
+            // ใช้ Physics.SphereCastNonAlloc แทน SphereCastAll เพื่อลด GC allocation ทุกเฟรมขณะลูกไฟบิน
+            int hitCount = Physics.SphereCastNonAlloc(
                 currentPos,
                 hitRadius,
                 moveDir,
+                s_sphereCastBuffer,
                 step,
                 collisionMask,
                 triggerInteraction);
 
-            if (hits != null && hits.Length > 0)
+            if (hitCount > 0)
             {
                 bool foundValidHit = false;
                 RaycastHit closestHit = default;
                 float bestDist = float.MaxValue;
 
-                for (int i = 0; i < hits.Length; i++)
+                for (int i = 0; i < hitCount; i++)
                 {
-                    if (hits[i].collider == null) continue;
+                    if (s_sphereCastBuffer[i].collider == null) continue;
 
                     // ป้องกันไม่ให้ชนตัวผู้ร่ายเอง
-                    if (owner != null && hits[i].transform.root == owner) continue;
+                    if (owner != null && s_sphereCastBuffer[i].transform.root == owner) continue;
 
-                    if (hits[i].distance < bestDist)
+                    if (s_sphereCastBuffer[i].distance < bestDist)
                     {
-                        bestDist = hits[i].distance;
-                        closestHit = hits[i];
+                        bestDist = s_sphereCastBuffer[i].distance;
+                        closestHit = s_sphereCastBuffer[i];
                         foundValidHit = true;
                     }
                 }

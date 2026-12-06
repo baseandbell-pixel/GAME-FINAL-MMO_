@@ -11,24 +11,24 @@ public static class ItemRegistry
     // พจนานุกรมเก็บข้อมูลไอเทมทั้งหมดที่เปิดใช้งานในเกม
     private static Dictionary<string, ItemData> _byId;
 
-    // อัตราดรอปพื้นฐานของหีบสมบัติประจำแคมป์ (Camp Treasure Chest): 62% Normal, 25% Rare, 10% Epic, 3% Legendary
-    public const float NormalChance = 0.62f;
-    public const float CommonChance = 0.62f;
-    public const float RareChance = 0.25f;
-    public const float EpicChance = 0.10f;
-    public const float LegendaryChance = 0.03f;
+    // อัตราดรอปพื้นฐานของหีบสมบัติประจำแคมป์ (Camp Treasure Chest — เฉพาะ Normal / Rare / Epic เท่านั้น, ไม่ดรอป Legendary!): 60% / 27% / 13% / 0%
+    public const float NormalChance = 0.60f;
+    public const float CommonChance = 0.60f;
+    public const float RareChance = 0.27f;
+    public const float EpicChance = 0.13f;
+    public const float LegendaryChance = 0.00f;
 
-    // อัตราดรอปพื้นฐานของมอนสเตอร์ทั่วไป (เมื่อสุ่มติดโอกาสดรอป ~30%): 74% Normal, 20% Rare, 5% Epic, 1% Legendary
-    public const float EnemyNormalChance = 0.74f;
-    public const float EnemyRareChance = 0.20f;
-    public const float EnemyEpicChance = 0.05f;
-    public const float EnemyLegendaryChance = 0.01f;
+    // อัตราดรอปพื้นฐานของมอนสเตอร์ทั่วไป (เมื่อสุ่มติดโอกาสดรอป ~30% — เฉพาะ Normal / Rare / Epic เท่านั้น!): 72% / 21% / 7% / 0%
+    public const float EnemyNormalChance = 0.72f;
+    public const float EnemyRareChance = 0.21f;
+    public const float EnemyEpicChance = 0.07f;
+    public const float EnemyLegendaryChance = 0.00f;
 
-    // อัตราดรอปพื้นฐานของบอสและหีบบอส (Boss / Boss Chest): 35% Normal, 40% Rare, 18% Epic, 7% Legendary
-    public const float BossNormalChance = 0.35f;
-    public const float BossRareChance = 0.40f;
-    public const float BossEpicChance = 0.18f;
-    public const float BossLegendaryChance = 0.07f;
+    // อัตราดรอปพื้นฐานของบอสและหีบบอส (แหล่งดรอป Legendary เพียงทางเดียว!): 30% Normal, 38% Rare, 22% Epic, 10% Legendary (Heroic x1.5, Mythic+ x1.8)
+    public const float BossNormalChance = 0.30f;
+    public const float BossRareChance = 0.38f;
+    public const float BossEpicChance = 0.22f;
+    public const float BossLegendaryChance = 0.10f;
 
     // รายชื่อไอเทมระดับ Normal (ตัด basic_iron_scraps, old_key, wolf_pelt ออกตามข้อกำหนด — ครบทั้ง GreatSword + Mage)
     private static readonly string[] NormalIds =
@@ -244,7 +244,7 @@ public static class ItemRegistry
     }
 
     /// <summary>
-    /// สุ่มดรอปไอเทมตามตารางมาตรฐานของแคมป์/หีบสมบัติ (62% Normal, 25% Rare, 10% Epic, 3% Legendary)
+    /// สุ่มดรอปไอเทมตามตารางมาตรฐานของแคมป์/หีบสมบัติทั่วไป (60% Normal, 27% Rare, 13% Epic — ไม่ดรอป Legendary!)
     /// </summary>
     public static ItemData RollTieredLoot(out ItemTier rolledTier, float? fixedRoll01 = null)
     {
@@ -255,16 +255,14 @@ public static class ItemRegistry
             rolledTier = ItemTier.Normal;
         else if (roll < NormalChance + RareChance)
             rolledTier = ItemTier.Rare;
-        else if (roll < NormalChance + RareChance + EpicChance)
-            rolledTier = ItemTier.Epic;
         else
-            rolledTier = ItemTier.Legendary;
+            rolledTier = ItemTier.Epic;
 
         return GetRandomItemOfTier(rolledTier);
     }
 
     /// <summary>
-    /// สุ่มดรอปไอเทมตามตารางบอสที่ปรับสมดุลใหม่ (35% Normal, 40% Rare, 18% Epic, 7% Legendary)
+    /// สุ่มดรอปไอเทมตามตารางบอสที่ปรับสมดุลใหม่ (30% Normal, 38% Rare, 22% Epic, 10% Legendary)
     /// </summary>
     public static ItemData RollBossLoot(out ItemTier rolledTier, float? fixedRoll01 = null)
     {
