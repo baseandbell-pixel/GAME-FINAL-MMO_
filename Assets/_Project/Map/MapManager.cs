@@ -22,8 +22,7 @@ public enum MarkerKind
     NpcMerchant,
     NpcBlacksmith,
     NpcQuestAvailable,
-    NpcQuestTurnIn,
-    CoopPing
+    NpcQuestTurnIn
 }
 
 public struct MapMarker
@@ -727,7 +726,7 @@ public class MapManager : MonoBehaviour
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             var e = EnemyNPC.All[i];
-            if (e == null || !e.IsAlive) continue;
+            if (e == null || !e.IsSpawned || !e.IsAlive) continue;
             // บอสถูกเพิ่มเป็นหมุดหลักของ Boss Citadel แล้วด้านบน ข้ามเพื่อไม่ให้ซ้อนทับ
             if (e.IsBoss) continue;
             into.Add(new MapMarker
@@ -761,18 +760,6 @@ public class MapManager : MonoBehaviour
                 position = localDrop.transform.position,
                 kind = MarkerKind.Loot,
                 label = localDrop.Data != null ? localDrop.Data.displayName : "Personal Loot"
-            });
-        }
-
-        // แสดงหมุด 3D World Ping ของเพื่อนในห้อง Co-op
-        for (int i = 0; i < CoopWorldPingSystem.ActivePings.Count; i++)
-        {
-            var ping = CoopWorldPingSystem.ActivePings[i];
-            into.Add(new MapMarker
-            {
-                position = ping.worldPos,
-                kind = MarkerKind.CoopPing,
-                label = $"{CoopWorldPingSystem.GetPingLabel(ping.pingKind)} ({ping.senderName})"
             });
         }
 

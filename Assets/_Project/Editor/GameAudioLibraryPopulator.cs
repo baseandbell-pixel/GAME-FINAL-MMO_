@@ -92,7 +92,7 @@ public static class GameAudioLibraryPopulator
         lib.mageNovaCast = BuildEntry(0.95f, 0.96f, 1.04f, $"{RootElara}/NovaCast.MP3", $"{RootSound}/Icemagic/Ice1.mp3", $"{RootSound}/Icemagic/Ice2.mp3", $"{RootSound}/Icemagic/Ice3.mp3");
         lib.mageCometCast = BuildEntry(1.00f, 0.96f, 1.04f, $"{RootElara}/CometCast.MP3", $"{RootSound}/อุกกาบาต/ตอนยิง.wav");
         lib.skill3Cast = BuildEntry(0.95f, 0.97f, 1.03f, $"{RootElara}/Skill3Cast/Solar Bastion.mp3");
-        lib.footstep = BuildEntry(0.38f, 0.92f, 1.08f, $"{RootElara}/Footstep/Grass/GrassWalk.MP3", $"{RootElara}/Footstep/Ground/GroundWalk.MP3", $"{RootSound}/walking.mp3");
+        lib.footstep = BuildEntry(0.46f, 0.96f, 1.03f, $"{RootElara}/Footstep/Ground/GroundWalk.MP3");
 
         // 3D. Specialized Extra Channels
         lib.skill3SolarBastion = BuildEntry(0.95f, 0.97f, 1.03f, $"{RootElara}/Skill3Cast/Solar Bastion.mp3");
@@ -107,7 +107,8 @@ public static class GameAudioLibraryPopulator
             $"{RootBeam}/14.2-Heart Beat/Heart Beat1.mp3",
             $"{RootBeam}/14.2-Heart Beat/Heart Beat2.mp3",
             $"{RootBeam}/14.2-Heart Beat/Heart Beat3.mp3");
-        lib.footstepSprint = BuildEntry(0.42f, 0.94f, 1.06f, $"{RootSound}/running.mp3");
+        lib.footstepSprint = BuildEntry(0.52f, 1.04f, 1.10f, $"{RootElara}/Footstep/Ground/GroundWalk.MP3");
+        lib.footstepGrass = BuildEntry(0.46f, 0.96f, 1.04f, $"{RootElara}/Footstep/Grass/GrassWalk.MP3");
 
         // 4. Zone BGM (แยกเพลง Town/Lobby กับ Open Field/Boss ออกจากกันชัดเจน)
         AudioClip medievalBgm = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/UI game Most/UI_Assets/Free UI Click Sound Effects Pack/AUDIO/kaazoom-the-piper-full-version-medieval-rpg-g-638392.mp3");

@@ -240,7 +240,7 @@ public class MinimapUI : MonoBehaviour
         MakeText(_sidePanel.transform, "LegendBody",
             GameLocalization.T(
                 "White Arrow : You (Local Player)\nCyan Circle : Other Players\nEmerald Shield : Comfort Safe Zone\nGold-Jade Chest : NPC Merchant Shop\nAmber Sword : NPC Blacksmith Forge\nOrange Flame : Enemy Camps\nCrimson Crown : Boss Arena\nGold Chest : Camp / Boss Rewards\nGold Diamond : Your Personal Loot\nMint Beacon : Active Waypoint",
-                "ลูกศรขาว : ตัวคุณ\nวงกลมฟ้า : เพื่อนในห้อง Co-op\nโล่มรกต : โซนปลอดภัย (Safe Zone)\nหีบทองหยก : ร้านค้า NPC\nดาบทองเหลือง : ช่างตีเหล็ก NPC\nเปลวไฟส้ม : แคมป์มอนสเตอร์\nมงกุฎแดง : ลานเวิลด์บอส\nหีบทอง : หีบรางวัลแคมป์ / บอส\nเพชรทอง : ไอเทมดรอปส่วนตัว / สัญญาณ Ping\nเสาแสงมิ้นต์ : หมุดนำทางที่ปักไว้"),
+                "ลูกศรขาว : ตัวคุณ\nวงกลมฟ้า : เพื่อนในห้อง Co-op\nโล่มรกต : โซนปลอดภัย (Safe Zone)\nหีบทองหยก : ร้านค้า NPC\nดาบทองเหลือง : ช่างตีเหล็ก NPC\nเปลวไฟส้ม : แคมป์มอนสเตอร์\nมงกุฎแดง : ลานเวิลด์บอส\nหีบทอง : หีบรางวัลแคมป์ / บอส\nเพชรทอง : ไอเทมดรอปส่วนตัว\nเสาแสงมิ้นต์ : หมุดนำทางที่ปักไว้"),
             13, FontStyle.Normal, TextAnchor.UpperLeft, UITheme.TextPrimary,
             new Vector2(0f, 1f), new Vector2(16f, -342f), new Vector2(290f, 250f));
 
@@ -811,19 +811,6 @@ public class MinimapUI : MonoBehaviour
                 irt.sizeDelta = new Vector2(sz, sz);
                 w.label.color = new Color(1f, 0.38f, 0.28f, 1f);
                 lrt.anchoredPosition = new Vector2(0f, -18f);
-                showLabel = true;
-                break;
-            }
-
-            case MarkerKind.CoopPing:
-            {
-                float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 9.5f);
-                w.icon.sprite = HudIcons.GetSprite("diamond");
-                w.icon.color = Color.Lerp(new Color(1f, 0.84f, 0.26f, 1f), Color.white, pulse * 0.45f);
-                float sz = (worldMode ? 22f : 15f) * (0.92f + pulse * 0.22f);
-                irt.sizeDelta = new Vector2(sz, sz);
-                w.label.color = new Color(1f, 0.90f, 0.42f, 1f);
-                lrt.anchoredPosition = new Vector2(0f, -17f);
                 showLabel = true;
                 break;
             }

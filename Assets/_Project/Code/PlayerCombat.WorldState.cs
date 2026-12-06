@@ -12,7 +12,6 @@ public partial class PlayerCombat
     public const int SandboxBossZoneSignature = -100;
 
     private float _nextWorldSyncRpcAllowedAt;
-    private float _nextPingRpcAllowedAt;
 
     /// <summary>Client ขอรับ Snapshot สถานะบอสและคูลดาวน์ล่าสุดจากหัวห้อง (คืนค่า true เมื่อส่งคำขอสำเร็จ)</summary>
     public bool RequestWorldStateSnapshotFromMaster()
@@ -83,16 +82,10 @@ public partial class PlayerCombat
         MonsterSpawnZone.ApplyNetworkedRespawnState(zoneSignature, difficultyTier, Mathf.Max(0f, respawnRemainingSeconds));
     }
 
-    /// <summary>ส่ง 3D World Ping ไปยังเพื่อนทุกคนในห้อง Co-op (จำกัดอัตราฝั่งรับป้องกันสแปม)</summary>
+    /// <summary>คง Signature RPC ไว้เพื่อความเข้ากันได้ของ Fusion (ปิดการแสดงเสาแสง 3D Ping แล้ว)</summary>
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     public void RPC_BroadcastWorldPing(Vector3 worldPos, byte pingKind, NetworkString<_32> senderName, RpcInfo info = default)
     {
-        if (Time.unscaledTime < _nextPingRpcAllowedAt) return;
-        _nextPingRpcAllowedAt = Time.unscaledTime + 1.0f;
-        int senderId = Object != null ? Object.InputAuthority.PlayerId : 0;
-        string nameStr = senderName.ToString();
-        if (string.IsNullOrEmpty(nameStr))
-            nameStr = PartyManager.GetDisplayName(this);
-        CoopWorldPingSystem.Instance?.SpawnOrReplacePing(senderId, nameStr, worldPos, pingKind);
+        // ปิดเสาแสง 3D World Ping ตามความต้องการผู้ใช้
     }
 }

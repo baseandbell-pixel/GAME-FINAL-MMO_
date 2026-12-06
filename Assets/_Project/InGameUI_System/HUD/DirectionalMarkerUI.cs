@@ -288,22 +288,6 @@ public sealed class DirectionalMarkerUI : MonoBehaviour
             });
         }
 
-        // 5. Co-op 3D World Pings (จากเพื่อนในห้อง Co-op)
-        for (int i = 0; i < CoopWorldPingSystem.ActivePings.Count && _targets.Count < PoolSize; i++)
-        {
-            var ping = CoopWorldPingSystem.ActivePings[i];
-            int dist = Mathf.RoundToInt(Vector3.Distance(playerPos, ping.worldPos));
-            _targets.Add(new TrackedTarget
-            {
-                worldPos = ping.worldPos + Vector3.up * 2.5f,
-                kind = 5,
-                distMeters = dist,
-                color = CoopWorldPingSystem.GetPingColor(ping.pingKind),
-                icon = HudIcons.GetSprite("diamond"),
-                pulse = true
-            });
-        }
-
         Vector2 canvasSize = _canvasRect.rect.size;
         float halfW = canvasSize.x * 0.5f - EdgeMarginX;
         float halfTop = canvasSize.y * 0.5f - EdgeMarginTop;
@@ -383,7 +367,6 @@ public sealed class DirectionalMarkerUI : MonoBehaviour
             1 => GameLocalization.Tf("Revive! {0}m", "ชุบเพื่อน! {0}ม.", dist),
             2 => GameLocalization.Tf("Pin {0}m", "หมุด {0}ม.", dist),
             3 => GameLocalization.Tf("Turn In {0}m", "ส่งเควสต์ {0}ม.", dist),
-            5 => GameLocalization.Tf("Ping! {0}m", "สัญญาณ! {0}ม.", dist),
             _ => GameLocalization.Tf("Boss {0}m", "บอส {0}ม.", dist)
         };
     }

@@ -224,14 +224,11 @@ MonoBehaviour:
     pitchMin: 0.97
     pitchMax: 1.03
   footstep:
-    clip: {fileID: 8300000, guid: 4ca841e2e24fdc04387e3e1db73b115b, type: 3}
-    variations:
-    - {fileID: 8300000, guid: 4ca841e2e24fdc04387e3e1db73b115b, type: 3}
-    - {fileID: 8300000, guid: 9dbd725401bec6c4391ebbbd0aedde05, type: 3}
-    - {fileID: 8300000, guid: 206d3ef68d6795849b04282cc71b4582, type: 3}
-    volume: 0.38
-    pitchMin: 0.92
-    pitchMax: 1.08
+    clip: {fileID: 8300000, guid: 9dbd725401bec6c4391ebbbd0aedde05, type: 3}
+    variations: []
+    volume: 0.46
+    pitchMin: 0.96
+    pitchMax: 1.03
   uiHover:
     clip: {fileID: 8300000, guid: 2815298db9a75654493c15b54c3356ef, type: 3}
     variations: []
@@ -271,11 +268,17 @@ MonoBehaviour:
     pitchMin: 0.97
     pitchMax: 1.03
   footstepSprint:
-    clip: {fileID: 8300000, guid: d0451252eb266b64f88a8f70332c3bc1, type: 3}
+    clip: {fileID: 8300000, guid: 9dbd725401bec6c4391ebbbd0aedde05, type: 3}
     variations: []
-    volume: 0.42
-    pitchMin: 0.94
-    pitchMax: 1.06
+    volume: 0.52
+    pitchMin: 1.04
+    pitchMax: 1.1
+  footstepGrass:
+    clip: {fileID: 8300000, guid: 4ca841e2e24fdc04387e3e1db73b115b, type: 3}
+    variations: []
+    volume: 0.46
+    pitchMin: 0.96
+    pitchMax: 1.04
   bgmLobby: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
   bgmTown: {fileID: 8300000, guid: a8e60ce87111db04fa7c8536446f4fca, type: 3}
   bgmField: {fileID: 8300000, guid: 159f9776e10866e4fa7888523cd473ef, type: 3}

@@ -208,6 +208,14 @@ public sealed class GameAudioManager : MonoBehaviour
         }
     }
 
+    private AudioSource _footstepLeftSource;
+    private AudioSource _footstepRightSource;
+    private int _footstepAltIndex;
+    private static AudioClip s_rawGroundFootstepRef;
+    private static AudioClip s_cleanGroundFootstepClip;
+    private static AudioClip s_rawGrassFootstepRef;
+    private static AudioClip s_cleanGrassFootstepClip;
+
     /// <summary>
     /// สร้างและผูก AudioSource ประจำช่องเสียง (ใช้ได้ทั้งตอนรันจริงและตอนสร้าง Prefab AudioSystem_Hub)
     /// </summary>
@@ -215,6 +223,8 @@ public sealed class GameAudioManager : MonoBehaviour
     {
         if (_uiSource == null) _uiSource = FindOrCreate2DSource("UI_AudioSource", loop: false);
         if (_bgmSource == null) _bgmSource = FindOrCreate2DSource("BGM_AudioSource", loop: true);
+        if (_footstepLeftSource == null) _footstepLeftSource = FindOrCreate2DSource("Footstep_L_AudioSource", loop: false);
+        if (_footstepRightSource == null) _footstepRightSource = FindOrCreate2DSource("Footstep_R_AudioSource", loop: false);
 
         if (_sfxPool == null || _sfxPool.Length != SfxPoolSize)
         {
@@ -445,22 +455,143 @@ public sealed class GameAudioManager : MonoBehaviour
         PlayAtPoint(GameSfxCue.MageCometCast, worldPos, 0.78f, 0.90f);
     }
 
-    public static void PlayFootstep(bool isSprinting)
+    /// <summary>
+    /// เล่นเสียงฝีเท้าแบบนุ่มนวลตรงจังหวะ 0ms Latency:
+    /// - ตัดช่วงเงียบต้นคลิป MP3 และตัดหางเสียงซ้ำของ GrassWalk.MP3 ให้เหลือ 1 ก้าวคมๆ พร้อม Fade-In/Fade-Out เนียนๆ
+    /// - สลับช่องซ้าย/ขวา (2 AudioSource) เพื่อไม่ให้ตัดหางเสียงก้าวเก่าจนเกิดเสียงแกรก และแยกโทนซ้าย-ขวาให้เป็นธรรมชาติ
+    /// </summary>
+    public static void PlayFootstep(bool isSprinting, bool isGrass = false, int stepSide = 0, bool isCrouching = false)
     {
         EnsureLoaded();
         var mgr = Instance ?? EnsureExists();
         if (mgr == null || mgr.library == null) return;
 
-        if (isSprinting)
+        GameSfxEntry entry = isGrass ? mgr.library.footstepGrass : mgr.library.footstep;
+        AudioClip rawClip = entry.PickRandomClip();
+        if (rawClip == null)
         {
-            AudioClip runClip = mgr.library.footstepSprint.PickRandomClip();
-            if (runClip != null)
+            isGrass = false;
+            entry = mgr.library.footstep;
+            rawClip = entry.PickRandomClip() ?? GetOrCreateProceduralClip(GameSfxCue.Footstep);
+        }
+        if (rawClip == null) return;
+
+        AudioClip clip = GetOrBuildCleanFootstepClip(rawClip, isGrass);
+
+        float baseVol = entry.volume <= 0f ? 0.45f : entry.volume;
+        float stanceVol = isCrouching ? 0.58f : (isSprinting ? 1.12f : 0.84f);
+        float sideJitter = UnityEngine.Random.Range(0.94f, 1.05f);
+        float finalVol = Mathf.Clamp01(baseVol * SfxVolume * stanceVol * sideJitter);
+        if (finalVol <= 0.001f) return;
+
+        // เลือกช่องซ้าย/ขวาสลับกันให้หางเสียง fade-out นุ่มนวลไม่ถูก Stop ตัดกลางอากาศ
+        bool useLeft = stepSide < 0 || (stepSide == 0 && (mgr._footstepAltIndex++ & 1) == 0);
+        AudioSource src = useLeft
+            ? (mgr._footstepLeftSource ?? mgr.NextSfxSource())
+            : (mgr._footstepRightSource ?? mgr.NextSfxSource());
+        if (src == null) return;
+
+        // แยกโทน Pitch ซ้ายต่ำกว่าขวานิดๆ + วิ่งเร็วสูงขึ้นเล็กน้อย ฟังลื่นเป็นธรรมชาติไม่เหมือนเครื่องจักร
+        float sidePitch = useLeft ? UnityEngine.Random.Range(0.955f, 0.995f) : UnityEngine.Random.Range(1.005f, 1.045f);
+        float stancePitch = isCrouching ? -0.07f : (isSprinting ? 0.055f : 0f);
+        src.pitch = Mathf.Clamp(sidePitch + stancePitch, 0.80f, 1.25f);
+        src.volume = 1f;
+        src.PlayOneShot(clip, finalVol);
+    }
+
+    private static AudioClip GetOrBuildCleanFootstepClip(AudioClip raw, bool isGrass)
+    {
+        if (raw == null) return null;
+        if (isGrass && s_rawGrassFootstepRef == raw && s_cleanGrassFootstepClip != null)
+            return s_cleanGrassFootstepClip;
+        if (!isGrass && s_rawGroundFootstepRef == raw && s_cleanGroundFootstepClip != null)
+            return s_cleanGroundFootstepClip;
+
+        if (raw.loadState == AudioDataLoadState.Unloaded)
+            raw.LoadAudioData();
+
+        AudioClip built = raw;
+        if (raw.loadState == AudioDataLoadState.Loaded && raw.loadType == AudioClipLoadType.DecompressOnLoad && raw.samples > 64)
+        {
+            int channels = Mathf.Max(1, raw.channels);
+            int freq = Mathf.Max(8000, raw.frequency);
+            int totalFrames = raw.samples;
+            float[] data = new float[totalFrames * channels];
+            if (raw.GetData(data, 0))
             {
-                PlayEntry2D(mgr, mgr.library.footstepSprint, runClip, isUi: false, volumeScale: 1.0f);
-                return;
+                float peak = 0f;
+                for (int i = 0; i < data.Length; i++)
+                {
+                    float a = Mathf.Abs(data[i]);
+                    if (a > peak) peak = a;
+                }
+
+                if (peak > 0.005f)
+                {
+                    // หาจุดเริ่มเสียงจริง (ข้าม MP3 encoder silence เพื่อให้ลงจังหวะ 0ms ทันทีที่เท้าแตะพื้น)
+                    float startThresh = peak * (isGrass ? 0.16f : 0.12f);
+                    int firstFrame = 0;
+                    for (int f = 0; f < totalFrames; f++)
+                    {
+                        float frameAmp = 0f;
+                        int baseIdx = f * channels;
+                        for (int c = 0; c < channels; c++)
+                        {
+                            float a = Mathf.Abs(data[baseIdx + c]);
+                            if (a > frameAmp) frameAmp = a;
+                        }
+                        if (frameAmp >= startThresh)
+                        {
+                            firstFrame = f;
+                            break;
+                        }
+                    }
+
+                    int preRollFrames = Mathf.RoundToInt(freq * (isGrass ? 0.008f : 0.004f));
+                    int startFrame = Mathf.Max(0, firstFrame - preRollFrames);
+
+                    // ตัดความยาวให้เหลือ 1 ก้าวคมๆ (GrassWalk.MP3 มีเสียงสวบซ้ำ 2-3 ครั้ง ตัดเหลือ 0.165 วิให้นุ่มและตรงจังหวะ!)
+                    float maxDurSec = isGrass ? 0.165f : 0.185f;
+                    int outFrames = Mathf.Clamp(totalFrames - startFrame, 64, Mathf.RoundToInt(freq * maxDurSec));
+                    float[] trimmed = new float[outFrames * channels];
+                    int fadeInFrames = Mathf.Clamp(Mathf.RoundToInt(freq * (isGrass ? 0.012f : 0.004f)), 1, outFrames / 4);
+                    int fadeOutFrames = Mathf.Clamp(Mathf.RoundToInt(freq * (isGrass ? 0.072f : 0.055f)), 1, outFrames / 2);
+
+                    // Normalize ระดับเบา-ดังระหว่างหญ้ากับพื้นให้สมูทกลมกลืนกัน
+                    float normGain = isGrass ? Mathf.Clamp(0.68f / peak, 0.55f, 1.35f) : Mathf.Clamp(0.78f / peak, 0.55f, 1.35f);
+
+                    for (int f = 0; f < outFrames; f++)
+                    {
+                        float env = 1f;
+                        if (f < fadeInFrames)
+                        {
+                            float t = f / (float)fadeInFrames;
+                            env *= 0.5f - 0.5f * Mathf.Cos(t * Mathf.PI);
+                        }
+                        int fromEnd = outFrames - 1 - f;
+                        if (fromEnd < fadeOutFrames)
+                        {
+                            float t = fromEnd / (float)fadeOutFrames;
+                            env *= 0.5f - 0.5f * Mathf.Cos(t * Mathf.PI);
+                        }
+
+                        int srcBase = (startFrame + f) * channels;
+                        int dstBase = f * channels;
+                        float g = env * normGain;
+                        for (int c = 0; c < channels; c++)
+                            trimmed[dstBase + c] = Mathf.Clamp(data[srcBase + c] * g, -0.98f, 0.98f);
+                    }
+
+                    var cleanClip = AudioClip.Create(isGrass ? "CleanFootstep_Grass" : "CleanFootstep_Ground", outFrames, channels, freq, false);
+                    cleanClip.SetData(trimmed, 0);
+                    built = cleanClip;
+                }
             }
         }
-        Play(GameSfxCue.Footstep);
+
+        if (isGrass) { s_rawGrassFootstepRef = raw; s_cleanGrassFootstepClip = built; }
+        else { s_rawGroundFootstepRef = raw; s_cleanGroundFootstepClip = built; }
+        return built;
     }
 
     public static void PlayLowHpHeartbeat()

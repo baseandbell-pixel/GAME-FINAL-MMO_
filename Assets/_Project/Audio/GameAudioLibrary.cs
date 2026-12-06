@@ -147,6 +147,7 @@ public sealed class GameAudioLibrary : ScriptableObject
     public GameSfxEntry cometImpact = GameSfxEntry.Default;
     public GameSfxEntry lowHpHeartbeat = GameSfxEntry.Default;
     public GameSfxEntry footstepSprint = GameSfxEntry.Default;
+    public GameSfxEntry footstepGrass = GameSfxEntry.Default;
 
     [Header("4. Zone Background Music — BGM (Controlled by BGM Volume × Master)")]
     public AudioClip bgmLobby;
