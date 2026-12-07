@@ -167,7 +167,7 @@ public partial class PlayerCombat
         {
             var other = All[i];
             if (other != null && other != this && other.IsSpawned && !other.IsDead &&
-                PartyManager.AreSamePartyAllies(this, other))
+                (PartyManager.AreSamePartyAllies(this, other) || !(IsPvpFlagged && other.IsPvpFlagged)))
                 return true;
         }
         return false;
@@ -240,14 +240,14 @@ public partial class PlayerCombat
     {
         if (!_isSpawned || !Object.HasStateAuthority || !IsDead) return;
 
-        // ตรวจสอบว่าผู้ส่งคำสั่งชุบยังมีชีวิต อยู่ใกล้ตัวจริง (เผื่อ Lag 6.5m) และเป็นเพื่อนร่วมปาร์ตี้เท่านั้น!
+        // ตรวจสอบว่าผู้ส่งคำสั่งชุบยังมีชีวิต อยู่ใกล้ตัวจริง (เผื่อ Lag 7.0m) และไม่ใช่ศัตรู PvP
         if (info.Source != PlayerRef.None)
         {
             PlayerCombat rescuer = PartyManager.FindCombatByRef(info.Source);
-            if (rescuer == null || rescuer.IsDead || !PartyManager.AreSamePartyAllies(rescuer, this)) return;
+            if (!CanAllyRevive(rescuer, this)) return;
             Vector3 diff = rescuer.transform.position - transform.position;
             diff.y = 0f;
-            if (diff.magnitude > 6.5f) return;
+            if (diff.magnitude > 7.0f) return;
         }
 
         if (_respawnRoutine != null)

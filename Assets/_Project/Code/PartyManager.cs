@@ -723,11 +723,9 @@ public sealed class PartyManager : MonoBehaviour
 
     private void PruneDisconnectedMembers()
     {
+        // ปิดการดึงเข้าปาร์ตี้อัตโนมัติตอนเข้าห้อง — ผู้เล่นต้องชวน/กดยอมรับผ่านหน้าปาร์ตี้ [P] เท่านั้น
         if (LocalPartyId == 0)
-        {
-            TryAutoFormRoomParty();
             return;
-        }
         if (_members.Count == 0) return;
         bool changed = false;
         for (int i = _members.Count - 1; i >= 0; i--)

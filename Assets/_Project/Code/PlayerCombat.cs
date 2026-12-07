@@ -27,28 +27,65 @@ public enum PlayerStatType
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Rigidbody))]
-public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInteractable
+public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorldInteractable, ILockTarget
 {
+    // ---- ILockTarget (รองรับการล็อกเป้าผู้เล่นฝั่งตรงข้ามในโหมด PvP ด้วยคลิกเมาส์กลางเหมือนมอนสเตอร์!) ----
+    private Transform _pvpLockPoint;
+    public Transform LockPoint
+    {
+        get
+        {
+            if (_pvpLockPoint == null)
+            {
+                Transform existing = transform.Find("PvpLockPoint");
+                if (existing != null) _pvpLockPoint = existing;
+                else
+                {
+                    var go = new GameObject("PvpLockPoint");
+                    go.transform.SetParent(transform, false);
+                    go.transform.localPosition = new Vector3(0f, 1.25f, 0f);
+                    _pvpLockPoint = go.transform;
+                }
+            }
+            return _pvpLockPoint;
+        }
+    }
+    public bool IsLockable => _isSpawned && !IsDead && Local != null && Local != this && CanPvpDamage(Local, this);
+    public string LockName => PartyManager.GetDisplayName(this);
+
+    /// <summary>
+    /// ตรวจสิทธิ์ชุบชีวิต [G]: ชุบเพื่อนร่วมทีม/เพื่อนร่วมห้อง Co-op ที่ไม่ใช่ศัตรู PvP ได้ทันที (ไม่บังคับต้องเข้าปาร์ตี้ก่อน)
+    /// แต่ห้ามชุบคู่ต่อสู้ที่กำลังเปิด PvP สู้กันอยู่!
+    /// </summary>
+    public static bool CanAllyRevive(PlayerCombat rescuer, PlayerCombat downed)
+    {
+        if (rescuer == null || downed == null || rescuer == downed) return false;
+        if (!rescuer.IsSpawned || !downed.IsSpawned || rescuer.IsDead || !downed.IsDead) return false;
+        if (PartyManager.AreSamePartyAllies(rescuer, downed)) return true;
+        // หากไม่ได้อยู่ปาร์ตี้เดียวกันแต่ทั้งคู่เปิด PvP อยู่ (กำลังสู้ PvP กัน) ห้ามชุบ
+        if (rescuer.IsPvpFlagged && downed.IsPvpFlagged) return false;
+        return true;
+    }
+
     // ---- IWorldInteractable (รองรับการกด [G] ค้าง 2.5 วินาทีเพื่อชุบชีวิตเพื่อนที่ล้มกลางไฟต์ในโหมด Co-op) ----
     public InteractionChannel Channel => InteractionChannel.NpcTalk;
     public int PriorityBias => -1; // สำคัญกว่าคุย NPC เพื่อไม่ให้หน้าต่างเควสต์มาแย่งจังหวะชุบเพื่อน
-    public float InteractionRange => 3.5f;
+    public float InteractionRange => 4.2f;
     public Vector3 InteractionWorldPosition => transform.position;
     public bool RequiresHold => true;
     public float HoldDurationSeconds => 2.5f;
 
     public bool CanInteractNow(PlayerCombat rescuer)
     {
-        if (!_isSpawned || !IsDead || rescuer == null || rescuer == this || !rescuer.IsSpawned || rescuer.IsDead)
-            return false;
-
-        // ชุบชีวิต [G] ได้เฉพาะเพื่อนร่วมปาร์ตี้เท่านั้น (ห้ามชุบศัตรูที่เพิ่งฆ่าในโหมด PvP!)
-        return PartyManager.AreSamePartyAllies(rescuer, this);
+        return CanAllyRevive(rescuer, this);
     }
 
     public string GetPromptLabel(PlayerCombat rescuer)
     {
-        return $"Hold [G] Revive {PartyManager.GetDisplayName(this)} (2.5s)";
+        return GameLocalization.Tf(
+            "Hold [G] Revive {0} (2.5s)",
+            "กด [G] ค้าง ชุบชีวิต {0} (2.5 วิ)",
+            PartyManager.GetDisplayName(this));
     }
 
     public Color GetPromptAccentColor(PlayerCombat rescuer)
@@ -69,7 +106,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         if (info.Source != PlayerRef.None)
         {
             PlayerCombat rescuer = PartyManager.FindCombatByRef(info.Source);
-            if (rescuer == null || rescuer.IsDead || !PartyManager.AreSamePartyAllies(rescuer, this)) return;
+            if (!CanAllyRevive(rescuer, this)) return;
         }
         float clamped = Mathf.Clamp01(progress01);
         if (clamped <= 0.001f)
@@ -106,15 +143,36 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     private const float DefaultMaxStamina = 100f;
     // เพดานเลเวลสูงสุดของแพตช์ Endgame (Lv.80 Cap — Lv.1–30 คงเส้นเดิม + Lv.31–80 Soft-Cap ไม่ทำลายสมดุลผู้เล่นใหม่)
     public const int MaxLevel = 80;
-    // เพดานค่า Stamina สูงสุดที่สมดุลสำหรับผู้เล่นสาย END + อุปกรณ์ End-Game
-    public const float HardMaxStaminaCap = 320f;
+    // เพดานค่า Stamina สูงสุด (ตันที่ 400 STA — หากเต็มแล้วจะบล็อกไม่ให้อัป END ต่อ)
+    public const float HardMaxStaminaCap = 400f;
     // เพดานโบนัสความเร็วเคลื่อนที่และโจมตีจากค่า AGI
     private const float MaxAgiMoveSpeedBonus = 2.40f;
     private const float MaxAgiAttackSpeedBonus = 0.45f;
     public const int StatPointsPerLevel = 3;
-    // เพดานค่าเงินและค่าสเตตัสต่อช่องสูงสุดที่ระบบเซฟอนุญาต (ตรงกับ firestore.rules 100%)
+    // เพดานค่าเงินและค่าสเตตัสต่อช่องสูงสุด (END อนุญาตสูงสุด 75 เพื่อให้ผู้เล่นที่ไม่มีของเพิ่ม STA อัปจนถึง 400 STA ได้ แล้วบล็อกทันทีที่ถึง 400)
     public const int MaxSafeGold = 200000000;
     public const int MaxSingleStatValue = 50;
+    public const int MaxEndStatValue = 75;
+
+    public static int GetStatPointCap(PlayerStatType statType)
+    {
+        return statType == PlayerStatType.END ? MaxEndStatValue : MaxSingleStatValue;
+    }
+
+    public static bool CanAllocateStat(PlayerStatType statType, int currentStatValue, float currentMaxStamina, float hardStaminaCap = HardMaxStaminaCap)
+    {
+        if (statType == PlayerStatType.END)
+        {
+            if (currentMaxStamina >= hardStaminaCap - 0.01f) return false;
+            return currentStatValue < MaxEndStatValue;
+        }
+        return currentStatValue < MaxSingleStatValue;
+    }
+
+    public bool IsStatCapped(PlayerStatType statType)
+    {
+        return !CanAllocateStat(statType, GetStatPointValue(statType), MaxStamina, HardMaxStaminaCap);
+    }
 
     // ------------------------------------------------------------------ inspector
 

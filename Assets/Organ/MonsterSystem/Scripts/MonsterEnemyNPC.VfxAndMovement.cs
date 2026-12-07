@@ -306,7 +306,9 @@ public partial class MonsterEnemyNPC
     private void PlayClip(AudioClip clip)
     {
         if (clip == null || _audioSource == null) return;
-        float vol = animatorBridge?.Config != null ? animatorBridge.Config.audioVolume : 0.85f;
+        float baseVol = animatorBridge?.Config != null ? animatorBridge.Config.audioVolume : 0.85f;
+        float vol = Mathf.Clamp01(baseVol * GameAudioManager.GetChannelSfxGain());
+        if (vol <= 0.001f) return;
         _audioSource.pitch = Random.Range(0.94f, 1.06f);
         _audioSource.PlayOneShot(clip, vol);
     }

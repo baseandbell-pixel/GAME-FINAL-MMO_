@@ -320,6 +320,17 @@ public sealed class CombatHud : MonoBehaviour
         }
     }
 
+    /// <summary>แสดง X-Hitmarker และนับ Combo ตอนโจมตีผู้เล่นโดนในโหมด PvP ให้ลื่นและคมเหมือนตีศัตรู</summary>
+    public static void NotifyPvpHitFeedback(bool isCrit)
+    {
+        if (_localHud == null) return;
+        _localHud._combo = Time.unscaledTime - _localHud._lastComboTime <= ComboTimeout ? _localHud._combo + 1 : 1;
+        _localHud._lastComboTime = Time.unscaledTime;
+        _localHud._comboPunchTimer = 0.18f;
+        _localHud._hitMarkerTimer = HitMarkerDuration;
+        _localHud._hitMarkerWasCrit = isCrit;
+    }
+
     private void Awake()
     {
         _combat = GetComponent<PlayerCombat>();

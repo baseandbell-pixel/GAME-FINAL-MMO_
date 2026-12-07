@@ -117,7 +117,7 @@ public class TargetLockSystem : MonoBehaviour
         Vector3 forward = ReferenceForward();
         float halfCone = coneAngle * 0.5f;
 
-        EnemyNPC best = null;
+        ILockTarget best = null;
         float bestScore = float.MaxValue;
 
         for (int i = 0; i < EnemyNPC.All.Count; i++)
@@ -133,11 +133,32 @@ public class TargetLockSystem : MonoBehaviour
             float angle = flat.sqrMagnitude < 0.0001f ? 0f : Vector3.Angle(forward, flat);
             if (angle > halfCone) continue;
 
-            if (requireLineOfSight && !HasLineOfSight(eye, npc)) continue;
+            if (requireLineOfSight && !HasLineOfSight(eye, npc.transform, npc.LockPoint.position)) continue;
 
             // Prefer targets near the centre of the view, then closer ones.
             float score = dist + angle * 0.15f;
             if (score < bestScore) { bestScore = score; best = npc; }
+        }
+
+        // รองรับการล็อกเป้าหมายผู้เล่นฝั่งตรงข้ามในโหมด PvP ด้วยคลิกเมาส์กลางเหมือนมอนสเตอร์
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            var pc = PlayerCombat.All[i];
+            if (pc == null || pc == _combat || !pc.IsLockable) continue;
+
+            Vector3 lockPos = pc.LockPoint.position;
+            Vector3 to = lockPos - eye;
+            float dist = to.magnitude;
+            if (dist > lockRange || dist < 0.01f) continue;
+
+            Vector3 flat = new Vector3(to.x, 0f, to.z);
+            float angle = flat.sqrMagnitude < 0.0001f ? 0f : Vector3.Angle(forward, flat);
+            if (angle > halfCone) continue;
+
+            if (requireLineOfSight && !HasLineOfSight(eye, pc.transform, lockPos)) continue;
+
+            float score = dist + angle * 0.14f;
+            if (score < bestScore) { bestScore = score; best = pc; }
         }
 
         if (best == null)
@@ -192,12 +213,12 @@ public class TargetLockSystem : MonoBehaviour
 
     // ------------------------------------------------------------------ helpers
 
-    private bool HasLineOfSight(Vector3 eye, EnemyNPC npc)
+    private bool HasLineOfSight(Vector3 eye, Transform targetTransform, Vector3 targetPos)
     {
-        if (!Physics.Linecast(eye, npc.LockPoint.position, out RaycastHit hit, lineOfSightMask, QueryTriggerInteraction.Ignore))
+        if (!Physics.Linecast(eye, targetPos, out RaycastHit hit, lineOfSightMask, QueryTriggerInteraction.Ignore))
             return true;
         // Hitting the target itself (or something of ours) does not block.
-        return hit.transform.IsChildOf(npc.transform) || hit.transform.IsChildOf(transform);
+        return hit.transform.IsChildOf(targetTransform) || hit.transform.IsChildOf(transform);
     }
 
     private Vector3 ReferenceForward()

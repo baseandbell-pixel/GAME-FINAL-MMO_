@@ -878,33 +878,7 @@ public sealed class PartyHudUI : MonoBehaviour
                     });
                 }
 
-                // ปุ่ม Trade แลกเปลี่ยนไอเทมและทองกับผู้เล่นออนไลน์ในห้อง (ต่อยอด 2)
-                if (inviteBtn != null)
-                {
-                    var tradeGo = Instantiate(inviteBtn.gameObject, row.transform);
-                    tradeGo.name = "TradeButton";
-                    var trt = tradeGo.GetComponent<RectTransform>();
-                    var irt = inviteBtn.GetComponent<RectTransform>();
-                    float tradeShift = inMyParty ? (amLeader ? 3f : 2f) : 1f;
-                    if (trt != null && irt != null)
-                        trt.anchoredPosition = new Vector2(irt.anchoredPosition.x - (irt.sizeDelta.x + 8f) * tradeShift, irt.anchoredPosition.y);
-                    var tradeBtn = tradeGo.GetComponent<Button>();
-                    var tradeTmp = tradeGo.GetComponentInChildren<TMP_Text>();
-                    StyleWoodTmpButton(tradeBtn, GrimoireTheme.BrassGoldBright);
-                    tradeBtn.interactable = !pc.IsDead;
-                    if (tradeTmp != null)
-                    {
-                        GameLocalization.EnsureTmpThaiSupport(tradeTmp);
-                        tradeTmp.text = GameLocalization.T("TRADE", "เทรด");
-                    }
-                    PlayerCombat capturedTradeTarget = pc;
-                    tradeBtn.onClick.RemoveAllListeners();
-                    tradeBtn.onClick.AddListener(() =>
-                    {
-                        if (PlayerTradeUI.Instance != null && PlayerTradeUI.Instance.InitiateTradeWith(capturedTradeTarget))
-                            SetModalOpen(false);
-                    });
-                }
+                // ระบบ Trade ถูกนำออกตามคำขอ (ไม่สร้างปุ่ม Trade ในหน้าปาร์ตี้ [P])
             }
         }
 

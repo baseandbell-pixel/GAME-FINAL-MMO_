@@ -917,9 +917,17 @@ public partial class PlayerCombat
         }
         else
         {
-            // ดาบใหญ่ Aurelia: ช่วยหันหาศัตรูใกล้สุดในระยะ 4.2m ด้านหน้าเพื่อให้ฟันตรงเป้าเป็นธรรมชาติ
+            // ดาบใหญ่ Aurelia: ช่วยหันหาศัตรู (หรือคู่ต่อสู้ PvP) ใกล้สุดด้านหน้าเพื่อให้ฟันตรงเป้าสมูทเท่ากันทั้ง PvE และ PvP
             EnemyNPC nearNpc = FindNearestMeleeEnemyInFront(4.2f, 95f);
-            if (nearNpc != null) aimDir = nearNpc.transform.position - transform.position;
+            PlayerCombat nearPvp = FindNearestMeleePvpPlayerInFront(4.6f, 100f);
+            if (nearNpc != null && nearPvp != null)
+            {
+                float dNpc = (nearNpc.transform.position - transform.position).sqrMagnitude;
+                float dPvp = (nearPvp.transform.position - transform.position).sqrMagnitude;
+                aimDir = (dPvp < dNpc ? nearPvp.transform.position : nearNpc.transform.position) - transform.position;
+            }
+            else if (nearPvp != null) aimDir = nearPvp.transform.position - transform.position;
+            else if (nearNpc != null) aimDir = nearNpc.transform.position - transform.position;
         }
 
         if (aimDir.sqrMagnitude < 0.04f && _capsule != null && _capsule.MovementReference != null)
@@ -928,6 +936,34 @@ public partial class PlayerCombat
         aimDir.y = 0f;
         if (aimDir.sqrMagnitude > 0.01f)
             transform.rotation = Quaternion.LookRotation(aimDir.normalized, Vector3.up);
+    }
+
+    private PlayerCombat FindNearestMeleePvpPlayerInFront(float maxDist, float maxAngle)
+    {
+        if (!IsPvpFlagged) return null;
+        Vector3 origin = transform.position;
+        Vector3 refFwd = (_capsule != null && _capsule.MovementReference != null) ? _capsule.MovementReference.forward : transform.forward;
+        refFwd.y = 0f;
+        if (refFwd.sqrMagnitude < 0.0001f) refFwd = transform.forward;
+        refFwd.Normalize();
+
+        PlayerCombat best = null;
+        float bestScore = float.MaxValue;
+        for (int i = 0; i < All.Count; i++)
+        {
+            PlayerCombat other = All[i];
+            if (!CanPvpDamage(this, other)) continue;
+            Vector3 d = other.transform.position - origin;
+            if (Mathf.Abs(d.y) > 2.8f) continue;
+            d.y = 0f;
+            float dist = d.magnitude;
+            if (dist > maxDist || dist < 0.05f) continue;
+            float ang = Vector3.Angle(refFwd, d / dist);
+            if (ang > maxAngle) continue;
+            float score = dist + ang * 0.04f;
+            if (score < bestScore) { bestScore = score; best = other; }
+        }
+        return best;
     }
 
     private EnemyNPC FindNearestMeleeEnemyInFront(float maxDist, float maxAngle)

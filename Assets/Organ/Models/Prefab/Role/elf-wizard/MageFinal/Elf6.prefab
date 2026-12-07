@@ -610,6 +610,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 142d22d393af9764bba39364d320f0fb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerCombat
+  _NetworkSupportActions: 0
   weaponHitbox: {fileID: 2155323822722526588}
   animator: {fileID: 0}
   attackTriggerName: Attack
@@ -675,12 +676,30 @@ MonoBehaviour:
   _NetworkGold: 0
   _IsInSafeZone:
     RawValue: 0
+  _IsStaminaExhausted:
+    RawValue: 0
+  _NetworkGuardDurability: 80
+  _NetworkShieldTier: -1
+  _NetworkShieldEnhancement: 0
+  _IsGuardBroken:
+    RawValue: 0
+  _IsPvpFlagged:
+    RawValue: 0
+  _PvpKills: 0
+  _PvpDeaths: 0
+  _PvpDisableReadyAt: 0
   _NetworkGearDamageBonus: 0
   _NetworkGearMaxHealthBonus: 0
   _NetworkGearMaxStaminaBonus: 0
   _NetworkGearDefenseBonus: 0
   _NetworkGearMoveSpeedBonus: 0
   _NetworkGearCritBonus: 0
+  _NetworkAttackBuffBonus: 0
+  _NetworkParryCounterReady:
+    RawValue: 0
+  _NetworkPartyId: 0
+  _NetworkPartyLeaderRaw: 0
+  _NetworkBastionUntil: -100
 --- !u!114 &7872643618187429119
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -694,7 +713,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::InventoryManager
   capacity: 48
-  worldItemPrefab: {fileID: 0}
+  worldItemPrefab: {fileID: 6507998983499857821, guid: 1f3dda27c4c498b4fb91d3d916ec6506, type: 3}
   createUi: 1
 --- !u!114 &2110471611608891598
 MonoBehaviour:

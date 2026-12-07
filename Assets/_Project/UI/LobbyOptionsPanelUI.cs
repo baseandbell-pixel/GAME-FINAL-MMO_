@@ -132,6 +132,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     private Button _btnDispWindowed;
     private Text _btnDispWindowedText;
     private Text _resLblText;
+    private Button _btnRes4K;
+    private Button _btnRes1440;
     private Button _btnRes1080;
     private Button _btnRes900;
     private Button _btnRes768;
@@ -983,10 +985,10 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
         MakeDarkActionButton(page.transform, "BtnResetAudio", "Reset Audio", 296f, 326f, 270f, 54f, () =>
         {
             PlayUiClick();
-            GameAudioManager.SetMasterVolume(0.85f);
-            GameAudioManager.SetSfxVolume(0.90f);
-            GameAudioManager.SetUiVolume(0.85f);
-            GameAudioManager.SetBgmVolume(0.65f);
+            GameAudioManager.SetMasterVolume(GameAudioManager.DefaultMasterVolume);
+            GameAudioManager.SetSfxVolume(GameAudioManager.DefaultSfxVolume);
+            GameAudioManager.SetUiVolume(GameAudioManager.DefaultUiVolume);
+            GameAudioManager.SetBgmVolume(GameAudioManager.DefaultBgmVolume);
             SyncAudioSliders();
             SetFeedback(GameLocalization.T("Audio volumes restored to default.", "คืนค่าระดับเสียงทั้งหมดเป็นค่าเริ่มต้นแล้ว"), EmeraldGlow);
         }, out _resetAudioBtnText);
@@ -1074,34 +1076,49 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             SetFeedback(GameLocalization.T("Display mode set to Windowed.", "สลับหน้าจอเป็นโหมดหน้าต่างแล้ว"), EmeraldGlow);
         }, out _btnDispWindowedText);
 
-        _resLblText = MakeLabel(page.transform, "ResLbl", "RESOLUTION", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 126f, 700f, 30f);
+        _resLblText = MakeLabel(page.transform, "ResLbl", "RESOLUTION (720p – 4K)", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 126f, 700f, 30f);
 
-        _btnRes1080 = MakeDarkOptionButton(page.transform, "BtnRes1080", "1920 × 1080", 0f, 166f, 278f, 54f, () =>
+        // 6 ปุ่มความละเอียดมาตรฐานตั้งแต่ 720p ถึง 4K (แถวเดียวกะทัดรัด 184px x 6 = 1,184px)
+        _btnRes4K = MakeDarkOptionButton(page.transform, "BtnRes4K", "3840×2160", 0f, 166f, 184f, 54f, () =>
+        {
+            PlayUiClick();
+            GameUserSettings.SetResolution(3840, 2160);
+            SetFeedback(GameLocalization.T("Resolution set to 3840×2160 (4K UHD).", "ตั้งความละเอียดหน้าจอเป็น 3840×2160 (4K) แล้ว"), EmeraldGlow);
+        }, out _);
+
+        _btnRes1440 = MakeDarkOptionButton(page.transform, "BtnRes1440", "2560×1440", 200f, 166f, 184f, 54f, () =>
+        {
+            PlayUiClick();
+            GameUserSettings.SetResolution(2560, 1440);
+            SetFeedback(GameLocalization.T("Resolution set to 2560×1440 (QHD).", "ตั้งความละเอียดหน้าจอเป็น 2560×1440 (2K) แล้ว"), EmeraldGlow);
+        }, out _);
+
+        _btnRes1080 = MakeDarkOptionButton(page.transform, "BtnRes1080", "1920×1080", 400f, 166f, 184f, 54f, () =>
         {
             PlayUiClick();
             GameUserSettings.SetResolution(1920, 1080);
-            SetFeedback(GameLocalization.T("Resolution set to 1920×1080.", "ตั้งความละเอียดหน้าจอเป็น 1920×1080 แล้ว"), EmeraldGlow);
+            SetFeedback(GameLocalization.T("Resolution set to 1920×1080 (FHD).", "ตั้งความละเอียดหน้าจอเป็น 1920×1080 (Full HD) แล้ว"), EmeraldGlow);
         }, out _);
 
-        _btnRes900 = MakeDarkOptionButton(page.transform, "BtnRes900", "1600 × 900", 300f, 166f, 278f, 54f, () =>
+        _btnRes900 = MakeDarkOptionButton(page.transform, "BtnRes900", "1600×900", 600f, 166f, 184f, 54f, () =>
         {
             PlayUiClick();
             GameUserSettings.SetResolution(1600, 900);
             SetFeedback(GameLocalization.T("Resolution set to 1600×900.", "ตั้งความละเอียดหน้าจอเป็น 1600×900 แล้ว"), EmeraldGlow);
         }, out _);
 
-        _btnRes768 = MakeDarkOptionButton(page.transform, "BtnRes768", "1366 × 768", 600f, 166f, 278f, 54f, () =>
+        _btnRes768 = MakeDarkOptionButton(page.transform, "BtnRes768", "1366×768", 800f, 166f, 184f, 54f, () =>
         {
             PlayUiClick();
             GameUserSettings.SetResolution(1366, 768);
             SetFeedback(GameLocalization.T("Resolution set to 1366×768.", "ตั้งความละเอียดหน้าจอเป็น 1366×768 แล้ว"), EmeraldGlow);
         }, out _);
 
-        _btnRes720 = MakeDarkOptionButton(page.transform, "BtnRes720", "1280 × 720", 900f, 166f, 278f, 54f, () =>
+        _btnRes720 = MakeDarkOptionButton(page.transform, "BtnRes720", "1280×720", 1000f, 166f, 184f, 54f, () =>
         {
             PlayUiClick();
             GameUserSettings.SetResolution(1280, 720);
-            SetFeedback(GameLocalization.T("Resolution set to 1280×720.", "ตั้งความละเอียดหน้าจอเป็น 1280×720 แล้ว"), EmeraldGlow);
+            SetFeedback(GameLocalization.T("Resolution set to 1280×720 (HD).", "ตั้งความละเอียดหน้าจอเป็น 1280×720 (HD) แล้ว"), EmeraldGlow);
         }, out _);
 
         _syncOverlayLblText = MakeLabel(page.transform, "SyncOverlayLbl", "VSYNC & IN-GAME FPS COUNTER", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique, 0f, 250f, 800f, 30f);
@@ -1651,14 +1668,14 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             _presetDetailText.text = p switch
             {
                 PerformanceQualityPreset.Low => GameLocalization.T(
-                    "Max FPS (Co-op 4P): Render 75% • Shadows 20m • Remote Cloth OFF",
-                    "ลื่นสูงสุด (Co-op 4 คน): ความละเอียด 75% • เงา 20 ม. • ปิดผ้าคลุมผู้เล่นอื่น"),
+                    "Max FPS (Co-op 4P): Render 75% • Shadows 40m • Remote Cloth OFF",
+                    "ลื่นสูงสุด (Co-op 4 คน): เรนเดอร์ 75% • เงา 40 ม. • ปิดผ้าคลุมระยะไกล"),
                 PerformanceQualityPreset.Medium => GameLocalization.T(
-                    "Balanced: Render 90% • Shadows 36m • Smooth team fights",
-                    "สมดุล: ความละเอียด 90% • เงา 36 ม. • เหมาะสำหรับลงบอสเป็นทีม"),
+                    "Balanced Crisp: Render 100% • Soft Shadows 95m (3 Cascades, 2K) • MSAA 2x • ACES HDR",
+                    "สมดุลคมชัด: เรนเดอร์ 100% • เงานุ่ม 95 ม. (3 ชั้น, 2K) • MSAA 2x • แสง HDR"),
                 _ => GameLocalization.T(
-                    "High Fidelity: Render 100% • Shadows 50m • Full detail & draw distance",
-                    "ภาพคมชัดสูงสุด: ความละเอียด 100% • เงา 50 ม. • รายละเอียดครบทุกมิติ")
+                    "High Fidelity: Render 100% • Soft Shadows 145m (4 Cascades, 4K) • MSAA 4x • SSAO ON",
+                    "ภาพและแสงสูงสุด: เรนเดอร์ 100% • เงานุ่ม 145 ม. (4 ชั้น, 4K) • MSAA 4x • เปิด SSAO")
             };
         }
 
@@ -1669,6 +1686,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
 
         int resW = GameUserSettings.ResolutionWidth;
         int resH = GameUserSettings.ResolutionHeight;
+        SetDarkOptionHighlight(_btnRes4K, resW == 3840 && resH == 2160);
+        SetDarkOptionHighlight(_btnRes1440, resW == 2560 && resH == 1440);
         SetDarkOptionHighlight(_btnRes1080, resW == 1920 && resH == 1080);
         SetDarkOptionHighlight(_btnRes900, resW == 1600 && resH == 900);
         SetDarkOptionHighlight(_btnRes768, resW == 1366 && resH == 768);

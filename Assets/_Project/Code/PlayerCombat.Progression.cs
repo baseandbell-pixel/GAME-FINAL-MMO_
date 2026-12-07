@@ -185,6 +185,7 @@ public partial class PlayerCombat
     {
         if (!_isSpawned) return false;
         int curVal = GetStatPointValue(statType);
+        if (!CanAllocateStat(statType, curVal, MaxStamina, HardMaxStaminaCap)) return false;
         int ptCost = GetAttributeUpgradePointCost(curVal);
         int goldCost = GetAttributeUpgradeGoldCost(curVal);
         if (NetworkUnspentStatPoints < ptCost || NetworkGold < goldCost) return false;
@@ -211,6 +212,7 @@ public partial class PlayerCombat
     private bool ApplyAllocateStatAuthority(PlayerStatType statType)
     {
         int curVal = GetStatPointValue(statType);
+        if (!CanAllocateStat(statType, curVal, MaxStamina, HardMaxStaminaCap)) return false;
         int ptCost = GetAttributeUpgradePointCost(curVal);
         int goldCost = GetAttributeUpgradeGoldCost(curVal);
 
@@ -279,7 +281,7 @@ public partial class PlayerCombat
 
         int str = Mathf.Clamp(data.statSTR, 0, MaxSingleStatValue);
         int vit = Mathf.Clamp(data.statVIT, 0, MaxSingleStatValue);
-        int end = Mathf.Clamp(data.statEND, 0, MaxSingleStatValue);
+        int end = Mathf.Clamp(data.statEND, 0, MaxEndStatValue);
         int agi = Mathf.Clamp(data.statAGI, 0, MaxSingleStatValue);
 
         int spent = GetCumulativePointsForStatValue(str)

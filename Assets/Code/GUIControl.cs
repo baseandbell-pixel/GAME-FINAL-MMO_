@@ -601,13 +601,13 @@ public class GUIControl : MonoBehaviour
 
     private void SyncLobbyAudioFromSettings()
     {
-        AudioListener.volume = GameAudioManager.MasterVolume;
+        AudioListener.volume = GameAudioManager.ComputeListenerVolume(GameAudioManager.MasterVolume);
 
         if (bgmSource != null)
         {
             if (menuBgmClip != null && bgmSource.isPlaying)
                 bgmSource.Stop();
-            bgmSource.volume = GameAudioManager.BgmVolume;
+            bgmSource.volume = GameAudioManager.GetEffectiveBgmVolume();
             bgmSource.mute = GameAudioManager.BgmVolume <= 0.001f || GameAudioManager.MasterVolume <= 0.001f;
         }
 
@@ -621,7 +621,7 @@ public class GUIControl : MonoBehaviour
     {
         if (sfxSource != null && buttonClickClip != null)
         {
-            float effVol = clickVolume * GameAudioManager.UiVolume;
+            float effVol = clickVolume * GameAudioManager.GetChannelUiGain();
             if (effVol > 0.001f)
                 sfxSource.PlayOneShot(buttonClickClip, effVol);
             return;
@@ -633,7 +633,7 @@ public class GUIControl : MonoBehaviour
     {
         if (sfxSource != null && buttonHoverClip != null)
         {
-            float effVol = hoverVolume * GameAudioManager.UiVolume;
+            float effVol = hoverVolume * GameAudioManager.GetChannelUiGain();
             if (effVol > 0.001f)
                 sfxSource.PlayOneShot(buttonHoverClip, effVol);
             return;

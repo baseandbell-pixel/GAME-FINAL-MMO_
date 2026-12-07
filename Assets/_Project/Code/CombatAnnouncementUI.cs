@@ -403,8 +403,22 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         int remainSec = Mathf.Max(0, Mathf.CeilToInt(_deadDuration - _deadElapsed));
         var localDowned = PlayerCombat.Local;
         bool beingRevived = localDowned != null && localDowned.IsBeingRevivedNow;
-        int revivePct = beingRevived ? Mathf.RoundToInt(localDowned.ActiveReviveProgress01 * 100f) : -1;
+        float revive01 = beingRevived ? Mathf.Clamp01(localDowned.ActiveReviveProgress01) : 0f;
+        int revivePct = beingRevived ? Mathf.RoundToInt(revive01 * 100f) : -1;
         string reviverName = beingRevived ? localDowned.ActiveReviverName : null;
+
+        EnsureDownedReviveProgressBar();
+        if (_reviveBarRoot != null)
+        {
+            if (_reviveBarRoot.activeSelf != beingRevived)
+                _reviveBarRoot.SetActive(beingRevived);
+            if (beingRevived)
+            {
+                if (_reviveBarFill != null) _reviveBarFill.fillAmount = revive01;
+                if (_reviveBarPctText != null)
+                    _reviveBarPctText.text = GameLocalization.Tf("REVIVING... {0}%", "กำลังชุบชีวิต... {0}%", revivePct);
+            }
+        }
         string nearbyHelper = _deadCoopMode ? FindNearbyLivingAllyName(4.8f) : null;
         string helperKey = beingRevived ? $"REV:{reviverName}:{revivePct}" : nearbyHelper;
         if (_deathSubText != null && (remainSec != _lastDeadCountdownSec || !string.Equals(helperKey, _lastNearbyHelper, System.StringComparison.Ordinal)))
@@ -453,6 +467,55 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
         if (_deathGroup != null) _deathGroup.alpha = 0f;
         if (_deathRoot != null && _deathRoot.activeSelf)
             _deathRoot.SetActive(false);
+        if (_reviveBarRoot != null)
+            _reviveBarRoot.SetActive(false);
+    }
+
+    private GameObject _reviveBarRoot;
+    private Image _reviveBarFill;
+    private Text _reviveBarPctText;
+
+    private void EnsureDownedReviveProgressBar()
+    {
+        if (_reviveBarRoot != null || _deathSubText == null) return;
+        Transform parent = _deathSubText.transform.parent;
+        if (parent == null) return;
+
+        var barGo = new GameObject("DownedReviveBar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        barGo.transform.SetParent(parent, false);
+        var rt = (RectTransform)barGo.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        Vector2 subPos = _deathSubText.rectTransform.anchoredPosition;
+        rt.anchoredPosition = new Vector2(0f, subPos.y - 44f);
+        rt.sizeDelta = new Vector2(380f, 18f);
+        var bgImg = barGo.GetComponent<Image>();
+        bgImg.color = new Color(0.06f, 0.12f, 0.09f, 0.90f);
+        bgImg.raycastTarget = false;
+        UITheme.AddOutline(barGo);
+
+        var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        fillGo.transform.SetParent(rt, false);
+        var frt = (RectTransform)fillGo.transform;
+        frt.anchorMin = Vector2.zero;
+        frt.anchorMax = Vector2.one;
+        frt.offsetMin = new Vector2(2f, 2f);
+        frt.offsetMax = new Vector2(-2f, -2f);
+        _reviveBarFill = fillGo.GetComponent<Image>();
+        Texture2D wTex = Texture2D.whiteTexture;
+        _reviveBarFill.sprite = Sprite.Create(wTex, new Rect(0f, 0f, wTex.width, wTex.height), new Vector2(0.5f, 0.5f));
+        _reviveBarFill.type = Image.Type.Filled;
+        _reviveBarFill.fillMethod = Image.FillMethod.Horizontal;
+        _reviveBarFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+        _reviveBarFill.fillAmount = 0f;
+        _reviveBarFill.color = new Color(0.26f, 0.96f, 0.62f, 1f);
+        _reviveBarFill.raycastTarget = false;
+
+        _reviveBarPctText = MakeText(rt, "PctLabel", "0%", 11, FontStyle.Bold, TextAnchor.MiddleCenter,
+            Color.white, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+        UITheme.AddOutline(_reviveBarPctText.gameObject);
+
+        _reviveBarRoot = barGo;
+        _reviveBarRoot.SetActive(false);
     }
 
     private void UpdateFanfareAnimation(float udt)

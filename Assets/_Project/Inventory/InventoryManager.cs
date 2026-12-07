@@ -553,6 +553,43 @@ public partial class InventoryManager : MonoBehaviour
         return EquipSlotByIndex(fromSlotIndex, toggleOffIfAlreadyEquipped: false);
     }
 
+    // ------------------------------------------------------------------ Shared Global Potion Cooldowns (กันสแปมยาเลือด/สเตมิน่าตีบอส)
+    public const float HpPotionCooldownNormal = 6.5f;
+    public const float HpPotionCooldownBoss = 8.5f;
+    public const float StaminaPotionCooldownNormal = 6.0f;
+    public const float StaminaPotionCooldownBoss = 8.0f;
+    public const float PurifyPotionCooldown = 4.0f;
+    public const float CatalystPotionCooldown = 5.0f;
+
+    private float _nextHpPotionAt;
+    private float _nextStaminaPotionAt;
+    private float _nextPurifyPotionAt;
+    private float _nextCatalystUseAt;
+
+    public static float ComputeEffectivePotionCooldown(bool isBossFight, bool isHp, bool isStamina, bool isPurify, bool isCatalyst = false)
+    {
+        if (isCatalyst) return CatalystPotionCooldown;
+        if (isPurify && !isHp && !isStamina) return PurifyPotionCooldown;
+        if (isHp) return isBossFight ? HpPotionCooldownBoss : HpPotionCooldownNormal;
+        if (isStamina) return isBossFight ? StaminaPotionCooldownBoss : StaminaPotionCooldownNormal;
+        return 1.0f;
+    }
+
+    public float GetRemainingItemCooldown(ItemData item)
+    {
+        if (item == null) return 0f;
+        float now = Time.unscaledTime;
+        if (CraftingCatalog.IsForgeCatalyst(item))
+            return Mathf.Max(0f, _nextCatalystUseAt - now);
+        bool isPurify = item.itemId == "purify_elixir";
+        if (isPurify)
+            return Mathf.Max(0f, _nextPurifyPotionAt - now);
+        float rem = 0f;
+        if (item.healAmount > 0) rem = Mathf.Max(rem, _nextHpPotionAt - now);
+        if (item.staminaRestoreAmount > 0) rem = Mathf.Max(rem, _nextStaminaPotionAt - now);
+        return rem;
+    }
+
     // ------------------------------------------------------------------ Exact-Slot Use / Equip / Drop
 
     public bool UseItem(int slotIndex)
@@ -572,6 +609,20 @@ public partial class InventoryManager : MonoBehaviour
             Debug.LogWarning("[Inventory] Cannot use items right now (dead or not spawned).");
             return false;
         }
+
+        // บังคับคูลดาวน์ยารวมทุกช่อง (ทั้ง Hotbar 2–7 และคลิกใช้จากกระเป๋า) กันสแปมยาวิ่งหนีบอส
+        float remCd = GetRemainingItemCooldown(item);
+        if (remCd > 0.05f)
+        {
+            if (_activated && this == Local && PlayerStatusHud.Instance != null)
+            {
+                PlayerStatusHud.Instance.ShowToast(
+                    GameLocalization.Tf("Potion on cooldown ({0:0.0}s)", "ยาติดคูลดาวน์อีก {0:0.0} วิ", remCd),
+                    new Color(1.0f, 0.78f, 0.34f), 1.4f);
+            }
+            return false;
+        }
+        bool inBossFight = BossHudUI.Instance != null && BossHudUI.Instance.IsVisible;
 
         // หินตีบวก (Forge Catalyst / Sovereign Forge Catalyst) สามารถกด [Use] ในกระเป๋าเพื่อเสริมพลังอาวุธชั่วคราว (Temper Buff) ได้ทันที
         // นอกเหนือจากนำไปใช้เพิ่มโอกาส +2.5/+4.0 Bars & +10%/+15% ที่ช่างตีเหล็ก [G]
@@ -599,6 +650,9 @@ public partial class InventoryManager : MonoBehaviour
                         item.displayName, atkBonus, buffDur, staRestore),
                     ItemData.GetTierColor(item.tier), 3.0f);
             }
+            _nextCatalystUseAt = Time.unscaledTime + ComputeEffectivePotionCooldown(inBossFight, false, false, false, isCatalyst: true);
+            if (isSov)
+                _nextHpPotionAt = Mathf.Max(_nextHpPotionAt, Time.unscaledTime + ComputeEffectivePotionCooldown(inBossFight, isHp: true, false, false) * 0.65f);
             ConsumeSlotAtExactIndex(slotIndex, 1);
             return true;
         }
@@ -664,6 +718,14 @@ public partial class InventoryManager : MonoBehaviour
         }
 
         if (!appliedAny) return false;
+
+        float nowCd = Time.unscaledTime;
+        if (isPurifyElixir)
+            _nextPurifyPotionAt = nowCd + ComputeEffectivePotionCooldown(inBossFight, false, false, isPurify: true);
+        if (item.healAmount > 0 && !isPurifyElixir)
+            _nextHpPotionAt = nowCd + ComputeEffectivePotionCooldown(inBossFight, isHp: true, false, false);
+        if (item.staminaRestoreAmount > 0)
+            _nextStaminaPotionAt = nowCd + ComputeEffectivePotionCooldown(inBossFight, false, isStamina: true, false);
 
         // สั่งเล่นอนิเมชัน Buff บนโมเดล GreatSword และซิงก์ให้ทุกเครื่องเห็น
         (_combat as PlayerCombat)?.PlayConsumableBuffEffect();
@@ -839,9 +901,14 @@ public partial class InventoryManager : MonoBehaviour
     }
 
     /// <summary>
-    /// ทิ้งไอเทมจากช่องที่เลือกอย่างปลอดภัย (ห้ามทิ้งไอเทมที่กำลังสวมใส่ ตัดของ + เซฟไฟล์ก่อนเสก WorldItem และวางบนผิวพื้นจริง)
+    /// ระบบทิ้งไอเทมจากตัวผู้เล่นถูกปิดใช้งานถาวรตามคำขอ (เพื่อป้องกันการทิ้งของผิดพลาด/ปั๊มของ)
     /// </summary>
     public bool DropItem(int slotIndex)
+    {
+        return false;
+    }
+
+    private bool LegacyDropItemDisabled(int slotIndex)
     {
         var s = GetSlot(slotIndex);
         if (s == null || s.IsEmpty) return false;

@@ -23,12 +23,16 @@ public class PasswordPopupUI : MonoBehaviour
     Action _onPasswordVerified;
     Action<string> _onPasswordVerifiedWithInput;
     bool _themeApplied;
+    bool _isOpenRequested;
 
     void Awake()
     {
         if (panelRoot == null) panelRoot = gameObject;
         ApplyDarkFantasyStyle();
-        panelRoot.SetActive(false);
+        // สำคัญ: หาก PasswordPopup เริ่มต้นแบบ inactive แล้วถูกสั่ง Open() ครั้งแรก
+        // Unity จะเรียก Awake() ระหว่าง panelRoot.SetActive(true) — ห้ามปิดตัวเองทับ!
+        if (!_isOpenRequested)
+            panelRoot.SetActive(false);
     }
 
     void ApplyDarkFantasyStyle()
@@ -70,8 +74,11 @@ public class PasswordPopupUI : MonoBehaviour
     {
         if (panelRoot == null || !panelRoot.activeSelf) return;
         var kb = Keyboard.current;
-        if (kb != null && kb.escapeKey.wasPressedThisFrame)
+        if (kb == null) return;
+        if (kb.escapeKey.wasPressedThisFrame)
             Close();
+        else if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
+            OnClickConfirm();
     }
 
     void RefreshButtonLabels()
@@ -110,6 +117,12 @@ public class PasswordPopupUI : MonoBehaviour
 
     void OpenInternal(string roomDisplayName, string expectedSecret, bool isHashed, string sessionId, Action onVerified, Action<string> onVerifiedWithInput)
     {
+        _isOpenRequested = true;
+        if (panelRoot == null) panelRoot = gameObject;
+        if (!gameObject.activeSelf) gameObject.SetActive(true);
+        if (!panelRoot.activeSelf) panelRoot.SetActive(true);
+        panelRoot.transform.SetAsLastSibling();
+
         ApplyDarkFantasyStyle();
         RefreshButtonLabels();
 
@@ -131,12 +144,17 @@ public class PasswordPopupUI : MonoBehaviour
         }
         if (errorText) errorText.text = "";
 
-        if (panelRoot) panelRoot.SetActive(true);
-        if (passwordInput) passwordInput.ActivateInputField();
+        if (passwordInput)
+        {
+            passwordInput.Select();
+            passwordInput.ActivateInputField();
+        }
     }
 
     public void Close()
     {
+        _isOpenRequested = false;
+        if (panelRoot == null) panelRoot = gameObject;
         if (panelRoot) panelRoot.SetActive(false);
     }
 

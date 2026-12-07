@@ -256,6 +256,44 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
                 r.enabled = visible;
             }
         }
+        EnsureRarityGroundRing(data != null ? ItemData.GetTierColor(data.tier) : c, visible);
+    }
+
+    private Renderer _rarityRingRenderer;
+    private bool _lastAppliedVisible = true;
+
+    private void EnsureRarityGroundRing(Color col, bool visible)
+    {
+        if (_rarityRingRenderer == null)
+        {
+            Transform existing = transform.Find("RarityRing");
+            if (existing != null)
+            {
+                _rarityRingRenderer = existing.GetComponent<Renderer>();
+            }
+            else
+            {
+                GameObject ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                ring.name = "RarityRing";
+                var c = ring.GetComponent<Collider>();
+                if (c != null) Destroy(c);
+                ring.transform.SetParent(transform, false);
+                ring.transform.localPosition = new Vector3(0f, -0.34f, 0f);
+                ring.transform.localScale = new Vector3(0.72f, 0.014f, 0.72f);
+                _rarityRingRenderer = ring.GetComponent<Renderer>();
+                if (_rarityRingRenderer != null)
+                {
+                    _rarityRingRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    _rarityRingRenderer.receiveShadows = false;
+                }
+            }
+        }
+        if (_rarityRingRenderer != null)
+        {
+            UrpMaterialHelper.ApplyUnlitColor(_rarityRingRenderer, new Color(col.r, col.g, col.b, 0.85f));
+            _rarityRingRenderer.enabled = visible;
+        }
+        _lastAppliedVisible = visible;
     }
 
     private void OnClaimedChanged()
@@ -343,6 +381,12 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
         }
 
         bool visibleToLocal = IsVisibleAndLootableByLocalPlayer();
+        if (visibleToLocal != _lastAppliedVisible)
+        {
+            _lastAppliedVisible = visibleToLocal;
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+                if (r != null) r.enabled = visibleToLocal;
+        }
         if (visualRenderer != null)
         {
             if (!visibleToLocal)
@@ -416,6 +460,20 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
             return;
         }
 
+        // หากเจ้าของ StateAuthority เดิมหลุดออกจากห้องไปแล้ว ให้ผู้เล่นที่กำลังกดเก็บขอรับสิทธิ์ทันที (ไม่ต้องรอ 1.5s)
+        if (Runner != null && Runner.IsRunning && Object != null && Object.IsValid && !Object.HasStateAuthority)
+        {
+            bool ownerAlive = false;
+            PlayerRef auth = Object.StateAuthority;
+            if (auth != PlayerRef.None)
+            {
+                foreach (var p in Runner.ActivePlayers)
+                    if (p == auth) { ownerAlive = true; break; }
+            }
+            if (!ownerAlive)
+                Object.RequestStateAuthority();
+        }
+
         RPC_RequestPickup();
     }
 
@@ -453,7 +511,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
         if (picker == null || picker.IsDead) return;
 
         float d = Planar(picker.transform.position, transform.position);
-        if (d > pickupRadius + validationSlack) return;
+        if (d > pickupRadius + Mathf.Max(validationSlack, 3.0f)) return;
 
         Claimed = true;
         RPC_ConfirmPickup(requester, EnhancementLevel);

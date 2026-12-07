@@ -189,7 +189,7 @@ public sealed class CoopChatUI : MonoBehaviour
                     GameplayInput.MarkEscapeConsumed();
                     SetTyping(false);
                 }
-                else if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
+                else if ((kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) && Time.frameCount > _typingOpenedFrame)
                 {
                     SubmitCurrentInput();
                 }
@@ -248,6 +248,27 @@ public sealed class CoopChatUI : MonoBehaviour
         }
     }
 
+    private int _typingOpenedFrame = -1;
+
+    private static void EnsureEventSystemExists()
+    {
+        if (EventSystem.current != null) return;
+        var esGo = new GameObject("EventSystem", typeof(EventSystem));
+        esGo.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+    }
+
+    private System.Collections.IEnumerator FocusInputNextFrame()
+    {
+        yield return null;
+        if (!IsTyping || _inputField == null) yield break;
+        EnsureEventSystemExists();
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(_inputField.gameObject);
+        _inputField.Select();
+        _inputField.ActivateInputField();
+        _inputField.MoveTextEnd(false);
+    }
+
     private void SetTyping(bool typing)
     {
         if (typing == IsTyping) return;
@@ -256,6 +277,8 @@ public sealed class CoopChatUI : MonoBehaviour
         if (_inputBar != null) _inputBar.SetActive(typing);
         if (typing)
         {
+            _typingOpenedFrame = Time.frameCount;
+            EnsureEventSystemExists();
             var pm = PartyManager.Instance;
             if (_partyChannelOnly && (pm == null || !pm.IsInParty))
                 _partyChannelOnly = false;
@@ -269,8 +292,12 @@ public sealed class CoopChatUI : MonoBehaviour
             if (_inputField != null)
             {
                 _inputField.text = string.Empty;
+                _inputField.interactable = true;
+                if (EventSystem.current != null)
+                    EventSystem.current.SetSelectedGameObject(_inputField.gameObject);
                 _inputField.Select();
                 _inputField.ActivateInputField();
+                StartCoroutine(FocusInputNextFrame());
             }
         }
         else
@@ -499,13 +526,15 @@ public sealed class CoopChatUI : MonoBehaviour
         ftrt.anchorMax = Vector2.one;
         ftrt.offsetMin = new Vector2(14f, 10f);
         ftrt.offsetMax = new Vector2(-14f, -10f);
+        if (frt.GetComponent<RectMask2D>() == null)
+            frt.gameObject.AddComponent<RectMask2D>();
         _feedText = feedTxtGo.GetComponent<Text>();
         _feedText.font = _font;
         _feedText.fontSize = 13;
         _feedText.alignment = TextAnchor.LowerLeft;
         _feedText.supportRichText = true;
         _feedText.horizontalOverflow = HorizontalWrapMode.Wrap;
-        _feedText.verticalOverflow = VerticalWrapMode.Truncate;
+        _feedText.verticalOverflow = VerticalWrapMode.Overflow;
         _feedText.raycastTarget = false;
         UITheme.AddOutline(_feedText.gameObject);
 
@@ -564,7 +593,7 @@ public sealed class CoopChatUI : MonoBehaviour
         var irt = (RectTransform)_inputBar.transform;
         irt.anchorMin = irt.anchorMax = irt.pivot = Vector2.zero;
         irt.anchoredPosition = Vector2.zero;
-        irt.sizeDelta = new Vector2(404f, 38f);
+        irt.sizeDelta = new Vector2(404f, 44f);
 
         var chGo = new GameObject("ChannelBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         chGo.transform.SetParent(irt, false);
@@ -610,23 +639,37 @@ public sealed class CoopChatUI : MonoBehaviour
         _inputPlaceholder.alignment = TextAnchor.MiddleLeft;
         _inputPlaceholder.color = new Color(0.72f, 0.66f, 0.56f, 0.78f);
         _inputPlaceholder.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_inputPlaceholder);
 
         var txtGo = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         txtGo.transform.SetParent(fieldRt, false);
         var txtRt = (RectTransform)txtGo.transform;
         txtRt.anchorMin = Vector2.zero; txtRt.anchorMax = Vector2.one;
-        txtRt.offsetMin = new Vector2(8f, 2f); txtRt.offsetMax = new Vector2(-8f, -2f);
+        txtRt.offsetMin = new Vector2(8f, 0f); txtRt.offsetMax = new Vector2(-8f, 0f);
         var inTxt = txtGo.GetComponent<Text>();
         inTxt.font = _font;
-        inTxt.fontSize = 13;
+        inTxt.fontSize = 14;
         inTxt.alignment = TextAnchor.MiddleLeft;
-        inTxt.color = GrimoireTheme.ParchmentLight;
+        inTxt.color = Color.white;
         inTxt.supportRichText = false;
+        inTxt.horizontalOverflow = HorizontalWrapMode.Overflow;
+        GameLocalization.EnsureThaiVerticalSafe(inTxt);
 
         _inputField = fieldGo.GetComponent<InputField>();
+        _inputField.targetGraphic = fieldImg;
         _inputField.textComponent = inTxt;
         _inputField.placeholder = _inputPlaceholder;
+        _inputField.caretColor = GrimoireTheme.BrassGoldBright;
+        _inputField.caretWidth = 2;
+        _inputField.customCaretColor = true;
+        _inputField.selectionColor = new Color(0.88f, 0.68f, 0.24f, 0.35f);
+        _inputField.lineType = InputField.LineType.SingleLine;
         _inputField.characterLimit = 60;
+        _inputField.onSubmit.AddListener(_ =>
+        {
+            if (IsTyping && Time.frameCount > _typingOpenedFrame)
+                SubmitCurrentInput();
+        });
 
         var sendGo = new GameObject("SendBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         sendGo.transform.SetParent(irt, false);

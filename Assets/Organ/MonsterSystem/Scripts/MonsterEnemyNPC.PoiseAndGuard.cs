@@ -569,10 +569,9 @@ public partial class MonsterEnemyNPC
             transform.position.z + Mathf.Sin(angle) * radius);
 
         Vector3 dropPos = ResolveLootGroundPoint(candidate);
-        // ผูกสิทธิ์เจ้าของไอเทม (AllowedLooter) ให้ Top DPS จาก DamageDealtMap (ไม่ใช้ FindLikelyAttacker 12m เพื่อกันคนยืนดูได้ของฟรี)
-        PlayerRef killerRef = ResolveTopDpsPlayerRefStrict();
-
-        WorldItem.Spawn(Runner, worldItemPrefab, dropPos, entry.item, qty, allowedLooter: killerRef);
+        // ดรอปเสริมจากมอนธรรมดา (ยา/วัตถุดิบ) เปิดให้เพื่อนที่ช่วยกันตีในแคมป์เก็บได้ทุกคน (PlayerRef.None)
+        // ป้องกันกรณีเกิดกล่องลอยที่เก็บไม่ได้/ไม่มีป้าย UI ในห้อง Co-op 3-4 คน (ส่วนหีบและบอสยังคง Personal Loot แยกทุกคน)
+        WorldItem.Spawn(Runner, worldItemPrefab, dropPos, entry.item, qty, allowedLooter: PlayerRef.None);
     }
 
     private PlayerRef ResolveKillerPlayerRefStrict()

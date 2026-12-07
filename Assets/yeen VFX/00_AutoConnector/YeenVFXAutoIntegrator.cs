@@ -292,10 +292,63 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
                 MMOMageSkillXStoneMeteorVFX meteorX = player.GetComponent<MMOMageSkillXStoneMeteorVFX>() ?? player.gameObject.AddComponent<MMOMageSkillXStoneMeteorVFX>();
                 meteorX.ConfigureForLiveMageSkillX(player.IsLocallyControlled);
             }
+
+            // G. Pre-warm ไฟล์เท็กซ์เจอร์/Shader/Prefab VFX ทีละ 1 รายการต่อเฟรมตอนเกิด เพื่อไม่ให้กระตุกในจังหวะตีครั้งแรก!
+            if (player.IsLocallyControlled && !_didPrewarmCombatVfx)
+            {
+                _didPrewarmCombatVfx = true;
+                player.StartCoroutine(PrewarmCombatVfxStaggered(player));
+            }
         }
         catch (Exception ex)
         {
             Debug.LogWarning($"[YeenVFXAutoIntegrator] Skipped shared VFX on {player.name}: {ex.Message}");
+        }
+    }
+
+    private static bool _didPrewarmCombatVfx;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetPrewarmFlag() { _didPrewarmCombatVfx = false; }
+
+    private static System.Collections.IEnumerator PrewarmCombatVfxStaggered(PlayerCombat player)
+    {
+        yield return null;
+        const System.Reflection.BindingFlags BF = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static;
+        // 1. Pre-load Sword wind slash prefab
+        try { Resources.Load<GameObject>("VFX/VFX_WindBladeSlash"); } catch { }
+        yield return null;
+        // 2. Pre-warm MMOWeaponHitImpactVFX fallback textures/materials
+        try
+        {
+            var hitVfx = FindAnyObjectByType<MMOWeaponHitImpactVFX>();
+            if (hitVfx != null)
+                typeof(MMOWeaponHitImpactVFX).GetMethod("EnsureFallbackAssets", BF)?.Invoke(hitVfx, null);
+        }
+        catch { }
+        yield return null;
+        // 3. Pre-warm MMOCriticalHitVFX runtime host & fallback textures/materials
+        try
+        {
+            var critVfx = FindAnyObjectByType<MMOCriticalHitVFX>();
+            if (critVfx == null)
+            {
+                var host = new GameObject("MMOCriticalHitVFX_RuntimeHost");
+                critVfx = host.AddComponent<MMOCriticalHitVFX>();
+            }
+            typeof(MMOCriticalHitVFX).GetMethod("EnsureRuntimeAssets", BF)?.Invoke(critVfx, null);
+        }
+        catch { }
+        yield return null;
+        // 4. Pre-warm Mage VFX textures/materials (Elara)
+        if (player != null)
+        {
+            var fb = player.GetComponent<MMOMageFireballVFX>();
+            if (fb != null) { try { typeof(MMOMageFireballVFX).GetMethod("EnsureRuntimeAssets", BF)?.Invoke(fb, null); } catch { } yield return null; }
+            var ice = player.GetComponent<MMOMageIceSpikesSkillVFX>();
+            if (ice != null) { try { typeof(MMOMageIceSpikesSkillVFX).GetMethod("EnsureRuntimeAssets", BF)?.Invoke(ice, null); } catch { } yield return null; }
+            var met = player.GetComponent<MMOMageSkillXStoneMeteorVFX>();
+            if (met != null) { try { typeof(MMOMageSkillXStoneMeteorVFX).GetMethod("EnsureRuntimeAssets", BF)?.Invoke(met, null); } catch { } }
         }
     }
 

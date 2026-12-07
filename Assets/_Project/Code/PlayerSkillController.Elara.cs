@@ -570,16 +570,16 @@ public sealed partial class PlayerSkillController
     {
         ElaraSkillVfxTriggered?.Invoke(_combat, this, SkillSlotIndex.Skill2, empowered, impactOrigin);
 
+        // เมื่อเปิดใช้ Yeen VFX ให้เล่นเฉพาะ Effect ของ Yeen (MMOMageSkillXStoneMeteorVFX) ไม่ซ้อนกับวงเวทย์/รอยแยก Procedural เดิม
+        if (SuppressBuiltinMageSkillVfx) return;
+
         bool lightweightRemote = !IsLocallyControlled;
         float stagger = (bool)empowered
             ? ElaraSkillCatalog.Skill2EmpoweredMeteorStaggerSeconds
             : ElaraSkillCatalog.Skill2MeteorStaggerSeconds;
-        float circleDur = Mathf.Max(1.35f, (meteorCount - 1) * stagger + (SuppressBuiltinMageSkillVfx ? 0.95f : ElaraSkillCatalog.Skill2CometFallDuration) + 0.35f);
+        float circleDur = Mathf.Max(1.35f, (meteorCount - 1) * stagger + ElaraSkillCatalog.Skill2CometFallDuration + 0.35f);
 
-        // AAA MMO Ultimate Magic Circle + Dimensional Sky-Rift Portal (แสดงเสมอเพื่อให้ท่าอันติ [X] ของ Elara อลังการสมเป็น Ultimate!)
         SpawnElaraUltimateMagicCircleAndRift(impactOrigin, areaRadius, circleDur, empowered, lightweightRemote);
-
-        if (SuppressBuiltinMageSkillVfx) return;
 
         ArcaneProjectile.SpawnMeteorShowerVisual(
             impactOrigin,
@@ -603,15 +603,16 @@ public sealed partial class PlayerSkillController
         // เสียงระเบิดอุกกาบาตแบบ 3D Spatial Audio ณ จุดตกจริงทุกเครื่อง
         GameAudioManager.PlayCometImpact(impactOrigin);
 
-        // จังหวะ Climax ลูกสุดท้ายของอันติ Elara: ปลดปล่อย Astral Supernova Pillar + Singularity Dome + Starburst + Camera Shake เสมอ!
+        if (!isSecondaryWave && IsLocallyControlled)
+            PlayerFollowCamera.ShakeActiveDirectional(Vector3.down, empowered ? 0.72f : 0.54f, empowered ? 0.36f : 0.26f, empowered ? 4.8f : 3.4f);
+
+        // ใช้ Yeen Stone Meteor impact VFX ล้วน ไม่ซ้อนกับเสา/โดม Supernova เดิม
+        if (SuppressBuiltinMageSkillVfx) return;
+
         if (!isSecondaryWave)
         {
             SpawnElaraUltimateSupernovaBurst(impactOrigin, radius, empowered, lightweightRemote);
-            if (IsLocallyControlled)
-                PlayerFollowCamera.ShakeActiveDirectional(Vector3.down, empowered ? 0.88f : 0.68f, empowered ? 0.44f : 0.32f, empowered ? 6.0f : 4.2f);
         }
-
-        if (SuppressBuiltinMageSkillVfx) return;
 
         var root = new GameObject(isSecondaryWave ? "VFX_Elara_CometAftershock" : "VFX_Elara_CometImpact");
         root.transform.position = new Vector3(impactOrigin.x, impactOrigin.y + 0.08f, impactOrigin.z);

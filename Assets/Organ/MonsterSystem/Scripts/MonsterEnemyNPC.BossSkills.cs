@@ -30,12 +30,12 @@ public partial class MonsterEnemyNPC
     {
         switch (GetBossSkillKit())
         {
-            case BossSkillKit.SoulEaterDragon: return 19.0f;
-            case BossSkillKit.UnknownFrostVoid: return 16.5f;
-            case BossSkillKit.MinotaurWarbull: return 16.0f;
-            case BossSkillKit.DragonFlyInferno: return 15.0f;
-            case BossSkillKit.LordOfDeathNecro: return 19.0f;
-            default: return bossSlamRadius + 3.0f;
+            case BossSkillKit.SoulEaterDragon: return 28.0f;
+            case BossSkillKit.UnknownFrostVoid: return 25.0f;
+            case BossSkillKit.MinotaurWarbull: return 24.0f;
+            case BossSkillKit.DragonFlyInferno: return 24.0f;
+            case BossSkillKit.LordOfDeathNecro: return 28.0f;
+            default: return bossSlamRadius + 6.5f;
         }
     }
 
@@ -43,12 +43,12 @@ public partial class MonsterEnemyNPC
     {
         switch (GetBossSkillKit())
         {
-            case BossSkillKit.SoulEaterDragon: return 8.2f;
-            case BossSkillKit.UnknownFrostVoid: return 15.0f;
-            case BossSkillKit.MinotaurWarbull: return 8.0f;
-            case BossSkillKit.DragonFlyInferno: return 18.0f;
-            case BossSkillKit.LordOfDeathNecro: return 8.2f;
-            default: return bossCleaveRadius;
+            case BossSkillKit.SoulEaterDragon: return 11.0f;
+            case BossSkillKit.UnknownFrostVoid: return 24.0f;
+            case BossSkillKit.MinotaurWarbull: return 10.5f;
+            case BossSkillKit.DragonFlyInferno: return 28.0f;
+            case BossSkillKit.LordOfDeathNecro: return 11.0f;
+            default: return bossCleaveRadius + 2.5f;
         }
     }
 
@@ -157,8 +157,8 @@ public partial class MonsterEnemyNPC
         if (_bossSlamRoutine != null) StopCoroutine(_bossSlamRoutine);
 
         _isBossSlamming = true;
-        float baseCd = Mathf.Max(4.5f, bossSlamCooldown);
-        float cd = IsEnragedNet ? Mathf.Max(3.8f, baseCd * 0.72f) : baseCd;
+        float baseCd = Mathf.Max(3.8f, bossSlamCooldown * 0.80f);
+        float cd = IsEnragedNet ? Mathf.Max(3.0f, baseCd * 0.70f) : baseCd;
         if (skillCode == 3)
         {
             _nextBossCleaveAt = Time.time + cd;
@@ -181,7 +181,7 @@ public partial class MonsterEnemyNPC
         {
             PlayerCombat p = PlayerCombat.All[i];
             if (p == null || !p.IsSpawned || p.IsDead || SafeZone.IsPlayerInAnySafeZone(p)) continue;
-            if (PlanarDistance(transform.position, p.transform.position) <= 18.5f)
+            if (PlanarDistance(transform.position, p.transform.position) <= 28.0f)
             {
                 Vector3 pt = p.transform.position;
                 pt.y = SandboxWorldSpawner.SampleGroundY(pt, floorRefY);
@@ -286,7 +286,7 @@ public partial class MonsterEnemyNPC
         if (_bossSlamRoutine != null) StopCoroutine(_bossSlamRoutine);
 
         _isBossSlamming = true;
-        float cd = IsEnragedNet ? 4.4f : Mathf.Min(bossSlamCooldown, 6.2f);
+        float cd = IsEnragedNet ? 3.5f : Mathf.Min(bossSlamCooldown * 0.82f, 5.0f);
         _nextBossSlamAt = Time.time + cd;
         _nextBossCleaveAt = Mathf.Max(_nextBossCleaveAt, Time.time + 2.4f);
         _nextAttackAt = Time.time + 2.1f;
@@ -519,7 +519,7 @@ public partial class MonsterEnemyNPC
         if (_bossSlamRoutine != null) StopCoroutine(_bossSlamRoutine);
 
         _isBossSlamming = true;
-        float cd = IsEnragedNet ? 4.4f : 6.0f;
+        float cd = IsEnragedNet ? 3.6f : 4.8f;
         _nextBossSlamAt = Time.time + cd;
         _nextBossCleaveAt = Mathf.Max(_nextBossCleaveAt, Time.time + 2.2f);
         _nextAttackAt = Time.time + 2.1f;

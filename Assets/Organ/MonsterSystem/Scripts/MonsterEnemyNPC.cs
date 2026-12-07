@@ -192,6 +192,13 @@ public partial class MonsterEnemyNPC : EnemyNPC
         };
     }
 
+    public static void GetBossDifficultyMultipliers(int bossTier, out float hpMult, out float dmgMult, out float poiseMult)
+    {
+        if (bossTier >= 2) { hpMult = 3.05f; dmgMult = 1.70f; poiseMult = 1.75f; }      // Mythic+
+        else if (bossTier == 1) { hpMult = 1.95f; dmgMult = 1.45f; poiseMult = 1.40f; } // Heroic
+        else { hpMult = 1.25f; dmgMult = 1.20f; poiseMult = 1.15f; }                    // Normal
+    }
+
     public static int ComputeVampiricHealAmount(int maxHealth)
     {
         if (maxHealth <= 0) return 0;
@@ -256,6 +263,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
     private GameObject _activeArenaGimmickGo;
     private Coroutine _arenaGimmickRoutine;
     private float _nextFootstepDustAt;
+    private float _nextBossAntiKiteSurgeAt;
+    private float _bossAntiKiteSurgeUntil;
     private float _goblinFleeUntil;
     private bool _goblinFledOnce;
     private UnityEngine.AI.NavMeshPath _navPath;
@@ -596,8 +605,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
         float championHpMult = (!IsBoss && IsChampionNet) ? 1.55f : 1.0f;
         float championDmgMult = (!IsBoss && IsChampionNet) ? 1.20f : 1.0f;
         int bossTier = IsBoss ? Mathf.Max(BossDifficultyTierNet, IsHeroicNet ? 1 : 0) : 0;
-        float heroicHpMult = bossTier >= 2 ? 2.45f : (bossTier == 1 ? 1.55f : 1.0f);
-        float heroicDmgMult = bossTier >= 2 ? 1.45f : (bossTier == 1 ? 1.25f : 1.0f);
+        // ปรับสมดุลบอสให้ท้าทายขึ้นทุกระดับ (Normal / Heroic / Mythic+) ป้องกันผู้เล่นจับทางแล้ววิ่งยิง/ตีตายง่ายเกินไป
+        GetBossDifficultyMultipliers(bossTier, out float heroicHpMult, out float heroicDmgMult, out float tierPoiseMult);
         float softenFactor = (IsBoss && (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite)) ? 0.45f : 1.0f;
         SetBossDifficultyMultipliers(heroicHpMult, heroicDmgMult, softenFactor);
 
@@ -615,9 +624,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
         // Co-op Boss Poise Scaling so 3-4 players cannot stunlock a Boss endlessly!
         if (IsBoss && Object != null && Object.HasStateAuthority)
         {
-            float basePoise = (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite) ? 100f : 145f;
-            float tierPoiseMult = bossTier >= 2 ? 1.50f : (bossTier == 1 ? 1.25f : 1.0f);
-            float scaledPoise = basePoise * (1f + 0.45f * Mathf.Max(0, coopCount - 1)) * tierPoiseMult;
+            float basePoise = (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite) ? 105f : 155f;
+            float scaledPoise = basePoise * (1f + 0.48f * Mathf.Max(0, coopCount - 1)) * tierPoiseMult;
             float prevMax = BossPoiseMax > 0.1f ? BossPoiseMax : scaledPoise;
             float ratio = Mathf.Clamp01(BossPoiseCurrent / prevMax);
             BossPoiseMax = scaledPoise;
@@ -1094,9 +1102,9 @@ public partial class MonsterEnemyNPC : EnemyNPC
             return;
         }
 
-        // True Phase 2 Ultimate Skill (unlocked at <= 50% HP / Enraged!)
+        // True Phase 2 Ultimate Skill (unlocked at <= 50% HP / Enraged! ขยายระยะเป็น 30m เพื่อลงโทษสายวิ่งหนี)
         if (IsBoss && IsEnragedNet && !IsGuarding && !IsStunnedNet && !_isBossSlamming &&
-            Time.time >= _nextBossPhase2UltAt && dist <= 22.0f)
+            Time.time >= _nextBossPhase2UltAt && dist <= 30.0f)
         {
             StartBossPhase2UltimateAuthority(target);
             return;
@@ -1118,9 +1126,9 @@ public partial class MonsterEnemyNPC : EnemyNPC
             Time.time >= _nextBossCleaveAt && HasClearLineLocal(target.transform.position))
         {
             BossSkillKit kit = GetBossSkillKit();
-            if ((kit == BossSkillKit.UnknownFrostVoid && dist >= 3.0f && dist <= 15.0f) ||
-                (kit == BossSkillKit.DragonFlyInferno && dist <= 18.0f) ||
-                (kit == BossSkillKit.ThreeDemonsElite && dist <= 16.0f) ||
+            if ((kit == BossSkillKit.UnknownFrostVoid && dist >= 3.0f && dist <= 24.0f) ||
+                (kit == BossSkillKit.DragonFlyInferno && dist <= 28.0f) ||
+                (kit == BossSkillKit.ThreeDemonsElite && dist <= 24.0f) ||
                 (kit != BossSkillKit.DefaultOgre && dist <= GetBossSecondarySkillTriggerRange()))
             {
                 StartBossSecondarySkillAuthority(target);
@@ -1148,9 +1156,27 @@ public partial class MonsterEnemyNPC : EnemyNPC
             return;
         }
 
-        float chaseSpd = arch == MonsterArchetype.Skirmisher ? runMoveSpeed * 1.22f
-                       : (arch == MonsterArchetype.Brute ? runMoveSpeed * 0.85f : runMoveSpeed);
-        if (IsEnragedNet) chaseSpd *= 1.18f;
+        float chaseSpd;
+        if (IsBoss)
+        {
+            // บอสไม่โดนลดความเร็วแบบ Brute ทั่วไป + มี Anti-Kite Surge เร่งพุ่งไล่เมื่อผู้เล่นวิ่งทิ้งระยะ 10–30m เพื่อดื่มยา
+            chaseSpd = runMoveSpeed * 1.15f;
+            if (IsEnragedNet) chaseSpd *= 1.22f;
+            if (dist >= 10.0f && dist <= 30.0f && Time.time >= _nextBossAntiKiteSurgeAt)
+            {
+                _bossAntiKiteSurgeUntil = Time.time + 1.40f;
+                _nextBossAntiKiteSurgeAt = Time.time + (IsEnragedNet ? 3.8f : 5.2f);
+                RPC_MonsterSpeciesCallout("RELENTLESS!", new Color(1.0f, 0.42f, 0.18f, 1f));
+            }
+            if (Time.time < _bossAntiKiteSurgeUntil)
+                chaseSpd *= 1.40f;
+        }
+        else
+        {
+            chaseSpd = arch == MonsterArchetype.Skirmisher ? runMoveSpeed * 1.22f
+                     : (arch == MonsterArchetype.Brute ? runMoveSpeed * 0.85f : runMoveSpeed);
+            if (IsEnragedNet) chaseSpd *= 1.18f;
+        }
         MoveTowardsLocal(target.transform.position, chaseSpd, dt);
         // Heavy Footstep Dust for giant bosses / golems while running
         if (Time.time >= _nextFootstepDustAt && (IsBoss || (animatorBridge?.Config != null && animatorBridge.Config.targetWorldHeight >= 3.2f)))
@@ -1458,9 +1484,10 @@ public partial class MonsterEnemyNPC : EnemyNPC
         if (_swingRoutine != null) StopCoroutine(_swingRoutine);
 
         _isSwinging = true;
-        float cdScale = IsEnragedNet ? 0.78f : 1.0f;
+        float cdScale = IsEnragedNet ? (IsBoss ? 0.70f : 0.78f) : (IsBoss ? 0.86f : 1.0f);
+        float heavyExtra = isHeavyBrute ? (IsBoss ? 0.18f : 0.55f) : 0f;
         _attackLockUntil = Time.time + (minAttackAnimLock * cdScale);
-        _nextAttackAt = Time.time + ((AttackCooldown + (isHeavyBrute ? 0.55f : 0f)) * cdScale);
+        _nextAttackAt = Time.time + ((AttackCooldown + heavyExtra) * cdScale);
         // Only lock un-interruptible hyper-armor during Counter-Attack so Brutes/Boss can still raise Guard after hitsBeforeGuard hits!
         if (isCounter)
             _hyperArmorUntil = Time.time + 1.15f;

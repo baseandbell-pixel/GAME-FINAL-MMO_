@@ -16,17 +16,49 @@ public sealed class GameAudioManager : MonoBehaviour
     private const string PrefSfx = "MMO_Audio_Sfx";
     private const string PrefUi = "MMO_Audio_Ui";
     private const string PrefBgm = "MMO_Audio_Bgm";
+    private const string PrefAudioCalVersion = "MMO_Audio_CalV2";
     private const string DefaultLibraryResourcePath = "Audio/GameAudioLibrary";
     private const int SfxPoolSize = 4;
     private const int SpatialSfxPoolSize = 4;
     private const float CueSpamCooldown = 0.045f;
 
+    // ค่าเริ่มต้นที่ฟังสบายหูตั้งแต่เปิดเกมครั้งแรก + เพดาน Headroom ป้องกันเสียงดังเกินแม้ปรับสไลเดอร์สุด 100%
+    public const float DefaultMasterVolume = 0.50f;
+    public const float DefaultSfxVolume = 0.60f;
+    public const float DefaultUiVolume = 0.55f;
+    public const float DefaultBgmVolume = 0.45f;
+    public const float MaxMasterGainHeadroom = 0.55f;
+    private const float PerceptualCurvePower = 1.45f;
+
     public static GameAudioManager Instance { get; private set; }
 
-    public static float MasterVolume { get; private set; } = 0.85f;
-    public static float SfxVolume { get; private set; } = 0.90f;
-    public static float UiVolume { get; private set; } = 0.85f;
-    public static float BgmVolume { get; private set; } = 0.65f;
+    public static float MasterVolume { get; private set; } = DefaultMasterVolume;
+    public static float SfxVolume { get; private set; } = DefaultSfxVolume;
+    public static float UiVolume { get; private set; } = DefaultUiVolume;
+    public static float BgmVolume { get; private set; } = DefaultBgmVolume;
+
+    public static float ComputePerceptualGain(float sliderValue)
+    {
+        float v = Mathf.Clamp01(sliderValue);
+        return v <= 0.001f ? 0f : Mathf.Pow(v, PerceptualCurvePower);
+    }
+
+    public static float ComputeListenerVolume(float masterSlider)
+    {
+        return Mathf.Clamp01(ComputePerceptualGain(masterSlider) * MaxMasterGainHeadroom);
+    }
+
+    public static float GetChannelSfxGain()
+    {
+        EnsureLoaded();
+        return ComputePerceptualGain(SfxVolume);
+    }
+
+    public static float GetChannelUiGain()
+    {
+        EnsureLoaded();
+        return ComputePerceptualGain(UiVolume);
+    }
 
     private static bool _volumesLoaded;
 
@@ -64,20 +96,20 @@ public sealed class GameAudioManager : MonoBehaviour
     public static float GetEffectiveSfxVolume()
     {
         EnsureLoaded();
-        return Mathf.Clamp01(MasterVolume * SfxVolume);
+        return Mathf.Clamp01(ComputeListenerVolume(MasterVolume) * ComputePerceptualGain(SfxVolume));
     }
 
     public static float GetEffectiveUiVolume()
     {
         EnsureLoaded();
-        return Mathf.Clamp01(MasterVolume * UiVolume);
+        return Mathf.Clamp01(ComputeListenerVolume(MasterVolume) * ComputePerceptualGain(UiVolume));
     }
 
     public static float GetEffectiveBgmVolume()
     {
         EnsureLoaded();
         float baseBgm = (Instance != null && Instance.library != null) ? Instance.library.bgmDefaultVolume : 0.45f;
-        return Mathf.Clamp01(BgmVolume * baseBgm);
+        return Mathf.Clamp01(ComputePerceptualGain(BgmVolume) * baseBgm);
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -97,7 +129,7 @@ public sealed class GameAudioManager : MonoBehaviour
         if (_volumesLoaded) return;
         _volumesLoaded = true;
         LoadSavedVolumes();
-        AudioListener.volume = MasterVolume;
+        AudioListener.volume = ComputeListenerVolume(MasterVolume);
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -344,16 +376,48 @@ public sealed class GameAudioManager : MonoBehaviour
 
     private static void LoadSavedVolumes()
     {
-        MasterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefMaster, 0.85f));
-        SfxVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefSfx, 0.90f));
-        UiVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefUi, 0.85f));
-        BgmVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefBgm, 0.65f));
+        bool migrated = PlayerPrefs.GetInt(PrefAudioCalVersion, 0) >= 2;
+        if (!migrated)
+        {
+            bool hasOld = PlayerPrefs.HasKey(PrefMaster);
+            float oldM = PlayerPrefs.GetFloat(PrefMaster, 0.85f);
+            float oldS = PlayerPrefs.GetFloat(PrefSfx, 0.90f);
+            float oldU = PlayerPrefs.GetFloat(PrefUi, 0.85f);
+            float oldB = PlayerPrefs.GetFloat(PrefBgm, 0.65f);
+            bool wasLegacyDefault = !hasOld || (Mathf.Approximately(oldM, 0.85f) && Mathf.Approximately(oldS, 0.90f) && Mathf.Approximately(oldU, 0.85f) && Mathf.Approximately(oldB, 0.65f));
+            if (wasLegacyDefault)
+            {
+                MasterVolume = DefaultMasterVolume;
+                SfxVolume = DefaultSfxVolume;
+                UiVolume = DefaultUiVolume;
+                BgmVolume = DefaultBgmVolume;
+                PlayerPrefs.SetFloat(PrefMaster, MasterVolume);
+                PlayerPrefs.SetFloat(PrefSfx, SfxVolume);
+                PlayerPrefs.SetFloat(PrefUi, UiVolume);
+                PlayerPrefs.SetFloat(PrefBgm, BgmVolume);
+            }
+            else
+            {
+                MasterVolume = Mathf.Clamp01(oldM);
+                SfxVolume = Mathf.Clamp01(oldS);
+                UiVolume = Mathf.Clamp01(oldU);
+                BgmVolume = Mathf.Clamp01(oldB);
+            }
+            PlayerPrefs.SetInt(PrefAudioCalVersion, 2);
+            PlayerPrefs.Save();
+            return;
+        }
+
+        MasterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefMaster, DefaultMasterVolume));
+        SfxVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefSfx, DefaultSfxVolume));
+        UiVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefUi, DefaultUiVolume));
+        BgmVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefBgm, DefaultBgmVolume));
     }
 
     private void ApplyVolumesInternal()
     {
-        // MasterVolume คุมทั้ง AudioListener (กระทบทุก AudioSource 2D/3D) และแจ้งเตือนผ่าน VolumeChanged
-        AudioListener.volume = MasterVolume;
+        // ใช้ perceptual curve + headroom cap เพื่อให้ 100% ดังพอดีไม่แสบหู และค่าเริ่มต้น 50% สบายหูทันที
+        AudioListener.volume = ComputeListenerVolume(MasterVolume);
         ApplyBgmSourceVolume();
     }
 
@@ -361,7 +425,7 @@ public sealed class GameAudioManager : MonoBehaviour
     {
         if (_bgmSource == null) return;
         float baseBgm = library != null ? library.bgmDefaultVolume : 0.45f;
-        _bgmSource.volume = Mathf.Clamp01(BgmVolume * baseBgm * _bgmFadeMultiplier);
+        _bgmSource.volume = Mathf.Clamp01(ComputePerceptualGain(BgmVolume) * baseBgm * _bgmFadeMultiplier);
     }
 
     /// <summary>
@@ -387,7 +451,7 @@ public sealed class GameAudioManager : MonoBehaviour
         if (clipToPlay == null) return;
 
         bool isUi = GameAudioLibrary.IsUiChannel(cue);
-        float channelVol = isUi ? UiVolume : SfxVolume;
+        float channelVol = isUi ? ComputePerceptualGain(UiVolume) : ComputePerceptualGain(SfxVolume);
         float fallbackScale = realClip != null ? 1f : 0.72f;
         float finalVol = Mathf.Clamp01((entry.volume <= 0f ? 1f : entry.volume) * channelVol * fallbackScale);
         if (finalVol <= 0.001f) return;

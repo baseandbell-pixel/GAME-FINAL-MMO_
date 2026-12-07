@@ -91,6 +91,10 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
     private Text _btnDispBorderlessText;
     private Button _btnDispWindowed;
     private Text _btnDispWindowedText;
+    private Button _btnRes720;
+    private Button _btnRes1080;
+    private Button _btnRes1440;
+    private Button _btnRes4K;
     private Text _syncOverlayLblText;
     private Button _btnVSync;
     private Text _btnVSyncLabel;
@@ -353,10 +357,10 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
 
         MakeWoodButton(audioCard.transform, "ResetAudioBtn", "Reset", 248f, 8f, 94f, 26f, () =>
         {
-            GameAudioManager.SetMasterVolume(0.85f);
-            GameAudioManager.SetSfxVolume(0.90f);
-            GameAudioManager.SetUiVolume(0.85f);
-            GameAudioManager.SetBgmVolume(0.65f);
+            GameAudioManager.SetMasterVolume(GameAudioManager.DefaultMasterVolume);
+            GameAudioManager.SetSfxVolume(GameAudioManager.DefaultSfxVolume);
+            GameAudioManager.SetUiVolume(GameAudioManager.DefaultUiVolume);
+            GameAudioManager.SetBgmVolume(GameAudioManager.DefaultBgmVolume);
             SyncAudioSliders();
             SetFeedback(GameLocalization.T("Audio channels restored to default levels.", "คืนค่าระดับเสียงเป็นค่าเริ่มต้นแล้ว"), GrimoireTheme.InkEmerald);
         }, out _resetAudioBtnText);
@@ -478,34 +482,59 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         _dispHeaderText = MakeLabel(dispCard.transform, "DispHeader", "DISPLAY & OVERLAY", 12, FontStyle.Bold, TextAnchor.MiddleLeft,
             GrimoireTheme.InkCrimson, 14f, 12f, 440f, 20f);
 
-        _dispModeLblText = MakeLabel(dispCard.transform, "DispModeLbl", "Display Mode", 12, FontStyle.Bold, TextAnchor.MiddleLeft,
-            GrimoireTheme.InkPrimary, 14f, 38f, 440f, 18f);
+        _dispModeLblText = MakeLabel(dispCard.transform, "DispModeLbl", "Display Mode & Resolution (720p–4K)", 11, FontStyle.Bold, TextAnchor.MiddleLeft,
+            GrimoireTheme.InkPrimary, 14f, 34f, 440f, 16f);
 
-        _btnDispFullscreen = MakeWoodButton(dispCard.transform, "BtnDispFull", "FULLSCREEN", 14f, 62f, 140f, 36f, () =>
+        _btnDispFullscreen = MakeWoodButton(dispCard.transform, "BtnDispFull", "FULLSCREEN", 14f, 54f, 140f, 30f, () =>
         {
             GameUserSettings.SetDisplayMode(FullScreenMode.ExclusiveFullScreen);
             SetFeedback(GameLocalization.T("Display mode set to Fullscreen.", "เปลี่ยนโหมดจอภาพเป็น เต็มจอ แล้ว"), GrimoireTheme.InkEmerald);
         }, out _btnDispFullText);
-        _btnDispFullText.fontSize = 12;
+        _btnDispFullText.fontSize = 11;
 
-        _btnDispBorderless = MakeWoodButton(dispCard.transform, "BtnDispBorderless", "BORDERLESS", 164f, 62f, 140f, 36f, () =>
+        _btnDispBorderless = MakeWoodButton(dispCard.transform, "BtnDispBorderless", "BORDERLESS", 164f, 54f, 140f, 30f, () =>
         {
             GameUserSettings.SetDisplayMode(FullScreenMode.FullScreenWindow);
             SetFeedback(GameLocalization.T("Display mode set to Borderless.", "เปลี่ยนโหมดจอภาพเป็น ไร้ขอบ แล้ว"), GrimoireTheme.InkEmerald);
         }, out _btnDispBorderlessText);
-        _btnDispBorderlessText.fontSize = 12;
+        _btnDispBorderlessText.fontSize = 11;
 
-        _btnDispWindowed = MakeWoodButton(dispCard.transform, "BtnDispWindowed", "WINDOWED", 314f, 62f, 140f, 36f, () =>
+        _btnDispWindowed = MakeWoodButton(dispCard.transform, "BtnDispWindowed", "WINDOWED", 314f, 54f, 140f, 30f, () =>
         {
             GameUserSettings.SetDisplayMode(FullScreenMode.Windowed);
             SetFeedback(GameLocalization.T("Display mode set to Windowed.", "เปลี่ยนโหมดจอภาพเป็น หน้าต่าง แล้ว"), GrimoireTheme.InkEmerald);
         }, out _btnDispWindowedText);
-        _btnDispWindowedText.fontSize = 12;
+        _btnDispWindowedText.fontSize = 11;
 
-        _syncOverlayLblText = MakeLabel(dispCard.transform, "SyncOverlayLbl", "Vertical Sync & Performance Overlay", 12, FontStyle.Bold, TextAnchor.MiddleLeft,
-            GrimoireTheme.InkPrimary, 14f, 110f, 440f, 18f);
+        _btnRes720 = MakeWoodButton(dispCard.transform, "BtnRes720", "720p", 14f, 92f, 104f, 28f, () =>
+        {
+            GameUserSettings.SetResolution(1280, 720);
+            RefreshGraphicsVisuals();
+            SetFeedback(GameLocalization.T("Resolution: 1280×720 (HD)", "ความละเอียด: 1280×720 (HD)"), GrimoireTheme.InkEmerald);
+        }, out var t720); t720.fontSize = 11;
+        _btnRes1080 = MakeWoodButton(dispCard.transform, "BtnRes1080", "1080p", 126f, 92f, 104f, 28f, () =>
+        {
+            GameUserSettings.SetResolution(1920, 1080);
+            RefreshGraphicsVisuals();
+            SetFeedback(GameLocalization.T("Resolution: 1920×1080 (FHD)", "ความละเอียด: 1920×1080 (FHD)"), GrimoireTheme.InkEmerald);
+        }, out var t1080); t1080.fontSize = 11;
+        _btnRes1440 = MakeWoodButton(dispCard.transform, "BtnRes1440", "1440p", 238f, 92f, 104f, 28f, () =>
+        {
+            GameUserSettings.SetResolution(2560, 1440);
+            RefreshGraphicsVisuals();
+            SetFeedback(GameLocalization.T("Resolution: 2560×1440 (2K)", "ความละเอียด: 2560×1440 (2K)"), GrimoireTheme.InkEmerald);
+        }, out var t1440); t1440.fontSize = 11;
+        _btnRes4K = MakeWoodButton(dispCard.transform, "BtnRes4K", "4K UHD", 350f, 92f, 104f, 28f, () =>
+        {
+            GameUserSettings.SetResolution(3840, 2160);
+            RefreshGraphicsVisuals();
+            SetFeedback(GameLocalization.T("Resolution: 3840×2160 (4K)", "ความละเอียด: 3840×2160 (4K)"), GrimoireTheme.InkEmerald);
+        }, out var t4k); t4k.fontSize = 11;
 
-        _btnVSync = MakeWoodButton(dispCard.transform, "BtnVSync", "VSync: OFF", 14f, 134f, 214f, 40f, () =>
+        _syncOverlayLblText = MakeLabel(dispCard.transform, "SyncOverlayLbl", "Vertical Sync & Performance Overlay", 11, FontStyle.Bold, TextAnchor.MiddleLeft,
+            GrimoireTheme.InkPrimary, 14f, 126f, 440f, 16f);
+
+        _btnVSync = MakeWoodButton(dispCard.transform, "BtnVSync", "VSync: OFF", 14f, 146f, 214f, 34f, () =>
         {
             bool next = !GameUserSettings.VSyncEnabled;
             GameUserSettings.SetVSyncEnabled(next);
@@ -515,7 +544,7 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         }, out _btnVSyncLabel);
         _btnVSyncLabel.fontSize = 12;
 
-        _btnToggleFps = MakeWoodButton(dispCard.transform, "BtnToggleFps", "FPS Counter: OFF", 240f, 134f, 214f, 40f, () =>
+        _btnToggleFps = MakeWoodButton(dispCard.transform, "BtnToggleFps", "FPS Counter: OFF", 240f, 146f, 214f, 34f, () =>
         {
             bool next = !MultiplayerPerformanceManager.ShowFpsCounter;
             MultiplayerPerformanceManager.SetShowFpsCounter(next);
@@ -968,11 +997,11 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
                     "75% Render Scale  •  1 Shadow Cascade  •  Remote Cloth OFF (Max FPS for 4P Co-op)",
                     "ความละเอียดเรนเดอร์ 75%  •  เงา 1 ชั้น  •  ปิดผ้าคลุมผู้เล่นอื่น (ลื่นสุดสำหรับปาร์ตี้ 4 คน)"),
                 PerformanceQualityPreset.Medium => GameLocalization.T(
-                    "90% Render Scale  •  2 Shadow Cascades  •  Balanced 4-Player Co-op Raids",
-                    "ความละเอียดเรนเดอร์ 90%  •  เงา 2 ชั้น  •  สมดุลสำหรับเล่น Co-op 4 คน"),
+                    "100% Scale  •  3 Shadow Cascades (2K, 95m)  •  MSAA 2x  •  Rich HDR",
+                    "ความละเอียด 100%  •  เงานุ่ม 3 ชั้น (2K, 95ม.)  •  MSAA 2x  •  แสง HDR"),
                 _ => GameLocalization.T(
-                    "100% Render Scale  •  2 Shadow Cascades  •  Full Local Detail + Smart Remote LOD",
-                    "ความละเอียดเรนเดอร์ 100%  •  เงา 2 ชั้น  •  รายละเอียดเต็มรูปแบบพร้อมลดโหลดระยะไกล")
+                    "100% Scale  •  4 Shadow Cascades (4K, 145m)  •  MSAA 4x  •  SSAO ON",
+                    "ความละเอียด 100%  •  เงานุ่ม 4 ชั้น (4K, 145ม.)  •  MSAA 4x  •  เปิด SSAO")
             };
         }
 
@@ -985,6 +1014,13 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         SetOptionHighlight(_btnDispFullscreen, mode == FullScreenMode.ExclusiveFullScreen);
         SetOptionHighlight(_btnDispBorderless, mode == FullScreenMode.FullScreenWindow || mode == FullScreenMode.MaximizedWindow);
         SetOptionHighlight(_btnDispWindowed, mode == FullScreenMode.Windowed);
+
+        int rw = GameUserSettings.ResolutionWidth;
+        int rh = GameUserSettings.ResolutionHeight;
+        SetOptionHighlight(_btnRes720, rw == 1280 && rh == 720);
+        SetOptionHighlight(_btnRes1080, rw == 1920 && rh == 1080);
+        SetOptionHighlight(_btnRes1440, rw == 2560 && rh == 1440);
+        SetOptionHighlight(_btnRes4K, rw == 3840 && rh == 2160);
 
         bool vsync = GameUserSettings.VSyncEnabled;
         SetOptionHighlight(_btnVSync, vsync);

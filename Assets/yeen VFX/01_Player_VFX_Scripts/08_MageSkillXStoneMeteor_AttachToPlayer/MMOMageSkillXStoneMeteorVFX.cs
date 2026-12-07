@@ -176,9 +176,9 @@ public class MMOMageSkillXStoneMeteorVFX : MonoBehaviour
         enableAutoAnimatorSync = false;
         showDebugHUD = false;
         enableCameraShake = false; // ใช้ Action Camera Shake ของ PlayerFollowCamera แทน (กันกล้องสั่นซ้อนกัน)
-        gatherCoalesceDuration = 0.65f; // ปรับจังหวะรวบหิน + พุ่งลงให้กระชับและตรงจังหวะดาเมจใน PlayerSkillController
-        plungeFallSpeed = 42.0f;
-        castCooldown = 0.25f;
+        gatherCoalesceDuration = 0.50f; // ปรับจังหวะรวบหิน + พุ่งลง (~0.92s) ให้ตรงจังหวะดาเมจใน PlayerSkillController พอดี
+        plungeFallSpeed = 48.0f;
+        castCooldown = 0.20f;
     }
 
     /// <summary>Animation Event callback</summary>

@@ -708,49 +708,78 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             case PerformanceQualityPreset.Medium:
                 if (urp != null)
                 {
-                    urp.renderScale = 0.90f; // คงความคมชัดและลดภาระ GPU + เปิด Depth/Opaque เพื่อรองรับน้ำ Stylized Water
-                    urp.shadowDistance = 90f;
-                    urp.shadowCascadeCount = 2;
+                    urp.renderScale = 1.0f; // คมชัดเต็มความละเอียด native พร้อมเงา 3 ชั้น + MSAA 2x
+                    urp.shadowDistance = 95f;
+                    urp.shadowCascadeCount = 3;
+                    urp.cascade3Split = new Vector2(0.14f, 0.42f);
                     urp.mainLightShadowmapResolution = 2048;
                     urp.supportsCameraDepthTexture = true;
                     urp.supportsCameraOpaqueTexture = true;
-                    urp.msaaSampleCount = 1;
+                    urp.msaaSampleCount = 2;
                     urp.supportsHDR = true;
                     urp.maxAdditionalLightsCount = 4;
                 }
                 SetSsaoFeatureEnabled(false);
+                ApplySceneLightingQuality(PerformanceQualityPreset.Medium);
                 QualitySettings.skinWeights = SkinWeights.TwoBones;
-                QualitySettings.lodBias = 1.15f;
+                QualitySettings.lodBias = 1.25f;
                 QualitySettings.globalTextureMipmapLimit = 0;
                 QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
-                QualitySettings.particleRaycastBudget = 128;
+                QualitySettings.particleRaycastBudget = 160;
                 QualitySettings.streamingMipmapsMemoryBudget = 768f;
-                QualitySettings.shadowResolution = UnityEngine.ShadowResolution.Medium;
+                QualitySettings.shadowResolution = UnityEngine.ShadowResolution.High;
                 break;
 
             default: // High
                 if (urp != null)
                 {
                     urp.renderScale = 1.0f;
-                    urp.shadowDistance = 220f;
+                    // ลดระยะยืดเงาจาก 220m -> 145m พร้อมกระจาย 4 Cascades ให้เงาระยะใกล้/กลางคมชัดและมีมิติขึ้นมาก!
+                    urp.shadowDistance = 145f;
                     urp.shadowCascadeCount = 4;
+                    urp.cascade4Split = new Vector3(0.08f, 0.22f, 0.48f);
                     urp.mainLightShadowmapResolution = 4096;
                     urp.supportsCameraDepthTexture = true;
                     urp.supportsCameraOpaqueTexture = true;
-                    urp.msaaSampleCount = 1;
+                    urp.msaaSampleCount = 4;
                     urp.supportsHDR = true;
-                    urp.maxAdditionalLightsCount = 4;
+                    urp.maxAdditionalLightsCount = 6;
                 }
                 SetSsaoFeatureEnabled(true);
+                ApplySceneLightingQuality(PerformanceQualityPreset.High);
                 QualitySettings.skinWeights = SkinWeights.FourBones;
-                QualitySettings.lodBias = 1.45f;
+                QualitySettings.lodBias = 1.55f;
                 QualitySettings.globalTextureMipmapLimit = 0;
                 QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
                 QualitySettings.particleRaycastBudget = 256;
                 QualitySettings.streamingMipmapsMemoryBudget = 1024f;
-                QualitySettings.shadowResolution = UnityEngine.ShadowResolution.High;
+                QualitySettings.shadowResolution = UnityEngine.ShadowResolution.VeryHigh;
                 break;
         }
+    }
+
+    private static void ApplySceneLightingQuality(PerformanceQualityPreset preset)
+    {
+        var sun = RenderSettings.sun;
+        if (sun == null)
+        {
+            var lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < lights.Length; i++)
+            {
+                if (lights[i] != null && lights[i].type == LightType.Directional && lights[i].enabled)
+                {
+                    sun = lights[i];
+                    break;
+                }
+            }
+        }
+        if (sun != null)
+        {
+            sun.shadows = preset == PerformanceQualityPreset.Low ? LightShadows.Hard : LightShadows.Soft;
+            sun.shadowStrength = preset == PerformanceQualityPreset.High ? 0.86f : (preset == PerformanceQualityPreset.Medium ? 0.78f : 0.65f);
+            sun.intensity = preset == PerformanceQualityPreset.High ? 1.32f : (preset == PerformanceQualityPreset.Medium ? 1.24f : 1.15f);
+        }
+        RenderSettings.ambientIntensity = preset == PerformanceQualityPreset.High ? 1.12f : (preset == PerformanceQualityPreset.Medium ? 1.06f : 1.0f);
     }
 
     private static void ApplyTerrainQualityForPreset()

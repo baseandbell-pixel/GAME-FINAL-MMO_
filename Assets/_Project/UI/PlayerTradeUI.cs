@@ -149,6 +149,12 @@ public class PlayerTradeUI : MonoBehaviour
 
     public bool InitiateTradeWith(PlayerCombat target)
     {
+        // ระบบ Trade ถูกนำออกตามคำขอ (ปิดทั้งฝั่ง UI และ Network RPC)
+        return false;
+    }
+
+    private bool LegacyInitiateTradeDisabled(PlayerCombat target)
+    {
         var local = PlayerCombat.Local;
         if (local == null || !local.IsSpawned || local.IsDead || target == null || !target.IsSpawned || target.IsDead || target == local)
             return false;

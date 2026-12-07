@@ -53,8 +53,8 @@ public class LootChest : MonoBehaviour, IWorldInteractable
     // รายการกล่องสมบัติทั้งหมดในฉาก
     public static readonly List<LootChest> All = new List<LootChest>();
 
-    // เวลาสลายตัวของกล่องหลังจากถูกเปิดแล้ว (วินาที) เพื่อให้หายไปก่อนมอนสเตอร์เกิดใหม่
-    public const float DefaultOpenedDespawnDelay = 4.0f;
+    // เวลาสลายตัวของกล่องหลังจากถูกเปิดแล้ว (วินาที) เพื่อให้เห็นอนิเมชัน 5 จังหวะครบก่อนสลาย
+    public const float DefaultOpenedDespawnDelay = 4.8f;
 
     [Header("Chest configuration")]
     [SerializeField] private int campId = 1;
@@ -83,6 +83,18 @@ public class LootChest : MonoBehaviour, IWorldInteractable
     private bool _hasParticipationLock = true;
     private float _lastLockedToastAt = -10f;
     private Transform _lidPivot;
+    private Transform _visualModelRoot;
+    private Transform _padlockPivot;
+    private Transform _padlockShackle;
+    private Renderer _innerGlowRenderer;
+    private Vector3 _padlockStartLocalPos;
+    private Quaternion _padlockStartLocalRot;
+    private Vector3 _visualBaseScale = Vector3.one;
+    private bool _usingStylizedModel;
+    private float _openAnimElapsed = -1f;
+    private bool _stage3BurstSpawned;
+    private bool _stage4CoinsSpawned;
+    private readonly List<(Transform tr, Vector3 vel, float spin)> _flyingCoins = new List<(Transform, Vector3, float)>(10);
     private Transform _beaconRing;
     private Light _chestLight;
     private TextMeshPro _worldLabel;
@@ -246,34 +258,72 @@ public class LootChest : MonoBehaviour, IWorldInteractable
         box.size = new Vector3(1.25f, 0.9f, 0.85f);
         box.isTrigger = false;
 
-        Color woodDark = isBossChest ? new Color(0.45f, 0.08f, 0.12f, 1f) : new Color(0.36f, 0.21f, 0.09f, 1f);
-        Color woodLid = isBossChest ? new Color(0.58f, 0.10f, 0.16f, 1f) : new Color(0.44f, 0.26f, 0.11f, 1f);
-        Color goldTrim = new Color(0.95f, 0.76f, 0.18f, 1f);
         Color glowGold = new Color(1.0f, 0.85f, 0.25f, 1f);
 
-        // ตัวถังกล่องสมบัติ
-        CreatePart(transform, "ChestBase", PrimitiveType.Cube,
-            new Vector3(0f, 0.28f, 0f), new Vector3(1.15f, 0.56f, 0.76f), woodDark);
+        // โหลดโมเดล Stylized Treasure Chest 3D ตามแบบอ้างอิง (ไม้โอ๊คมีลาย + แถบเหล็กเทาหมุดทองเหลือง + แม่กุญแจแยกส่วน + ฝาโค้งเปิดจากบานพับหลัง)
+        GameObject chestPrefab = Resources.Load<GameObject>("Prefabs/StylizedTreasureChest");
+        if (chestPrefab != null)
+        {
+            GameObject model = Instantiate(chestPrefab, transform);
+            model.name = "StylizedChestModel";
+            model.transform.localPosition = Vector3.zero;
+            model.transform.localRotation = Quaternion.identity;
+            model.transform.localScale = Vector3.one;
+            _visualModelRoot = model.transform;
+            _visualBaseScale = Vector3.one;
+            _usingStylizedModel = true;
 
-        CreatePart(transform, "BaseTrimLeft", PrimitiveType.Cube,
-            new Vector3(-0.38f, 0.28f, 0f), new Vector3(0.10f, 0.58f, 0.80f), goldTrim);
-        CreatePart(transform, "BaseTrimRight", PrimitiveType.Cube,
-            new Vector3(0.38f, 0.28f, 0f), new Vector3(0.10f, 0.58f, 0.80f), goldTrim);
+            _lidPivot = FindChildByName(model.transform, "LidPivot");
+            _padlockPivot = FindChildByName(model.transform, "PadlockPivot");
+            _padlockShackle = FindChildByName(model.transform, "Padlock_Shackle");
+            Transform glowTr = FindChildByName(model.transform, "ChestInner_Glow");
+            if (glowTr != null)
+            {
+                _innerGlowRenderer = glowTr.GetComponent<Renderer>();
+                if (_innerGlowRenderer != null) _innerGlowRenderer.enabled = false;
+            }
+            if (_padlockPivot != null)
+            {
+                _padlockStartLocalPos = _padlockPivot.localPosition;
+                _padlockStartLocalRot = _padlockPivot.localRotation;
+            }
+            // หีบสมบัติบอสแต่งประกายอบอุ่นทอง-แดงเล็กน้อย
+            if (isBossChest)
+            {
+                model.transform.localScale = Vector3.one * 1.08f;
+                _visualBaseScale = model.transform.localScale;
+            }
+        }
 
-        // จุดหมุนฝากล่อง
-        var pivotGo = new GameObject("LidPivot");
-        pivotGo.transform.SetParent(transform, false);
-        pivotGo.transform.localPosition = new Vector3(0f, 0.56f, -0.38f);
-        _lidPivot = pivotGo.transform;
+        if (_lidPivot == null)
+        {
+            _usingStylizedModel = false;
+            Color woodDark = isBossChest ? new Color(0.45f, 0.08f, 0.12f, 1f) : new Color(0.36f, 0.21f, 0.09f, 1f);
+            Color woodLid = isBossChest ? new Color(0.58f, 0.10f, 0.16f, 1f) : new Color(0.44f, 0.26f, 0.11f, 1f);
+            Color goldTrim = new Color(0.95f, 0.76f, 0.18f, 1f);
 
-        CreatePart(_lidPivot, "ChestLid", PrimitiveType.Cube,
-            new Vector3(0f, 0.15f, 0.38f), new Vector3(1.19f, 0.30f, 0.80f), woodLid);
-        CreatePart(_lidPivot, "LidTrimLeft", PrimitiveType.Cube,
-            new Vector3(-0.38f, 0.16f, 0.38f), new Vector3(0.11f, 0.32f, 0.83f), goldTrim);
-        CreatePart(_lidPivot, "LidTrimRight", PrimitiveType.Cube,
-            new Vector3(0.38f, 0.16f, 0.38f), new Vector3(0.11f, 0.32f, 0.83f), goldTrim);
-        CreatePart(_lidPivot, "ChestLock", PrimitiveType.Cube,
-            new Vector3(0f, 0.04f, 0.79f), new Vector3(0.20f, 0.24f, 0.08f), glowGold);
+            // Fallback ตัวถังกล่องสมบัติ
+            CreatePart(transform, "ChestBase", PrimitiveType.Cube,
+                new Vector3(0f, 0.28f, 0f), new Vector3(1.15f, 0.56f, 0.76f), woodDark);
+            CreatePart(transform, "BaseTrimLeft", PrimitiveType.Cube,
+                new Vector3(-0.38f, 0.28f, 0f), new Vector3(0.10f, 0.58f, 0.80f), goldTrim);
+            CreatePart(transform, "BaseTrimRight", PrimitiveType.Cube,
+                new Vector3(0.38f, 0.28f, 0f), new Vector3(0.10f, 0.58f, 0.80f), goldTrim);
+
+            var pivotGo = new GameObject("LidPivot");
+            pivotGo.transform.SetParent(transform, false);
+            pivotGo.transform.localPosition = new Vector3(0f, 0.56f, -0.38f);
+            _lidPivot = pivotGo.transform;
+
+            CreatePart(_lidPivot, "ChestLid", PrimitiveType.Cube,
+                new Vector3(0f, 0.15f, 0.38f), new Vector3(1.19f, 0.30f, 0.80f), woodLid);
+            CreatePart(_lidPivot, "LidTrimLeft", PrimitiveType.Cube,
+                new Vector3(-0.38f, 0.16f, 0.38f), new Vector3(0.11f, 0.32f, 0.83f), goldTrim);
+            CreatePart(_lidPivot, "LidTrimRight", PrimitiveType.Cube,
+                new Vector3(0.38f, 0.16f, 0.38f), new Vector3(0.11f, 0.32f, 0.83f), goldTrim);
+            CreatePart(_lidPivot, "ChestLock", PrimitiveType.Cube,
+                new Vector3(0f, 0.04f, 0.79f), new Vector3(0.20f, 0.24f, 0.08f), glowGold);
+        }
 
         // วงแหวนเรืองแสงบนพื้น (ใช้ URP Unlit ถาวรเพื่อไม่ให้เป็นสีชมพูใน Standalone Build)
         var ring = CreatePart(transform, "ChestBeacon", PrimitiveType.Cylinder,
@@ -328,15 +378,154 @@ public class LootChest : MonoBehaviour, IWorldInteractable
         return part;
     }
 
+    private static Transform FindChildByName(Transform root, string targetName)
+    {
+        if (root == null) return null;
+        if (root.name == targetName) return root;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform found = FindChildByName(root.GetChild(i), targetName);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private void SpawnCelebrationCoins()
+    {
+        Color goldCol = new Color(1.0f, 0.82f, 0.22f, 1f);
+        int count = isBossChest ? 10 : 7;
+        for (int i = 0; i < count; i++)
+        {
+            GameObject coin = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            coin.name = "FlyingGoldCoin";
+            var col = coin.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            coin.transform.SetParent(transform, false);
+            coin.transform.localPosition = new Vector3(Random.Range(-0.28f, 0.28f), 0.50f, Random.Range(-0.14f, 0.14f));
+            coin.transform.localScale = new Vector3(0.10f, 0.015f, 0.10f);
+            var r = coin.GetComponent<Renderer>();
+            if (r != null)
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                UrpMaterialHelper.ApplyUnlitColor(r, goldCol);
+            }
+            float ang = (i / (float)count) * Mathf.PI * 2f + Random.Range(-0.25f, 0.25f);
+            float spd = Random.Range(0.9f, 1.8f);
+            Vector3 vel = new Vector3(Mathf.Cos(ang) * spd, Random.Range(2.8f, 4.1f), Mathf.Sin(ang) * spd);
+            _flyingCoins.Add((coin.transform, vel, Random.Range(420f, 760f)));
+        }
+    }
+
     private void Update()
     {
-        // เมื่อเปิดกล่องแล้ว ให้หมุนฝาเปิดและนับถอยหลังเพื่อลบกล่องออกจากฉากก่อนมอนสเตอร์เกิดใหม่
+        // อนิเมชันเปิดหีบ 5 จังหวะตาม Storyboard:
+        // 1. Closed Idle -> 2. Unlock & Padlock Pop + Squash -> 3. Fast Open -> 4. Overshoot 98° + Coins/Sparkles -> 5. Settle 75° + Golden Glow
         if (IsOpened)
         {
-            if (_lidPivot != null && _lidAngle > -68f)
+            if (_openAnimElapsed < 0f) _openAnimElapsed = 0f;
+            _openAnimElapsed += Time.deltaTime;
+            float t = _openAnimElapsed;
+
+            // ทั้ง ModelRoot ของ FBX (-90°X -> Blender Z-up) และ Fallback ต่างเปิดฝาขึ้น-ไปข้างหลังที่มุม -X
+            float targetDeg = 0f;
+            Vector3 squash = Vector3.one;
+
+            if (t < 0.24f)
             {
-                _lidAngle = Mathf.MoveTowards(_lidAngle, -68f, 180f * Time.deltaTime);
+                // Stage 2: Unlock & Anticipation (แม่กุญแจดีดหลุด + ตัวหีบย่อรับแรง)
+                float u = t / 0.24f;
+                float ease = Mathf.Sin(u * Mathf.PI);
+                squash = new Vector3(1f + 0.07f * ease, 1f - 0.10f * ease, 1f + 0.07f * ease);
+                targetDeg = 0f;
+                if (_padlockShackle != null)
+                    _padlockShackle.localPosition = _usingStylizedModel
+                        ? new Vector3(0f, 0f, u * 0.045f)
+                        : new Vector3(0f, u * 0.045f, 0f);
+                if (_padlockPivot != null)
+                {
+                    // เด้งออกจากตัวล็อกไปด้านหน้า (+Z ใน Unity = -Y ใน Blender local) แล้วตกลงพื้น (-Z ใน Blender local)
+                    float arcUp = Mathf.Sin(u * Mathf.PI) * 0.18f - u * u * 0.34f;
+                    _padlockPivot.localPosition = _usingStylizedModel
+                        ? _padlockStartLocalPos + new Vector3(u * 0.16f, -u * 0.26f, arcUp)
+                        : _padlockStartLocalPos + new Vector3(u * 0.16f, arcUp, u * 0.26f);
+                    _padlockPivot.localRotation = _padlockStartLocalRot * Quaternion.Euler(u * 82f, u * 25f, -u * 38f);
+                }
+            }
+            else if (t < 0.44f)
+            {
+                // Stage 3: Opening Fast (ดีดฝาเปิดเร็ว + แสงทองพุ่งครั้งแรก)
+                float u = (t - 0.24f) / 0.20f;
+                float easeOut = 1f - (1f - u) * (1f - u);
+                targetDeg = Mathf.Lerp(0f, 82f, easeOut);
+                squash = new Vector3(Mathf.Lerp(1.04f, 0.95f, easeOut), Mathf.Lerp(0.93f, 1.07f, easeOut), Mathf.Lerp(1.04f, 0.95f, easeOut));
+                if (!_stage3BurstSpawned)
+                {
+                    _stage3BurstSpawned = true;
+                    if (_innerGlowRenderer != null) _innerGlowRenderer.enabled = true;
+                    BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 0.55f, isBossChest ? 2.4f : 1.7f,
+                        new Color(1f, 0.85f, 0.28f, 1f), Color.white, 20);
+                }
+            }
+            else if (t < 0.62f)
+            {
+                // Stage 4: Overshoot Wide past 90° (98° + ระเบิดแสง + เหรียญทองกระเด็น!)
+                float u = (t - 0.44f) / 0.18f;
+                targetDeg = Mathf.Lerp(82f, 98f, Mathf.Sin(u * Mathf.PI * 0.5f));
+                squash = Vector3.Lerp(new Vector3(0.95f, 1.07f, 0.95f), new Vector3(1.02f, 0.98f, 1.02f), u);
+                if (!_stage4CoinsSpawned)
+                {
+                    _stage4CoinsSpawned = true;
+                    SpawnCelebrationCoins();
+                    BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 0.72f, isBossChest ? 3.4f : 2.3f,
+                        new Color(1f, 0.92f, 0.45f, 1f), new Color(1f, 0.72f, 0.12f, 1f), 28);
+                }
+            }
+            else if (t < 0.88f)
+            {
+                // Stage 5a: Settle back from 98° -> 75°
+                float u = (t - 0.62f) / 0.26f;
+                float smooth = u * u * (3f - 2f * u);
+                targetDeg = Mathf.Lerp(98f, 75f, smooth);
+                squash = Vector3.Lerp(new Vector3(1.02f, 0.98f, 1.02f), Vector3.one, smooth);
+            }
+            else
+            {
+                // Stage 5b: Gentle open settle (75° + golden glow pulse)
+                targetDeg = 75f + Mathf.Sin((t - 0.88f) * 3.0f) * 1.2f;
+                squash = Vector3.one;
+            }
+
+            _lidAngle = -targetDeg;
+            if (_lidPivot != null)
                 _lidPivot.localRotation = Quaternion.Euler(_lidAngle, 0f, 0f);
+            if (_visualModelRoot != null)
+                _visualModelRoot.localScale = Vector3.Scale(_visualBaseScale, squash);
+
+            if (_chestLight != null)
+            {
+                float baseInt = isBossChest ? 3.4f : 2.5f;
+                float burst = (t >= 0.24f && t <= 0.95f) ? Mathf.Sin(Mathf.Clamp01((t - 0.24f) / 0.71f) * Mathf.PI) * 5.0f : 0f;
+                float glowLoop = t > 0.88f ? (1.2f + Mathf.Sin(Time.time * 4.5f) * 0.45f) : 0f;
+                _chestLight.intensity = baseInt + burst + glowLoop;
+            }
+
+            // อัปเดตเหรียญทองกระเด็นหมุนกลางอากาศ
+            for (int i = _flyingCoins.Count - 1; i >= 0; i--)
+            {
+                var c = _flyingCoins[i];
+                if (c.tr == null) { _flyingCoins.RemoveAt(i); continue; }
+                c.vel.y -= 9.2f * Time.deltaTime;
+                Vector3 p = c.tr.localPosition + c.vel * Time.deltaTime;
+                if (p.y < 0.03f)
+                {
+                    p.y = 0.03f;
+                    c.vel.y = Mathf.Abs(c.vel.y) * 0.35f;
+                    c.vel.x *= 0.68f;
+                    c.vel.z *= 0.68f;
+                }
+                c.tr.localPosition = p;
+                c.tr.Rotate(c.spin * Time.deltaTime, c.spin * 0.6f * Time.deltaTime, 0f, Space.Self);
+                _flyingCoins[i] = c;
             }
 
             // ย่อขนาดลงอย่างนุ่มนวลในช่วง 0.8 วินาทีสุดท้ายก่อนสลายหายไป
@@ -352,6 +541,12 @@ public class LootChest : MonoBehaviour, IWorldInteractable
                 Destroy(gameObject);
                 return;
             }
+        }
+        else if (_visualModelRoot != null)
+        {
+            // Stage 1: Closed Idle breathing subtle pulse
+            float idleBreath = 1f + Mathf.Sin(Time.time * 2.6f) * 0.012f;
+            _visualModelRoot.localScale = new Vector3(_visualBaseScale.x * idleBreath, _visualBaseScale.y * (2f - idleBreath), _visualBaseScale.z * idleBreath);
         }
 
         if (_beaconRing != null && !IsOpened)

@@ -608,7 +608,7 @@ public partial class PlayerCombat
     private void PollActiveWeaponHits()
     {
         if (!IsHitWindowOpen || weaponHitbox == null) return;
-        Physics.SyncTransforms();
+        // ไม่เรียก Physics.SyncTransforms() ทุกเฟรมขณะโจมตี (ลดอาการกระตุกตอนสแปมตีบนแมพที่มี MeshCollider 596 ชิ้น — BladeSweep ใช้พิกัด Transform โลกตรงๆ อยู่แล้ว)
 
         // 1) ตรวจการกวาดของใบดาบจริงแบบ Continuous Sweep (Anti-Tunneling + Exact Contact Point)
         if (_bladeSweep != null && _bladeSweep.IsSweepActive)

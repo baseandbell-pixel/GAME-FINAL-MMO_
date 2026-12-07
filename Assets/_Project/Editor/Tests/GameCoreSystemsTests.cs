@@ -1325,6 +1325,111 @@ public class GameCoreSystemsTests
         }
     }
 
+    [Test]
+    public void AudioManager_HasComfortableFirstLaunchDefaults_AndHeadroomCeiling()
+    {
+        Assert.LessOrEqual(GameAudioManager.DefaultMasterVolume, 0.55f, "Default Master volume should be comfortable on first launch");
+        Assert.LessOrEqual(GameAudioManager.DefaultSfxVolume, 0.65f);
+        Assert.LessOrEqual(GameAudioManager.DefaultBgmVolume, 0.50f);
+        // Even at 100% slider, AudioListener volume stays below ear-blasting 0 dBFS
+        float maxListener = GameAudioManager.ComputeListenerVolume(1.0f);
+        Assert.Greater(maxListener, 0.35f);
+        Assert.LessOrEqual(maxListener, 0.60f);
+        Assert.AreEqual(0f, GameAudioManager.ComputeListenerVolume(0f), 0.0001f);
+        Assert.Less(GameAudioManager.ComputePerceptualGain(0.5f), 0.5f, "Perceptual gain curve should attenuate mid-range smoothly");
+    }
+
+    [Test]
+    public void StatAllocation_CapsStaminaAt400_AndBlocksSpendingPastLimits()
+    {
+        Assert.AreEqual(400f, PlayerCombat.HardMaxStaminaCap, 0.01f);
+        Assert.IsTrue(PlayerCombat.CanAllocateStat(PlayerStatType.END, currentStatValue: 20, currentMaxStamina: 210f));
+        Assert.IsFalse(PlayerCombat.CanAllocateStat(PlayerStatType.END, currentStatValue: 45, currentMaxStamina: 400f),
+            "END allocation must be blocked once MaxStamina reaches 400");
+        Assert.IsFalse(PlayerCombat.CanAllocateStat(PlayerStatType.END, currentStatValue: PlayerCombat.MaxEndStatValue, currentMaxStamina: 380f));
+        Assert.IsTrue(PlayerCombat.CanAllocateStat(PlayerStatType.STR, currentStatValue: 49, currentMaxStamina: 100f));
+        Assert.IsFalse(PlayerCombat.CanAllocateStat(PlayerStatType.STR, currentStatValue: PlayerCombat.MaxSingleStatValue, currentMaxStamina: 100f),
+            "STR/VIT/AGI must be blocked at MaxSingleStatValue so leveling up cannot bypass cap");
+        Assert.IsFalse(PlayerCombat.CanAllocateStat(PlayerStatType.VIT, currentStatValue: 50, currentMaxStamina: 100f));
+        Assert.IsFalse(PlayerCombat.CanAllocateStat(PlayerStatType.AGI, currentStatValue: 50, currentMaxStamina: 100f));
+    }
+
+    [Test]
+    public void BossDifficultyRebalance_IncreasesAllThreeTiers_AndPotionCooldownsPreventSpam()
+    {
+        MonsterEnemyNPC.GetBossDifficultyMultipliers(0, out float nHp, out float nAtk, out float nPoise);
+        MonsterEnemyNPC.GetBossDifficultyMultipliers(1, out float hHp, out float hAtk, out float hPoise);
+        MonsterEnemyNPC.GetBossDifficultyMultipliers(2, out float mHp, out float mAtk, out float mPoise);
+
+        Assert.Greater(nHp, 1.15f); Assert.Greater(nAtk, 1.10f); Assert.Greater(nPoise, 1.05f);
+        Assert.Greater(hHp, nHp); Assert.Greater(hAtk, nAtk); Assert.Greater(hPoise, nPoise);
+        Assert.Greater(mHp, hHp); Assert.Greater(mAtk, hAtk); Assert.Greater(mPoise, hPoise);
+
+        // Shared potion cooldown prevents multi-slot hotbar / bag cheese during boss fights
+        float hpBossCd = InventoryManager.ComputeEffectivePotionCooldown(isBossFight: true, isHp: true, isStamina: false, isPurify: false);
+        float hpNormCd = InventoryManager.ComputeEffectivePotionCooldown(isBossFight: false, isHp: true, isStamina: false, isPurify: false);
+        float staBossCd = InventoryManager.ComputeEffectivePotionCooldown(isBossFight: true, isHp: false, isStamina: true, isPurify: false);
+        Assert.GreaterOrEqual(hpNormCd, 5.0f);
+        Assert.Greater(hpBossCd, hpNormCd);
+        Assert.GreaterOrEqual(staBossCd, 6.0f);
+    }
+
+    [Test]
+    public void StylizedTreasureChest_PrefabLoadsWithLidAndPadlockPivots()
+    {
+        var prefab = Resources.Load<GameObject>("Prefabs/StylizedTreasureChest");
+        Assert.IsNotNull(prefab, "Resources/Prefabs/StylizedTreasureChest.prefab must exist");
+        Transform lid = null, padlock = null;
+        foreach (var t in prefab.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name == "LidPivot") lid = t;
+            if (t.name == "PadlockPivot") padlock = t;
+        }
+        Assert.IsNotNull(lid, "Treasure chest prefab must contain LidPivot");
+        Assert.IsNotNull(padlock, "Treasure chest prefab must contain PadlockPivot for Stage-2 unlock pop animation");
+    }
+
+    [Test]
+    public void PrefabsAndSettings_HaveFixedPasswordPopup_ReviveBarSprite_And4KCanvasScaler()
+    {
+        var crp = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/UI game Most/CreateRoomPanel.prefab");
+        Assert.IsNotNull(crp);
+        var pp = crp.GetComponentInChildren<PasswordPopupUI>(true);
+        Assert.IsNotNull(pp);
+        Assert.IsNotNull(new SerializedObject(pp).FindProperty("panelRoot").objectReferenceValue, "PasswordPopupUI.panelRoot must be assigned");
+
+        var prompt = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/UI/UI_InteractionPrompt.prefab");
+        Assert.IsNotNull(prompt);
+        UnityEngine.UI.Image holdFill = null;
+        foreach (var img in prompt.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+            if (img.name == "HoldProgressFill") { holdFill = img; break; }
+        Assert.IsNotNull(holdFill);
+        Assert.IsNotNull(holdFill.sprite, "HoldProgressFill must have a Sprite assigned so Image.Type.Filled renders progress smoothly");
+
+        var canvas = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/UI game Most/Canvas.prefab");
+        Assert.IsNotNull(canvas);
+        Assert.AreEqual(0.5f, canvas.GetComponent<UnityEngine.UI.CanvasScaler>().matchWidthOrHeight, 0.01f);
+
+        var elf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Organ/Models/Prefab/Role/elf-wizard/MageFinal/Elf6.prefab");
+        Assert.IsNotNull(elf);
+        Assert.IsNotNull(new SerializedObject(elf.GetComponent<InventoryManager>()).FindProperty("worldItemPrefab").objectReferenceValue, "Elf6 InventoryManager.worldItemPrefab must be wired");
+    }
+
+    [Test]
+    public void PlayerDropAndTrade_AreDisabled()
+    {
+        var go = new GameObject("TempInvTest");
+        try
+        {
+            var inv = go.AddComponent<InventoryManager>();
+            Assert.IsFalse(inv.DropItem(0), "Player inventory DropItem must return false when disabled");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -1383,6 +1488,12 @@ public class GameCoreSystemsTests
             (nameof(MonsterHillMovement_WalkableTerrainMeshAndUpwardSlope_NotBlockedAsWall), suite.MonsterHillMovement_WalkableTerrainMeshAndUpwardSlope_NotBlockedAsWall),
             (nameof(PlayerAndMonsterAnimators_HaveStealthAssassination_AndSkillCastCombatExit), suite.PlayerAndMonsterAnimators_HaveStealthAssassination_AndSkillCastCombatExit),
             (nameof(GameAudioLibrary_RestoresOriginalWarmProceduralUiSounds), suite.GameAudioLibrary_RestoresOriginalWarmProceduralUiSounds),
+            (nameof(AudioManager_HasComfortableFirstLaunchDefaults_AndHeadroomCeiling), suite.AudioManager_HasComfortableFirstLaunchDefaults_AndHeadroomCeiling),
+            (nameof(StatAllocation_CapsStaminaAt400_AndBlocksSpendingPastLimits), suite.StatAllocation_CapsStaminaAt400_AndBlocksSpendingPastLimits),
+            (nameof(BossDifficultyRebalance_IncreasesAllThreeTiers_AndPotionCooldownsPreventSpam), suite.BossDifficultyRebalance_IncreasesAllThreeTiers_AndPotionCooldownsPreventSpam),
+            (nameof(StylizedTreasureChest_PrefabLoadsWithLidAndPadlockPivots), suite.StylizedTreasureChest_PrefabLoadsWithLidAndPadlockPivots),
+            (nameof(PrefabsAndSettings_HaveFixedPasswordPopup_ReviveBarSprite_And4KCanvasScaler), suite.PrefabsAndSettings_HaveFixedPasswordPopup_ReviveBarSprite_And4KCanvasScaler),
+            (nameof(PlayerDropAndTrade_AreDisabled), suite.PlayerDropAndTrade_AreDisabled),
         };
 
         int passed = 0, failed = 0;

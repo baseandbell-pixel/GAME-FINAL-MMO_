@@ -489,23 +489,35 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         RefreshLocalizedModeCards();
 
         int effectiveSummonCost = GetEffectiveSummonCost(diffTier);
+        bool isHostOrSolo = IsLocalAllowedToControlAltar(local);
         if (s_heroicBtnLabel != null)
         {
-            s_heroicBtnLabel.text = diffTier switch
+            Button heroicBtn = s_heroicBtnLabel.GetComponentInParent<Button>();
+            if (heroicBtn != null) heroicBtn.interactable = isHostOrSolo;
+            if (!isHostOrSolo)
             {
-                0 => GameLocalization.T("Activate HEROIC (+50% Loot)", "เปิดโหมด HEROIC (+50% รางวัล)"),
-                1 => GameLocalization.T("Escalate to MYTHIC+ Lv.80 (2x Loot)", "อัปเป็น MYTHIC+ Lv.80 (ทอง+120%/ดรอปx2)"),
-                _ => GameLocalization.T("Return to NORMAL Mode", "สลับกลับโหมดปกติ (Normal)")
-            };
+                s_heroicBtnLabel.text = GameLocalization.T("Host Only (Locked)", "เฉพาะหัวห้อง (ล็อก)");
+            }
+            else
+            {
+                s_heroicBtnLabel.text = diffTier switch
+                {
+                    0 => GameLocalization.T("Activate HEROIC (+50% Loot)", "เปิดโหมด HEROIC (+50% รางวัล)"),
+                    1 => GameLocalization.T("Escalate to MYTHIC+ Lv.80 (2x Loot)", "อัปเป็น MYTHIC+ Lv.80 (ทอง+120%/ดรอปx2)"),
+                    _ => GameLocalization.T("Return to NORMAL Mode", "สลับกลับโหมดปกติ (Normal)")
+                };
+            }
         }
 
         if (s_summonBtn != null && s_summonBtnLabel != null)
         {
-            bool canSummon = !alive;
+            bool canSummon = !alive && isHostOrSolo;
             s_summonBtn.interactable = canSummon;
-            s_summonBtnLabel.text = canSummon
-                ? GameLocalization.Tf("Instant Summon ({0} G)", "อัญเชิญบอสทันที ({0} G)", effectiveSummonCost)
-                : GameLocalization.T("Boss Already Alive", "บอสอยู่ในลานแล้ว");
+            s_summonBtnLabel.text = !isHostOrSolo
+                ? GameLocalization.T("Host Only (Locked)", "เฉพาะหัวห้อง (ล็อก)")
+                : (!alive
+                    ? GameLocalization.Tf("Instant Summon ({0} G)", "อัญเชิญบอสทันที ({0} G)", effectiveSummonCost)
+                    : GameLocalization.T("Boss Already Alive", "บอสอยู่ในลานแล้ว"));
         }
 
         if (s_modalFeedbackText != null)
@@ -545,8 +557,8 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 1.7f, 2.2f, vfxCol, Color.white, 24);
         string msg = nextTier switch
         {
-            2 => GameLocalization.T("MYTHIC+ ENDGAME (Lv.65-80) ACTIVATED! (x2.45 HP, +120% Gold, 2x Drops)", "เปิดโหมด MYTHIC+ (Lv.65-80) แล้ว! (เลือด x2.45, ทอง +120%, ดรอป x2)"),
-            1 => GameLocalization.T("HEROIC MODE ACTIVATED! (x1.55 HP, +50% Gold & Drops)", "เปิดโหมด HEROIC แล้ว! (เลือด x1.55, รางวัล +50%)"),
+            2 => GameLocalization.T("MYTHIC+ ENDGAME (Lv.65-80) ACTIVATED! (x3.05 HP, +120% Gold, 2x Drops)", "เปิดโหมด MYTHIC+ (Lv.65-80) แล้ว! (เลือด x3.05, ทอง +120%, ดรอป x2)"),
+            1 => GameLocalization.T("HEROIC MODE ACTIVATED! (x1.95 HP, +50% Gold & Drops)", "เปิดโหมด HEROIC แล้ว! (เลือด x1.95, รางวัล +50%)"),
             _ => GameLocalization.T("Normal Mode Restored.", "กลับสู่โหมดปกติเรียบร้อย")
         };
         ShowModalFeedback(msg, vfxCol);
@@ -607,14 +619,20 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         }
     }
 
+    public static bool IsLocalAllowedToControlAltar(PlayerCombat local)
+    {
+        if (local == null) return false;
+        var runner = local.Runner;
+        if (runner == null || !runner.IsRunning || runner.IsSinglePlayer) return true;
+        return runner.IsSharedModeMasterClient || runner.IsServer;
+    }
+
     private bool CheckHostPermission(PlayerCombat local)
     {
-        var runner = local.Runner;
-        bool isHostOrSolo = runner == null || !runner.IsRunning || runner.IsSharedModeMasterClient || runner.IsServer || runner.IsSinglePlayer;
-        if (!isHostOrSolo)
+        if (!IsLocalAllowedToControlAltar(local))
         {
             ShowModalFeedback(
-                GameLocalization.T("Only Room Host can summon or change Heroic Mode!", "เฉพาะหัวห้อง (Host) เท่านั้นที่สั่งอัญเชิญ/ปรับโหมดได้!"),
+                GameLocalization.T("Only Room Host can summon or change Boss difficulty!", "เฉพาะหัวห้อง (Host) เท่านั้นที่สั่งอัญเชิญหรือปรับระดับบอสได้!"),
                 UITheme.CrimsonDanger);
             return false;
         }

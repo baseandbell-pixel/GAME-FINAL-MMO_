@@ -164,8 +164,7 @@ public class MonsterSpawnZone : MonoBehaviour
             {
                 m.BossDifficultyTierNet = (byte)_difficultyTier;
                 m.IsHeroicNet = _difficultyTier >= 1;
-                float hpMult = _difficultyTier >= 2 ? 2.45f : (_difficultyTier == 1 ? 1.55f : 1.0f);
-                float dmgMult = _difficultyTier >= 2 ? 1.45f : (_difficultyTier == 1 ? 1.25f : 1.0f);
+                MonsterEnemyNPC.GetBossDifficultyMultipliers(_difficultyTier, out float hpMult, out float dmgMult, out _);
                 m.SetBossDifficultyMultipliers(hpMult, dmgMult);
                 int targetLv = _difficultyTier >= 2 ? Mathf.Clamp(Mathf.Max(65, zoneMaxLevel + 45), 65, PlayerCombat.MaxLevel) : ResolveSpawnLevel();
                 m.ApplyZoneLevel(targetLv, preserveCurrentHealth: false, forceReapply: true);

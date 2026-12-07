@@ -420,6 +420,19 @@ public class MMOWeaponHitImpactVFX : MonoBehaviour
             }
         }
         else
+        // แรงกระพริบ PBR-safe ผ่าน MonsterAnimatorBridge (MaterialPropertyBlock ไม่ clone rend.materials เพื่อลดอาการกระตุกตอนตี!)
+        if (enemy != null)
+        {
+            var bridge = enemy.GetComponent<MonsterAnimatorBridge>() ?? enemy.GetComponentInChildren<MonsterAnimatorBridge>();
+            if (bridge != null)
+            {
+                bridge.PlayHitFlash();
+                lastFlashSucceeded = true;
+                return;
+            }
+        }
+
+        // fallback สำหรับศัตรูที่ไม่มี MonsterAnimatorBridge: ใช้ sharedMaterials แทนการ clone หลายรอบ
         {
             record = new EnemyFlashRecord();
             Renderer[] renderers = enemy.GetComponentsInChildren<Renderer>(true);
@@ -433,8 +446,7 @@ public class MMOWeaponHitImpactVFX : MonoBehaviour
                     continue;
                 }
 
-                // ใช้ rend.materials เพื่อแยกอินสแตนซ์เฉพาะมอนสเตอร์ตัวนี้ ไม่ให้มอนสเตอร์ตัวอื่นที่ใช้ Material เดียวกันกระพริบตาม
-                Material[] mats = rend.materials;
+                Material[] mats = rend.sharedMaterials;
                 for (int m = 0; m < mats.Length; m++)
                 {
                     Material mat = mats[m];

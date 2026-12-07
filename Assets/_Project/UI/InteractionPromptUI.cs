@@ -42,8 +42,37 @@ public sealed class InteractionPromptUI : MonoBehaviour
         if (holdProgressRoot != null) holdProgressRoot.SetActive(false);
     }
 
+    private static Sprite s_solidWhiteSprite;
+
+    private static Sprite GetSolidWhiteSprite()
+    {
+        if (s_solidWhiteSprite != null) return s_solidWhiteSprite;
+        Texture2D tex = Texture2D.whiteTexture;
+        s_solidWhiteSprite = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+        return s_solidWhiteSprite;
+    }
+
+    private void EnsureHoldBarSprite()
+    {
+        if (holdProgressFill != null)
+        {
+            if (holdProgressFill.sprite == null)
+                holdProgressFill.sprite = GetSolidWhiteSprite();
+            holdProgressFill.type = Image.Type.Filled;
+            holdProgressFill.fillMethod = Image.FillMethod.Horizontal;
+            holdProgressFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+        }
+        if (holdProgressRoot != null)
+        {
+            var rt = holdProgressRoot.GetComponent<RectTransform>();
+            if (rt != null && rt.sizeDelta.y < 12f)
+                rt.sizeDelta = new Vector2(rt.sizeDelta.x, 12f);
+        }
+    }
+
     private void ApplyGrimoireTheme()
     {
+        EnsureHoldBarSprite();
         if (promptRoot != null)
         {
             var bg = promptRoot.GetComponent<Image>();
@@ -136,11 +165,23 @@ public sealed class InteractionPromptUI : MonoBehaviour
 
         if (requiresHold && holdProgressFill != null)
         {
-            float progress = ReferenceEquals(InteractionManager.HoldingTarget, target)
-                ? InteractionManager.CurrentHoldProgress01
-                : 0f;
+            if (holdProgressFill.sprite == null) EnsureHoldBarSprite();
+            bool isHoldingThis = ReferenceEquals(InteractionManager.HoldingTarget, target);
+            float progress = isHoldingThis ? InteractionManager.CurrentHoldProgress01 : 0f;
             holdProgressFill.fillAmount = progress;
-            holdProgressFill.color = accent;
+            holdProgressFill.color = isHoldingThis
+                ? Color.Lerp(accent, new Color(0.55f, 1.0f, 0.78f, 1f), progress * 0.5f)
+                : new Color(accent.r, accent.g, accent.b, 0.35f);
+            if (isHoldingThis && progress > 0.01f && actionLabelText != null && target is PlayerCombat downedAlly)
+            {
+                int pct = Mathf.Clamp(Mathf.RoundToInt(progress * 100f), 1, 100);
+                string holdLbl = GameLocalization.Tf(
+                    "♥ Reviving {0}... {1}%",
+                    "♥ กำลังชุบชีวิต {0}... {1}%",
+                    PartyManager.GetDisplayName(downedAlly), pct);
+                _lastLabel = holdLbl;
+                actionLabelText.text = holdLbl;
+            }
         }
     }
 }

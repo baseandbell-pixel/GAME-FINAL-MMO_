@@ -958,10 +958,10 @@ public class InventoryUI : MonoBehaviour
         _detailBodyText = MakeLabel(detailFrame.transform, "DetailBody", "", 12, FontStyle.Normal, TextAnchor.UpperLeft,
             GrimoireTheme.InkSecondary, 18f, 35f, 440f, 76f);
 
-        // ปุ่มจัดการไอเทม 4 ปุ่มสไตล์แผ่นไม้ขอบทอง (จบที่ y = 584 เหนือลายกรอบทองล่างอย่างโปร่งสะอาดตา)
-        _useBtn = MakeWoodButton(root.transform, "UseBtn", "Use", 6f, 544f, 111f, 40f, OnUseOrAutoClick, out _);
-        _equipBtn = MakeWoodButton(root.transform, "EquipBtn", "Equip", 125f, 544f, 111f, 40f, OnEquipOrTargetClick, out _equipBtnText);
-        _lockBtn = MakeWoodButton(root.transform, "LockBtn", "Lock", 244f, 544f, 111f, 40f, () =>
+        // ปุ่มจัดการไอเทม 3 ปุ่ม (นำปุ่ม Drop/ทิ้งของออกตามคำขอ และขยาย 3 ปุ่มให้เต็มแถวสวยงาม)
+        _useBtn = MakeWoodButton(root.transform, "UseBtn", "Use", 6f, 544f, 150f, 40f, OnUseOrAutoClick, out _);
+        _equipBtn = MakeWoodButton(root.transform, "EquipBtn", "Equip", 165f, 544f, 150f, 40f, OnEquipOrTargetClick, out _equipBtnText);
+        _lockBtn = MakeWoodButton(root.transform, "LockBtn", "Lock", 324f, 544f, 150f, 40f, () =>
         {
             if (_selected >= 0 && _inv.ToggleSlotLock(_selected))
             {
@@ -970,6 +970,11 @@ public class InventoryUI : MonoBehaviour
             }
         }, out _lockBtnText);
         _dropBtn = MakeWoodButton(root.transform, "DropBtn", "Drop", 363f, 544f, 111f, 40f, OnDropClicked, out _);
+        if (_dropBtn != null)
+        {
+            _dropBtn.interactable = false;
+            _dropBtn.gameObject.SetActive(false);
+        }
     }
 
     // ------------------------------------------------------------------ SPREAD 2: ITEM COMPENDIUM (2-PAGE ENCYCLOPEDIA)
@@ -1513,6 +1518,11 @@ public class InventoryUI : MonoBehaviour
 
     private void OnDropClicked()
     {
+        // ปิดระบบ Drop ของออกจากตัวผู้เล่นตามคำขอ
+    }
+
+    private void LegacyOnDropClickedDisabled()
+    {
         if (_inv == null || _selected < 0) return;
         var slot = _inv.GetSlot(_selected);
         if (slot == null || slot.IsEmpty || slot.item == null) return;
@@ -1978,21 +1988,37 @@ public class InventoryUI : MonoBehaviour
             _statPointsText.color = pts > 0 ? GrimoireTheme.InkCrimson : GrimoireTheme.InkSecondary;
 
             int[] statVals = { combat.StatPointsSTR, combat.StatPointsVIT, combat.StatPointsEND, combat.StatPointsAGI };
+            PlayerStatType[] statTypes = { PlayerStatType.STR, PlayerStatType.VIT, PlayerStatType.END, PlayerStatType.AGI };
             for (int i = 0; i < _statWidgets.Length; i++)
             {
                 var sw = _statWidgets[i];
                 int curVal = statVals[i];
+                PlayerStatType st = i < statTypes.Length ? statTypes[i] : PlayerStatType.STR;
+                bool isCapped = !PlayerCombat.CanAllocateStat(st, curVal, combat.MaxStamina, PlayerCombat.HardMaxStaminaCap);
                 int ptCost = PlayerCombat.GetAttributeUpgradePointCost(curVal);
                 int goldCost = PlayerCombat.GetAttributeUpgradeGoldCost(curVal);
-                bool canAfford = pts >= ptCost && gold >= goldCost;
+                bool canUpgrade = !isCapped && pts >= ptCost && gold >= goldCost;
 
                 sw.valueText.text = curVal.ToString();
-                sw.costText.text = GameLocalization.Tf("{0}pt + {1}g", "{0} แต้ม + {1} ทอง", ptCost, goldCost);
-                sw.costText.color = canAfford ? GrimoireTheme.InkEmerald : GrimoireTheme.InkMuted;
-                sw.plusBtn.interactable = canAfford;
+                if (isCapped)
+                {
+                    sw.costText.text = st == PlayerStatType.END
+                        ? GameLocalization.Tf("MAX ({0:0} STA)", "เต็ม ({0:0} STA)", PlayerCombat.HardMaxStaminaCap)
+                        : GameLocalization.Tf("MAX ({0})", "เต็ม ({0})", PlayerCombat.GetStatPointCap(st));
+                    sw.costText.color = GrimoireTheme.InkCrimson;
+                }
+                else
+                {
+                    sw.costText.text = GameLocalization.Tf("{0}pt + {1}g", "{0} แต้ม + {1} ทอง", ptCost, goldCost);
+                    sw.costText.color = canUpgrade ? GrimoireTheme.InkEmerald : GrimoireTheme.InkMuted;
+                }
+                sw.plusBtn.interactable = canUpgrade;
                 var plusTxt = sw.plusBtn.GetComponentInChildren<Text>();
                 if (plusTxt != null)
-                    plusTxt.color = canAfford ? GrimoireTheme.BrassGoldBright : new Color(0.80f, 0.78f, 0.74f, 0.55f);
+                {
+                    plusTxt.text = isCapped ? "MAX" : "+";
+                    plusTxt.color = canUpgrade ? GrimoireTheme.BrassGoldBright : new Color(0.80f, 0.78f, 0.74f, 0.48f);
+                }
             }
         }
     }

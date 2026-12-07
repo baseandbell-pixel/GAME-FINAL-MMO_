@@ -101,19 +101,25 @@ public partial class PlayerCombat
         Vector3 fwd = transform.forward; fwd.y = 0f;
         if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
         fwd.Normalize();
-        float reach = Mathf.Max(3.2f, maxHitDistance * 0.72f);
+        float reach = Mathf.Max(3.65f, maxHitDistance * 0.78f);
 
         for (int i = 0; i < All.Count; i++)
         {
             PlayerCombat victim = All[i];
             if (!CanPvpDamage(this, victim) || victim.Object == null || !victim.Object.IsValid) continue;
 
-            Vector3 toVictim = victim.transform.position - origin;
-            if (Mathf.Abs(toVictim.y) > 2.6f) continue;
+            // วัดระยะจากขอบ Collider จริง (เหมือนการตีมอนสเตอร์) + เช็กจุดปะทะให้ฟัน PvP ลื่นและแม่นยำขึ้น
+            Collider victimCol = victim.GetComponent<Collider>();
+            Vector3 probeRef = weaponHitbox != null ? weaponHitbox.bounds.center : (origin + fwd * 1.3f + Vector3.up * 1.1f);
+            Vector3 closest = victimCol != null ? victimCol.ClosestPoint(probeRef) : (victim.transform.position + Vector3.up * 1.15f);
+            Vector3 toVictim = closest - origin;
+            if (Mathf.Abs(victim.transform.position.y - origin.y) > 2.8f) continue;
             Vector3 flat = new Vector3(toVictim.x, 0f, toVictim.z);
             float dist = flat.magnitude;
             if (dist > reach) continue;
-            if (dist > 1.0f && Vector3.Angle(fwd, flat / dist) > 78f) continue;
+            Vector3 centerFlat = victim.transform.position - origin; centerFlat.y = 0f;
+            float centerDist = centerFlat.magnitude;
+            if (centerDist > 1.15f && Vector3.Angle(fwd, centerFlat / centerDist) > 88f) continue;
 
             NetworkId vid = victim.Object.Id;
             if (_lastPvpSwingHitSeq.TryGetValue(vid, out int lastSeq) && lastSeq == CurrentSequence) continue;
@@ -122,8 +128,8 @@ public partial class PlayerCombat
             int raw = EvaluateSkillBasedStrike(TotalAttackDamage, CurrentAttackKind, ComboStep, false, false,
                 Time.time <= _parryCounterReadyUntil, out bool isCrit, out _, out _);
             int pvpDmg = Mathf.Max(1, Mathf.RoundToInt(raw * 0.60f));
-            Vector3 hitDir = dist > 0.01f ? (flat / dist) : fwd;
-            Vector3 hitPt = victim.transform.position + Vector3.up * 1.15f;
+            Vector3 hitDir = centerDist > 0.01f ? (centerFlat / centerDist) : fwd;
+            Vector3 hitPt = new Vector3(closest.x, Mathf.Clamp(closest.y, victim.transform.position.y + 0.65f, victim.transform.position.y + 1.65f), closest.z);
 
             LastPvpCombatTime = Time.time;
             if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
@@ -131,7 +137,11 @@ public partial class PlayerCombat
 
             victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, isCrit, hitPt, hitDir);
             if (IsLocallyControlled)
-                TriggerLocalDirectionalHitFeedback(hitDir, isCrit ? 0.06f : 0.042f, isCrit ? 0.28f : 0.16f, 0.12f, isCrit ? -1.8f : 0f);
+            {
+                GameAudioManager.Play(GameSfxCue.SwordHit);
+                CombatHud.NotifyPvpHitFeedback(isCrit);
+                TriggerLocalDirectionalHitFeedback(hitDir, isCrit ? 0.055f : 0.036f, isCrit ? 0.26f : 0.15f, 0.12f, isCrit ? -1.6f : 0f);
+            }
         }
     }
 
@@ -154,7 +164,14 @@ public partial class PlayerCombat
         if (PvpDisableReadyAt > 0.1f) PvpDisableReadyAt = 0f;
         _lastCombatActivityTime = Time.time;
 
-        victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, isFinisher || isHeavyCast, hitPoint, hitDir);
+        bool boltCrit = isFinisher || isHeavyCast;
+        victim.RPC_ReceivePvpDamage(Object.Id, pvpDmg, boltCrit, hitPoint, hitDir);
+        if (IsLocallyControlled)
+        {
+            GameAudioManager.Play(GameSfxCue.MageBoltHit);
+            CombatHud.NotifyPvpHitFeedback(boltCrit);
+            TriggerLocalDirectionalHitFeedback(hitDir, 0f, boltCrit ? 0.14f : 0.08f, 0.09f, 0f);
+        }
     }
 
     private readonly Dictionary<NetworkId, float> _lastPvpDamageTimeByAttacker = new Dictionary<NetworkId, float>();
@@ -196,7 +213,20 @@ public partial class PlayerCombat
 
         if (dealt > 0)
         {
+            // แรงกระแทกเบาๆ ฝั่งเหยื่อให้การปะทะ PvP มีน้ำหนักสมูทใกล้เคียงการตีศัตรู
+            var rb = GetComponent<Rigidbody>();
+            if (rb != null && !rb.isKinematic)
+            {
+                Vector3 push = new Vector3(hitDir.x, 0f, hitDir.z);
+                if (push.sqrMagnitude > 0.001f)
+                    rb.AddForce(push.normalized * (isCrit ? 4.4f : 2.6f), ForceMode.VelocityChange);
+            }
             RPC_BroadcastPvpHitVfx(hitPoint, dealt, isCrit);
+        }
+        else
+        {
+            // แสดงประกายไฟตอนบล็อก/แพรี่ PvP สำเร็จด้วย (0 ดาเมจแต่รู้สึกถึงการปะทะชัดเจน)
+            RPC_BroadcastPvpHitVfx(hitPoint, 0, false);
         }
 
         if (IsDead && beforeHp > 0)
@@ -212,6 +242,14 @@ public partial class PlayerCombat
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     public void RPC_BroadcastPvpHitVfx(Vector3 hitPoint, int dealtDamage, NetworkBool isCrit)
     {
+        if (dealtDamage <= 0)
+        {
+            BossVfxFactory.SpawnWeaponClashSparks(hitPoint, new Color(0.92f, 0.96f, 1.0f, 1f), 14);
+            FloatingDamagePopup.SpawnWarning(hitPoint + Vector3.up * 0.45f,
+                GameLocalization.T("BLOCKED", "บล็อก!"),
+                new Color(0.82f, 0.92f, 1.0f, 1f), isBoss: false);
+            return;
+        }
         BossVfxFactory.SpawnWeaponClashSparks(hitPoint, isCrit ? new Color(1.0f, 0.84f, 0.22f, 1f) : new Color(1.0f, 0.35f, 0.25f, 1f), isCrit ? 26 : 16);
         FloatingDamagePopup.SpawnWarning(hitPoint + Vector3.up * 0.45f,
             isCrit ? $"CRIT -{dealtDamage}" : $"-{dealtDamage}",
@@ -281,8 +319,8 @@ public partial class PlayerCombat
         string nameStr = bossName.ToString();
         string msg = clampedTier switch
         {
-            2 => GameLocalization.Tf("{0}: MYTHIC+ ENDGAME (Lv.65-80) ACTIVATED! (x2.45 HP, +120% Gold, 2x Drops)", "{0}: เปิดโหมด MYTHIC+ (Lv.65-80) แล้ว! (เลือด x2.45, ทอง +120%, ดรอป x2)", nameStr),
-            1 => GameLocalization.Tf("{0}: HEROIC MODE ACTIVATED! (x1.55 HP, +50% Loot)", "{0}: เปิดโหมด HEROIC แล้ว! (เลือด x1.55, รางวัล +50%)", nameStr),
+            2 => GameLocalization.Tf("{0}: MYTHIC+ ENDGAME (Lv.65-80) ACTIVATED! (x3.05 HP, +120% Gold, 2x Drops)", "{0}: เปิดโหมด MYTHIC+ (Lv.65-80) แล้ว! (เลือด x3.05, ทอง +120%, ดรอป x2)", nameStr),
+            1 => GameLocalization.Tf("{0}: HEROIC MODE ACTIVATED! (x1.95 HP, +50% Loot)", "{0}: เปิดโหมด HEROIC แล้ว! (เลือด x1.95, รางวัล +50%)", nameStr),
             _ => GameLocalization.Tf("{0}: Normal Mode Restored.", "{0}: กลับสู่โหมดปกติแล้ว", nameStr)
         };
         Color col = clampedTier == 2 ? new Color(0.86f, 0.36f, 1.0f) : (clampedTier == 1 ? new Color(1.0f, 0.52f, 0.20f) : new Color(0.35f, 0.92f, 0.68f));

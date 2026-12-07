@@ -26,8 +26,17 @@ public sealed class WorldLootLabelUI : MonoBehaviour
         public int lastQty;
     }
 
+    private struct LootEntry
+    {
+        public Vector3 worldPos;
+        public ItemData data;
+        public int enh;
+        public int qty;
+        public float distSqr;
+    }
+
     private readonly LabelSlot[] _pool = new LabelSlot[PoolSize];
-    private readonly List<LocalPersonalLoot> _nearby = new List<LocalPersonalLoot>(16);
+    private readonly List<LootEntry> _nearby = new List<LootEntry>(24);
     private RectTransform _canvasRect;
     private Font _font;
 
@@ -116,7 +125,8 @@ public sealed class WorldLootLabelUI : MonoBehaviour
         var cam = MultiplayerPerformanceManager.CachedMainCamera;
 
         if (!GameUserSettings.ShowWorldLootLabels || local == null || !local.IsSpawned || local.IsDead
-            || GameplayInput.IsBlocked || cam == null || _canvasRect == null || LocalPersonalLoot.All.Count == 0)
+            || GameplayInput.IsBlocked || cam == null || _canvasRect == null
+            || (LocalPersonalLoot.All.Count == 0 && WorldItem.All.Count == 0))
         {
             HideAll();
             return;
@@ -130,8 +140,37 @@ public sealed class WorldLootLabelUI : MonoBehaviour
         {
             var loot = LocalPersonalLoot.All[i];
             if (loot == null || loot.IsCollected || loot.Data == null) continue;
-            if ((loot.transform.position - pPos).sqrMagnitude <= maxSqr)
-                _nearby.Add(loot);
+            float dSqr = (loot.transform.position - pPos).sqrMagnitude;
+            if (dSqr <= maxSqr)
+            {
+                _nearby.Add(new LootEntry
+                {
+                    worldPos = loot.transform.position,
+                    data = loot.Data,
+                    enh = loot.EnhancementLevel,
+                    qty = loot.Quantity,
+                    distSqr = dSqr
+                });
+            }
+        }
+
+        // แสดงป้ายชื่อเหนือ WorldItem (ยา/วัตถุดิบดรอปจากมอนสเตอร์) ที่ผู้เล่นเครื่องนี้มีสิทธิ์เก็บด้วย
+        for (int i = 0; i < WorldItem.All.Count; i++)
+        {
+            var wi = WorldItem.All[i];
+            if (wi == null || !wi.IsVisibleAndLootableByLocalPlayer() || wi.Data == null) continue;
+            float dSqr = (wi.transform.position - pPos).sqrMagnitude;
+            if (dSqr <= maxSqr)
+            {
+                _nearby.Add(new LootEntry
+                {
+                    worldPos = wi.transform.position,
+                    data = wi.Data,
+                    enh = wi.EnhancementLevel,
+                    qty = wi.Quantity,
+                    distSqr = dSqr
+                });
+            }
         }
 
         if (_nearby.Count == 0)
@@ -141,10 +180,7 @@ public sealed class WorldLootLabelUI : MonoBehaviour
         }
 
         if (_nearby.Count > PoolSize)
-        {
-            _nearby.Sort((a, b) =>
-                (a.transform.position - pPos).sqrMagnitude.CompareTo((b.transform.position - pPos).sqrMagnitude));
-        }
+            _nearby.Sort((a, b) => a.distSqr.CompareTo(b.distSqr));
 
         Vector2 canvasSize = _canvasRect.rect.size;
         int slotIdx = 0;
@@ -152,24 +188,24 @@ public sealed class WorldLootLabelUI : MonoBehaviour
         for (int i = 0; i < _nearby.Count && slotIdx < PoolSize; i++)
         {
             var loot = _nearby[i];
-            Vector3 vp = cam.WorldToViewportPoint(loot.transform.position + Vector3.up * 0.95f);
+            Vector3 vp = cam.WorldToViewportPoint(loot.worldPos + Vector3.up * 0.95f);
             if (vp.z <= 0.2f || vp.x < 0.04f || vp.x > 0.96f || vp.y < 0.08f || vp.y > 0.92f)
                 continue;
 
             ref LabelSlot slot = ref _pool[slotIdx++];
             slot.rect.anchoredPosition = new Vector2((vp.x - 0.5f) * canvasSize.x, (vp.y - 0.5f) * canvasSize.y);
 
-            if (slot.lastData != loot.Data || slot.lastEnh != loot.EnhancementLevel || slot.lastQty != loot.Quantity)
+            if (slot.lastData != loot.data || slot.lastEnh != loot.enh || slot.lastQty != loot.qty)
             {
-                slot.lastData = loot.Data;
-                slot.lastEnh = loot.EnhancementLevel;
-                slot.lastQty = loot.Quantity;
-                string enh = loot.EnhancementLevel > 0 ? $" +{loot.EnhancementLevel}" : "";
-                string qty = loot.Quantity > 1 ? $" x{loot.Quantity}" : "";
-                string label = $"{loot.Data.displayName}{enh}{qty}";
+                slot.lastData = loot.data;
+                slot.lastEnh = loot.enh;
+                slot.lastQty = loot.qty;
+                string enh = loot.enh > 0 ? $" +{loot.enh}" : "";
+                string qty = loot.qty > 1 ? $" x{loot.qty}" : "";
+                string label = $"[E] {loot.data.displayName}{enh}{qty}";
                 slot.text.text = label;
-                slot.text.color = ItemData.GetTierColor(loot.Data.tier);
-                slot.rect.sizeDelta = new Vector2(Mathf.Clamp(label.Length * 7.6f + 26f, 118f, 270f), 24f);
+                slot.text.color = ItemData.GetTierColor(loot.data.tier);
+                slot.rect.sizeDelta = new Vector2(Mathf.Clamp(label.Length * 7.6f + 26f, 128f, 290f), 24f);
             }
             if (!slot.root.activeSelf) slot.root.SetActive(true);
         }

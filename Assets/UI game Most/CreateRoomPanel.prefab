@@ -2907,7 +2907,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 62a8f430c425c4a498055ca7a33e86ed, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PasswordPopupUI
-  panelRoot: {fileID: 0}
+  panelRoot: {fileID: 5776926116866812094}
   titleText: {fileID: 4215630552545134108}
   passwordInput: {fileID: 8001852251678384286}
   confirmButton: {fileID: 3486517128028739569}
