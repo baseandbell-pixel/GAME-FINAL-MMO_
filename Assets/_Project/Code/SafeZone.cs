@@ -26,7 +26,16 @@ public class SafeZone : MonoBehaviour
 
     public float Radius => radius;
     public Vector3 Center => transform.position;
-    public Vector3 ReconnectSpawnPosition => transform.position + reconnectLocalOffset;
+    public Vector3 ReconnectSpawnPosition
+    {
+        get
+        {
+            Vector3 raw = transform.position + reconnectLocalOffset;
+            float groundY = SandboxWorldSpawner.SampleGroundY(raw, raw.y);
+            raw.y = Mathf.Max(raw.y, groundY) + 0.35f;
+            return raw;
+        }
+    }
     public bool IsLocalPlayerInside { get; private set; }
 
     public event Action<bool> LocalPlayerSafeZoneChanged;

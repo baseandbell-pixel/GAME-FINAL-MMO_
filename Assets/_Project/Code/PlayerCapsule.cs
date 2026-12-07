@@ -337,6 +337,11 @@ public class PlayerCapsule : NetworkBehaviour
 
     private void ApplyTeleportImmediate(Vector3 targetPosition)
     {
+        // ป้องกันการวาร์ปจมใต้พื้นแมพ (เช่น ตอนเกิดในฉากใหม่หรือ SafeZone วางต่ำกว่าพื้น)
+        float sampledY = SandboxWorldSpawner.SampleGroundY(targetPosition, targetPosition.y);
+        if (sampledY > targetPosition.y - 2.0f && sampledY < targetPosition.y + 15.0f)
+            targetPosition.y = Mathf.Max(targetPosition.y, sampledY + 0.25f);
+
         bool ccWasEnabled = _cc != null && _cc.enabled;
         if (ccWasEnabled) _cc.enabled = false;
 
@@ -509,6 +514,15 @@ public class PlayerCapsule : NetworkBehaviour
                     TryJump();
                 }
                 TickCharacterControllerStep(dt);
+
+                // ระบบดึงกลับอัตโนมัติหากตกแมพต่ำกว่า Y = -35m (กันตกเหวไม่รู้จบ)
+                if (!GmFlyEnabled && transform.position.y < -35f)
+                {
+                    Vector3 rescuePos = SafeZone.Instance != null
+                        ? SafeZone.Instance.ReconnectSpawnPosition
+                        : new Vector3(0f, SandboxWorldSpawner.SampleGroundY(Vector3.zero, 5f) + 1.0f, 0f);
+                    ApplyTeleportImmediate(rescuePos);
+                }
             }
         }
         else if (GmFlyEnabled)

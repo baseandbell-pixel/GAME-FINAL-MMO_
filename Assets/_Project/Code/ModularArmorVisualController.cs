@@ -300,6 +300,13 @@ public sealed class ModularArmorVisualController : MonoBehaviour
             _modularAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             if (isPreviewOnly)
                 _modularAnimator.updateMode = AnimatorUpdateMode.UnscaledTime;
+
+            // ส่งต่อ AnimationEvent (AnimEvent_SkillHit / DashStart / DashEnd / Recover / HitWindow)
+            // จาก ModularVisualRoot ขึ้นไปยัง PlayerSkillController และ PlayerCombat บนตัวละครหลัก
+            var relay = _modularAnimator.gameObject.GetComponent<ModularAnimEventRelay>();
+            if (relay == null)
+                relay = _modularAnimator.gameObject.AddComponent<ModularAnimEventRelay>();
+            relay.Bind(GetComponentInParent<PlayerSkillController>(), GetComponentInParent<PlayerCombat>());
         }
 
         if (oldAnimator != null && oldAnimator != _modularAnimator)
@@ -1985,5 +1992,64 @@ public sealed class ModularArmorVisualController : MonoBehaviour
             if (all[i].name == exactName) return all[i].gameObject;
         }
         return null;
+    }
+}
+
+/// <summary>
+/// ตัวส่งต่อ AnimationEvent จาก Animator บน ModularVisualRoot ขึ้นไปยัง PlayerSkillController และ PlayerCombat บนตัวละครหลัก
+/// แก้ Error "AnimationEvent '...' has no receiver!" และทำให้ VFX / Dash / HitWindow ของสกิลตรงเฟรมอนิเมชัน 100%
+/// </summary>
+[DisallowMultipleComponent]
+public sealed class ModularAnimEventRelay : MonoBehaviour
+{
+    private PlayerSkillController _skillController;
+    private PlayerCombat _combat;
+
+    public void Bind(PlayerSkillController skillController, PlayerCombat combat)
+    {
+        _skillController = skillController;
+        _combat = combat;
+    }
+
+    private void EnsureResolved()
+    {
+        if (_skillController == null) _skillController = GetComponentInParent<PlayerSkillController>();
+        if (_combat == null) _combat = GetComponentInParent<PlayerCombat>();
+    }
+
+    public void AnimEvent_SkillHit(int hitIndex)
+    {
+        EnsureResolved();
+        _skillController?.AnimEvent_SkillHit(hitIndex);
+    }
+
+    public void AnimEvent_SkillDashStart(int slotCode)
+    {
+        EnsureResolved();
+        _skillController?.AnimEvent_SkillDashStart(slotCode);
+    }
+
+    public void AnimEvent_SkillDashEnd(int slotCode)
+    {
+        EnsureResolved();
+        _skillController?.AnimEvent_SkillDashEnd(slotCode);
+    }
+
+    public void AnimEvent_SkillRecover(int slotCode)
+    {
+        EnsureResolved();
+        _skillController?.AnimEvent_SkillRecover(slotCode);
+    }
+
+    public void AnimEvent_OpenHitWindow()
+    {
+        EnsureResolved();
+        _combat?.AnimEvent_OpenHitWindow();
+    }
+
+    public void AnimEvent_CloseHitWindow()
+    {
+        EnsureResolved();
+        _combat?.AnimEvent_CloseHitWindow();
     }
 }
