@@ -214,9 +214,9 @@ public sealed class TargetEnemyFrameUI : MonoBehaviour
         rt.sizeDelta = new Vector2(436f, 68f);
 
         var bg = plaqueGo.GetComponent<Image>();
-        Sprite plaqueSp = GrimoireTheme.GetTooltipDarkSprite();
+        Sprite plaqueSp = GrimoireTheme.GetWoodCardDarkSprite() ?? GrimoireTheme.GetTooltipDarkSprite();
         if (plaqueSp != null)
-            GrimoireTheme.ApplySliced(bg, plaqueSp, new Color(0.92f, 0.86f, 0.78f, 0.94f));
+            GrimoireTheme.ApplySliced(bg, plaqueSp, Color.white);
         else
             bg.color = new Color(0.06f, 0.05f, 0.042f, 0.92f);
         bg.raycastTarget = false;
@@ -227,7 +227,7 @@ public sealed class TargetEnemyFrameUI : MonoBehaviour
         nameGo.transform.SetParent(rt, false);
         var nrt = (RectTransform)nameGo.transform;
         nrt.anchorMin = nrt.anchorMax = nrt.pivot = new Vector2(0f, 1f);
-        nrt.anchoredPosition = new Vector2(16f, -9f);
+        nrt.anchoredPosition = new Vector2(18f, -6f);
         nrt.sizeDelta = new Vector2(236f, 22f);
         _nameText = nameGo.GetComponent<Text>();
         _nameText.font = font;
@@ -244,7 +244,7 @@ public sealed class TargetEnemyFrameUI : MonoBehaviour
         stGo.transform.SetParent(rt, false);
         var srt = (RectTransform)stGo.transform;
         srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(1f, 1f);
-        srt.anchoredPosition = new Vector2(-16f, -9f);
+        srt.anchoredPosition = new Vector2(-18f, -6f);
         srt.sizeDelta = new Vector2(170f, 22f);
         _statusText = stGo.GetComponent<Text>();
         _statusText.font = font;
@@ -256,27 +256,56 @@ public sealed class TargetEnemyFrameUI : MonoBehaviour
         GameLocalization.EnsureThaiVerticalSafe(_statusText);
         UITheme.AddOutline(stGo);
 
-        // HP Bar Track
+        // HP Bar Frame (Grimoire_TargetFrame)
         var trackGo = new GameObject("HpTrack", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         trackGo.transform.SetParent(rt, false);
         var trt = (RectTransform)trackGo.transform;
         trt.anchorMin = trt.anchorMax = trt.pivot = new Vector2(0.5f, 0f);
-        trt.anchoredPosition = new Vector2(0f, 12f);
-        trt.sizeDelta = new Vector2(404f, 20f);
+        trt.anchoredPosition = new Vector2(0f, 4f);
+        trt.sizeDelta = new Vector2(416f, 42f);
         var trackImg = trackGo.GetComponent<Image>();
-        trackImg.color = new Color(0.08f, 0.06f, 0.05f, 0.94f);
+        Sprite targetFrameSp = GrimoireTheme.GetTargetFrameSprite();
+        if (targetFrameSp != null)
+        {
+            trackImg.sprite = targetFrameSp;
+            trackImg.type = Image.Type.Simple;
+            trackImg.preserveAspect = false;
+            trackImg.color = Color.white;
+        }
+        else
+        {
+            trackImg.color = new Color(0.08f, 0.06f, 0.05f, 0.94f);
+        }
         trackImg.raycastTarget = false;
+
+        var innerTrackGo = new GameObject("HpInnerWindow", typeof(RectTransform));
+        innerTrackGo.transform.SetParent(trt, false);
+        var itrt = (RectTransform)innerTrackGo.transform;
+        if (targetFrameSp != null)
+        {
+            itrt.anchorMin = new Vector2(0.155f, 0.29f);
+            itrt.anchorMax = new Vector2(0.845f, 0.71f);
+            itrt.offsetMin = Vector2.zero;
+            itrt.offsetMax = Vector2.zero;
+        }
+        else
+        {
+            itrt.anchorMin = Vector2.zero;
+            itrt.anchorMax = Vector2.one;
+            itrt.offsetMin = new Vector2(2f, 2f);
+            itrt.offsetMax = new Vector2(-2f, -2f);
+        }
 
         Sprite barSp = UITheme.GetFillSprite();
 
         // Trail Fill
         var trailGo = new GameObject("HpTrail", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        trailGo.transform.SetParent(trt, false);
+        trailGo.transform.SetParent(itrt, false);
         var trailRt = (RectTransform)trailGo.transform;
         trailRt.anchorMin = Vector2.zero;
         trailRt.anchorMax = Vector2.one;
-        trailRt.offsetMin = new Vector2(2f, 2f);
-        trailRt.offsetMax = new Vector2(-2f, -2f);
+        trailRt.offsetMin = Vector2.zero;
+        trailRt.offsetMax = Vector2.zero;
         _hpTrail = trailGo.GetComponent<Image>();
         _hpTrail.sprite = barSp;
         _hpTrail.type = Image.Type.Filled;
@@ -287,12 +316,12 @@ public sealed class TargetEnemyFrameUI : MonoBehaviour
 
         // HP Fill
         var fillGo = new GameObject("HpFill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        fillGo.transform.SetParent(trt, false);
+        fillGo.transform.SetParent(itrt, false);
         var fillRt = (RectTransform)fillGo.transform;
         fillRt.anchorMin = Vector2.zero;
         fillRt.anchorMax = Vector2.one;
-        fillRt.offsetMin = new Vector2(2f, 2f);
-        fillRt.offsetMax = new Vector2(-2f, -2f);
+        fillRt.offsetMin = Vector2.zero;
+        fillRt.offsetMax = Vector2.zero;
         _hpFill = fillGo.GetComponent<Image>();
         _hpFill.sprite = barSp;
         _hpFill.type = Image.Type.Filled;
@@ -303,7 +332,7 @@ public sealed class TargetEnemyFrameUI : MonoBehaviour
 
         // HP Numeric Label
         var hpGo = new GameObject("HpValue", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
-        hpGo.transform.SetParent(trt, false);
+        hpGo.transform.SetParent(itrt, false);
         var hrt = (RectTransform)hpGo.transform;
         hrt.anchorMin = Vector2.zero;
         hrt.anchorMax = Vector2.one;

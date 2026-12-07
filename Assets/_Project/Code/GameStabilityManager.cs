@@ -91,6 +91,10 @@ public sealed class GameStabilityManager : MonoBehaviour
         BlacksmithPanelUI.CloseIfOpen();
         GameSystemMenuUI.Instance?.ResetForNewScene();
         GameplayInput.ClearAllBlockers($"StabilitySceneLoad:{scene.name}");
+        FishingController.ResetRoomStateOnSceneLoad();
+        AnglerNpcInteractable.ResetOutpostPlacementStatic();
+        if (!string.IsNullOrEmpty(scene.name) && scene.name.StartsWith("Lobby", StringComparison.OrdinalIgnoreCase))
+            FishingInventoryState.ResetToDefaults(notify: false);
         PruneStaticRegistries();
     }
 

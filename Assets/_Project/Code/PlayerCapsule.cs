@@ -448,8 +448,8 @@ public class PlayerCapsule : NetworkBehaviour
                 if (keyboard[crouchKey].wasPressedThisFrame && !IsMovementFrozen && !IsDashing)
                     SetCrouch(!_crouchToggle);
 
-                // กด Spacebar เพื่อกระโดด — ห้ามกระโดดแคนเซิลระหว่างออกท่าโจมตี/สกิล
-                if (keyboard[jumpKey].wasPressedThisFrame && !IsMovementFrozen && !IsDashing)
+                // กด Spacebar เพื่อกระโดด — ห้ามกระโดดแคนเซิลระหว่างออกท่าโจมตี/สกิล หรือกำลังเหวี่ยง/เย่อเบ็ด (Space ไม่ใช้ตกปลาแล้ว)
+                if (keyboard[jumpKey].wasPressedThisFrame && !IsMovementFrozen && !IsDashing && !FishingController.IsActivelyFishing)
                     _jumpQueued = true;
             }
         }

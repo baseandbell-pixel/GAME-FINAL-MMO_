@@ -799,11 +799,31 @@ public class ShopPanelUI : MonoBehaviour
                 12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 604f, 32f);
             sellStatLbl.supportRichText = true;
 
-            MakeLabel(row.transform, "Value", GameLocalization.Tf("+{0:N0} G each", "+{0:N0} G / ชิ้น", unitSell), 14, FontStyle.Bold,
-                TextAnchor.MiddleRight, GrimoireTheme.InkEmerald, 690f, 18f, 198f, 38f);
+            MakeLabel(row.transform, "Value",
+                unitSell > 0
+                    ? GameLocalization.Tf("+{0:N0} G each", "+{0:N0} G / ชิ้น", unitSell)
+                    : GameLocalization.T("Unsellable", "ขายไม่ได้"),
+                14, FontStyle.Bold,
+                TextAnchor.MiddleRight,
+                unitSell > 0 ? GrimoireTheme.InkEmerald : GrimoireTheme.InkMuted,
+                690f, 18f, 198f, 38f);
 
-            if (slot.isLocked)
+            if (unitSell <= 0)
             {
+                MakeWoodActionButton(row.transform, "NoSellBtn", GameLocalization.T("Bound (Keep)", "ของเฉพาะตัว"), 902f, 17f, 202f, 40f, false,
+                    GrimoireTheme.ParchmentMid, () => { });
+            }
+            else if (slot.isLocked)
+            {
+                Sprite lockSp = GrimoireTheme.GetLockSprite(true);
+                if (lockSp != null)
+                {
+                    var lockImg = MakeImage(row.transform, "LockIcon", Color.white);
+                    lockImg.sprite = lockSp;
+                    lockImg.preserveAspect = true;
+                    lockImg.raycastTarget = false;
+                    Place(lockImg.rectTransform, 872f, 25f, 20f, 24f);
+                }
                 MakeWoodActionButton(row.transform, "LockedBtn", GameLocalization.T("LOCKED (Protected)", "ถูกล็อก (ป้องกันการขาย)"), 902f, 17f, 202f, 40f, false,
                     GrimoireTheme.ParchmentMid, () => { });
             }
@@ -1148,14 +1168,18 @@ public class ShopPanelUI : MonoBehaviour
 
     private void BuildItemIconBox(Transform parent, ItemData item, Color tierCol, float x, float y, float size)
     {
-        var border = MakeImage(parent, "IconBorder", tierCol);
-        UITheme.ApplySlicedStyle(border, tierCol);
+        Sprite mBoxSp = GrimoireTheme.GetMarketIconBoxSprite(false);
+        var border = MakeImage(parent, "IconBorder", mBoxSp != null ? Color.white : tierCol);
+        if (mBoxSp != null)
+            GrimoireTheme.ApplySliced(border, mBoxSp, Color.white);
+        else
+            UITheme.ApplySlicedStyle(border, tierCol);
         border.raycastTarget = false;
         Place(border.rectTransform, x, y, size, size);
 
         var inner = MakeImage(border.transform, "IconBg", new Color(0.16f, 0.12f, 0.09f, 0.94f));
         inner.raycastTarget = false;
-        FillWithPadding(inner.rectTransform, 2.5f);
+        FillWithPadding(inner.rectTransform, mBoxSp != null ? 5f : 2.5f);
 
         var icon = MakeImage(inner.transform, "Icon", HudIcons.GetIconTintColor(item));
         icon.sprite = HudIcons.GetForItem(item);

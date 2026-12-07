@@ -1689,11 +1689,15 @@ public class BlacksmithPanelUI : MonoBehaviour
             Color tierCol = ItemData.GetTierColor(s.item.tier);
             Color inkTier = GrimoireTheme.GetInkTierColor(s.item.tier);
 
-            Color rowTint = isAttached
-                ? new Color(0.84f, 0.96f, 0.84f, 0.98f)
-                : (isTarget ? new Color(1.00f, 0.94f, 0.78f, 0.98f) : Color.white);
+            Sprite marketRowSp = GrimoireTheme.GetMarketRowSprite(isTarget);
+            bool hasMarketRow = marketRowSp != null;
+            Color rowTint = hasMarketRow
+                ? (isAttached ? new Color(0.84f, 1.0f, 0.84f, 1f) : Color.white)
+                : (isAttached
+                    ? new Color(0.84f, 0.96f, 0.84f, 0.98f)
+                    : (isTarget ? new Color(1.00f, 0.94f, 0.78f, 0.98f) : Color.white));
             var rowBg = MakeImage(_bagListContent, $"BagGear_{i}", rowTint);
-            GrimoireTheme.ApplySliced(rowBg, GrimoireTheme.GetParchmentInsetSprite(), rowTint);
+            GrimoireTheme.ApplySliced(rowBg, hasMarketRow ? marketRowSp : GrimoireTheme.GetParchmentInsetSprite(), rowTint);
             var le = rowBg.gameObject.AddComponent<LayoutElement>();
             le.preferredHeight = 64f;
             le.minHeight = 64f;
@@ -1704,16 +1708,20 @@ public class BlacksmithPanelUI : MonoBehaviour
             hover.owner = this;
             hover.slot = s;
 
-            // ไอคอนพร้อมกรอบสี Tier คมบาง 2.5px (ไม่ใช้ RarityFrame หนา 22px ที่กลบไอคอน 48x48!)
-            var ib = MakeImage(rowBg.transform, "IconB", tierCol);
-            UITheme.ApplySlicedStyle(ib, tierCol);
+            // ไอคอนพร้อมกรอบ MarketIconBox + ขอบสี Tier บาง
+            Sprite mBoxSp = GrimoireTheme.GetMarketIconBoxSprite(isTarget || isAttached);
+            var ib = MakeImage(rowBg.transform, "IconB", mBoxSp != null ? Color.white : tierCol);
+            if (mBoxSp != null)
+                GrimoireTheme.ApplySliced(ib, mBoxSp, Color.white);
+            else
+                UITheme.ApplySlicedStyle(ib, tierCol);
             ib.raycastTarget = false;
             Place(ib.rectTransform, 8f, 8f, 48f, 48f);
 
             var ibInner = MakeImage(ib.transform, "Bg", new Color(0.14f, 0.11f, 0.08f, 0.92f));
             UITheme.ApplySlicedStyle(ibInner, new Color(0.14f, 0.11f, 0.08f, 0.92f));
             ibInner.raycastTarget = false;
-            FillWithPadding(ibInner.rectTransform, 2.5f);
+            FillWithPadding(ibInner.rectTransform, mBoxSp != null ? 5f : 2.5f);
 
             var ii = MakeImage(ibInner.transform, "Icon", HudIcons.GetIconTintColor(s.item));
             ii.sprite = HudIcons.GetForItem(s.item);
@@ -1721,9 +1729,14 @@ public class BlacksmithPanelUI : MonoBehaviour
             ii.raycastTarget = false;
             FillWithPadding(ii.rectTransform, 1.5f);
 
+            Color nameCol = hasMarketRow
+                ? (tierCol == Color.white ? GrimoireTheme.ParchmentLight : Color.Lerp(tierCol, Color.white, 0.38f))
+                : inkTier;
+            Color subCol = hasMarketRow ? GrimoireTheme.ParchmentMid : GrimoireTheme.InkSecondary;
+
             string enhTag = s.enhancementLevel > 0 ? $" +{s.enhancementLevel}" : (s.quantity > 1 ? $" x{s.quantity}" : "");
             MakeLabel(rowBg.transform, "Name", $"{ShortName(s.item.displayName, 18)}{enhTag}", 12, FontStyle.Bold,
-                TextAnchor.MiddleLeft, inkTier, 60f, 8f, 132f, 22f);
+                TextAnchor.MiddleLeft, nameCol, 60f, 8f, 132f, 22f);
 
             string tierSub = isCatalyst
                 ? GameLocalization.T("[Catalyst]", "[หินตีบวก]")
@@ -1735,12 +1748,12 @@ public class BlacksmithPanelUI : MonoBehaviour
                 tierSub += $" +{contrib:0.00}B{bonusTag}";
             }
             MakeLabel(rowBg.transform, "Sub", tierSub, 11, FontStyle.Bold,
-                TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 60f, 34f, 132f, 20f);
+                TextAnchor.MiddleLeft, subCol, 60f, 34f, 132f, 20f);
 
             if (isTarget)
             {
                 MakeLabel(rowBg.transform, "TargetTag", "★ TARGET", 12, FontStyle.Bold,
-                    TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 194f, 16f, 136f, 32f);
+                    TextAnchor.MiddleCenter, hasMarketRow ? GrimoireTheme.BrassGoldBright : GrimoireTheme.InkCrimson, 194f, 16f, 136f, 32f);
             }
             else if (s.isLocked)
             {
@@ -1749,8 +1762,17 @@ public class BlacksmithPanelUI : MonoBehaviour
                     MakeWoodButton(rowBg.transform, "SetTarget", "Target", 194f, 16f, 60f, 32f, () => SelectTargetSlot(capturedIdx), out Text tTxt);
                     tTxt.fontSize = 10;
                 }
+                Sprite lockSp = GrimoireTheme.GetLockSprite(true);
+                if (lockSp != null)
+                {
+                    var lockImg = MakeImage(rowBg.transform, "LockIcon", Color.white);
+                    lockImg.sprite = lockSp;
+                    lockImg.preserveAspect = true;
+                    lockImg.raycastTarget = false;
+                    Place(lockImg.rectTransform, 256f, 21f, 18f, 22f);
+                }
                 MakeLabel(rowBg.transform, "LockTag", "LOCKED", 10, FontStyle.Bold,
-                    TextAnchor.MiddleCenter, GrimoireTheme.InkCrimson, 258f, 16f, 72f, 32f);
+                    TextAnchor.MiddleCenter, hasMarketRow ? new Color(0.65f, 1f, 0.72f, 1f) : GrimoireTheme.InkCrimson, 272f, 16f, 62f, 32f);
             }
             else if (isCatalyst)
             {

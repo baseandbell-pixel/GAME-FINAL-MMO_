@@ -193,6 +193,7 @@ public class SandboxWorldSpawner : MonoBehaviour
             if (col.GetComponentInParent<LocalPersonalLoot>() != null) continue;
             if (col.name.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0) continue;
             if (col.name.IndexOf("NoCol", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            if (FishingEnvironment.Instance != null && FishingEnvironment.Instance.IsWaterCollider(col)) continue;
 
             float delta = Mathf.Abs(h.point.y - fallbackY);
             if (!found || delta < bestDelta)

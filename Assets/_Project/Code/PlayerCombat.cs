@@ -401,6 +401,25 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     [Networked]
     public float NetworkBastionUntil { get; set; } = -100f;
 
+    // ---- Networked Fishing Visual Sync (ซิงก์เบ็ด ทุ่น แรงตึงสาย และปลาที่ตกได้ให้เพื่อนเห็นในโหมด Co-op) ----
+    [Networked]
+    public byte NetworkFishingState { get; set; }
+
+    [Networked]
+    public byte NetworkFishingRodTier { get; set; }
+
+    [Networked]
+    public byte NetworkFishingRodVfxIdx { get; set; }
+
+    [Networked]
+    public Vector3 NetworkFishingBobberPos { get; set; }
+
+    [Networked]
+    public float NetworkFishingTension { get; set; }
+
+    [Networked]
+    public int NetworkCaughtFishIndex { get; set; } = -1;
+
     public float PvpDisableRemainingSeconds => (_isSpawned && PvpDisableReadyAt > 0.1f) ? Mathf.Max(0f, PvpDisableReadyAt - CurrentSyncedTime) : 0f;
 
     private float CurrentSyncedTime => (Runner != null && Runner.IsRunning) ? (float)Runner.SimulationTime : Time.time;
@@ -494,7 +513,9 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     /// <summary>
     /// อัตราฟื้นฟู Stamina ต่อวินาทีรวมโบนัสจากค่า END (+4% ต่อแต้ม END ทำให้ค่า END คุ้มค่าเสมอแม้ MaxStamina ชนเพดาน 150)
     /// </summary>
-    public float TotalStaminaRegenRate => staminaRegenRate * (1f + (_isSpawned ? Mathf.Min(StatPointsEND, MaxSingleStatValue) * 0.04f : 0f));
+    public float TotalStaminaRegenRate => staminaRegenRate
+        * (1f + (_isSpawned ? Mathf.Min(StatPointsEND, MaxSingleStatValue) * 0.04f : 0f))
+        * (IsLocallyControlled && FishingInventoryState.HasCoastSetMastery ? 1.10f : 1f);
 
     /// <summary>
     /// ตัวคูณลดการใช้ Stamina ตอนกลิ้งหลบและรับแรงปะทะขณะตั้งการ์ดจากค่า END (-1.5% ต่อแต้ม END สูงสุดลด 30% ที่ END 20)
@@ -1112,6 +1133,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             PartyManager.EnsureExists();
             PvpSystemHud.EnsureExists();
         }
+        FishingController.EnsureForPlayer(this);
 
         if (Object.HasStateAuthority)
         {

@@ -10,6 +10,7 @@ public static class ItemRegistry
 {
     // พจนานุกรมเก็บข้อมูลไอเทมทั้งหมดที่เปิดใช้งานในเกม
     private static Dictionary<string, ItemData> _byId;
+    private static bool _rodLanguageHooked;
 
     // อัตราดรอปพื้นฐานของหีบสมบัติประจำแคมป์ (Camp Treasure Chest — เฉพาะ Normal / Rare / Epic เท่านั้น, ไม่ดรอป Legendary!): 60% / 27% / 13% / 0%
     public const float NormalChance = 0.60f;
@@ -91,7 +92,11 @@ public static class ItemRegistry
 
     // รีเซ็ตแคชเมื่อเริ่ม Subsystem ใหม่ใน Unity Editor
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetStatics() => _byId = null;
+    private static void ResetStatics()
+    {
+        _byId = null;
+        _rodLanguageHooked = false;
+    }
 
     /// <summary>
     /// ตรวจสอบว่าเป็นไอเทมขยะที่ถูกตัดออกจากระบบหรือไม่ (Old Key, Wolf Pelt, Basic Iron Scraps)
@@ -227,7 +232,9 @@ public static class ItemRegistry
     /// <summary>
     /// สุ่มเลือกไอเทม 1 ชิ้นจากระดับความหายาก (ItemTier) ที่ระบุ
     /// </summary>
-    public static ItemData GetRandomItemOfTier(ItemTier tier)
+    public static ItemData GetRandomItemOfTier(ItemTier tier) => GetRandomItemOfTier(tier, null);
+
+    public static ItemData GetRandomItemOfTier(ItemTier tier, System.Random rng)
     {
         EnsureLoaded();
         string[] pool = tier switch
@@ -239,7 +246,8 @@ public static class ItemRegistry
             ItemTier.Mythic => MythicIds,
             _ => NormalIds
         };
-        string chosenId = pool[Random.Range(0, pool.Length)];
+        int idx = rng != null ? rng.Next(0, pool.Length) : Random.Range(0, pool.Length);
+        string chosenId = pool[idx];
         return Get(chosenId);
     }
 
@@ -300,6 +308,8 @@ public static class ItemRegistry
         }
 
         EnsureTieredItemsRegistered();
+        EnsureFishingRodItemsRegistered();
+        EnsureFishingConsumablesRegistered();
         Debug.Log($"[ItemRegistry] Loaded {_byId.Count} active item definitions across 4 Rarity Tiers (Junk items excluded).");
     }
 
@@ -572,5 +582,237 @@ public static class ItemRegistry
         if (archetype.HasValue) item.weaponArchetype = archetype.Value;
         if (item.icon == null && !string.IsNullOrEmpty(fallbackIconFromId) && _byId.TryGetValue(fallbackIconFromId, out var donor) && donor != null && donor.icon != null)
             item.icon = donor.icon;
+    }
+
+    public static Sprite GetOrCreateFishingRodIcon(ItemTier tier)
+    {
+        Color accent = tier switch
+        {
+            ItemTier.Rare => new Color(0.28f, 0.78f, 1.0f, 1f),
+            ItemTier.Epic => new Color(0.78f, 0.36f, 1.0f, 1f),
+            ItemTier.Legendary => new Color(1.0f, 0.80f, 0.22f, 1f),
+            _ => new Color(0.84f, 0.72f, 0.44f, 1f)
+        };
+        const int sz = 128;
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        Color[] px = new Color[sz * sz];
+        Color wood = Color.Lerp(new Color(0.60f, 0.39f, 0.20f, 1f), accent, 0.42f);
+        Color handle = new Color(0.28f, 0.16f, 0.09f, 1f);
+        Color lineCol = new Color(0.90f, 0.96f, 1f, 0.92f);
+        Color bobRed = new Color(0.95f, 0.22f, 0.20f, 1f);
+        Color bobWhite = new Color(0.98f, 0.97f, 0.92f, 1f);
+
+        for (int i = 0; i < px.Length; i++) px[i] = Color.clear;
+
+        void StampDot(float fx, float fy, float rad, Color col)
+        {
+            int minX = Mathf.Max(0, Mathf.FloorToInt(fx - rad - 1.5f));
+            int maxX = Mathf.Min(sz - 1, Mathf.CeilToInt(fx + rad + 1.5f));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(fy - rad - 1.5f));
+            int maxY = Mathf.Min(sz - 1, Mathf.CeilToInt(fy + rad + 1.5f));
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x, y), new Vector2(fx, fy));
+                    float a = Mathf.Clamp01(rad + 0.85f - d);
+                    if (a <= 0f) continue;
+                    Color dst = px[y * sz + x];
+                    float srcA = col.a * a;
+                    px[y * sz + x] = Color.Lerp(dst, new Color(col.r, col.g, col.b, Mathf.Max(dst.a, srcA)), a);
+                }
+            }
+        }
+
+        // วาดคันเบ็ดโค้งเฉียง 128x128 คมชัดระดับ HD
+        for (int i = 0; i <= 200; i++)
+        {
+            float t = i / 200f;
+            float cx = Mathf.Lerp(20f, 104f, t);
+            float cy = Mathf.Lerp(20f, 108f, t) + Mathf.Sin(t * Mathf.PI) * 11f;
+            float radius = t < 0.24f ? 5.8f : Mathf.Lerp(4.2f, 1.8f, t);
+            Color c = t < 0.24f ? handle : (t > 0.82f ? accent : wood);
+            StampDot(cx, cy, radius, c);
+        }
+
+        // รอกกลมตรงโคนคันเบ็ดพร้อมขอบทองเหลือง
+        StampDot(44f, 40f, 10.5f, new Color(0.75f, 0.62f, 0.30f, 1f));
+        StampDot(44f, 40f, 7.8f, accent);
+
+        // สายเอ็นจากปลายคันลงมาหาทุ่น
+        for (int i = 0; i <= 80; i++)
+        {
+            float t = i / 80f;
+            StampDot(Mathf.Lerp(96f, 104f, t), Mathf.Lerp(40f, 106f, t), 1.1f, lineCol);
+        }
+
+        // ทุ่นตกปลาสีแดง/ขาว
+        for (int y = 20; y <= 44; y++)
+        {
+            for (int x = 84; x <= 108; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x, y), new Vector2(96f, 32f));
+                if (d <= 9.6f)
+                {
+                    float a = Mathf.Clamp01(9.6f + 0.8f - d);
+                    Color bc = y >= 32 ? bobRed : bobWhite;
+                    px[y * sz + x] = new Color(bc.r, bc.g, bc.b, a);
+                }
+            }
+        }
+
+        tex.SetPixels(px);
+        tex.Apply(false, true);
+        return Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f), 128f);
+    }
+
+    public static void EnsureFishingRodItemsRegistered()
+    {
+        if (!_rodLanguageHooked)
+        {
+            _rodLanguageHooked = true;
+            GameLocalization.LanguageChanged += OnFishingLocalizationChanged;
+        }
+        if (_byId == null) return;
+        for (int i = 0; i < FishingCatalog.Rods.Length; i++)
+        {
+            var r = FishingCatalog.Rods[i];
+            ItemTier tier = r.tier switch
+            {
+                1 => ItemTier.Rare,
+                2 => ItemTier.Epic,
+                3 => ItemTier.Legendary,
+                _ => ItemTier.Normal
+            };
+            Color col = r.tier switch
+            {
+                1 => new Color(0.28f, 0.78f, 1.0f),
+                2 => new Color(0.76f, 0.34f, 1.0f),
+                3 => new Color(1.0f, 0.78f, 0.16f),
+                _ => new Color(0.84f, 0.72f, 0.44f)
+            };
+            RegisterOrUpdate(
+                r.rodId,
+                GameLocalization.T(r.nameEn, r.nameTh),
+                GameLocalization.T(r.descEn, r.descTh),
+                GameLocalization.T(
+                    "Put on Bottom Hotbar [2-7] or click [Use] in Bag (or press [K]) to hold rod. Cast into Crescent Lake!",
+                    "ลากวางบนช่องลัดล่าง [2-7] กด [ใช้งาน] ในกระเป๋า หรือกด [K] เพื่อถือเบ็ดแล้วเหวี่ยงลงทะเลสาบ!"),
+                ItemType.Consumable,
+                tier,
+                col,
+                stackable: false,
+                maxStack: 1);
+
+            if (_byId.TryGetValue(r.rodId, out var rodItem) && rodItem != null)
+            {
+                rodItem.droppable = false;
+                if (rodItem.icon == null)
+                    rodItem.icon = GetOrCreateFishingRodIcon(tier);
+            }
+        }
+    }
+
+    private static void OnFishingLocalizationChanged()
+    {
+        EnsureFishingRodItemsRegistered();
+        EnsureFishingConsumablesRegistered();
+    }
+
+    public static Sprite GetOrCreateFishMealIcon(Color accent)
+    {
+        const int sz = 64;
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        Color[] px = new Color[sz * sz];
+        Color plateLight = new Color(0.92f, 0.86f, 0.72f, 1f);
+        Color plateRim = new Color(0.54f, 0.38f, 0.22f, 1f);
+        Color fishBody = Color.Lerp(new Color(0.96f, 0.68f, 0.34f, 1f), accent, 0.35f);
+        Color fishBelly = new Color(0.98f, 0.90f, 0.70f, 1f);
+        Color herb = new Color(0.32f, 0.82f, 0.38f, 1f);
+
+        for (int y = 0; y < sz; y++)
+        {
+            for (int x = 0; x < sz; x++)
+            {
+                px[y * sz + x] = Color.clear;
+                float dx = (x - 32f) / 23f;
+                float dy = (y - 30f) / 18f;
+                float plateD = dx * dx + dy * dy;
+                if (plateD <= 1.0f)
+                {
+                    px[y * sz + x] = plateD > 0.76f ? plateRim : plateLight;
+                }
+
+                // Fish fillet / grilled fish silhouette centered on plate
+                float fx = (x - 30f) / 14f;
+                float fy = (y - 31f) / 8.5f;
+                if (fx * fx + fy * fy <= 1.0f)
+                {
+                    px[y * sz + x] = y < 30 ? fishBelly : fishBody;
+                }
+                // Tail fin on right
+                if (x >= 42 && x <= 51)
+                {
+                    float spread = (x - 41f) * 0.85f;
+                    if (Mathf.Abs(y - 31f) <= spread)
+                        px[y * sz + x] = accent;
+                }
+                // Herb garnish
+                if ((x - 24) * (x - 24) + (y - 37) * (y - 37) <= 12)
+                    px[y * sz + x] = herb;
+            }
+        }
+        tex.SetPixels(px);
+        tex.Apply(false, true);
+        return Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f), 64f);
+    }
+
+    public static void EnsureFishingConsumablesRegistered()
+    {
+        if (_byId == null) return;
+
+        void RegMeal(string id, string en, string th, ItemTier tier, Color col, int healHp, int sta, int atk, float dur)
+        {
+            string descEn = atk > 0
+                ? $"Angler Kai's packed seafood bento. Restores +{healHp} HP, +{sta} Stamina, and grants +{atk} ATK for {dur:0}s!"
+                : $"Angler Kai's hearty camp skewer. Restores +{healHp} HP & +{sta} Stamina!";
+            string descTh = atk > 0
+                ? $"ข้าวกล่องปลาปรุงพิเศษจากลุงไค! ฟื้น +{healHp} HP, +{sta} STA และบัฟโจมตี +{atk} ATK นาน {dur:0} วินาที"
+                : $"ปลาย่างเสียบไม้ปรุงสำเร็จจากลุงไค ฟื้น +{healHp} HP และ +{sta} Stamina";
+            string guide = GameLocalization.T(
+                "Pack from caught fish inside Angler Kai [G]. Place on Hotbar [2-7] for Dungeon & Boss fights!",
+                "ห่อจากปลาที่ตกได้ในสมุดลุงไค [G] วางบนช่องลัด [2-7] เพื่อพกไปสู้บอสในดันเจียน!");
+
+            RegisterOrUpdate(
+                id,
+                GameLocalization.T(en, th),
+                GameLocalization.T(descEn, descTh),
+                guide,
+                ItemType.Consumable,
+                tier,
+                col,
+                stackable: true,
+                maxStack: 20,
+                healAmount: healHp,
+                staminaRestore: sta,
+                atkBuffBonus: atk,
+                atkBuffDuration: dur);
+
+            if (_byId.TryGetValue(id, out var mealItem) && mealItem != null && mealItem.icon == null)
+                mealItem.icon = GetOrCreateFishMealIcon(col);
+        }
+
+        RegMeal("fish_meal_common", "Angler's Skewered Fish", "ปลาย่างเสียบไม้พกพา",
+            ItemTier.Normal, new Color(0.82f, 0.86f, 0.88f), 45, 35, 0, 0f);
+        RegMeal("fish_meal_uncommon", "Herbed Marsh Fillet", "สเต๊กปลาสมุนไพร",
+            ItemTier.Normal, new Color(0.32f, 0.90f, 0.54f), 65, 45, 4, 60f);
+        RegMeal("fish_meal_rare", "Glazed Deepfin Bento", "เบนโตะปลาน้ำลึกย่างซอส",
+            ItemTier.Rare, new Color(0.28f, 0.74f, 1.00f), 95, 65, 8, 120f);
+        RegMeal("fish_meal_epic", "Abyssal Feast Platter", "ชุดอาหารจ้าวทะเลเดือด",
+            ItemTier.Epic, new Color(0.76f, 0.34f, 1.00f), 135, 85, 12, 150f);
+        RegMeal("fish_meal_legendary", "Leviathan Imperial Feast", "กระยาหารจ้าวสมุทรจักรพรรดิ",
+            ItemTier.Legendary, new Color(1.00f, 0.78f, 0.16f), 190, 110, 16, 180f);
     }
 }

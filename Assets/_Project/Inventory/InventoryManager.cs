@@ -284,7 +284,8 @@ public partial class InventoryManager : MonoBehaviour
             if (item.stackable && enhancementLevel == 0)
                 AutoMergeStackablesInBag(silent: true);
             Debug.Log($"[Inventory] +{added}x {item.displayName}{(enhancementLevel > 0 ? $" +{enhancementLevel}" : "")} [{ItemData.GetTierDisplayName(item.tier)}]");
-            if (_activated && this == Local && PlayerStatusHud.Instance != null)
+            bool isRestoringSave = PlayerSaveManager.Instance != null && PlayerSaveManager.Instance.IsRestoring;
+            if (_activated && this == Local && !isRestoringSave && PlayerStatusHud.Instance != null)
                 PlayerStatusHud.Instance.ShowLootFeed(item, added, enhancementLevel);
             Changed?.Invoke();
             PlayerSaveManager.RequestAutoSave("AddItem");
@@ -623,6 +624,15 @@ public partial class InventoryManager : MonoBehaviour
             return false;
         }
         bool inBossFight = BossHudUI.Instance != null && BossHudUI.Instance.IsVisible;
+
+        // คันเบ็ดตกปลา (Fishing Rods) — กดใช้จากกระเป๋าหรือแถบ Hotbar [2-7] เพื่อถือ/เก็บเบ็ดในมือโดยไม่ถูกใช้หมด!
+        if (FishingCatalog.TryGetRodTierByItemId(item.itemId, out int rodTier))
+        {
+            FishingInventoryState.SetEquippedRodTier(rodTier);
+            if (this == Local)
+                FishingController.LocalInstance?.ToggleFishingModeForHotbar(rodTier);
+            return true;
+        }
 
         // หินตีบวก (Forge Catalyst / Sovereign Forge Catalyst) สามารถกด [Use] ในกระเป๋าเพื่อเสริมพลังอาวุธชั่วคราว (Temper Buff) ได้ทันที
         // นอกเหนือจากนำไปใช้เพิ่มโอกาส +2.5/+4.0 Bars & +10%/+15% ที่ช่างตีเหล็ก [G]

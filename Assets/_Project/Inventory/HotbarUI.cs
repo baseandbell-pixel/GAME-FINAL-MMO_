@@ -341,11 +341,17 @@ public class HotbarUI : MonoBehaviour
         bgrt.offsetMin = new Vector2(2.5f, 2.5f);
         bgrt.offsetMax = new Vector2(-2.5f, -2.5f);
 
-        // คลิกซ้ายที่ช่อง [1] เพื่อสลับชัก/เก็บดาบได้เช่นเดียวกับการกดปุ่ม 1 (แต่ไม่รับ Drop ทับ)
+        // คลิกซ้ายที่ช่อง [1] เพื่อสลับชัก/เก็บดาบได้เช่นเดียวกับการกดปุ่ม 1 (หรือเก็บเบ็ดหากถืออยู่)
         var btn = bgGo.AddComponent<Button>();
         btn.targetGraphic = _weaponSlotBg;
         btn.transition = Selectable.Transition.None;
-        btn.onClick.AddListener(() => PlayerCombat.Local?.TryToggleWeaponDraw());
+        btn.onClick.AddListener(() =>
+        {
+            if (FishingController.IsFishingModeActive)
+                FishingController.ExitLocalFishingMode();
+            else
+                PlayerCombat.Local?.TryToggleWeaponDraw();
+        });
 
         var iconGo = new GameObject("SwordIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         iconGo.transform.SetParent(bgrt, false);
@@ -502,6 +508,8 @@ public class HotbarUI : MonoBehaviour
         if (GameplayInput.IsBlocked || IsAnyTextFieldFocused()) return;
         if (MapManager.Instance != null && MapManager.Instance.IsWorldMapOpen) return;
         if (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen) return;
+        // ป้องกันการกดปุ่ม 2-7 ใช้ไอเทมระหว่างเหวี่ยงเบ็ด รอปลาตอด หรือกำลังเย่อปลากลางมินิเกม
+        if (FishingController.IsActivelyFishing) return;
 
         var kb = Keyboard.current;
         if (kb == null) return;
@@ -542,6 +550,7 @@ public class HotbarUI : MonoBehaviour
     public bool TriggerHotbarIndex(int hotbarIndex)
     {
         if (_inv == null || hotbarIndex < 0 || hotbarIndex >= InventoryManager.HotbarCapacity) return false;
+        if (FishingController.IsActivelyFishing) return false;
         if (_cooldownTimers[hotbarIndex] > 0f) return false;
         bool used = _inv.UseHotbarSlot(hotbarIndex);
         if (used)
@@ -671,7 +680,7 @@ public class HotbarUI : MonoBehaviour
 
     internal void HandleHotbarSlotClick(int hotbarIndex, PointerEventData eventData)
     {
-        if (_inv == null) return;
+        if (_inv == null || FishingController.IsActivelyFishing) return;
         if (eventData.button == PointerEventData.InputButton.Left)
         {
             TriggerHotbarIndex(hotbarIndex);

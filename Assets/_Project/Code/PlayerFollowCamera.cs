@@ -704,6 +704,7 @@ public class PlayerFollowCamera : MonoBehaviour
             if (hit.collider.attachedRigidbody != null) continue;
             if (hit.collider.GetComponentInParent<EnemyNPC>() != null) continue;
             if (hit.collider.GetComponentInParent<PlayerCombat>() != null) continue;
+            if (FishingEnvironment.Instance != null && FishingEnvironment.Instance.IsWaterCollider(hit.collider)) continue;
             if (hit.distance < closest) closest = hit.distance;
         }
 

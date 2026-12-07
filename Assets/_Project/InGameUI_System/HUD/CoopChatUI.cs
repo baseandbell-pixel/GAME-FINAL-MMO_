@@ -196,12 +196,12 @@ public sealed class CoopChatUI : MonoBehaviour
             }
             else if (!GameplayInput.IsBlocked)
             {
-                if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
+                if ((kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) && !FishingController.IsActivelyFishing && !FishingController.WasCatchDismissedThisFrame)
                 {
                     SetQuickPingOpen(false);
                     SetTyping(true);
                 }
-                else if (GameUserSettings.WasPressedThisFrame(GameKeyAction.QuickPing))
+                else if (GameUserSettings.WasPressedThisFrame(GameKeyAction.QuickPing) && !FishingController.IsActivelyFishing)
                 {
                     SetQuickPingOpen(!IsQuickPingOpen);
                 }
@@ -471,6 +471,7 @@ public sealed class CoopChatUI : MonoBehaviour
         tImg.color = new Color(0.92f, 0.88f, 0.82f, 0.82f);
         tBtn.onClick.AddListener(() =>
         {
+            if (FishingController.IsActivelyFishing || GameplayInput.IsBlocked) return;
             SetQuickPingOpen(false);
             SetTyping(true);
         });

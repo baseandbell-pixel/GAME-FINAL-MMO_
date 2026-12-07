@@ -99,15 +99,25 @@ public class EnemyWorldHealthBar : MonoBehaviour
         nameRt.offsetMax = Vector2.zero;
         UITheme.AddShadow(nameGo, 1.4f);
 
-        // กรอบหลอดเลือดทองเหลืองรมดำเข้าธีม Grimoire
+        // กรอบหลอดเลือดทองเหลืองรมดำเข้าธีม Grimoire (Grimoire_EnemyHpThin หรือ Fallback)
         var borderGo = new GameObject("HpBorder", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         borderGo.transform.SetParent(_canvasGo.transform, false);
         var borderImg = borderGo.GetComponent<Image>();
-        borderImg.color = GrimoireTheme.BrassGoldDark;
-        borderImg.raycastTarget = false;
+        Sprite enemyHpSp = GrimoireTheme.GetEnemyHpThinSprite();
         var borderRt = borderImg.rectTransform;
-        borderRt.anchorMin = new Vector2(0.04f, 0.08f);
-        borderRt.anchorMax = new Vector2(0.96f, 0.44f);
+        if (enemyHpSp != null)
+        {
+            GrimoireTheme.ApplySliced(borderImg, enemyHpSp, Color.white);
+            borderRt.anchorMin = new Vector2(0f, 0.03f);
+            borderRt.anchorMax = new Vector2(1f, 0.47f);
+        }
+        else
+        {
+            borderImg.color = GrimoireTheme.BrassGoldDark;
+            borderRt.anchorMin = new Vector2(0.04f, 0.08f);
+            borderRt.anchorMax = new Vector2(0.96f, 0.44f);
+        }
+        borderImg.raycastTarget = false;
         borderRt.offsetMin = Vector2.zero;
         borderRt.offsetMax = Vector2.zero;
 
@@ -115,9 +125,19 @@ public class EnemyWorldHealthBar : MonoBehaviour
         var trackGo = new GameObject("HpTrack", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         trackGo.transform.SetParent(borderGo.transform, false);
         var trackImg = trackGo.GetComponent<Image>();
-        trackImg.color = new Color(0.14f, 0.05f, 0.04f, 0.96f);
+        trackImg.color = enemyHpSp != null ? Color.clear : new Color(0.14f, 0.05f, 0.04f, 0.96f);
         trackImg.raycastTarget = false;
-        StretchWithPadding(trackImg.rectTransform, 2f);
+        if (enemyHpSp != null)
+        {
+            trackImg.rectTransform.anchorMin = new Vector2(0.08f, 0.22f);
+            trackImg.rectTransform.anchorMax = new Vector2(0.92f, 0.78f);
+            trackImg.rectTransform.offsetMin = Vector2.zero;
+            trackImg.rectTransform.offsetMax = Vector2.zero;
+        }
+        else
+        {
+            StretchWithPadding(trackImg.rectTransform, 2f);
+        }
 
         // แถบเลือดลดตาม (Damage Trail สีส้มทอง)
         var trailGo = new GameObject("HpTrail", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));

@@ -539,6 +539,22 @@ public sealed class PartyHudUI : MonoBehaviour
             avIrt.offsetMin = new Vector2(2f, 2f);
             avIrt.offsetMax = new Vector2(-2f, -2f);
 
+            Sprite gemOnlineSp = GrimoireTheme.GetStatusGemSprite(0);
+            if (gemOnlineSp != null)
+            {
+                var gemGo = new GameObject("StatusGem", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                gemGo.transform.SetParent(avFrt, false);
+                var gemImg = gemGo.GetComponent<Image>();
+                gemImg.sprite = gemOnlineSp;
+                gemImg.preserveAspect = true;
+                gemImg.raycastTarget = false;
+                var gemRt = (RectTransform)gemGo.transform;
+                gemRt.anchorMin = gemRt.anchorMax = new Vector2(1f, 0f);
+                gemRt.pivot = new Vector2(0.5f, 0.5f);
+                gemRt.anchoredPosition = new Vector2(0f, 0f);
+                gemRt.sizeDelta = new Vector2(14f, 14f);
+            }
+
             // ขยับ NameText และ HpBarBg ไปทางขวา 52px เพื่อไม่ให้ซ้อนทับรูปโปรไฟล์และกันฟอนต์ล้นขวา
             var nameTr = row.transform.Find("NameText") as RectTransform;
             if (nameTr != null)
@@ -667,6 +683,20 @@ public sealed class PartyHudUI : MonoBehaviour
                         ? new Color(0.85f, 0.20f, 0.20f, 1f)
                         : (frac > 0.35f ? new Color(0.24f, 0.88f, 0.56f, 1f) : new Color(0.95f, 0.55f, 0.18f, 1f));
                 }
+                if (binding.avatarFrame != null)
+                {
+                    var gemTr = binding.avatarFrame.transform.Find("StatusGem");
+                    if (gemTr != null)
+                    {
+                        var gemImg = gemTr.GetComponent<Image>();
+                        if (gemImg != null)
+                        {
+                            int gemIdx = isDead ? 2 : (frac < 0.35f ? 1 : 0);
+                            Sprite gSp = GrimoireTheme.GetStatusGemSprite(gemIdx);
+                            if (gSp != null) gemImg.sprite = gSp;
+                        }
+                    }
+                }
                 if (binding.hpText != null)
                 {
                     binding.hpText.text = isDead
@@ -778,6 +808,24 @@ public sealed class PartyHudUI : MonoBehaviour
                 labelTmp.color = GrimoireTheme.ParchmentLight;
                 labelTmp.overflowMode = TextOverflowModes.Ellipsis;
                 var lrt = labelTmp.rectTransform;
+
+                Sprite rGemSp = GrimoireTheme.GetStatusGemSprite(inMyParty ? 0 : 1);
+                if (rGemSp != null)
+                {
+                    var rgGo = new GameObject("RoomStatusGem", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                    rgGo.transform.SetParent(row.transform, false);
+                    var rgImg = rgGo.GetComponent<Image>();
+                    rgImg.sprite = rGemSp;
+                    rgImg.preserveAspect = true;
+                    rgImg.raycastTarget = false;
+                    var rgRt = (RectTransform)rgGo.transform;
+                    rgRt.anchorMin = rgRt.anchorMax = new Vector2(0f, 0.5f);
+                    rgRt.pivot = new Vector2(0.5f, 0.5f);
+                    rgRt.anchoredPosition = new Vector2(16f, 0f);
+                    rgRt.sizeDelta = new Vector2(14f, 14f);
+                    if (lrt != null)
+                        lrt.offsetMin = new Vector2(Mathf.Max(lrt.offsetMin.x, 30f), lrt.offsetMin.y);
+                }
                 if (lrt != null && lrt.anchorMax.x > lrt.anchorMin.x + 0.1f)
                 {
                     float reserveRight = inMyParty ? (amLeader ? -395f : -305f) : -215f;

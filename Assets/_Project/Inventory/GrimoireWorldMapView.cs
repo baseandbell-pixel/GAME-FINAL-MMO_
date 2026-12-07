@@ -693,6 +693,14 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
                 lrt.anchoredPosition = new Vector2(0f, -17f);
                 break;
 
+            case MarkerKind.NpcAngler:
+                w.icon.sprite = HudIcons.GetSprite("diamond");
+                w.icon.color = new Color(0.24f, 0.90f, 0.98f, 1f);
+                irt.sizeDelta = new Vector2(19f, 19f);
+                w.label.color = new Color(0.42f, 0.95f, 1.00f, 1f);
+                lrt.anchoredPosition = new Vector2(0f, -17f);
+                break;
+
             case MarkerKind.NpcQuestAvailable:
             {
                 Sprite pin = GrimoireTheme.GetPinQuest();
