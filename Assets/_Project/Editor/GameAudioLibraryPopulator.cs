@@ -25,7 +25,7 @@ public static class GameAudioLibraryPopulator
     private static void SyncIfMissingClips()
     {
         var lib = AssetDatabase.LoadAssetAtPath<GameAudioLibrary>(LibraryAssetPath);
-        if (lib == null || !lib.uiClick.HasAnyClip() || !lib.swordSwing.HasAnyClip() || !lib.lowHpHeartbeat.HasAnyClip())
+        if (lib == null || !lib.swordSwing.HasAnyClip() || !lib.lowHpHeartbeat.HasAnyClip())
         {
             PopulateAllAudioClips();
         }
@@ -45,11 +45,11 @@ public static class GameAudioLibraryPopulator
             AssetDatabase.CreateAsset(lib, LibraryAssetPath);
         }
 
-        // 1. UI Channel
-        lib.uiClick = BuildEntry(0.85f, 0.97f, 1.03f, $"{RootSound}/เสียงclick.wav");
-        lib.uiHover = BuildEntry(0.60f, 0.98f, 1.03f, $"{RootSound}/เสียงตอนเมาส์เลื่อนผ่าน.wav");
-        lib.uiOpen = BuildEntry(0.80f, 0.98f, 1.02f, $"{RootSound}/Uiopen-close.mp3");
-        lib.uiClose = BuildEntry(0.80f, 0.98f, 1.02f, $"{RootSound}/UiClose(เฉพาะตอนปิด).wav");
+        // 1. UI Channel (คงช่อง uiClick/uiHover/uiOpen/uiClose เป็น null เพื่อให้ GameAudioManager ใช้เสียง UI โทนอุ่นดั้งเดิมแทนคลิปเสียงสูง)
+        lib.uiClick = new GameSfxEntry { clip = null, variations = null, volume = 0.85f, pitchMin = 0.97f, pitchMax = 1.03f };
+        lib.uiHover = new GameSfxEntry { clip = null, variations = null, volume = 0.60f, pitchMin = 0.98f, pitchMax = 1.03f };
+        lib.uiOpen = new GameSfxEntry { clip = null, variations = null, volume = 0.80f, pitchMin = 0.98f, pitchMax = 1.02f };
+        lib.uiClose = new GameSfxEntry { clip = null, variations = null, volume = 0.80f, pitchMin = 0.98f, pitchMax = 1.02f };
         lib.itemLock = BuildEntry(0.85f, 0.96f, 1.04f, $"{RootSound}/ItemLock.mp3");
         lib.warning = BuildEntry(0.90f, 0.97f, 1.03f, $"{RootSound}/Werning.mp3");
 

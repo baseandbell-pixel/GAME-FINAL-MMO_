@@ -248,6 +248,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
     private float _nextThreatEvalAt;
     private float _bossFightStartStamp;
     private float _localDeathElapsed;
+    private float _stuckNonCombatAnimTimer;
     private int _lastValidArenaHp;
     private Transform _strikeBone;
     private TrailRenderer _weaponTrail;
@@ -390,11 +391,12 @@ public partial class MonsterEnemyNPC : EnemyNPC
         {
             // Preserve CampId when spawned inside SandboxWorldSpawner (e.g. Camp 1) so Camp Clear Chest & Minimap work!
             // (MonsterSpawnZone explicitly sets CampId = 0 for standalone solo-pull zones.)
-            // Always prefer the HIGHEST walkable arena deck (e.g. Colosseum slab Y=6.20 over hidden grass Y=5.00 underneath!)
+            // Always prefer the HIGHEST walkable arena deck (e.g. Red_Boss_Arena / Colosseum slab over 1_Terrain_Base underneath!)
             Vector3 grounded = transform.position;
-            float approxFloor = grounded.y - Mathf.Min(1.2f, spawnPivotH);
-            grounded.y = approxFloor + spawnPivotH;
-            if (SnapToGround(ref grounded, searchUp: 6.5f, searchDown: 12.0f, preferHighestDeck: true))
+            float approxFloor = grounded.y - spawnPivotH;
+            float upSpan = Mathf.Max(6.5f, spawnPivotH + 4.0f);
+            float downSpan = Mathf.Max(14.0f, spawnPivotH + 10.0f);
+            if (SnapToGround(ref grounded, searchUp: upSpan, searchDown: downSpan, preferHighestDeck: true))
             {
                 transform.position = grounded;
             }
@@ -403,6 +405,11 @@ public partial class MonsterEnemyNPC : EnemyNPC
                 float floorY = SandboxWorldSpawner.SampleGroundY(grounded, approxFloor);
                 transform.position = new Vector3(grounded.x, floorY + spawnPivotH, grounded.z);
             }
+
+            // ซิงก์ตำแหน่งหลัง Snap ผ่าน NetworkTransform.Teleport เพื่อไม่ให้ Photon Fusion 2 ดีดบอสกลับลงใต้พื้น!
+            NetworkTransform netTransform = GetComponent<NetworkTransform>();
+            if (netTransform != null)
+                netTransform.Teleport(transform.position, transform.rotation);
 
             HomePosition = transform.position;
             NetworkMaxHealth = MaxHealth;
@@ -458,6 +465,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
         }
 
         _localDeathElapsed = 0f;
+        _stuckNonCombatAnimTimer = 0f;
         _lastValidArenaHp = CurrentHealth;
         _hasNavCorner = false;
         CacheStrikeWeaponBone();
@@ -468,7 +476,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
         RefreshRoleSignifierVisual();
         RefreshChampionVisual();
         if (IsBoss && GetBossSkillKit() == BossSkillKit.DragonFlyInferno)
-            animatorBridge?.SetHoverAltitudeWorld(IsEnragedNet ? 2.45f : 1.65f);
+            animatorBridge?.SetHoverAltitudeWorld(IsEnragedNet ? 1.05f : 0.65f);
 
         if (animatorBridge != null)
         {
@@ -865,7 +873,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
 
         // DragonFly True Flying Sky Dragon: keeps hovering smoothly aloft (higher in Phase 2!) while alive
         if (IsBoss && GetBossSkillKit() == BossSkillKit.DragonFlyInferno)
-            animatorBridge?.SetHoverAltitudeWorld(IsEnragedNet ? 2.45f : 1.65f);
+            animatorBridge?.SetHoverAltitudeWorld(IsEnragedNet ? 1.05f : 0.65f);
 
         // Client-side LOD: ข้ามการขยับเอฟเฟกต์โล่/มึนงงสำหรับมอนสเตอร์ที่อยู่ไกลเกิน 45m
         if (!IsBoss && MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position) > 45f * 45f)
@@ -905,6 +913,22 @@ public partial class MonsterEnemyNPC : EnemyNPC
         animatorBridge.SetStunned(stunnedOrParried);
         if (dead && !animatorBridge.IsDead)
             animatorBridge.SetDead(true);
+
+        // กันอนิเมชัน Attack/Skill_Cast ค้างลูปบนทั้ง Host และ Remote Clients เมื่อบอสกลับสู่ Idle/Patrol/Returning
+        bool passiveState = !dead && (State == NpcState.Idle || State == NpcState.Returning || State == NpcState.Patrol);
+        if (passiveState && !_isSwinging && !_isBossSlamming && animatorBridge.IsInAttackOrSkillState)
+        {
+            _stuckNonCombatAnimTimer += Time.deltaTime;
+            if (_stuckNonCombatAnimTimer >= 0.25f)
+            {
+                _stuckNonCombatAnimTimer = 0f;
+                animatorBridge.ForceReturnToLocomotion(0.15f);
+            }
+        }
+        else
+        {
+            _stuckNonCombatAnimTimer = 0f;
+        }
 
         if (dead || IsGuarding || stunnedOrParried || _isSwinging)
         {
@@ -993,9 +1017,9 @@ public partial class MonsterEnemyNPC : EnemyNPC
     private void TickChasingAuthority(float dt)
     {
         PlayerCombat target = ResolveCurrentTarget();
-        if (target == null || target.IsDead || SafeZone.IsPlayerInAnySafeZone(target))
+        if (target == null || target.IsDead || SafeZone.IsPlayerInAnySafeZone(target) || IsBossTargetOutsideArena(target))
         {
-            // สำหรับบอสในโหมด Co-op: หากเป้าหมายหลักตายหรือเข้า Safe Zone ให้สลับไปหาผู้ร่วมสู้คนถัดไปที่ยังมีชีวิตก่อน (ไม่ยกเลิกไฟต์และไม่รีเซ็ตเลือด)
+            // สำหรับบอสในโหมด Co-op: หากเป้าหมายหลักตาย เข้า Safe Zone หรือหนีออกนอกลานบอส ให้สลับไปหาผู้ร่วมสู้คนอื่นในลานก่อน (ถ้าไม่มีให้รีเซ็ตไฟต์ทันที)
             if (IsBoss && TrySwitchBossTargetLocal(out PlayerCombat nextTarget))
             {
                 target = nextTarget;
@@ -1140,9 +1164,9 @@ public partial class MonsterEnemyNPC : EnemyNPC
     private void TickAttackingAuthority(float dt)
     {
         PlayerCombat target = ResolveCurrentTarget();
-        if (target == null || target.IsDead || SafeZone.IsPlayerInAnySafeZone(target))
+        if (target == null || target.IsDead || SafeZone.IsPlayerInAnySafeZone(target) || IsBossTargetOutsideArena(target))
         {
-            // สำหรับบอสในโหมด Co-op: สลับเป้าหมายไปยังผู้ร่วมสู้คนอื่นที่ยังมีชีวิตในลานบอสแทนการยกเลิกไฟต์
+            // สำหรับบอสในโหมด Co-op: สลับเป้าหมายไปยังผู้ร่วมสู้คนอื่นที่ยังมีชีวิตในลานบอสแทนการยกเลิกไฟต์ (ถ้าไม่มีผู้เล่นในลานให้หยุดโจมตีและกลับจุดเกิด)
             if (IsBoss && TrySwitchBossTargetLocal(out PlayerCombat nextTarget))
             {
                 target = nextTarget;
@@ -1336,6 +1360,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
 
     private void FinishReturnHome()
     {
+        StopAllCombatRoutines();
+        animatorBridge?.ForceReturnToLocomotion(0.15f);
         // มอนสเตอร์ทั่วไปรีเซ็ตเลือดเต็มเมื่อกลับถึงจุดเกิด ส่วนบอสปล่อยให้ระบบ Boss 10s Cooldown + Gradual Regen (+25%/3s) ของ EnemyNPC จัดการ
         if (!IsBoss)
         {
@@ -1395,8 +1421,18 @@ public partial class MonsterEnemyNPC : EnemyNPC
         return false;
     }
 
+    private bool IsBossTargetOutsideArena(PlayerCombat target)
+    {
+        if (!IsBoss || target == null) return false;
+        ResolveBossArenaBounds(out Vector3 arenaCenter, out float arenaRadius);
+        float limit = Mathf.Max(personalLeashRadius, arenaRadius + 5.0f);
+        return PlanarDistance(target.transform.position, arenaCenter) > limit;
+    }
+
     private void BeginReturnAuthority()
     {
+        StopAllCombatRoutines();
+        animatorBridge?.ForceReturnToLocomotion(0.15f);
         if (IsGuarding) ExitGuardAuthority();
         TargetId = default;
         _consecutiveHits = 0;

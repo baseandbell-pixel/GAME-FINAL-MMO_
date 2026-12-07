@@ -121,6 +121,22 @@ public class MMODragonCrystalWindBreathVFX : MonoBehaviour
     private int _totalVolleysFired;
     private Coroutine _shakeCoroutine;
     private Vector3 _appliedShakeOffset = Vector3.zero;
+    private EnemyNPC _ownerNpc;
+    private bool _ownerNpcLookedUp;
+
+    private bool IsOwnerNpcDisengaged()
+    {
+        if (!_ownerNpcLookedUp)
+        {
+            _ownerNpc = GetComponentInParent<EnemyNPC>();
+            _ownerNpcLookedUp = true;
+        }
+        if (_ownerNpc == null) return false;
+        return !_ownerNpc.IsSpawned || !_ownerNpc.IsAlive ||
+               _ownerNpc.State == NpcState.Idle ||
+               _ownerNpc.State == NpcState.Patrol ||
+               _ownerNpc.State == NpcState.Returning;
+    }
 
     // =========================================================================
     // AUTO-BOOTSTRAP FOR DRAGONSOULEATER IN PLAY MODE
@@ -501,6 +517,16 @@ public class MMODragonCrystalWindBreathVFX : MonoBehaviour
     private void UpdateAutoAnimatorSync()
     {
         if (breathSyncRules == null || breathSyncRules.Count == 0) return;
+        if (IsOwnerNpcDisengaged())
+        {
+            for (int i = 0; i < breathSyncRules.Count; i++)
+            {
+                if (breathSyncRules[i] == null) continue;
+                breathSyncRules[i].wasInState = false;
+                breathSyncRules[i].lastTriggeredLoop = -1;
+            }
+            return;
+        }
 
         for (int i = 0; i < breathSyncRules.Count; i++)
         {

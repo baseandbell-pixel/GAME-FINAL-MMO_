@@ -538,14 +538,20 @@ public partial class MonsterEnemyNPC
         float bestFallbackY = currentFootY;
         float bestFallbackDelta = float.MaxValue;
 
+        bool foundRescueAbove = false;
+        float rescueAboveY = float.MinValue;
+
         for (int i = 0; i < count; i++)
         {
             RaycastHit h = s_monsterCastBuf[i];
             if (h.collider == null || h.collider == BodyCollider || h.normal.y < 0.45f) continue;
+            if (h.collider.gameObject.layer == 4) continue;
             if (h.collider.attachedRigidbody != null) continue;
             if (h.collider.GetComponentInParent<EnemyNPC>() != null) continue;
             if (h.collider.GetComponentInParent<PlayerCombat>() != null) continue;
-            if (h.collider.name.IndexOf("Water", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            string colName = h.collider.name;
+            if (colName.IndexOf("Water", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            if (colName.IndexOf("NoCol", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
             float y = h.point.y;
             if (y >= currentFootY - maxStepDown && y <= currentFootY + maxStepUp)
@@ -558,6 +564,14 @@ public partial class MonsterEnemyNPC
             }
             else if (preferHighestDeck || searchDown >= 18f)
             {
+                if (preferHighestDeck && y > currentFootY && y <= currentFootY + Mathf.Max(10.0f, pivotH * 2.5f))
+                {
+                    if (!foundRescueAbove || y > rescueAboveY)
+                    {
+                        rescueAboveY = y;
+                        foundRescueAbove = true;
+                    }
+                }
                 float delta = Mathf.Abs(y - currentFootY);
                 if (!foundFallback || delta < bestFallbackDelta)
                 {
@@ -566,11 +580,25 @@ public partial class MonsterEnemyNPC
                     foundFallback = true;
                 }
             }
+            else if (y > currentFootY + maxStepUp && y <= currentFootY + Mathf.Max(8.5f, pivotH * 2.2f) && IsWalkableGroundMeshName(colName))
+            {
+                // Safety net: หากบอสหรือมอนเกิดจมอยู่ใต้พื้นเดินได้ (เช่น 1_Terrain_Base / ลานบอส) ให้ดึงกลับขึ้นมาด้านบนทันที
+                if (!foundRescueAbove || y > rescueAboveY)
+                {
+                    rescueAboveY = y;
+                    foundRescueAbove = true;
+                }
+            }
         }
 
         if (foundBand)
         {
             pos.y = highestBandY + pivotH;
+            return true;
+        }
+        if (foundRescueAbove)
+        {
+            pos.y = rescueAboveY + pivotH;
             return true;
         }
         if (foundFallback)
@@ -641,8 +669,8 @@ public partial class MonsterEnemyNPC
         for (int i = 0; i < count; i++)
         {
             RaycastHit h = s_monsterCastBuf[i];
-            // CRITICAL: NEVER treat walkable floors, ramps, or the Colosseum center disc (normal.y >= 0.55) as a solid wall!
-            if (h.normal.y >= 0.55f) continue;
+            // CRITICAL: NEVER treat walkable floors, hills, ramps, or arena discs (normal.y >= 0.45) as a solid wall!
+            if (h.normal.y >= 0.45f) continue;
             if (!IsObstacleCollider(h.collider, footY)) continue;
             if (h.distance < bestDist) { bestDist = h.distance; closest = h; found = true; }
         }
@@ -661,6 +689,7 @@ public partial class MonsterEnemyNPC
         int count = Physics.RaycastNonAlloc(origin, delta / dist, s_monsterCastBuf, dist, ~0, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < count; i++)
         {
+            if (s_monsterCastBuf[i].normal.y >= 0.45f) continue;
             if (IsObstacleCollider(s_monsterCastBuf[i].collider, footY))
                 return false;
         }
@@ -701,6 +730,8 @@ public partial class MonsterEnemyNPC
                 col, col.transform.position, col.transform.rotation,
                 out Vector3 penDir, out float penDist))
             {
+                // แรงดันชี้ขึ้นด้านบน (normal.y >= 0.45) คือเนิน/พื้นเดินได้ — ห้ามผลักมอนถอยหลังตกเนิน!
+                if (ShouldIgnoreSlopePenetration(penDir)) continue;
                 penDir.y = 0f;
                 if (penDir.sqrMagnitude > 0.0001f)
                 {
@@ -712,17 +743,59 @@ public partial class MonsterEnemyNPC
         return pushed;
     }
 
+    private static readonly string[] WalkableGroundNameTokens =
+    {
+        "Terrain", "Road", "DirtPad", "Bandit_Camps", "Plaza",
+        "Bridge", "Arena", "Stair", "Ramp", "Ground", "Floor"
+    };
+
+    public static bool IsWalkableGroundMeshName(string colliderName)
+    {
+        if (string.IsNullOrEmpty(colliderName)) return false;
+        for (int i = 0; i < WalkableGroundNameTokens.Length; i++)
+        {
+            if (colliderName.IndexOf(WalkableGroundNameTokens[i], System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+        }
+        return false;
+    }
+
+    public static bool ShouldIgnoreSlopePenetration(Vector3 penetrationDir)
+    {
+        return penetrationDir.y >= 0.45f;
+    }
+
+    public static bool ShouldTreatColliderAsHorizontalObstacle(
+        string colliderName, int layer, bool isTrigger, bool isTerrainCollider,
+        float boundsMaxY, float referenceFootY, float stepHeight)
+    {
+        if (isTrigger || isTerrainCollider || layer == 4) return false;
+        if (!string.IsNullOrEmpty(colliderName))
+        {
+            if (colliderName.IndexOf("Water", System.StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (colliderName.IndexOf("NoCol", System.StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (IsWalkableGroundMeshName(colliderName)) return false;
+        }
+        return boundsMaxY > referenceFootY + stepHeight;
+    }
+
     /// <summary>
-    /// Elevation-safe obstacle check: ignores TerrainCollider and any floor slab at/below step height
-    /// relative to the monster's current foot position (works on hills, bridges, and upper floors!).
+    /// Elevation-safe obstacle check: ignores TerrainCollider, MeshCollider พื้นแมพ (เช่น 1_Terrain_Base),
+    /// น้ำ, *_NoCol_* และแผ่นพื้นเดินได้ที่ต่ำกว่าระยะก้าว เพื่อไม่ให้มอนติดเนินบนแมพ V4
     /// </summary>
     private bool IsObstacleCollider(Collider col, float referenceFootY)
     {
-        if (col == null || col.isTrigger || col == BodyCollider) return false;
-        if (col is TerrainCollider) return false;
+        if (col == null || col == BodyCollider) return false;
         if (col.GetComponentInParent<EnemyNPC>() != null) return false;
         if (col.GetComponentInParent<PlayerCombat>() != null) return false;
-        return col.bounds.max.y > referenceFootY + walkableStepHeight;
+        return ShouldTreatColliderAsHorizontalObstacle(
+            col.name,
+            col.gameObject.layer,
+            col.isTrigger,
+            col is TerrainCollider,
+            col.bounds.max.y,
+            referenceFootY,
+            walkableStepHeight);
     }
 
     private void FaceTowards(Vector3 worldPoint, float dt)

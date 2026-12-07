@@ -134,6 +134,22 @@ public class MMODragonBreathVFX : MonoBehaviour
     private bool _hasLastImpactPoint;
     private Quaternion _calibratedBoneToForward = Quaternion.identity;
     private bool _isBoneCalibrated;
+    private EnemyNPC _ownerNpc;
+    private bool _ownerNpcLookedUp;
+
+    private bool IsOwnerNpcDisengaged()
+    {
+        if (!_ownerNpcLookedUp)
+        {
+            _ownerNpc = GetComponentInParent<EnemyNPC>();
+            _ownerNpcLookedUp = true;
+        }
+        if (_ownerNpc == null) return false;
+        return !_ownerNpc.IsSpawned || !_ownerNpc.IsAlive ||
+               _ownerNpc.State == NpcState.Idle ||
+               _ownerNpc.State == NpcState.Patrol ||
+               _ownerNpc.State == NpcState.Returning;
+    }
 
     public bool IsBreathing => _isCurrentlyActive;
 
@@ -593,8 +609,15 @@ public class MMODragonBreathVFX : MonoBehaviour
 
     private void UpdateAutoAnimatorSync()
     {
-        if (autoSyncRules == null || autoSyncRules.Count == 0)
+        if (autoSyncRules == null || autoSyncRules.Count == 0 || IsOwnerNpcDisengaged())
         {
+            if (autoSyncRules != null)
+            {
+                for (int i = 0; i < autoSyncRules.Count; i++)
+                {
+                    if (autoSyncRules[i] != null) autoSyncRules[i].isRuleActive = false;
+                }
+            }
             _isBreathingByAnimSync = false;
             return;
         }

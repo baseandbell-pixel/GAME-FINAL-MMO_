@@ -13,19 +13,19 @@ MonoBehaviour:
   m_Name: GameAudioLibrary
   m_EditorClassIdentifier: Assembly-CSharp::GameAudioLibrary
   uiClick:
-    clip: {fileID: 8300000, guid: 765f61715ce51ae4b8ec03837c824dcd, type: 3}
+    clip: {fileID: 0}
     variations: []
     volume: 0.85
     pitchMin: 0.97
     pitchMax: 1.03
   uiOpen:
-    clip: {fileID: 8300000, guid: 04dc22c702bebed4a848c8aeab870891, type: 3}
+    clip: {fileID: 0}
     variations: []
     volume: 0.8
     pitchMin: 0.98
     pitchMax: 1.02
   uiClose:
-    clip: {fileID: 8300000, guid: ac24406e4bd7c304fbbb5541749da7ae, type: 3}
+    clip: {fileID: 0}
     variations: []
     volume: 0.8
     pitchMin: 0.98
@@ -230,7 +230,7 @@ MonoBehaviour:
     pitchMin: 0.96
     pitchMax: 1.03
   uiHover:
-    clip: {fileID: 8300000, guid: 2815298db9a75654493c15b54c3356ef, type: 3}
+    clip: {fileID: 0}
     variations: []
     volume: 0.6
     pitchMin: 0.98

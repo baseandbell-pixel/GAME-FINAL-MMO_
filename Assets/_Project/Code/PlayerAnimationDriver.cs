@@ -739,8 +739,36 @@ public class PlayerAnimationDriver : MonoBehaviour
         switch (kind)
         {
             case PlayerAttackKind.StealthAssassination:
-                targetState = StateStealthAssassination;
-                LastPlayedActionState = "Stealth Assassination";
+                if (animator.HasState(0, StateStealthAssassination))
+                {
+                    targetState = StateStealthAssassination;
+                    LastPlayedActionState = "Stealth Assassination";
+                }
+                else if (animator.HasState(0, StateHeavySlash3))
+                {
+                    targetState = StateHeavySlash3;
+                    LastPlayedActionState = "Heavy Slash 3";
+                }
+                else if (animator.HasState(0, StateHeavyAttack))
+                {
+                    targetState = StateHeavyAttack;
+                    LastPlayedActionState = "Heavy Attack";
+                }
+                else if (animator.HasState(0, StateLightAttack3))
+                {
+                    targetState = StateLightAttack3;
+                    LastPlayedActionState = "Light Attack 3";
+                }
+                else if (animator.HasState(0, StateSpellCast))
+                {
+                    targetState = StateSpellCast;
+                    LastPlayedActionState = "Spell Cast";
+                }
+                else
+                {
+                    targetState = StateLightAttack1;
+                    LastPlayedActionState = "Light Attack 1";
+                }
                 break;
 
             case PlayerAttackKind.HeavyCombo:

@@ -1229,6 +1229,102 @@ public class GameCoreSystemsTests
         Assert.IsTrue(EnemyNPC.ShouldSendThrottledDamageSync(isFirstHitFromPlayer: false, forceFlush: false, elapsedSinceLastSync: 0.25f, minIntervalSeconds: 0.25f));
     }
 
+    [Test]
+    public void MonsterGrounding_ComputeGroundedSpawnY_SupportsScaledBossesAndNormalMobs()
+    {
+        // Normal 1.2x Orc (capH=1.99, cy=0 -> pivH=1.194)
+        float orcY = MonsterSpawnZone.ComputeGroundedSpawnY(floorY: 1.16f, capsuleHeight: 1.99f, capsuleCenterY: 0f, lossyScaleY: 1.2f);
+        Assert.AreEqual(2.354f, orcY, 0.01f);
+
+        // Scaled 3.0x DragonFly on Red_Boss_Arena deck Y=2.08 (capH=3.34, cy=0 -> pivH=5.01, NOT hardcoded +1.2!)
+        float dragonY = MonsterSpawnZone.ComputeGroundedSpawnY(floorY: 2.08f, capsuleHeight: 3.34f, capsuleCenterY: 0f, lossyScaleY: 3.0f);
+        Assert.AreEqual(7.09f, dragonY, 0.01f);
+
+        // Scaled 3.0x LordOfDeath on swamp Y=0.52 (capH=2.89 -> pivH=4.335)
+        float lichY = MonsterSpawnZone.ComputeGroundedSpawnY(floorY: 0.52f, capsuleHeight: 2.89f, capsuleCenterY: 0f, lossyScaleY: 3.0f);
+        Assert.AreEqual(4.855f, lichY, 0.01f);
+
+        // Scaled 2.0x Minotaur on temple arena deck Y=2.39 (capH=3.90 -> pivH=3.90)
+        float minoY = MonsterSpawnZone.ComputeGroundedSpawnY(floorY: 2.39f, capsuleHeight: 3.90f, capsuleCenterY: 0f, lossyScaleY: 2.0f);
+        Assert.AreEqual(6.29f, minoY, 0.01f);
+
+        // Negative/tiny scale clamps safely above floor
+        float minClamp = MonsterSpawnZone.ComputeGroundedSpawnY(floorY: 2.0f, capsuleHeight: 0.1f, capsuleCenterY: 0f, lossyScaleY: 0.1f);
+        Assert.AreEqual(2.2f, minClamp, 0.001f);
+    }
+
+    [Test]
+    public void MonsterHillMovement_WalkableTerrainMeshAndUpwardSlope_NotBlockedAsWall()
+    {
+        // MeshCollider ground like 1_Terrain_Base (bounds.max.y=165m across mountain continent) must NOT act as horizontal wall
+        Assert.IsFalse(MonsterEnemyNPC.ShouldTreatColliderAsHorizontalObstacle("1_Terrain_Base", 0, false, false, 165.2f, 5.0f, 0.9f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldTreatColliderAsHorizontalObstacle("Red_Boss_Arena", 0, false, false, 15.1f, 2.08f, 0.9f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldTreatColliderAsHorizontalObstacle("2A_Continent_Dirt_Roads", 0, false, false, 18.0f, 2.5f, 0.9f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldTreatColliderAsHorizontalObstacle("Water_Unified_Plane", 4, false, false, 44.39f, 2.0f, 0.9f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldTreatColliderAsHorizontalObstacle("Bush_NoCol_01", 0, false, false, 4.0f, 1.0f, 0.9f));
+
+        // Actual vertical obstacles (walls, houses, tree trunks, pillars) above step height MUST still block
+        Assert.IsTrue(MonsterEnemyNPC.ShouldTreatColliderAsHorizontalObstacle("2D_Tudor_House_02", 0, false, false, 9.6f, 2.24f, 0.9f));
+        Assert.IsTrue(MonsterEnemyNPC.ShouldTreatColliderAsHorizontalObstacle("Capital_Wall_Segment", 0, false, false, 24.0f, 2.24f, 0.9f));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldTreatColliderAsHorizontalObstacle("Low_Curb_Stone", 0, false, false, 2.6f, 2.24f, 0.9f));
+
+        // Upward penetration normal (walkable slope up to ~63 deg) must be ignored instead of pushing enemies down hills
+        Assert.IsTrue(MonsterEnemyNPC.ShouldIgnoreSlopePenetration(new Vector3(0.5f, 0.72f, 0.0f).normalized));
+        Assert.IsFalse(MonsterEnemyNPC.ShouldIgnoreSlopePenetration(new Vector3(1.0f, 0.05f, 0.0f).normalized));
+    }
+
+    [Test]
+    public void PlayerAndMonsterAnimators_HaveStealthAssassination_AndSkillCastCombatExit()
+    {
+        var playerAc = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(
+            "Assets/_Project/Prefabs/GreatSwordPrefab/PlayerAnimator.controller");
+        Assert.IsNotNull(playerAc, "PlayerAnimator.controller must exist");
+
+        UnityEditor.Animations.AnimatorState stealth = null;
+        foreach (var cs in playerAc.layers[0].stateMachine.states)
+            if (cs.state.name == "Stealth Assassination") { stealth = cs.state; break; }
+        Assert.IsNotNull(stealth, "PlayerAnimator.controller Base Layer must contain 'Stealth Assassination'");
+        Assert.IsNotNull(stealth.motion, "'Stealth Assassination' state must have a slash AnimationClip assigned");
+        Assert.Greater(stealth.transitions.Length, 0, "'Stealth Assassination' must exit back to locomotion/idle");
+
+        var monsterAc = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(
+            "Assets/Organ/MonsterSystem/Animations/AC_Monster_Base.controller");
+        Assert.IsNotNull(monsterAc, "AC_Monster_Base.controller must exist");
+
+        bool hasCombatExit = false;
+        foreach (var csm in monsterAc.layers[0].stateMachine.stateMachines)
+        {
+            if (csm.stateMachine.name != "Skills") continue;
+            foreach (var cs in csm.stateMachine.states)
+            {
+                if (cs.state.name != "Skill_Cast") continue;
+                foreach (var tr in cs.state.transitions)
+                {
+                    if (tr.destinationState == null || tr.destinationState.name != "Locomotion") continue;
+                    foreach (var cond in tr.conditions)
+                        if (cond.parameter == "IsCombat" && cond.mode == UnityEditor.Animations.AnimatorConditionMode.IfNot)
+                            hasCombatExit = true;
+                }
+            }
+        }
+        Assert.IsTrue(hasCombatExit, "AC_Monster_Base Skills/Skill_Cast must have a !IsCombat exit to Locomotion so disengaged DragonFly never loops meteors");
+    }
+
+    [Test]
+    public void GameAudioLibrary_RestoresOriginalWarmProceduralUiSounds()
+    {
+        var lib = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("Assets/_Project/Resources/Audio/GameAudioLibrary.asset");
+        Assert.IsNotNull(lib, "GameAudioLibrary.asset must exist");
+        var so = new SerializedObject(lib);
+        foreach (string field in new[] { "uiClick", "uiHover", "uiOpen", "uiClose" })
+        {
+            var entry = so.FindProperty(field);
+            Assert.IsNotNull(entry, $"GameAudioLibrary must have '{field}' field");
+            Assert.IsNull(entry.FindPropertyRelative("clip").objectReferenceValue, $"'{field}.clip' must be null to play warm original procedural UI sound");
+            Assert.AreEqual(0, entry.FindPropertyRelative("variations").arraySize, $"'{field}.variations' must be empty");
+        }
+    }
+
     [MenuItem("Tools/GAME-FINAL-MMO/Run Core Unit Tests")]
     public static string RunAllFromEditor()
     {
@@ -1283,6 +1379,10 @@ public class GameCoreSystemsTests
             (nameof(LootDropSystem_CampsDropOnlyNormalRareEpic_LegendaryIsBossOnly), suite.LootDropSystem_CampsDropOnlyNormalRareEpic_LegendaryIsBossOnly),
             (nameof(BossAndNormalBaseStats_PreserveLv1To30_AndSoftCapMythicPlusEndgame), suite.BossAndNormalBaseStats_PreserveLv1To30_AndSoftCapMythicPlusEndgame),
             (nameof(BossDamageSyncThrottle_SendsFirstHitAndFlushImmediately_ThrottlesBursts), suite.BossDamageSyncThrottle_SendsFirstHitAndFlushImmediately_ThrottlesBursts),
+            (nameof(MonsterGrounding_ComputeGroundedSpawnY_SupportsScaledBossesAndNormalMobs), suite.MonsterGrounding_ComputeGroundedSpawnY_SupportsScaledBossesAndNormalMobs),
+            (nameof(MonsterHillMovement_WalkableTerrainMeshAndUpwardSlope_NotBlockedAsWall), suite.MonsterHillMovement_WalkableTerrainMeshAndUpwardSlope_NotBlockedAsWall),
+            (nameof(PlayerAndMonsterAnimators_HaveStealthAssassination_AndSkillCastCombatExit), suite.PlayerAndMonsterAnimators_HaveStealthAssassination_AndSkillCastCombatExit),
+            (nameof(GameAudioLibrary_RestoresOriginalWarmProceduralUiSounds), suite.GameAudioLibrary_RestoresOriginalWarmProceduralUiSounds),
         };
 
         int passed = 0, failed = 0;

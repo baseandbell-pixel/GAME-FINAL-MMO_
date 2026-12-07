@@ -113,6 +113,22 @@ public class MMOLeapClawRockSlamVFX : MonoBehaviour
     private Coroutine _shakeCoroutine;
     private Vector3 _appliedShakeOffset = Vector3.zero;
     private Collider[] _selfColliders;
+    private EnemyNPC _ownerNpc;
+    private bool _ownerNpcLookedUp;
+
+    private bool IsOwnerNpcDisengaged()
+    {
+        if (!_ownerNpcLookedUp)
+        {
+            _ownerNpc = GetComponentInParent<EnemyNPC>();
+            _ownerNpcLookedUp = true;
+        }
+        if (_ownerNpc == null) return false;
+        return !_ownerNpc.IsSpawned || !_ownerNpc.IsAlive ||
+               _ownerNpc.State == NpcState.Idle ||
+               _ownerNpc.State == NpcState.Patrol ||
+               _ownerNpc.State == NpcState.Returning;
+    }
 
     private void Awake()
     {
@@ -315,6 +331,19 @@ public class MMOLeapClawRockSlamVFX : MonoBehaviour
     private void UpdateAutoAnimatorSync()
     {
         if (autoSyncRules == null || autoSyncRules.Count == 0) return;
+        if (IsOwnerNpcDisengaged())
+        {
+            for (int i = 0; i < autoSyncRules.Count; i++)
+            {
+                AutoAnimSyncRule rule = autoSyncRules[i];
+                if (rule == null) continue;
+                if (rule.wasInState && rule.action == LeapClawSyncAction.StartLeapWind)
+                    StopLeapWind();
+                rule.wasInState = false;
+                rule.lastTriggeredLoop = -1;
+            }
+            return;
+        }
 
         for (int i = 0; i < autoSyncRules.Count; i++)
         {

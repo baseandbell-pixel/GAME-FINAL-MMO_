@@ -653,7 +653,8 @@ public class MonsterSpawnZone : MonoBehaviour
                 candidate = FindNearbyDryNonBossPoint(transform.position, candidate, Mathf.Max(16f, territoryRadius), accepted, minDist * 0.72f);
 
             accepted.Add(candidate);
-            Vector3 grounded = ProjectPointOntoGround(candidate);
+            float slotPivotH = ComputePrefabGroundPivotHeight(ResolvePrefabForSlot(i));
+            Vector3 grounded = ProjectPointOntoGround(candidate, IsBossZone, slotPivotH);
             _slots.Add(new SpawnSlotState { SlotIndex = i, AnchorPosition = grounded });
         }
     }
@@ -766,14 +767,66 @@ public class MonsterSpawnZone : MonoBehaviour
         return preferred;
     }
 
+    private static readonly RaycastHit[] s_groundSampleHits = new RaycastHit[24];
+
     /// <summary>
-    /// แนบจุดเกิดของมอนสเตอร์เข้ากับระดับพื้นผิวจริงที่ใกล้ rawPos.y ที่สุดผ่าน SandboxWorldSpawner.SampleGroundY
-    /// ป้องกันมอนสเตอร์ไปเกิดบนยอดต้นไม้ หลังคาเต็นท์ หรือผิวน้ำบนแผนที่ภูมิประเทศขนาดใหญ่ (FinalTestv1)
+    /// คำนวณพิกัดแกน Y ที่ถูกต้องของ Root มอนสเตอร์/บอสเมื่อยืนบนพื้น floorY ตามสเกลจริงของ CapsuleCollider
     /// </summary>
-    private static Vector3 ProjectPointOntoGround(Vector3 rawPos)
+    public static float ComputeGroundedSpawnY(float floorY, float capsuleHeight, float capsuleCenterY, float lossyScaleY)
     {
-        float groundY = SandboxWorldSpawner.SampleGroundY(rawPos, rawPos.y);
-        return new Vector3(rawPos.x, groundY + 1.2f, rawPos.z);
+        float pivotH = Mathf.Max(0.2f, (capsuleHeight * 0.5f - capsuleCenterY) * Mathf.Abs(lossyScaleY));
+        return floorY + pivotH;
+    }
+
+    private static float ComputePrefabGroundPivotHeight(EnemyNPC prefab)
+    {
+        if (prefab == null) return 1.2f;
+        CapsuleCollider cap = prefab.GetComponent<CapsuleCollider>();
+        if (cap != null)
+            return Mathf.Max(0.2f, (cap.height * 0.5f - cap.center.y) * Mathf.Abs(prefab.transform.localScale.y));
+        return Mathf.Max(0.2f, 1.0f * Mathf.Abs(prefab.transform.localScale.y));
+    }
+
+    private static float SampleWalkableFloorY(Vector3 rawPos, bool preferHighestDeck)
+    {
+        if (preferHighestDeck)
+        {
+            Vector3 origin = new Vector3(rawPos.x, rawPos.y + 8.0f, rawPos.z);
+            int count = Physics.RaycastNonAlloc(origin, Vector3.down, s_groundSampleHits, 24.0f, ~0, QueryTriggerInteraction.Ignore);
+            bool foundDeck = false;
+            float highestDeckY = float.MinValue;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit h = s_groundSampleHits[i];
+                if (h.collider == null || h.normal.y < 0.45f) continue;
+                if (h.collider.gameObject.layer == 4) continue;
+                if (h.collider.attachedRigidbody != null) continue;
+                if (h.collider.GetComponentInParent<EnemyNPC>() != null) continue;
+                if (h.collider.GetComponentInParent<PlayerCombat>() != null) continue;
+                string colName = h.collider.name;
+                if (colName.IndexOf("Water", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (colName.IndexOf("NoCol", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+
+                float y = h.point.y;
+                if (y >= rawPos.y - 4.0f && y <= rawPos.y + 6.0f && (!foundDeck || y > highestDeckY))
+                {
+                    highestDeckY = y;
+                    foundDeck = true;
+                }
+            }
+            if (foundDeck) return highestDeckY;
+        }
+        return SandboxWorldSpawner.SampleGroundY(rawPos, rawPos.y);
+    }
+
+    /// <summary>
+    /// แนบจุดเกิดของมอนสเตอร์/บอสเข้ากับระดับพื้นผิวจริงพร้อมบวกความสูง Pivot ตามสเกล CapsuleCollider จริง
+    /// (สำหรับโซนบอสจะเลือกพื้นลานยกสูงด้านบนสุด เพื่อไม่ให้บอสเกิดใต้แผ่นลานประลองจนจมดิน)
+    /// </summary>
+    private static Vector3 ProjectPointOntoGround(Vector3 rawPos, bool preferHighestDeck = false, float pivotHeight = 1.2f)
+    {
+        float groundY = SampleWalkableFloorY(rawPos, preferHighestDeck);
+        return new Vector3(rawPos.x, groundY + Mathf.Max(0.2f, pivotHeight), rawPos.z);
     }
 
     private static Vector3[] GenerateSpacedPositions(Vector3 center, int count, float spacing)
@@ -1514,12 +1567,18 @@ public class MonsterSpawnZone : MonoBehaviour
 
         if (!ignoreAntiPopIn && IsAnyPlayerTooClose(slot.AnchorPosition, antiPopInPlayerRadius)) return false;
 
+        float prefabPivotH = ComputePrefabGroundPivotHeight(prefabToSpawn);
         Vector3 spawnPos = slot.AnchorPosition;
         // หากเป็นบอสและมีผู้เล่นยืนทับจุดกลางลานบอสพอดี ให้ขยับจุดเกิดบอสห่างผู้เล่น ~7.5 เมตรภายในลานบอสแทนการยกเลิกการเกิด
         if (IsBossZone && IsAnyPlayerTooClose(spawnPos, antiPopInPlayerRadius))
         {
             spawnPos = ResolveSafeBossPerimeterSpawn(spawnPos);
         }
+
+        // คำนวณความสูงเกิดจริงจากพื้นเดินได้ + Pivot ของ Prefab ช่องนี้ (รองรับบอสขยาย 2x–3x และ TheUnknown 3 ขนาด)
+        Vector3 floorProbe = new Vector3(spawnPos.x, transform.position.y, spawnPos.z);
+        float spawnFloorY = SampleWalkableFloorY(floorProbe, IsBossZone);
+        spawnPos = new Vector3(spawnPos.x, spawnFloorY + prefabPivotH, spawnPos.z);
 
         if (SafeZone.IsPointInAnySafeZone(spawnPos, 1.0f)) return false;
 
@@ -1610,7 +1669,7 @@ public class MonsterSpawnZone : MonoBehaviour
                 centerAnchor.x + Mathf.Cos(ang) * ringRadius,
                 centerAnchor.y,
                 centerAnchor.z + Mathf.Sin(ang) * ringRadius);
-            probe = ProjectPointOntoGround(probe);
+            probe = ProjectPointOntoGround(probe, IsBossZone, ComputePrefabGroundPivotHeight(monsterPrefab));
             if (SafeZone.IsPointInAnySafeZone(probe, 1.0f)) continue;
 
             float nearestSqr = float.MaxValue;

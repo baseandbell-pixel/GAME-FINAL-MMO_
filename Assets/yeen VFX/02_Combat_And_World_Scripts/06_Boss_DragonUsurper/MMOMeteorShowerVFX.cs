@@ -113,6 +113,22 @@ public class MMOMeteorShowerVFX : MonoBehaviour
     private int _activeMeteorCount;
     private int _totalCastsCount;
     private string _lastStateDebug = "Idle";
+    private EnemyNPC _ownerNpc;
+    private bool _ownerNpcLookedUp;
+
+    private bool IsOwnerNpcDisengaged()
+    {
+        if (!_ownerNpcLookedUp)
+        {
+            _ownerNpc = GetComponentInParent<EnemyNPC>();
+            _ownerNpcLookedUp = true;
+        }
+        if (_ownerNpc == null) return false;
+        return !_ownerNpc.IsSpawned || !_ownerNpc.IsAlive ||
+               _ownerNpc.State == NpcState.Idle ||
+               _ownerNpc.State == NpcState.Patrol ||
+               _ownerNpc.State == NpcState.Returning;
+    }
 
     private void Awake()
     {
@@ -390,6 +406,16 @@ public class MMOMeteorShowerVFX : MonoBehaviour
     private void UpdateAutoAnimatorSync()
     {
         if (meteorSyncRules == null || meteorSyncRules.Count == 0) return;
+        if (IsOwnerNpcDisengaged())
+        {
+            for (int i = 0; i < meteorSyncRules.Count; i++)
+            {
+                if (meteorSyncRules[i] == null) continue;
+                meteorSyncRules[i].wasInState = false;
+                meteorSyncRules[i].lastTriggeredLoop = -1;
+            }
+            return;
+        }
 
         for (int i = 0; i < meteorSyncRules.Count; i++)
         {
@@ -437,7 +463,7 @@ public class MMOMeteorShowerVFX : MonoBehaviour
 
     private void TriggerMicroCameraShake(Vector3 impactPos)
     {
-        Camera cam = Camera.main;
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera ?? Camera.main;
         if (cam == null) return;
 
         float dist = Vector3.Distance(cam.transform.position, impactPos);
@@ -478,7 +504,7 @@ public class MMOMeteorShowerVFX : MonoBehaviour
 
     private void ResetCameraShakeOffset()
     {
-        Camera cam = Camera.main;
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera ?? Camera.main;
         if (cam != null && _appliedShakeOffset.sqrMagnitude > 0f)
         {
             cam.transform.localPosition -= _appliedShakeOffset;

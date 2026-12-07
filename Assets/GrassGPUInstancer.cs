@@ -164,7 +164,7 @@ public class GrassGPUInstancer : MonoBehaviour
 
         if (Application.isPlaying)
         {
-            primaryCam = Camera.main;
+            primaryCam = MultiplayerPerformanceManager.CachedMainCamera ?? Camera.main;
             if (primaryCam == null && Camera.allCamerasCount > 0)
                 primaryCam = Camera.allCameras[0];
         }
@@ -187,12 +187,23 @@ public class GrassGPUInstancer : MonoBehaviour
         if (hasSecondary) GeometryUtility.CalculateFrustumPlanes(secondaryCam, frustumPlanesB);
 
         float effectiveDrawDist = maxDrawDistance;
+        bool effectiveReceiveShadows = receiveShadows;
         if (Application.isPlaying)
         {
             if (MultiplayerPerformanceManager.CurrentPreset == PerformanceQualityPreset.Low)
-                effectiveDrawDist = Mathf.Min(maxDrawDistance, 65f);
+            {
+                effectiveDrawDist = Mathf.Min(maxDrawDistance, 45f);
+                effectiveReceiveShadows = false;
+            }
             else if (MultiplayerPerformanceManager.CurrentPreset == PerformanceQualityPreset.Medium)
-                effectiveDrawDist = Mathf.Min(maxDrawDistance, 95f);
+            {
+                effectiveDrawDist = Mathf.Min(maxDrawDistance, 75f);
+                effectiveReceiveShadows = false;
+            }
+            else
+            {
+                effectiveDrawDist = Mathf.Min(maxDrawDistance, 105f);
+            }
         }
         float maxDistSqr = effectiveDrawDist * effectiveDrawDist;
         ShadowCastingMode shadowMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
@@ -208,7 +219,7 @@ public class GrassGPUInstancer : MonoBehaviour
             {
                 layer = targetLayer,
                 shadowCastingMode = shadowMode,
-                receiveShadows = receiveShadows,
+                receiveShadows = effectiveReceiveShadows,
                 camera = Application.isPlaying ? primaryCam : null
             };
 

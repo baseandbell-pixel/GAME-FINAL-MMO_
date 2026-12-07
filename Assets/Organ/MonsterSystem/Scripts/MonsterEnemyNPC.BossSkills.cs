@@ -223,10 +223,10 @@ public partial class MonsterEnemyNPC
         RPC_BossMultiPointTelegraph(skillCode, centers.Count, p0, p1, p2, p3, impactRadius, dur, castName, popupTag);
 
         float endAt = Time.time + dur;
-        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle)
             yield return null;
 
-        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle && Object != null && Object.IsValid && Object.HasStateAuthority)
         {
             RPC_BossMultiPointImpact(skillCode, centers.Count, p0, p1, p2, p3, impactRadius);
 
@@ -311,13 +311,13 @@ public partial class MonsterEnemyNPC
         RPC_BossLaneTelegraph(startFloor, dir, chargeLength, laneWidth, dur, castName, popupTag);
 
         float endAt = Time.time + dur;
-        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle)
         {
             FaceDirection(dir, Time.deltaTime * 8f);
             yield return null;
         }
 
-        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle && Object != null && Object.IsValid && Object.HasStateAuthority)
         {
             animatorBridge?.ReleaseSkill();
             int trampleDmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * 1.65f), AttackDamage * 2);
@@ -444,7 +444,7 @@ public partial class MonsterEnemyNPC
         float glintAt = Time.time + Mathf.Max(0f, telegraphSec - glintLead);
         bool glintSent = false;
         float endAt = Time.time + telegraphSec;
-        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle)
         {
             if (!glintSent && Time.time >= glintAt)
             {
@@ -454,7 +454,7 @@ public partial class MonsterEnemyNPC
             yield return null;
         }
 
-        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle && Object != null && Object.IsValid && Object.HasStateAuthority)
         {
             if (target != null && target.IsSpawned && !target.IsDead && !SafeZone.IsPlayerInAnySafeZone(target))
             {
@@ -542,16 +542,16 @@ public partial class MonsterEnemyNPC
         RPC_BossConeTelegraph(originFloor, dir, coneRange, halfAngleDeg, dur, "INFERNO FLAME BREATH", "FLAME BREATH!");
 
         float endAt = Time.time + dur;
-        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle)
             yield return null;
 
-        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle && Object != null && Object.IsValid && Object.HasStateAuthority)
         {
             RPC_BossConeBreathBurst(originFloor, dir, coneRange, halfAngleDeg);
             int tickDmg = Mathf.Max(8, Mathf.RoundToInt(AttackDamage * 0.62f));
             float cosLimit = Mathf.Cos(halfAngleDeg * Mathf.Deg2Rad);
 
-            for (int wave = 0; wave < 3 && IsAlive && !IsStunnedNet && State != NpcState.Staggered; wave++)
+            for (int wave = 0; wave < 3 && IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle; wave++)
             {
                 _lastDamageDealtToPlayerStamp = Time.time;
                 for (int i = 0; i < PlayerCombat.All.Count; i++)
@@ -608,7 +608,7 @@ public partial class MonsterEnemyNPC
         bool glintSent = false;
 
         float endAt = Time.time + dur;
-        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle)
         {
             if (!glintSent && Time.time >= glintAt)
             {
@@ -618,7 +618,7 @@ public partial class MonsterEnemyNPC
             yield return null;
         }
 
-        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle && Object != null && Object.IsValid && Object.HasStateAuthority)
         {
             RPC_BossThemedWaveImpact(groundCenter, radius, spinBoss: true);
             int finalDmg = Mathf.Min(Mathf.RoundToInt(AttackDamage * dmgMult), AttackDamage * 2);
@@ -1343,7 +1343,7 @@ public partial class MonsterEnemyNPC
         bool glintSent = false;
 
         float endAt = Time.time + telegraphDur;
-        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered)
+        while (Time.time < endAt && IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle)
         {
             if (!glintSent && Time.time >= glintAt)
             {
@@ -1353,7 +1353,7 @@ public partial class MonsterEnemyNPC
             yield return null;
         }
 
-        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && Object != null && Object.IsValid && Object.HasStateAuthority)
+        if (IsAlive && !IsStunnedNet && State != NpcState.Staggered && State != NpcState.Returning && State != NpcState.Idle && Object != null && Object.IsValid && Object.HasStateAuthority)
         {
             RPC_BossCleaveImpact(groundCenter, bossCleaveRadius);
 

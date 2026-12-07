@@ -66,6 +66,30 @@ public class MonsterAnimatorBridge : MonoBehaviour
     /// <summary>True while Base Layer is currently in (or transitioning into) an Attack state.</summary>
     public bool IsInAttackState => IsBaseLayerInTag("Attack");
 
+    /// <summary>True while Base Layer is in an Attack or Skill casting/release state (used to unstick disengaged bosses).</summary>
+    public bool IsInAttackOrSkillState
+    {
+        get
+        {
+            if (IsBaseLayerInTag("Attack") || IsBaseLayerInTag("Skill")) return true;
+            if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null) return false;
+            AnimatorStateInfo cur = animator.GetCurrentAnimatorStateInfo(0);
+            if (cur.IsName("Skill_Cast") || cur.IsName("Skill_Release") ||
+                cur.IsName("Skills.Skill_Cast") || cur.IsName("Skills.Skill_Release") ||
+                cur.IsName("Base Layer.Skills.Skill_Cast") || cur.IsName("Base Layer.Skills.Skill_Release"))
+                return true;
+            if (animator.IsInTransition(0))
+            {
+                AnimatorStateInfo next = animator.GetNextAnimatorStateInfo(0);
+                if (next.IsName("Skill_Cast") || next.IsName("Skill_Release") ||
+                    next.IsName("Skills.Skill_Cast") || next.IsName("Skills.Skill_Release") ||
+                    next.IsName("Base Layer.Skills.Skill_Cast") || next.IsName("Base Layer.Skills.Skill_Release"))
+                    return true;
+            }
+            return false;
+        }
+    }
+
     /// <summary>True while Base Layer is currently in (or transitioning into) a Hit_React state.</summary>
     public bool IsInHitState => IsBaseLayerInTag("Hit");
 
@@ -237,22 +261,44 @@ public class MonsterAnimatorBridge : MonoBehaviour
                     }
                 }
 
-                if (_leftFootBone == null &&
-                    (n.Equals("ball_l", System.StringComparison.OrdinalIgnoreCase) ||
-                     n.Equals("Toe_Left", System.StringComparison.OrdinalIgnoreCase) ||
-                     n.Equals("MiddleToe02_L", System.StringComparison.OrdinalIgnoreCase) ||
-                     n.Equals("foot_l", System.StringComparison.OrdinalIgnoreCase)))
-                {
+                bool isLeftToe =
+                    n.Equals("ball_l", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("Toe_Left", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("MiddleToe02_L", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("MiddleToe03_L", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("mixamorig:LeftToeBase", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.EndsWith(":LeftToeBase", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("Toes.L", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("toes_01.l", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("toe.L_end", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("cave_troll_LLegPlatform", System.StringComparison.OrdinalIgnoreCase);
+                bool isLeftFoot = !isLeftToe && (
+                    n.Equals("foot_l", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("Foot.L", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("mixamorig:LeftFoot", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.EndsWith(":LeftFoot", System.StringComparison.OrdinalIgnoreCase));
+
+                bool isRightToe =
+                    n.Equals("ball_r", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("Toe_Right", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("MiddleToe02_R", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("MiddleToe03_R", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("mixamorig:RightToeBase", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.EndsWith(":RightToeBase", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("Toes.R", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("toes_01.r", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("toe.R_end", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("cave_troll_RLegPlatform", System.StringComparison.OrdinalIgnoreCase);
+                bool isRightFoot = !isRightToe && (
+                    n.Equals("foot_r", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("Foot.R", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("mixamorig:RightFoot", System.StringComparison.OrdinalIgnoreCase) ||
+                    n.EndsWith(":RightFoot", System.StringComparison.OrdinalIgnoreCase));
+
+                if (isLeftToe || (isLeftFoot && _leftFootBone == null))
                     _leftFootBone = t;
-                }
-                else if (_rightFootBone == null &&
-                         (n.Equals("ball_r", System.StringComparison.OrdinalIgnoreCase) ||
-                          n.Equals("Toe_Right", System.StringComparison.OrdinalIgnoreCase) ||
-                          n.Equals("MiddleToe02_R", System.StringComparison.OrdinalIgnoreCase) ||
-                          n.Equals("foot_r", System.StringComparison.OrdinalIgnoreCase)))
-                {
+                else if (isRightToe || (isRightFoot && _rightFootBone == null))
                     _rightFootBone = t;
-                }
             }
             if (_hipsBone == null && fallbackRoot != null)
             {
@@ -324,39 +370,18 @@ public class MonsterAnimatorBridge : MonoBehaviour
             }
             else
             {
-                // ตรวจจุดต่ำสุดจริงของตัวมอน/บอส: รองรับทั้งกระดูกเท้า (Humanoid) และ Renderer.bounds.min.y (DragonFly, LordOfDeath, Minotaur, บอสขยายใหญ่ 2x-5x!)
+                // ตรวจจุดต่ำสุดจริงจากกระดูกเท้า/ปลายเท้าเท่านั้น (ห้ามใช้ SkinnedMeshRenderer.bounds.min.y เพราะ AABB โป่งต่ำกว่าเท้า 0.3–1.4m ทำให้มอนธรรมดาและ PurpleEater ลอยกลางอากาศ!)
                 float lowestWorldY = float.MaxValue;
                 if (_leftFootBone != null && _leftFootBone.position.y < lowestWorldY) lowestWorldY = _leftFootBone.position.y;
                 if (_rightFootBone != null && _rightFootBone.position.y < lowestWorldY) lowestWorldY = _rightFootBone.position.y;
-
-                // หากไม่มีกระดูกเท้า (เช่น มังกร DragonFly, LordOfDeath) หรือขยายบอสจนขอบล่างเมชจมลึกกว่ากระดูก ให้วัดจาก SkinnedMeshRenderer/Renderer จริง!
-                if (visualRenderers != null && visualRenderers.Length > 0)
-                {
-                    float lowestRendererY = float.MaxValue;
-                    for (int r = 0; r < visualRenderers.Length; r++)
-                    {
-                        Renderer rend = visualRenderers[r];
-                        if (rend == null || !rend.enabled || !rend.gameObject.activeInHierarchy) continue;
-                        if (rend is ParticleSystemRenderer || rend is TrailRenderer || rend is LineRenderer) continue;
-                        float minY = rend.bounds.min.y;
-                        if (minY < lowestRendererY) lowestRendererY = minY;
-                    }
-                    if (lowestRendererY < float.MaxValue)
-                    {
-                        if (lowestWorldY == float.MaxValue)
-                            lowestWorldY = lowestRendererY;
-                        else
-                            lowestWorldY = Mathf.Min(lowestWorldY, lowestRendererY);
-                    }
-                }
 
                 if (lowestWorldY < float.MaxValue)
                 {
                     // ถอดค่า lift + hover เดิมออกเพื่อหาความสูงฐานจริง (กันสั่น/ดีดขึ้นเรื่อยๆ)
                     float rawBottomY = lowestWorldY - _footLiftWorld - totalHover;
                     float floorY = transform.position.y - _expectedPivotH;
-                    float maxLift = Mathf.Max(5.5f, _expectedPivotH * 2.5f);
-                    float neededLiftWorld = Mathf.Clamp((floorY + 0.04f) - rawBottomY, 0f, maxLift);
+                    float maxLift = Mathf.Max(2.2f, _expectedPivotH * 0.65f);
+                    float neededLiftWorld = Mathf.Clamp((floorY + 0.02f) - rawBottomY, 0f, maxLift);
 
                     if (_instantFootSnapFrames > 0)
                     {
@@ -371,8 +396,9 @@ public class MonsterAnimatorBridge : MonoBehaviour
 
                     visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + ((_footLiftWorld + totalHover) / scaleY), _visualBaseLocalPos.z);
                 }
-                else if (Mathf.Abs(totalHover) > 0.001f)
+                else
                 {
+                    _footLiftWorld = 0f;
                     visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + (totalHover / scaleY), _visualBaseLocalPos.z);
                 }
             }
@@ -518,6 +544,29 @@ public class MonsterAnimatorBridge : MonoBehaviour
         _isCasting = false;
         if (!EnsureAnimatorReady()) return;
         animator.SetBool(HashIsCasting, false);
+    }
+
+    /// <summary>
+    /// บังคับยกเลิกท่า Attack/Skill ที่ค้างลูป (เช่น Skill_Cast ของ DragonFly เมื่อผู้เล่นหนีออกจากลาน) แล้วกลับสู่ Locomotion ทันที
+    /// </summary>
+    public void ForceReturnToLocomotion(float crossFadeDuration = 0.15f)
+    {
+        _isCasting = false;
+        _isGuarding = false;
+        _isCombat = false;
+        if (_isDead || !EnsureAnimatorReady()) return;
+
+        animator.SetBool(HashIsCasting, false);
+        animator.SetBool(HashIsGuarding, false);
+        animator.SetBool(HashIsCombat, false);
+        animator.ResetTrigger(HashAttack);
+        animator.ResetTrigger(HashSkill);
+        animator.ResetTrigger(HashHit);
+
+        if (IsInAttackOrSkillState && animator.HasState(0, StateLocomotion))
+        {
+            animator.CrossFadeInFixedTime(StateLocomotion, Mathf.Max(0.04f, crossFadeDuration), 0, 0f);
+        }
     }
 
     // ------------------------------------------------------------------ Hit / Stun / Death / Pool Reset
