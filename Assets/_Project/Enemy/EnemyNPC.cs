@@ -174,8 +174,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     [Networked] public int ScaledLevel { get; set; } = 1;
 
     // ---- คุณสมบัติเปิดอ่านจากภายนอก (Public API) ----
-    public bool IsSpawned { get; private set; }
-    public bool IsAlive => IsSpawned && Object != null && Object.IsValid && State != NpcState.Dead && CurrentHealth > 0;
+    public bool IsSpawned { get; protected set; }
+    public virtual bool IsLocalDummyFallback => false;
+    public bool IsAlive => IsLocalDummyFallback || (IsSpawned && Object != null && Object.IsValid && State != NpcState.Dead && CurrentHealth > 0);
     // ตรวจสอบว่ามอนสเตอร์กำลังติดสถานะชะงักจาก Perfect Parry หรือไม่
     public bool IsStaggered => IsSpawned && State == NpcState.Staggered;
     // ตรวจสอบว่า Prefab นี้ใช้โมเดล 3D จริงหรือไม่

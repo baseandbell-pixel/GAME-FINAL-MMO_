@@ -405,7 +405,7 @@ public partial class BlacksmithPanelUI
             Place(iconBox.rectTransform, 10f, 9f, 48f, 48f);
 
             var iconImg = MakeImage(iconBox.transform, "Icon", Color.white);
-            iconImg.sprite = outItem != null && outItem.icon != null ? outItem.icon : HudIcons.GetSprite("sword");
+            iconImg.sprite = outItem != null ? HudIcons.GetForItem(outItem) : HudIcons.GetSprite("sword");
             iconImg.preserveAspect = true;
             iconImg.raycastTarget = false;
             FillWithPadding(iconImg.rectTransform, 4f);
@@ -443,7 +443,7 @@ public partial class BlacksmithPanelUI
         if (_mysticPreviewFrame != null)
             _mysticPreviewFrame.color = sel.isDarkMysticSet ? DarkViolet : LightGold;
         if (_mysticPreviewIcon != null)
-            _mysticPreviewIcon.sprite = resItem != null && resItem.icon != null ? resItem.icon : HudIcons.GetSprite("sword");
+            _mysticPreviewIcon.sprite = resItem != null ? HudIcons.GetForItem(resItem) : HudIcons.GetSprite("sword");
         if (_mysticPreviewTitle != null)
         {
             _mysticPreviewTitle.text = GameLocalization.T(sel.displayNameEn, sel.displayNameTh);
@@ -472,7 +472,7 @@ public partial class BlacksmithPanelUI
         // ช่องที่ 1: อุปกรณ์ Mythic แดงต้นทาง
         ItemData mythicSrc = sel.ingredients != null && sel.ingredients.Length > 0 ? ItemRegistry.Get(sel.ingredients[0].itemId) : null;
         if (_mysticReqFrames[0] != null) _mysticReqFrames[0].color = ItemData.GetTierColor(ItemTier.Mythic);
-        if (_mysticReqIcons[0] != null) _mysticReqIcons[0].sprite = mythicSrc != null && mythicSrc.icon != null ? mythicSrc.icon : HudIcons.GetSprite("sword");
+        if (_mysticReqIcons[0] != null) _mysticReqIcons[0].sprite = mythicSrc != null ? HudIcons.GetForItem(mythicSrc) : HudIcons.GetSprite("sword");
         if (_mysticReqTitles[0] != null) _mysticReqTitles[0].text = mythicSrc != null ? mythicSrc.displayName : "Mythic Gear";
         if (_mysticReqCounts[0] != null)
         {
@@ -485,7 +485,7 @@ public partial class BlacksmithPanelUI
         // ช่องที่ 2: แร่แสง / แร่มืด 20 ชิ้น
         ItemData oreItem = sel.ingredients != null && sel.ingredients.Length > 1 ? ItemRegistry.Get(sel.ingredients[1].itemId) : null;
         if (_mysticReqFrames[1] != null) _mysticReqFrames[1].color = sel.isDarkMysticSet ? DarkViolet : LightGold;
-        if (_mysticReqIcons[1] != null) _mysticReqIcons[1].sprite = oreItem != null && oreItem.icon != null ? oreItem.icon : GrimoireTheme.GetIconLevelStar();
+        if (_mysticReqIcons[1] != null) _mysticReqIcons[1].sprite = oreItem != null ? HudIcons.GetForItem(oreItem) : GrimoireTheme.GetRpgIcon("Icon_Ingot");
         if (_mysticReqTitles[1] != null) _mysticReqTitles[1].text = sel.isDarkMysticSet
             ? GameLocalization.T("Abyssal Dark Ore", "แร่มืดลึกลับ")
             : GameLocalization.T("Radiant Light Ore", "แร่แสงลึกลับ");

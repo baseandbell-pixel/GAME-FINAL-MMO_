@@ -11,8 +11,8 @@ using UnityEngine;
 /// </summary>
 public static class LootDropSystem
 {
-    // โอกาสพื้นฐานที่มอนสเตอร์ทั่วไปจะดรอปไอเทม 1 ชิ้นเมื่อตาย (18% — ปรับให้ของแรร์มีคุณค่ามากขึ้น)
-    public const float NormalEnemyDropChance = 0.18f;
+    // โอกาสพื้นฐานที่มอนสเตอร์ทั่วไปจะดรอปไอเทม 1 ชิ้นเมื่อตาย (22% — สมดุลระหว่างหายากกับความสนุก)
+    public const float NormalEnemyDropChance = 0.22f;
 
     // เกณฑ์ขั้นต่ำการมีส่วนร่วมทำดาเมจในโหมด Co-op (ป้องกันช่องโหว่ 1-Damage Tagging ตอด 1 ทีแล้วรอเปิดกล่องฟรี
     // แต่ยังเป็นธรรมต่อเพื่อนเลเวลน้อยที่ลงมาช่วยสู้จริงในปาร์ตี้)
@@ -54,9 +54,9 @@ public static class LootDropSystem
     public static float GetNormalEnemyDropChance(float damageShare, bool isTopDps)
     {
         float clampedShare = Mathf.Clamp01(damageShare);
-        float chance = Mathf.Lerp(0.15f, 0.205f, clampedShare);
+        float chance = Mathf.Lerp(0.18f, 0.24f, clampedShare);
         if (isTopDps) chance += 0.015f;
-        return Mathf.Clamp(chance, 0.15f, 0.22f);
+        return Mathf.Clamp(chance, 0.18f, 0.26f);
     }
 
     /// <summary>
@@ -101,9 +101,9 @@ public static class LootDropSystem
         if (isBoss)
         {
             // บอสและหีบบอส: ปรับเรตให้ของระดับสูงหายากและลุ้นสนุกขึ้น (48/36/12/4% + Heroic x1.35 / Mythic+ x1.65)
-            float diffLegMult = bossDifficultyTier >= 2 ? 1.65f : (bossDifficultyTier == 1 ? 1.35f : 1.0f);
-            float leg = Mathf.Clamp(ItemRegistry.BossLegendaryChance * legendaryMult * diffLegMult, 0.02f, 0.12f);
-            float epic = Mathf.Clamp(ItemRegistry.BossEpicChance * epicMult, 0.07f, 0.18f);
+            float diffLegMult = bossDifficultyTier >= 2 ? 1.70f : (bossDifficultyTier == 1 ? 1.40f : 1.0f);
+            float leg = Mathf.Clamp(ItemRegistry.BossLegendaryChance * legendaryMult * diffLegMult, 0.03f, 0.16f);
+            float epic = Mathf.Clamp(ItemRegistry.BossEpicChance * epicMult, 0.08f, 0.21f);
             float rare = Mathf.Clamp(ItemRegistry.BossRareChance * Mathf.Lerp(0.90f, 1.06f, clampedShare), 0.28f, 0.42f);
             float normal = Mathf.Max(0.28f, 1f - (leg + epic + rare));
 
@@ -162,7 +162,7 @@ public static class LootDropSystem
     /// </summary>
     public static bool ShouldPromoteBossDropToMythic(bool isBoss, int bossDifficultyTier, int playerLevel, float roll01)
     {
-        return isBoss && bossDifficultyTier >= 2 && playerLevel >= 30 && roll01 < 0.15f;
+        return isBoss && bossDifficultyTier >= 2 && playerLevel >= 30 && roll01 < 0.18f;
     }
 
     /// <summary>

@@ -1279,11 +1279,87 @@ public sealed class GMSystemManager : MonoBehaviour
             SetFixedWidth(eb.gameObject, 46f);
         }
 
+        // Quick-Spawn Preset Row สำหรับระบบใหม่ (แร่ลึกลับ / เซตแสง / เซตมืด / Mythic แดง / ตกปลา MAX)
+        var presetRow = CreateHorizontalRow(page.transform, 34f, 6f);
+        var bOres = CreateStyledButton(presetRow.transform, "PresetOres", "แร่แสง+มืด x20", 120f, 30f, isJade: false, onClick: DoSpawnMysticOresPack);
+        SetFlexWidth(bOres.gameObject, 1f);
+        var bLight = CreateStyledButton(presetRow.transform, "PresetLight", "เซตแสงลึกลับ", 110f, 30f, isJade: false, onClick: () => DoSpawnMysticSetPack(isDark: false));
+        SetFlexWidth(bLight.gameObject, 1f);
+        var bDark = CreateStyledButton(presetRow.transform, "PresetDark", "เซตมืดลึกลับ", 110f, 30f, isJade: false, onClick: () => DoSpawnMysticSetPack(isDark: true));
+        SetFlexWidth(bDark.gameObject, 1f);
+        var bMythic = CreateStyledButton(presetRow.transform, "PresetMythic", "เซต Mythic แดง", 115f, 30f, isJade: false, onClick: DoSpawnRedMythicSetPack);
+        SetFlexWidth(bMythic.gameObject, 1f);
+        var bFish = CreateStyledButton(presetRow.transform, "PresetFish", "ตกปลา MAX+10ตั๋ว", 125f, 30f, isJade: true, onClick: DoGrantFishingMaxPack);
+        SetFlexWidth(bFish.gameObject, 1f);
+
         // Scrollable Item List
-        _itemListContent = CreateScrollView(page.transform, "ItemScroll", 330f);
+        _itemListContent = CreateScrollView(page.transform, "ItemScroll", 284f);
         UpdateItemFilterHighlight();
 
         return page;
+    }
+
+    private void DoSpawnMysticOresPack()
+    {
+        var inv = InventoryManager.Local;
+        if (inv == null) return;
+        ItemData l = ItemRegistry.Get("ore_radiant_light");
+        ItemData d = ItemRegistry.Get("ore_abyssal_dark");
+        if (l != null) inv.AddItem(l, 20);
+        if (d != null) inv.AddItem(d, 20);
+        ShowToast("[GM] เสกแร่แสงลึกลับ x20 + แร่มืดลึกลับ x20!", new Color(0.88f, 0.90f, 0.96f, 1f));
+        SetFooterStatus("เสกแร่ลึกลับ (แสง+มืด) อย่างละ 20 ชิ้นแล้ว");
+    }
+
+    private void DoSpawnMysticSetPack(bool isDark)
+    {
+        var inv = InventoryManager.Local;
+        var combat = PlayerCombat.Local;
+        if (inv == null) return;
+        bool isMage = combat != null && combat.IsMageCaster;
+        string pfx = isDark ? "mystic_dark_" : "mystic_light_";
+        string[] ids = isMage
+            ? new[] { pfx + "scepter", pfx + "codex", pfx + "vestments", pfx + "boots" }
+            : new[] { pfx + "greatsword", pfx + "aegis", pfx + "plate", pfx + "greaves" };
+        int count = 0;
+        for (int i = 0; i < ids.Length; i++)
+        {
+            ItemData it = ItemRegistry.Get(ids[i]);
+            if (it != null && inv.AddItem(it, 1, _spawnEnhanceLevel) == 0) count++;
+        }
+        string setName = isDark ? "เซตมืดลึกลับ" : "เซตแสงลึกลับ";
+        ShowToast($"[GM] เสก{setName} ({count}/4 ชิ้น +{_spawnEnhanceLevel})", new Color(0.88f, 0.90f, 0.96f, 1f));
+        SetFooterStatus($"เสก{setName} ครบ {count}/4 ชิ้นแล้ว");
+    }
+
+    private void DoSpawnRedMythicSetPack()
+    {
+        var inv = InventoryManager.Local;
+        var combat = PlayerCombat.Local;
+        if (inv == null) return;
+        bool isMage = combat != null && combat.IsMageCaster;
+        string[] ids = isMage
+            ? new[] { "mythic_astral_scepter", "mythic_astral_codex", "mythic_astral_vestments", "mythic_astral_boots" }
+            : new[] { "mythic_solar_greatsword", "mythic_solar_aegis", "mythic_solar_plate", "mythic_solar_greaves" };
+        int count = 0;
+        for (int i = 0; i < ids.Length; i++)
+        {
+            ItemData it = ItemRegistry.Get(ids[i]);
+            if (it != null && inv.AddItem(it, 1, _spawnEnhanceLevel) == 0) count++;
+        }
+        ShowToast($"[GM] เสกชุด Mythic แดง ({count}/4 ชิ้น +{_spawnEnhanceLevel})", ItemData.GetTierColor(ItemTier.Mythic));
+        SetFooterStatus($"เสกชุด Mythic แดง {count}/4 ชิ้นแล้ว");
+    }
+
+    private void DoGrantFishingMaxPack()
+    {
+        FishingInventoryState.GrantGachaTickets(10);
+        FishingInventoryState.TryClaimStarterRodKit(out _);
+        FishingInventoryState.SetEquippedRodTier(FishingCatalog.Rods.Length - 1);
+        for (int i = 0; i < FishingCatalog.Baits.Length; i++)
+            FishingInventoryState.GrantBait(FishingCatalog.Baits[i].baitId, 20);
+        ShowToast("[GM] แจกตั๋วกาชาเบ็ด +10 ใบ + เหยื่อทุกชนิด x20!", UITheme.BrushedGoldBright);
+        SetFooterStatus("เพิ่มตั๋วกาชาเบ็ด +10 และเหยื่อทุกชนิด x20 แล้ว");
     }
 
     private void UpdateItemFilterHighlight()
@@ -1330,7 +1406,7 @@ public sealed class GMSystemManager : MonoBehaviour
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = false;
 
-            Color tierColor = ItemData.GetTierColor(item.tier);
+            Color tierColor = item.tier == ItemTier.Mystic ? new Color(0.88f, 0.90f, 0.96f, 1f) : ItemData.GetTierColor(item.tier);
             var badge = CreateText(row.transform, "Tier", $"[{ItemData.GetTierDisplayName(item.tier)}]", 12, FontStyle.Bold, tierColor, TextAnchor.MiddleCenter);
             SetFixedWidth(badge.gameObject, 88f);
 

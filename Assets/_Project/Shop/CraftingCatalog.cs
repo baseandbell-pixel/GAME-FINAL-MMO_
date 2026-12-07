@@ -121,7 +121,7 @@ public static class CraftingCatalog
             descriptionTh = "ใช้ใส่ช่องวัตถุดิบที่ช่างตีเหล็กเพื่อเติมหลอด +2.5 ขีด พร้อมบวกโอกาสตีบวกสำเร็จเพิ่มตรงๆ +10%!",
             resultItemId = "forge_catalyst",
             resultQuantity = 1,
-            goldCost = 90,
+            goldCost = 280,
             requiredLevel = 12,
             ingredients = new[]
             {
@@ -138,7 +138,7 @@ public static class CraftingCatalog
             descriptionTh = "หินตีบวกระดับบอส: เติมหลอด Boost ทันที +4.0 ขีด พร้อมโบนัสโอกาสตีบวกสำเร็จ +15%!",
             resultItemId = "sovereign_forge_catalyst",
             resultQuantity = 1,
-            goldCost = 180,
+            goldCost = 620,
             requiredLevel = 18,
             ingredients = new[]
             {

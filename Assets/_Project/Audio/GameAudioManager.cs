@@ -514,14 +514,24 @@ public sealed class GameAudioManager : MonoBehaviour
         var mgr = Instance ?? EnsureExists();
         if (mgr == null || mgr.library == null) return;
 
+        // ลดความดังเสียงอันติสำหรับผู้เล่นคนอื่นที่อยู่ห่างออกไป และใช้ 3D Spatial เต็ม 1.0 (ไม่ดังลั่นทั้งแมพ!)
+        float volScale = 0.85f;
+        var local = PlayerCombat.Local;
+        if (local != null)
+        {
+            float dist = Vector3.Distance(local.transform.position, worldPos);
+            if (dist > 28f) return;
+            if (dist > 8f) volScale = Mathf.Lerp(0.50f, 0.16f, (dist - 8f) / 20f);
+        }
+
         GameSfxEntry entry = mgr.library.cometImpact;
         AudioClip clip = entry.PickRandomClip();
         if (clip != null)
         {
-            PlayClipAtPointInternal(mgr, clip, entry, worldPos, 0.78f, 1.0f);
+            PlayClipAtPointInternal(mgr, clip, entry, worldPos, 1.0f, volScale);
             return;
         }
-        PlayAtPoint(GameSfxCue.MageCometCast, worldPos, 0.78f, 0.90f);
+        PlayAtPoint(GameSfxCue.MageCometCast, worldPos, 1.0f, volScale * 0.85f);
     }
 
     /// <summary>

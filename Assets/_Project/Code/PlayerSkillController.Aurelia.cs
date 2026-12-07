@@ -503,7 +503,9 @@ public sealed partial class PlayerSkillController
 
         npc.RPC_ApplySunder(AureliaSkillCatalog.Skill2SunderDurationSeconds);
         SunderApplied?.Invoke(npc);
-        if (_combat != null && _combat.GmOneHitKill)
+        if (npc is TrainingDummyNPC localTd && localTd.IsLocalFallback)
+            localTd.ApplyLocalFallbackHit(rawDamage, empowered, hitPoint, hitDir);
+        else if (_combat != null && _combat.GmOneHitKill)
             npc.RPC_GmInstantKill();
         else
             npc.RPC_TakeSkillDamage(
@@ -671,7 +673,9 @@ public sealed partial class PlayerSkillController
                 SunderApplied?.Invoke(npc);
             }
 
-            if (_combat != null && _combat.GmOneHitKill)
+            if (npc is TrainingDummyNPC localTd2 && localTd2.IsLocalFallback)
+                localTd2.ApplyLocalFallbackHit(rawDamage, isCrit, hitPoint, hitDir);
+            else if (_combat != null && _combat.GmOneHitKill)
                 npc.RPC_GmInstantKill();
             else
                 npc.RPC_TakeSkillDamage(

@@ -23,6 +23,9 @@ public class TrainingDummyNPC : EnemyNPC
 
     [SerializeField] private Transform visualPivot;
 
+    public bool IsLocalFallback { get; private set; }
+    public override bool IsLocalDummyFallback => IsLocalFallback;
+
     private Vector3 _anchorPos;
     private Quaternion _anchorRot;
     private int _prevHpSnapshot = DummyMaxHp;
@@ -42,6 +45,48 @@ public class TrainingDummyNPC : EnemyNPC
     private Text _dpsTopText;
     private Text _dpsSubText;
     private CanvasGroup _dpsGroup;
+
+    public void InitializeAsLocalFallback()
+    {
+        IsLocalFallback = true;
+        IsSpawned = true;
+        BaseAnimatorField?.SetValue(this, null);
+        BaseBodyRendererField?.SetValue(this, null);
+        MaxHealth = DummyMaxHp;
+        AttackDamage = 0;
+        Defense = 0;
+        IsBoss = false;
+        _anchorPos = transform.position;
+        _anchorRot = transform.rotation;
+
+        if (visualPivot == null)
+        {
+            Transform vr = transform.Find("VisualRoot");
+            visualPivot = vr != null ? vr : (transform.childCount > 0 ? transform.GetChild(0) : null);
+        }
+
+        if (!EnemyNPC.All.Contains(this))
+            EnemyNPC.All.Add(this);
+
+        Transform hpCanvas = transform.Find("EnemyWorldHealthBarCanvas");
+        if (hpCanvas != null) hpCanvas.gameObject.SetActive(false);
+
+        EnsureDpsMeterUI();
+    }
+
+    private void OnDestroy()
+    {
+        if (IsLocalFallback)
+            EnemyNPC.All.Remove(this);
+    }
+
+    public void ApplyLocalFallbackHit(int damage, bool isCrit, Vector3 hitPoint, Vector3 hitDir)
+    {
+        int dmg = Mathf.Max(1, damage);
+        Color popCol = isCrit ? new Color(1f, 0.85f, 0.22f, 1f) : Color.white;
+        FloatingDamagePopup.SpawnWarning(hitPoint + Vector3.up * 0.45f, isCrit ? $"{dmg}!" : dmg.ToString(), popCol, isBoss: false);
+        ApplyDummyHitVisual(dmg, hitDir.sqrMagnitude > 0.01f ? hitDir.normalized : transform.forward);
+    }
 
     public override void Spawned()
     {
@@ -172,6 +217,11 @@ public class TrainingDummyNPC : EnemyNPC
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     public void RPC_DummyHitReaction(int damage, Vector3 pushDir)
+    {
+        ApplyDummyHitVisual(damage, pushDir);
+    }
+
+    private void ApplyDummyHitVisual(int damage, Vector3 pushDir)
     {
         float now = Time.time;
         if (now - _lastHitTime > 5.5f)

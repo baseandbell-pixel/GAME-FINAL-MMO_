@@ -189,6 +189,15 @@ public static class FishingInventoryState
         return s_baits.TryGetValue(baitId, out int c) ? Mathf.Max(0, c) : 0;
     }
 
+    public static void GrantBait(string baitId, int amount)
+    {
+        if (string.IsNullOrEmpty(baitId) || amount <= 0) return;
+        s_baits[baitId] = GetBaitCount(baitId) + amount;
+        if (string.IsNullOrEmpty(EquippedBaitId)) EquippedBaitId = baitId;
+        Changed?.Invoke();
+        PlayerSaveManager.RequestAutoSave("GrantBait");
+    }
+
     public static void SelectBait(string baitId)
     {
         if (!string.IsNullOrEmpty(baitId) && GetBaitCount(baitId) <= 0)

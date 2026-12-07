@@ -51,7 +51,15 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
     public InteractionChannel Channel => InteractionChannel.NpcTalk;
     public int PriorityBias => 0;
     public float InteractionRange => interactRadius;
-    public Vector3 InteractionWorldPosition => transform.position;
+    public Vector3 InteractionWorldPosition
+    {
+        get
+        {
+            if (customVisualRoot != null && customVisualRoot.transform != transform)
+                return customVisualRoot.transform.position;
+            return transform.position;
+        }
+    }
 
     public bool CanInteractNow(PlayerCombat player)
     {
@@ -115,6 +123,24 @@ public class TownNpcInteractable : MonoBehaviour, IWorldInteractable
 
     private void Start()
     {
+        // หากผู้ใช้ย้ายโมเดล NPC (customVisualRoot) ใน Scene View ให้ดึงตัวร้านค้า + ป้ายชื่อ + จุดกด [G] ตามไปตรงตำแหน่งใหม่ด้วย!
+        if (customVisualRoot != null && customVisualRoot.transform != transform)
+        {
+            Vector3 diff = customVisualRoot.transform.position - transform.position;
+            if (new Vector2(diff.x, diff.z).sqrMagnitude > 0.25f)
+            {
+                Vector3 targetPos = customVisualRoot.transform.position;
+                Quaternion targetRot = customVisualRoot.transform.rotation;
+                transform.position = targetPos;
+                transform.rotation = targetRot;
+                if (customVisualRoot.transform.IsChildOf(transform))
+                {
+                    customVisualRoot.transform.localPosition = Vector3.zero;
+                    customVisualRoot.transform.localRotation = Quaternion.identity;
+                }
+            }
+        }
+
         // ยกระดับระยะมองเห็นป้าย Merchant/Blacksmith อย่างน้อย 75m (กันค่าที่ Serialize ไว้เดิม 24m ในฉาก)
         if (overheadCullDistance < 75f) overheadCullDistance = 75f;
         _cullDistSq = overheadCullDistance * overheadCullDistance;

@@ -28,6 +28,8 @@ public class TrainingArenaZone : MonoBehaviour
 
     private bool _spawnedOrAdopted;
     private float _nextSpawnAttemptAt;
+    private float _clientWaitStartedAt = -1f;
+    private readonly List<TrainingDummyNPC> _localFallbackDummies = new List<TrainingDummyNPC>(6);
 
     public float ArenaRadius => arenaRadius;
     public Vector3 Center => transform.position;
@@ -76,7 +78,7 @@ public class TrainingArenaZone : MonoBehaviour
 
     private void Update()
     {
-        if (_spawnedOrAdopted || dummyPrefab == null) return;
+        if (dummyPrefab == null) return;
         if (Time.unscaledTime < _nextSpawnAttemptAt) return;
         _nextSpawnAttemptAt = Time.unscaledTime + 0.65f;
 
@@ -84,47 +86,83 @@ public class TrainingArenaZone : MonoBehaviour
         NetworkRunner runner = local != null ? local.Runner : null;
         if (runner == null || !runner.IsRunning) return;
 
-        // Adopt any already-spawned TrainingDummyNPCs inside this ring (prevents double-spawns on reconnect/host migration!)
-        int existing = 0;
+        // ตรวจว่ามี Networked TrainingDummyNPC จากห้องซิงก์เข้ามาแล้วหรือยัง
+        int networkedExisting = 0;
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
-            if (EnemyNPC.All[i] is TrainingDummyNPC td && td.IsSpawned && IsPointInside(td.transform.position, 4f))
-                existing++;
+            if (EnemyNPC.All[i] is TrainingDummyNPC td && td.IsSpawned && !td.IsLocalFallback && IsPointInside(td.transform.position, 4f))
+                networkedExisting++;
         }
-        if (existing > 0)
+        if (networkedExisting > 0)
         {
+            // หากหุ่นจาก Network เข้ามาครบแล้ว ให้ลบหุ่น Local Fallback (ถ้ามี) เพื่อไม่ให้ซ้อนกัน
+            for (int i = 0; i < _localFallbackDummies.Count; i++)
+            {
+                if (_localFallbackDummies[i] != null) Destroy(_localFallbackDummies[i].gameObject);
+            }
+            _localFallbackDummies.Clear();
             _spawnedOrAdopted = true;
             return;
         }
 
-        // Only MasterClient / Solo spawns networked dummies
-        if (!EnemyNPC.ShouldLocalClientTakeOverAuthority(runner)) return;
+        if (_spawnedOrAdopted) return;
 
-        int count = localDummyPositions != null && localDummyPositions.Length > 0 ? localDummyPositions.Length : 1;
-        for (int i = 0; i < count; i++)
+        // ฝั่ง Host / Solo: สร้างหุ่นแบบ Networked ปกติ
+        if (EnemyNPC.ShouldLocalClientTakeOverAuthority(runner))
         {
-            Vector3 worldPos = transform.TransformPoint(localDummyPositions[i]);
-            worldPos.y = SandboxWorldSpawner.SampleGroundY(worldPos, transform.position.y);
-
-            Vector3 lookToCenter = transform.position - worldPos;
-            lookToCenter.y = 0f;
-            Quaternion rot = lookToCenter.sqrMagnitude > 0.25f
-                ? Quaternion.LookRotation(lookToCenter.normalized, Vector3.up)
-                : Quaternion.Euler(0f, 180f, 0f);
-
-            runner.Spawn(dummyPrefab, worldPos, rot, null, (r, obj) =>
+            int count = localDummyPositions != null && localDummyPositions.Length > 0 ? localDummyPositions.Length : 1;
+            for (int i = 0; i < count; i++)
             {
-                var npc = obj.GetComponent<EnemyNPC>();
-                if (npc != null)
+                ComputeDummyPose(i, out Vector3 worldPos, out Quaternion rot);
+                runner.Spawn(dummyPrefab, worldPos, rot, null, (r, obj) =>
                 {
-                    npc.CampId = 0;
-                    npc.IsBoss = false;
-                    npc.ScaledLevel = 1;
-                }
-            });
+                    var npc = obj.GetComponent<EnemyNPC>();
+                    if (npc != null)
+                    {
+                        npc.CampId = 0;
+                        npc.IsBoss = false;
+                        npc.ScaledLevel = 1;
+                    }
+                });
+            }
+            _spawnedOrAdopted = true;
+            return;
         }
 
-        _spawnedOrAdopted = true;
+        // ฝั่งผู้เล่นที่เข้าห้อง (Client): รอ Network 1.8 วินาที หากยังไม่มีหุ่นซิงก์เข้ามา ให้สร้างหุ่น Client-Local ให้เห็นและตีซ้อมได้ทันที!
+        if (_clientWaitStartedAt < 0f)
+        {
+            _clientWaitStartedAt = Time.unscaledTime;
+            return;
+        }
+        if (Time.unscaledTime - _clientWaitStartedAt < 1.8f) return;
+
+        if (_localFallbackDummies.Count == 0)
+        {
+            int count = localDummyPositions != null && localDummyPositions.Length > 0 ? localDummyPositions.Length : 1;
+            for (int i = 0; i < count; i++)
+            {
+                ComputeDummyPose(i, out Vector3 worldPos, out Quaternion rot);
+                EnemyNPC inst = Instantiate(dummyPrefab, worldPos, rot);
+                if (inst is TrainingDummyNPC td)
+                {
+                    td.InitializeAsLocalFallback();
+                    _localFallbackDummies.Add(td);
+                }
+            }
+        }
+    }
+
+    private void ComputeDummyPose(int i, out Vector3 worldPos, out Quaternion rot)
+    {
+        worldPos = transform.TransformPoint(localDummyPositions[i]);
+        worldPos.y = SandboxWorldSpawner.SampleGroundY(worldPos, transform.position.y);
+
+        Vector3 lookToCenter = transform.position - worldPos;
+        lookToCenter.y = 0f;
+        rot = lookToCenter.sqrMagnitude > 0.25f
+            ? Quaternion.LookRotation(lookToCenter.normalized, Vector3.up)
+            : Quaternion.Euler(0f, 180f, 0f);
     }
 
     private void OnDrawGizmosSelected()

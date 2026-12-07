@@ -91,6 +91,9 @@ public sealed class FishingUI : MonoBehaviour
     private float _modalToastUntil;
 
     private GameObject _chargeGo;
+    private Button _autoFishBtn;
+    private Image _autoFishBtnBg;
+    private Text _autoFishBtnText;
     private Image _chargeFill;
     private Image _chargeZoneBadgeImg;
     private Text _chargeLabel;
@@ -597,6 +600,27 @@ public sealed class FishingUI : MonoBehaviour
                 _toastGo.transform.SetAsLastSibling();
             }
             _toastText.color = col;
+        }
+
+        // Compact non-intrusive Auto-Fishing toggle pill (แสดงเฉพาะตอนถือไม้เบ็ดและอยู่ในพื้นที่ตกปลาเท่านั้น!)
+        bool showAutoBtn = fc != null && fc.CanShowAutoFishingButton && !IsNpcModalOpen;
+        if (_autoFishBtn != null)
+        {
+            if (_autoFishBtn.gameObject.activeSelf != showAutoBtn)
+                _autoFishBtn.gameObject.SetActive(showAutoBtn);
+            if (showAutoBtn)
+            {
+                bool autoOn = fc.AutoFishingEnabled;
+                if (_autoFishBtnText != null)
+                {
+                    _autoFishBtnText.text = autoOn
+                        ? GameLocalization.T("✦ Auto-Fish: ON", "✦ ออโต้ตกปลา: เปิด")
+                        : GameLocalization.T("Auto-Fish: OFF", "ออโต้ตกปลา: ปิด");
+                    _autoFishBtnText.color = autoOn ? new Color(0.45f, 1.00f, 0.78f, 1f) : GrimoireTheme.ParchmentLight;
+                }
+                if (_autoFishBtnBg != null)
+                    _autoFishBtnBg.color = autoOn ? new Color(0.75f, 1.00f, 0.90f, 0.96f) : new Color(0.88f, 0.85f, 0.80f, 0.90f);
+            }
         }
 
         // Cast Charge
@@ -2084,6 +2108,21 @@ public sealed class FishingUI : MonoBehaviour
 
     private void BuildMinigameOverlays(Transform root)
     {
+        // Compact Auto-Fishing Toggle Button (UI เล็กกะทัดรัดไม่รกตา แสดงเฉพาะตอนถือเบ็ดริมน้ำ)
+        _autoFishBtn = CreateGrimoireWoodButton("AutoFishToggleBtn", root, new Vector2(168f, 32f), "Auto-Fish: OFF", 11, GrimoireTheme.ParchmentLight, () =>
+        {
+            FishingController.LocalInstance?.ToggleAutoFishing();
+            GameAudioManager.Play(GameSfxCue.UiClick);
+        });
+        _autoFishBtnBg = _autoFishBtn.GetComponent<Image>();
+        _autoFishBtnText = _autoFishBtn.GetComponentInChildren<Text>();
+        RectTransform afRt = (RectTransform)_autoFishBtn.transform;
+        afRt.anchorMin = new Vector2(0.5f, 0f);
+        afRt.anchorMax = new Vector2(0.5f, 0f);
+        afRt.pivot = new Vector2(0.5f, 0f);
+        afRt.anchoredPosition = new Vector2(0f, 94f);
+        _autoFishBtn.gameObject.SetActive(false);
+
         // Cast Power Bar (Grimoire_WoodPlaque + Zone Badge + Golden Sweet-Spot Band 82%..96%)
         _chargeGo = MakeGrimoirePanel("CastChargeBar", root, GrimoireTheme.GetWoodPlaqueSprite(), Color.white);
         RectTransform cRt = (RectTransform)_chargeGo.transform;

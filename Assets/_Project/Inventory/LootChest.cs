@@ -462,8 +462,6 @@ public class LootChest : MonoBehaviour, IWorldInteractable
                 {
                     _stage3BurstSpawned = true;
                     if (_innerGlowRenderer != null) _innerGlowRenderer.enabled = true;
-                    BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 0.55f, isBossChest ? 2.4f : 1.7f,
-                        new Color(1f, 0.85f, 0.28f, 1f), Color.white, 20);
                 }
             }
             else if (t < 0.62f)
@@ -475,9 +473,7 @@ public class LootChest : MonoBehaviour, IWorldInteractable
                 if (!_stage4CoinsSpawned)
                 {
                     _stage4CoinsSpawned = true;
-                    // เอาก้อน/เหรียญทรงกระบอกที่เด้งออกจากหีบออกตามคำขอ คงไว้เฉพาะแสงทองและประกายดาว
-                    BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 0.72f, isBossChest ? 3.4f : 2.3f,
-                        new Color(1f, 0.92f, 0.45f, 1f), new Color(1f, 0.72f, 0.12f, 1f), 28);
+                    // เอาก้อนหิน/เหรียญที่เด้งออกจากหีบออกทั้งหมด คงไว้เฉพาะอนิเมชันเปิดหีบและแสงทอง
                 }
             }
             else if (t < 0.88f)

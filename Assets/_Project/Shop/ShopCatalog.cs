@@ -186,7 +186,7 @@ public static class ShopCatalog
         {
             itemId = "forge_catalyst",
             category = ShopCategory.Consumables,
-            buyPrice = 450,
+            buyPrice = 950,
             requiredLevel = 25,
             allowBulkBuy = true,
             shopNote = "Endgame Gold Sink: +2.5 Boost Bars & +10% Blacksmith rate (or +12 ATK temper)."
@@ -204,7 +204,7 @@ public static class ShopCatalog
         {
             itemId = "sovereign_forge_catalyst",
             category = ShopCategory.Consumables,
-            buyPrice = 1400,
+            buyPrice = 2800,
             requiredLevel = 40,
             allowBulkBuy = true,
             shopNote = "Awakening Gold Sink: +4.0 Boost Bars & +15% Blacksmith rate (+11..+15)."

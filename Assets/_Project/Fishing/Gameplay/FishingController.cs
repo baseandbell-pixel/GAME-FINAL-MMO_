@@ -294,6 +294,27 @@ public sealed class FishingController : MonoBehaviour
     public FishingState State { get; private set; } = FishingState.StanceOff;
     public float CastChargeNormalized { get; private set; }
     public bool AimTargetIsWater { get; private set; }
+    public bool AutoFishingEnabled { get; private set; }
+    public bool CanShowAutoFishingButton => State != FishingState.StanceOff && (AimTargetIsWater || IsActivelyFishing);
+
+    private float _autoNextCastAt;
+
+    public void ToggleAutoFishing()
+    {
+        if (State == FishingState.StanceOff)
+        {
+            AutoFishingEnabled = false;
+            return;
+        }
+        AutoFishingEnabled = !AutoFishingEnabled;
+        _autoNextCastAt = Time.time + 0.35f;
+        ShowToast(
+            AutoFishingEnabled
+                ? GameLocalization.T("Auto-Fishing ON (Relaxed catch, lower rare odds than manual)", "เปิดออโต้ตกปลาแล้ว (ได้ปลาแน่นอน แต่ระดับสูงออกยากกว่าตกมือ)")
+                : GameLocalization.T("Auto-Fishing OFF", "ปิดออโต้ตกปลาแล้ว"),
+            AutoFishingEnabled ? new Color(0.45f, 0.95f, 0.78f, 1f) : new Color(0.86f, 0.86f, 0.88f, 1f),
+            2.4f);
+    }
     public bool AimTargetInHotspot { get; private set; }
     public FishingHotspotKind AimTargetHotspotKind { get; private set; }
     public bool IsBobberInHotspot { get; private set; }
@@ -439,6 +460,7 @@ public sealed class FishingController : MonoBehaviour
         UpdateAnimatorCullingState(false);
         HookedFish = null;
         MinigameSurgeActive = false;
+        AutoFishingEnabled = false;
         State = FishingState.StanceOff;
         if (LocalInstance == this) LocalInstance = null;
     }
@@ -902,6 +924,23 @@ public sealed class FishingController : MonoBehaviour
         if (Time.time < _suppressKeyUntil) return;
         if (!CanPollActionKeys()) return;
 
+        if (AutoFishingEnabled)
+        {
+            if (AimTargetIsWater && Time.time >= _autoNextCastAt)
+            {
+                CastChargeNormalized = 0.72f;
+                LastCastWasGolden = false;
+                UpdateAimTargetSample(CastChargeNormalized);
+                PlayRodAnimation("ReelOut");
+                LaunchBobberCast();
+                return;
+            }
+            if (!AimTargetIsWater)
+            {
+                AutoFishingEnabled = false;
+            }
+        }
+
         if (WasPrimaryActionPressed())
         {
             CastChargeNormalized = 0.08f;
@@ -1128,6 +1167,12 @@ public sealed class FishingController : MonoBehaviour
             _bobberObj.transform.position = new Vector3(_flightEndPos.x, _bobberSurfaceY + plunge, _flightEndPos.z);
         }
 
+        if (AutoFishingEnabled && (BiteTotalSeconds - BiteRemainingSeconds) >= 0.35f)
+        {
+            BeginReelingMinigame(isPerfectHook: false);
+            return;
+        }
+
         if (CanPollActionKeys() && WasPrimaryActionPressed())
         {
             bool perfectHook = (BiteTotalSeconds - BiteRemainingSeconds) <= 0.45f;
@@ -1268,12 +1313,21 @@ public sealed class FishingController : MonoBehaviour
         if (MinigameFishStunned) fishBaseSpeed *= 0.20f;
         MinigameFishPos = Mathf.MoveTowards(MinigameFishPos, _fishTargetPos, fishBaseSpeed * dt);
 
-        // 3. Player Tracker Bar physics
-        float accel = holdingReel ? 6.8f : -5.6f;
-        _trackerVelocity += accel * dt;
-        _trackerVelocity *= Mathf.Exp(-3.2f * dt);
-        _trackerVelocity = Mathf.Clamp(_trackerVelocity, -2.4f, 2.4f);
-        MinigameTrackerPos += _trackerVelocity * dt;
+        // 3. Player Tracker Bar physics (ในโหมดออโต้ตกปลาจะเลี้ยงแถบตามปลาอัตโนมัติให้ได้ปลาแน่นอน แต่กรอช้ากว่าตกมือ)
+        if (AutoFishingEnabled)
+        {
+            MinigameTrackerPos = Mathf.MoveTowards(MinigameTrackerPos, MinigameFishPos, dt * 1.45f);
+            _trackerVelocity = 0f;
+            holdingReel = false;
+        }
+        else
+        {
+            float accel = holdingReel ? 6.8f : -5.6f;
+            _trackerVelocity += accel * dt;
+            _trackerVelocity *= Mathf.Exp(-3.2f * dt);
+            _trackerVelocity = Mathf.Clamp(_trackerVelocity, -2.4f, 2.4f);
+            MinigameTrackerPos += _trackerVelocity * dt;
+        }
 
         float halfT = MinigameTrackerSize * 0.5f;
         if (MinigameTrackerPos < halfT)
@@ -1338,7 +1392,8 @@ public sealed class FishingController : MonoBehaviour
         if (inZone)
         {
             float stunBonus = MinigameFishStunned ? 1.25f : 1.0f;
-            float gainRate = (0.25f + reel.reelSpeedBonus * 0.17f) * (holdingReel ? 1.15f : 0.78f) * stunBonus;
+            float autoScale = AutoFishingEnabled ? 0.68f : 1.0f;
+            float gainRate = (0.25f + reel.reelSpeedBonus * 0.17f) * (holdingReel ? 1.15f : 0.78f) * stunBonus * autoScale;
             MinigameCatchProgress += gainRate * dt;
         }
         else
@@ -1478,8 +1533,23 @@ public sealed class FishingController : MonoBehaviour
             }
         }
 
+        // โอกาส 1% ตกได้แร่ลึกลับ (แร่แสง / แร่มืด) สำหรับเอาไปหลอมอุปกรณ์ระดับลึกลับที่ร้านตีบวก!
+        if (_rng.NextDouble() < 0.01)
+        {
+            string oreId = _rng.NextDouble() < 0.5 ? "ore_radiant_light" : "ore_abyssal_dark";
+            ItemData ore = ItemRegistry.Get(oreId);
+            if (ore != null && InventoryManager.Local != null && InventoryManager.Local.IsActivated)
+            {
+                InventoryManager.Local.AddItem(ore, 1);
+                ShowToast(
+                    GameLocalization.Tf("✦ LUCKY CATCH (1%)! Fished up {0} x1!", "✦ ดวงดีสุดๆ (1%)! ตกได้ {0} x1!", ore.displayName),
+                    new Color(0.88f, 0.90f, 0.98f, 1f),
+                    4.2f);
+            }
+        }
+
         // ปลาหายากมีโอกาสให้ตั๋วสุ่มตู้กาชาปองเอฟเฟคคันเบ็ด (Rare 25% / Epic 55% / Legendary 100%)
-        bool bonusTicket = FishingCatalog.TryRollGachaTicketOnCatch(HookedFish.rarity, _rng);
+        bool bonusTicket = !AutoFishingEnabled && FishingCatalog.TryRollGachaTicketOnCatch(HookedFish.rarity, _rng);
         if (bonusTicket)
             FishingInventoryState.GrantGachaTickets(1);
 
@@ -1538,6 +1608,12 @@ public sealed class FishingController : MonoBehaviour
     private void HandleCatchResultState()
     {
         EngageMovementLock();
+        if (AutoFishingEnabled && Time.time - _catchShownAt >= 1.55f)
+        {
+            _autoNextCastAt = Time.time + 0.65f;
+            DismissCatchPopup();
+            return;
+        }
         if (Time.time < _catchShownAt + 0.55f) return;
         if (!CanPollActionKeys()) return;
 

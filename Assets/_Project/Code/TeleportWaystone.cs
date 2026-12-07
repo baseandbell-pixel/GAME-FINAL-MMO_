@@ -115,6 +115,23 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     private void Awake()
     {
         AutoBindVisualReferences();
+        SyncToMovedVisualPillarIfNeeded();
+    }
+
+    private void SyncToMovedVisualPillarIfNeeded()
+    {
+        // หากผู้ใช้ย้ายเสา Waypoint 3D ในแมพ (เช่น Waypoint_01_Capital_Plaza) ให้ดึงจุดวาร์ป + ระยะกด [G] ตามไปตรงเสาใหม่ด้วย!
+        Transform visualChild = transform.childCount > 0 ? transform.GetChild(0) : null;
+        if (visualChild != null)
+        {
+            Vector3 diff = visualChild.position - transform.position;
+            if (new Vector2(diff.x, diff.z).sqrMagnitude > 0.36f)
+            {
+                Vector3 movedPos = visualChild.position;
+                transform.position = movedPos;
+                visualChild.position = movedPos;
+            }
+        }
     }
 
     private void OnEnable()

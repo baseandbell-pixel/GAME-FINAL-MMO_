@@ -255,6 +255,19 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
 
     private void Start()
     {
+        // หากผู้ใช้ลากย้ายโมเดลตัวละครลูก (Animator/Model) ใน Scene View ให้ดึง root ของ QuestNPC + ป้ายชื่อ + ระยะคุยตามไปด้วยอัตโนมัติ!
+        if (npcAnimator != null && npcAnimator.transform != transform)
+        {
+            Vector3 offset = npcAnimator.transform.position - transform.position;
+            if (new Vector2(offset.x, offset.z).sqrMagnitude > 0.25f)
+            {
+                Vector3 targetWorld = npcAnimator.transform.position;
+                Quaternion targetRot = npcAnimator.transform.rotation;
+                transform.position = targetWorld;
+                npcAnimator.transform.position = targetWorld;
+                npcAnimator.transform.rotation = targetRot;
+            }
+        }
         EnsureRuntimeSideAndDailyQuestsAttached();
 
         var qm = QuestSystemManager.EnsureExists();

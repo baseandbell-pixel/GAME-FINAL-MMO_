@@ -12,24 +12,24 @@ public static class ItemRegistry
     private static Dictionary<string, ItemData> _byId;
     private static bool _rodLanguageHooked;
 
-    // อัตราดรอปพื้นฐานของหีบสมบัติประจำแคมป์: 74% / 20% / 6% / 0%
-    public const float NormalChance = 0.74f;
-    public const float CommonChance = 0.74f;
-    public const float RareChance = 0.20f;
-    public const float EpicChance = 0.06f;
+    // อัตราดรอปพื้นฐานของหีบสมบัติประจำแคมป์: 70% / 22% / 8% / 0%
+    public const float NormalChance = 0.70f;
+    public const float CommonChance = 0.70f;
+    public const float RareChance = 0.22f;
+    public const float EpicChance = 0.08f;
     public const float LegendaryChance = 0.00f;
 
-    // อัตราดรอปพื้นฐานของมอนสเตอร์ทั่วไป: 82% / 15% / 3% / 0%
-    public const float EnemyNormalChance = 0.82f;
-    public const float EnemyRareChance = 0.15f;
-    public const float EnemyEpicChance = 0.03f;
+    // อัตราดรอปพื้นฐานของมอนสเตอร์ทั่วไป: 79% / 17% / 4% / 0%
+    public const float EnemyNormalChance = 0.79f;
+    public const float EnemyRareChance = 0.17f;
+    public const float EnemyEpicChance = 0.04f;
     public const float EnemyLegendaryChance = 0.00f;
 
-    // อัตราดรอปพื้นฐานของบอสและหีบบอส: 48% Normal, 36% Rare, 12% Epic, 4% Legendary (Heroic x1.35, Mythic+ x1.65)
-    public const float BossNormalChance = 0.48f;
+    // อัตราดรอปพื้นฐานของบอสและหีบบอส: 44% Normal, 36% Rare, 14% Epic, 6% Legendary (Heroic x1.40, Mythic+ x1.70)
+    public const float BossNormalChance = 0.44f;
     public const float BossRareChance = 0.36f;
-    public const float BossEpicChance = 0.12f;
-    public const float BossLegendaryChance = 0.04f;
+    public const float BossEpicChance = 0.14f;
+    public const float BossLegendaryChance = 0.06f;
 
     // รายชื่อไอเทมระดับ Normal (ตัด basic_iron_scraps, old_key, wolf_pelt ออกตามข้อกำหนด — ครบทั้ง GreatSword + Mage)
     private static readonly string[] NormalIds =

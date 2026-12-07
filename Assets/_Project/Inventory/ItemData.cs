@@ -207,7 +207,7 @@ public class ItemData : ScriptableObject
             ItemTier.Epic => new Color(0.75f, 0.32f, 0.98f, 1f),
             ItemTier.Legendary => new Color(1.0f, 0.76f, 0.12f, 1f),
             ItemTier.Mythic => new Color(1.0f, 0.30f, 0.48f, 1f),
-            ItemTier.Mystic => new Color(0.26f, 0.96f, 0.94f, 1f),
+            ItemTier.Mystic => new Color(0.11f, 0.11f, 0.14f, 1f), // ระดับลึกลับ = สีดำทมิฬ (Obsidian Black)
             _ => Color.white
         };
     }

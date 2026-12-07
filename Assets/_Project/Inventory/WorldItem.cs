@@ -25,7 +25,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     {
         var data = Data;
         string enhTag = EnhancementLevel > 0 ? $" +{EnhancementLevel}" : "";
-        string timerTag = IsPlayerDropped ? $"  ({Mathf.CeilToInt(_despawnTimerRemaining)}s)" : "";
+        string timerTag = (IsSpawned && Object != null && Object.IsValid && IsPlayerDropped) ? $"  ({Mathf.CeilToInt(_despawnTimerRemaining)}s)" : "";
         string personalTag = AllowedLooter != PlayerRef.None ? " [Personal]" : "";
         return $"Pick up  {(data != null ? data.displayName : ItemId.ToString())}{enhTag}  x{Quantity}{personalTag}{timerTag}";
     }

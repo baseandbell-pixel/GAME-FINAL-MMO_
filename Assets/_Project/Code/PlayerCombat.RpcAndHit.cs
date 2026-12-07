@@ -315,7 +315,13 @@ public partial class PlayerCombat
         _lastCombatActivityTime = Time.time;
 
         int reportComboStep = isHeavyCast ? 3 : comboStep;
-        if (GmOneHitKill)
+        if (npc is TrainingDummyNPC localTd && localTd.IsLocalFallback)
+        {
+            localTd.ApplyLocalFallbackHit(finalDamage, isCrit, hitPoint, hitDir);
+            HitLanded?.Invoke(npc, finalDamage, isCrit);
+            DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, reportComboStep);
+        }
+        else if (GmOneHitKill)
         {
             int lethal = Mathf.Max(finalDamage, npc.CurrentHealth);
             npc.RPC_GmInstantKill();
@@ -840,7 +846,13 @@ public partial class PlayerCombat
         _lastCombatActivityTime = Time.time;
 
         Debug.Log($"[PlayerCombat] Swing #{CurrentSequence} ({CurrentAttackKind}, Combo {ComboStep}, x{appliedMult:0.00}{(isCrit ? " CRIT!" : "")}{(isParryCounter ? " PARRY-COUNTER!" : "")}) hit NPC {npc.name} (id={id}) for {finalDamage} (TotalATK={totalAtk}) at {hitPoint}.");
-        if (GmOneHitKill)
+        if (npc is TrainingDummyNPC localTd2 && localTd2.IsLocalFallback)
+        {
+            localTd2.ApplyLocalFallbackHit(finalDamage, isCrit, hitPoint, hitDir);
+            HitLanded?.Invoke(npc, finalDamage, isCrit);
+            DetailedHitLanded?.Invoke(npc, finalDamage, isCrit, ComboStep);
+        }
+        else if (GmOneHitKill)
         {
             int lethal = Mathf.Max(finalDamage, npc.CurrentHealth);
             npc.RPC_GmInstantKill();
