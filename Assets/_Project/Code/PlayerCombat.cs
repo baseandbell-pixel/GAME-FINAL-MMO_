@@ -590,7 +590,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
 
     public bool IsInSafeZoneNow => IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position);
     public float CurrentStamina => _isSpawned ? NetworkStamina : maxStamina;
-    public float MinAttackStaminaCost => IsMageCaster ? 14f : 18f;
+    public float MinAttackStaminaCost => IsMageCaster ? 4f : 6f;
     public float EffectiveDodgeStaminaCost => dodgeStaminaCost * EndStaminaCostMultiplier;
     public bool IsExhausted => _isSpawned && (bool)IsStaminaExhausted;
     /// <summary>True ขณะตัวละครกำลังออกท่าโจมตี (ล็อกเท้าไม่ให้เดิน/วิ่ง/กระโดด/แดชจนกว่าอนิเมชันโจมตีจะจบ!)</summary>
@@ -707,15 +707,15 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
                        kind == PlayerAttackKind.RunJumpHeavyAttack;
         if (IsMageCaster)
         {
-            if (isHeavy) return 26f;
-            if (kind == PlayerAttackKind.RunAttack || kind == PlayerAttackKind.JumpAttack) return 18f;
-            return comboStep >= 3 ? 22f : (comboStep == 2 ? 16f : 14f);
+            if (isHeavy) return 10f;
+            if (kind == PlayerAttackKind.RunAttack || kind == PlayerAttackKind.JumpAttack) return 6f;
+            return comboStep >= 3 ? 7f : (comboStep == 2 ? 5f : 4f);
         }
         else
         {
-            if (isHeavy) return 32f;
-            if (kind == PlayerAttackKind.RunAttack || kind == PlayerAttackKind.JumpAttack) return 22f;
-            return comboStep >= 3 ? 25f : (comboStep == 2 ? 20f : 18f);
+            if (isHeavy) return 13f;
+            if (kind == PlayerAttackKind.RunAttack || kind == PlayerAttackKind.JumpAttack) return 8f;
+            return comboStep >= 3 ? 9f : (comboStep == 2 ? 7f : 6f);
         }
     }
 

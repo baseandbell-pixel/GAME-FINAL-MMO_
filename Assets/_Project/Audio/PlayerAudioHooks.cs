@@ -529,7 +529,7 @@ public sealed class PlayerAudioHooks : MonoBehaviour
                     : (mat.HasProperty("_Color") ? mat.GetColor("_Color") : Color.gray);
 
             Texture tex = mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : mat.mainTexture;
-            if (tex is Texture2D t2d && t2d.isReadable)
+            if (tex is Texture2D t2d && t2d.isReadable && !IsCrunchCompressed(t2d.format))
             {
                 Vector2 uv = hit.textureCoord;
                 c *= t2d.GetPixelBilinear(uv.x, uv.y);
@@ -545,6 +545,14 @@ public sealed class PlayerAudioHooks : MonoBehaviour
             return 1;
 
         return -1;
+    }
+
+    private static bool IsCrunchCompressed(TextureFormat fmt)
+    {
+        return fmt == TextureFormat.DXT1Crunched
+            || fmt == TextureFormat.DXT5Crunched
+            || fmt == TextureFormat.ETC_RGB4Crunched
+            || fmt == TextureFormat.ETC2_RGBA8Crunched;
     }
 
     private static Material ResolveMaterialAtHit(RaycastHit hit)

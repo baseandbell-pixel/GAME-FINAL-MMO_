@@ -25,6 +25,8 @@ public static class EquipmentSetBonusSystem
         var result = new SetBonusResult { summaryText = string.Empty };
         if (equippedItems == null || equippedItems.Count == 0) return result;
 
+        int mysticLightCount = 0;
+        int mysticDarkCount = 0;
         int solarCount = 0;
         int astralCount = 0;
         int legendaryCount = 0;
@@ -35,7 +37,9 @@ public static class EquipmentSetBonusSystem
             var item = equippedItems[i];
             if (item == null || string.IsNullOrEmpty(item.itemId)) continue;
 
-            if (item.itemId.StartsWith("mythic_solar_")) solarCount++;
+            if (item.itemId.StartsWith("mystic_light_")) mysticLightCount++;
+            else if (item.itemId.StartsWith("mystic_dark_")) mysticDarkCount++;
+            else if (item.itemId.StartsWith("mythic_solar_")) solarCount++;
             else if (item.itemId.StartsWith("mythic_astral_")) astralCount++;
 
             if (item.tier == ItemTier.Legendary) legendaryCount++;
@@ -43,6 +47,48 @@ public static class EquipmentSetBonusSystem
         }
 
         var sb = new StringBuilder();
+
+        if (mysticLightCount >= 4)
+        {
+            result.damageBonus += 65;
+            result.maxHealthBonus += 580;
+            result.maxStaminaBonus += 25;
+            result.defenseBonus += 32;
+            result.moveSpeedBonus += 0.55f;
+            sb.AppendLine(GameLocalization.T(
+                "✦ Radiant Light Mystic (4/4): +65 ATK, +580 HP, +32 DEF, +25 STA, +0.55 SPD",
+                "✦ เซตแสงลึกลับ (4/4): +65 ATK, +580 HP, +32 DEF, +25 STA, +0.55 ความเร็ว"));
+        }
+        else if (mysticLightCount >= 2)
+        {
+            result.damageBonus += 28;
+            result.maxHealthBonus += 260;
+            result.defenseBonus += 12;
+            sb.AppendLine(GameLocalization.Tf(
+                "✦ Radiant Light Mystic ({0}/4): +28 ATK, +260 HP, +12 DEF",
+                "✦ เซตแสงลึกลับ ({0}/4): +28 ATK, +260 HP, +12 DEF", mysticLightCount));
+        }
+
+        if (mysticDarkCount >= 4)
+        {
+            result.damageBonus += 88;
+            result.maxHealthBonus += 340;
+            result.maxStaminaBonus += 55;
+            result.defenseBonus += 16;
+            result.moveSpeedBonus += 0.75f;
+            sb.AppendLine(GameLocalization.T(
+                "✦ Abyssal Dark Mystic (4/4): +88 ATK, +340 HP, +55 STA, +16 DEF, +0.75 SPD",
+                "✦ เซตมืดลึกลับ (4/4): +88 ATK, +340 HP, +55 STA, +16 DEF, +0.75 ความเร็ว"));
+        }
+        else if (mysticDarkCount >= 2)
+        {
+            result.damageBonus += 38;
+            result.maxStaminaBonus += 28;
+            result.moveSpeedBonus += 0.25f;
+            sb.AppendLine(GameLocalization.Tf(
+                "✦ Abyssal Dark Mystic ({0}/4): +38 ATK, +28 STA, +0.25 SPD",
+                "✦ เซตมืดลึกลับ ({0}/4): +38 ATK, +28 STA, +0.25 ความเร็ว", mysticDarkCount));
+        }
 
         if (solarCount >= 4)
         {

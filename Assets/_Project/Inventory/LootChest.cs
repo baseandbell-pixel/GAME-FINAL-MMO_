@@ -475,7 +475,7 @@ public class LootChest : MonoBehaviour, IWorldInteractable
                 if (!_stage4CoinsSpawned)
                 {
                     _stage4CoinsSpawned = true;
-                    SpawnCelebrationCoins();
+                    // เอาก้อน/เหรียญทรงกระบอกที่เด้งออกจากหีบออกตามคำขอ คงไว้เฉพาะแสงทองและประกายดาว
                     BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 0.72f, isBossChest ? 3.4f : 2.3f,
                         new Color(1f, 0.92f, 0.45f, 1f), new Color(1f, 0.72f, 0.12f, 1f), 28);
                 }
@@ -670,6 +670,24 @@ public class LootChest : MonoBehaviour, IWorldInteractable
             }
 
             Debug.Log($"[LootChest] {(isBossChest ? "Boss " : "")}Camp {campId} Chest rolled client-local loot [{ItemData.GetTierDisplayName(rolledTier)}] -> {rolled.displayName} for {looterRef} (Share={effectiveShare * 100f:0}%, TopDPS={effectiveTopDps}).");
+        }
+
+        // ดรอปแร่แสง / แร่มืดระดับลึกลับ (5%) เฉพาะบอสระดับยากขึ้นไป (Heroic / Mythic+)
+        if (LootDropSystem.TryRollMysticOreFromBoss(isBossChest, bossDifficultyTier, out string oreId))
+        {
+            ItemData oreItem = ItemRegistry.Get(oreId);
+            if (oreItem != null)
+            {
+                _droppedItems.Add(oreItem);
+                if (oreItem.tier > highestTier) highestTier = oreItem.tier;
+                Vector3 orePos = transform.position + new Vector3(0f, 0.50f, 1.55f);
+                LocalPersonalLoot oreDrop = LocalPersonalLoot.SpawnLocal(orePos, oreItem, 1, 0, LocalPersonalLoot.DefaultLifetimeSeconds, "Mystic Boss Ore");
+                if (oreDrop == null && InventoryManager.Local != null)
+                    InventoryManager.Local.AddItem(oreItem, 1);
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.Tf("✦ MYSTIC ORE DROP! {0} x1", "✦ ดรอปแร่ระดับลึกลับ! {0} x1", oreItem.displayName),
+                    ItemData.GetTierColor(ItemTier.Mystic), 4.2f);
+            }
         }
 
         if (_beaconRing != null) _beaconRing.gameObject.SetActive(false);

@@ -11,8 +11,8 @@ using UnityEngine;
 /// </summary>
 public static class LootDropSystem
 {
-    // โอกาสพื้นฐานที่มอนสเตอร์ทั่วไปจะดรอปไอเทม 1 ชิ้นเมื่อตาย (30% — อยู่ในช่วง 25%–35%)
-    public const float NormalEnemyDropChance = 0.30f;
+    // โอกาสพื้นฐานที่มอนสเตอร์ทั่วไปจะดรอปไอเทม 1 ชิ้นเมื่อตาย (18% — ปรับให้ของแรร์มีคุณค่ามากขึ้น)
+    public const float NormalEnemyDropChance = 0.18f;
 
     // เกณฑ์ขั้นต่ำการมีส่วนร่วมทำดาเมจในโหมด Co-op (ป้องกันช่องโหว่ 1-Damage Tagging ตอด 1 ทีแล้วรอเปิดกล่องฟรี
     // แต่ยังเป็นธรรมต่อเพื่อนเลเวลน้อยที่ลงมาช่วยสู้จริงในปาร์ตี้)
@@ -49,14 +49,14 @@ public static class LootDropSystem
     }
 
     /// <summary>
-    /// คำนวณโอกาสที่มอนสเตอร์ทั่วไปจะดรอปไอเทมให้ผู้เล่นคนนี้ (26% ถึง 34% ตามสัดส่วนดาเมจและ Top DPS)
+    /// คำนวณโอกาสที่มอนสเตอร์ทั่วไปจะดรอปไอเทมให้ผู้เล่นคนนี้ (15% ถึง 22% ตามสัดส่วนดาเมจและ Top DPS)
     /// </summary>
     public static float GetNormalEnemyDropChance(float damageShare, bool isTopDps)
     {
         float clampedShare = Mathf.Clamp01(damageShare);
-        float chance = Mathf.Lerp(0.26f, 0.32f, clampedShare);
-        if (isTopDps) chance += 0.02f;
-        return Mathf.Clamp(chance, 0.25f, 0.35f);
+        float chance = Mathf.Lerp(0.15f, 0.205f, clampedShare);
+        if (isTopDps) chance += 0.015f;
+        return Mathf.Clamp(chance, 0.15f, 0.22f);
     }
 
     /// <summary>
@@ -100,12 +100,12 @@ public static class LootDropSystem
 
         if (isBoss)
         {
-            // บอสและหีบบอส (แหล่งดรอป Legendary เพียงทางเดียว): พื้นฐาน 30/38/22/10% + โบนัสความยาก Heroic (x1.5) / Mythic+ (x1.8)
-            float diffLegMult = bossDifficultyTier >= 2 ? 1.80f : (bossDifficultyTier == 1 ? 1.50f : 1.0f);
-            float leg = Mathf.Clamp(ItemRegistry.BossLegendaryChance * legendaryMult * diffLegMult, 0.05f, 0.28f);
-            float epic = Mathf.Clamp(ItemRegistry.BossEpicChance * epicMult, 0.12f, 0.32f);
-            float rare = Mathf.Clamp(ItemRegistry.BossRareChance * Mathf.Lerp(0.90f, 1.06f, clampedShare), 0.26f, 0.44f);
-            float normal = Mathf.Max(0.10f, 1f - (leg + epic + rare));
+            // บอสและหีบบอส: ปรับเรตให้ของระดับสูงหายากและลุ้นสนุกขึ้น (48/36/12/4% + Heroic x1.35 / Mythic+ x1.65)
+            float diffLegMult = bossDifficultyTier >= 2 ? 1.65f : (bossDifficultyTier == 1 ? 1.35f : 1.0f);
+            float leg = Mathf.Clamp(ItemRegistry.BossLegendaryChance * legendaryMult * diffLegMult, 0.02f, 0.12f);
+            float epic = Mathf.Clamp(ItemRegistry.BossEpicChance * epicMult, 0.07f, 0.18f);
+            float rare = Mathf.Clamp(ItemRegistry.BossRareChance * Mathf.Lerp(0.90f, 1.06f, clampedShare), 0.28f, 0.42f);
+            float normal = Mathf.Max(0.28f, 1f - (leg + epic + rare));
 
             float sum = normal + rare + epic + leg;
             return new WeightedTierOdds
@@ -120,10 +120,10 @@ public static class LootDropSystem
         }
         else if (isChest)
         {
-            // หีบสมบัติแคมป์ทั่วไป: Normal 60%, Rare 27%, Epic 13%, Legendary 0% (ล็อก Legendary เฉพาะบอส!)
-            float epic = Mathf.Clamp(ItemRegistry.EpicChance * epicMult, 0.07f, 0.19f);
-            float rare = Mathf.Clamp(ItemRegistry.RareChance * Mathf.Lerp(0.88f, 1.08f, clampedShare), 0.20f, 0.32f);
-            float normal = Mathf.Max(0.49f, 1f - (epic + rare));
+            // หีบสมบัติแคมป์ทั่วไป: Normal 74%, Rare 20%, Epic 6%, Legendary 0%
+            float epic = Mathf.Clamp(ItemRegistry.EpicChance * epicMult, 0.03f, 0.10f);
+            float rare = Mathf.Clamp(ItemRegistry.RareChance * Mathf.Lerp(0.88f, 1.08f, clampedShare), 0.15f, 0.25f);
+            float normal = Mathf.Max(0.65f, 1f - (epic + rare));
 
             float sum = normal + rare + epic;
             return new WeightedTierOdds
@@ -138,10 +138,10 @@ public static class LootDropSystem
         }
         else
         {
-            // มอนสเตอร์แคมป์ทั่วไป (เมื่อผ่านการสุ่มโอกาสดรอป ~30% แล้ว): Normal 72%, Rare 21%, Epic 7%, Legendary 0%
-            float epic = Mathf.Clamp(ItemRegistry.EnemyEpicChance * epicMult, 0.035f, 0.11f);
-            float rare = Mathf.Clamp(ItemRegistry.EnemyRareChance * Mathf.Lerp(0.88f, 1.10f, clampedShare), 0.15f, 0.26f);
-            float normal = Mathf.Max(0.63f, 1f - (epic + rare));
+            // มอนสเตอร์แคมป์ทั่วไป: Normal 82%, Rare 15%, Epic 3%, Legendary 0%
+            float epic = Mathf.Clamp(ItemRegistry.EnemyEpicChance * epicMult, 0.015f, 0.05f);
+            float rare = Mathf.Clamp(ItemRegistry.EnemyRareChance * Mathf.Lerp(0.88f, 1.10f, clampedShare), 0.11f, 0.19f);
+            float normal = Mathf.Max(0.76f, 1f - (epic + rare));
 
             // ปรับผลรวมให้เท่ากับ 1.0 พอดี
             float sum = normal + rare + epic;
@@ -158,11 +158,25 @@ public static class LootDropSystem
     }
 
     /// <summary>
-    /// ตรวจเงื่อนไขโปรโมตดรอปบอสระดับ Legendary เป็น Mythic (เฉพาะบอสโหมด MYTHIC+ Tier 2 และผู้เล่น Lv.30+ เท่านั้น)
+    /// ตรวจเงื่อนไขโปรโมตดรอปบอสระดับ Legendary เป็น Mythic (เฉพาะบอสโหมด MYTHIC+ Tier 2 และผู้เล่น Lv.30+ โอกาส 15%)
     /// </summary>
     public static bool ShouldPromoteBossDropToMythic(bool isBoss, int bossDifficultyTier, int playerLevel, float roll01)
     {
-        return isBoss && bossDifficultyTier >= 2 && playerLevel >= 30 && roll01 < 0.30f;
+        return isBoss && bossDifficultyTier >= 2 && playerLevel >= 30 && roll01 < 0.15f;
+    }
+
+    /// <summary>
+    /// โอกาสดรอปแร่แสง/แร่มืดระดับลึกลับ (5%) จากบอสระดับยากขึ้นไป (Heroic Tier 1 / Mythic+ Tier 2)
+    /// </summary>
+    public const float MysticOreBossDropChance = 0.05f;
+
+    public static bool TryRollMysticOreFromBoss(bool isBoss, int bossDifficultyTier, out string oreItemId)
+    {
+        oreItemId = null;
+        if (!isBoss || bossDifficultyTier < 1) return false;
+        if (Random.value >= MysticOreBossDropChance) return false;
+        oreItemId = Random.value < 0.5f ? "ore_radiant_light" : "ore_abyssal_dark";
+        return true;
     }
 
     /// <summary>

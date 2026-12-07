@@ -442,13 +442,29 @@ public partial class InventoryManager
         if (recipe.goldCost > 0 && !_combat.TrySpendGold(recipe.goldCost))
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Failed to spend Gold.", "ไม่สามารถหักเงินได้") };
 
+        // สำหรับการหลอมระดับลึกลับ (Mystic Forge): สืบทอดระดับตีบวก (+N) จากอุปกรณ์ Mythic แดงต้นทางให้ด้วย!
+        int inheritedEnhance = 0;
+        if (recipe.isMysticForge && recipe.ingredients != null && recipe.ingredients.Length > 0)
+        {
+            string srcId = recipe.ingredients[0].itemId;
+            for (int s = 0; s < _slots.Count; s++)
+            {
+                var sl = _slots[s];
+                if (sl != null && !sl.IsEmpty && sl.item != null && !IsSlotEquipped(s) &&
+                    string.Equals(sl.item.itemId, srcId, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    inheritedEnhance = Mathf.Max(inheritedEnhance, sl.enhancementLevel);
+                }
+            }
+        }
+
         if (recipe.ingredients != null)
         {
             for (int i = 0; i < recipe.ingredients.Length; i++)
                 ConsumeAvailableItemsById(recipe.ingredients[i].itemId, recipe.ingredients[i].quantity);
         }
 
-        int leftover = AddItem(resultItem, recipe.resultQuantity);
+        int leftover = AddItem(resultItem, recipe.resultQuantity, inheritedEnhance);
         int added = Mathf.Max(0, recipe.resultQuantity - leftover);
         ValidateHotbarBindings();
         AutoMergeStackablesInBag(silent: true);

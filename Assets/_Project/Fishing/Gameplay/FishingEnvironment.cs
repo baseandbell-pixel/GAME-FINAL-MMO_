@@ -398,6 +398,9 @@ public sealed class FishingEnvironment : MonoBehaviour
         }
         _createdWaterProbeObjects.Clear();
 
+        RegisterWaterObjectByName("Water_Unified_Plane", FishingZoneKind.Lake);
+        RegisterWaterObjectByName("Water_Swamp_Unified", FishingZoneKind.Swamp);
+        RegisterWaterObjectByName("GRP_02_Water", FishingZoneKind.Lake);
         RegisterWaterObjectByName("2_Water_River_Moat_Lake", FishingZoneKind.Lake);
         RegisterWaterObjectByName("2_Water_Swamp_Pools", FishingZoneKind.Swamp);
         RegisterWaterObjectByName("SwampWater", FishingZoneKind.Swamp);
@@ -521,11 +524,22 @@ public sealed class FishingEnvironment : MonoBehaviour
                 }
             }
 
+            // Fallback สำหรับผืนน้ำแบบ Plane ชิ้นเดียว (เช่น Water_Unified_Plane) ที่ MeshCollider อาจหันหน้าเดียวหรือบางมาก
+            if (!hitWater)
+            {
+                float fallbackGroundY = SandboxWorldSpawner.SampleGroundY(worldPos, b.center.y - 4f);
+                if (fallbackGroundY < b.center.y - 0.05f)
+                {
+                    hitWater = true;
+                    hitWaterY = b.center.y;
+                }
+            }
+
             if (!hitWater) continue;
 
             // เช็คว่าผิวน้ำสูงกว่าพื้นดินจริงตรงจุดนั้น (กันกรณีมุมฉาก Mesh Bounds กว้างคลุมชายหาดบนบก!)
             float groundY = SandboxWorldSpawner.SampleGroundY(worldPos, hitWaterY - 3f);
-            if (groundY > hitWaterY + 0.15f)
+            if (groundY > hitWaterY + 0.25f)
                 continue;
 
             waterSurfaceY = hitWaterY;

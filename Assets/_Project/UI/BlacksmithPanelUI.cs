@@ -14,7 +14,7 @@ using UnityEngine.UI;
 ///   - ปุ่มกรองเกียร์วงกลม 4 หมวด (All / Weapons / Armor &amp; Shield / Pants) + Hover Tooltip + เอฟเฟกต์แฟลช/สั่นทั่งเมื่อตีบวก
 ///   - Zero OnGUI(), ล็อกอินพุตผ่าน GameplayInput, ปิดอัตโนมัติเมื่อตาย / เดินห่าง NPC / กด [Esc]
 /// </summary>
-public class BlacksmithPanelUI : MonoBehaviour
+public partial class BlacksmithPanelUI : MonoBehaviour
 {
     public static BlacksmithPanelUI Instance { get; private set; }
 
@@ -898,6 +898,7 @@ public class BlacksmithPanelUI : MonoBehaviour
             if (_forgeFrameRoot != null) UIModalAnimator.PlayOpen(_forgeFrameRoot);
             _displayedBoostBars = 0f;
             _forgeFxTimer = 0f;
+            EnsureMysticForgeTabBuilt();
             RefreshLocalizedForgeStaticLabels();
             Refresh();
         }
@@ -1386,8 +1387,10 @@ public class BlacksmithPanelUI : MonoBehaviour
     public void Refresh()
     {
         if (!_open || _inv == null) return;
+        EnsureMysticForgeTabBuilt();
         SanitizeSelection();
         HideForgeTooltip();
+        RefreshMysticForgeUI();
 
         if (_headerGoldText != null)
             _headerGoldText.text = $"{_inv.Gold:N0} G";

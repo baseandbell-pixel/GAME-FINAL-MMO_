@@ -68,8 +68,8 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     [Min(0.5f)] [SerializeField] private float pickupRadius = 2.6f;
     // ระยะเผื่อความหน่วงของเครือข่าย (Lag Compensation Slack)
     [SerializeField] private float validationSlack = 2.5f;
-    // เวลาหน่วงก่อนลบ Object หลังเก็บสำเร็จ (2.5s เพื่อกันผู้เล่น Ping สูงรับ RPC_ConfirmPickup ไม่ทัน)
-    [SerializeField] private float despawnDelay = 2.5f;
+    // เวลาหน่วงก่อนลบ Object หลังเก็บสำเร็จ (0.6s เพื่อกันผู้เล่น Ping สูงรับ RPC_ConfirmPickup ไม่ทัน)
+    [SerializeField] private float despawnDelay = 0.6f;
     // เวลาสลายตัวอัตโนมัติเมื่อผู้เล่นทิ้งลงพื้น (30 วินาที)
     [SerializeField] private float droppedDespawnSeconds = DefaultDroppedDespawnSeconds;
 
@@ -88,13 +88,14 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     // เวลาที่เหลือก่อนไอเทมที่ทิ้งลงพื้นจะสลายไป (วินาที)
     public float DespawnRemainingSeconds => Mathf.Max(0f, _despawnTimerRemaining);
 
-    // ตรวจสอบว่าอยู่ในช่วง 5 วินาทีสุดท้ายที่กำลังกะพริบเตือนหรือไม่
-    public bool IsBlinkingWarning => IsPlayerDropped && !Claimed && _despawnTimerRemaining > 0f && _despawnTimerRemaining <= BlinkWarningThresholdSeconds;
+    // ตรวจสอบว่าอยู่ในช่วง 5 วินาทีสุดท้ายที่กำลังกะพริบเตือนหรือไม่ (ป้องกันเข้าถึง [Networked] ก่อน Spawned / หลัง Despawned)
+    public bool IsBlinkingWarning => IsSpawned && Object != null && Object.IsValid && !_localCollected && IsPlayerDropped && !Claimed && _despawnTimerRemaining > 0f && _despawnTimerRemaining <= BlinkWarningThresholdSeconds;
 
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     private static readonly int ColorId = Shader.PropertyToID("_Color");
     private MaterialPropertyBlock _mpb;
     private Vector3 _visualBase;
+    private bool _localCollected;
     private float _claimedAt = -1f;
     private float _nextOrphanClaimAt = -1f;
     private float _lastRequestTime = -10f;
@@ -210,7 +211,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     /// </summary>
     public bool IsVisibleAndLootableByLocalPlayer()
     {
-        if (!IsSpawned || Claimed) return false;
+        if (!IsSpawned || Object == null || !Object.IsValid || _localCollected || Claimed) return false;
         if (AllowedLooter == PlayerRef.None) return true;
         if (Runner != null && Runner.LocalPlayer != PlayerRef.None)
             return Runner.LocalPlayer == AllowedLooter;
@@ -520,6 +521,12 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     public void RPC_ConfirmPickup(PlayerRef winner, int enhancementLvl)
     {
+        // ซ่อนไอเทมบนหน้าจอทุกคนทันทีที่เก็บสำเร็จ ไม่ค้างลอยรอ despawnDelay!
+        _localCollected = true;
+        InteractionManager.Unregister(this);
+        if (s_promptItem == this) s_promptItem = null;
+        ApplyVisual();
+
         if (Runner == null || Runner.LocalPlayer != winner) return;
 
         var data = Data;

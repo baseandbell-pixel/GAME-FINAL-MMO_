@@ -27,6 +27,8 @@ public sealed class CraftingRecipe
     public int resultQuantity;
     public int goldCost;
     public int requiredLevel;
+    public bool isMysticForge;
+    public bool isDarkMysticSet;
     public CraftIngredient[] ingredients;
 
     public ItemData ResolveResultItem() => string.IsNullOrEmpty(resultItemId) ? null : ItemRegistry.Get(resultItemId);
@@ -306,9 +308,61 @@ public static class CraftingCatalog
         }
     };
 
+    private static readonly List<CraftingRecipe> s_mysticRecipes = new List<CraftingRecipe>
+    {
+        // ---- เซตแสงลึกลับ (Radiant Light Mystic Set) — 50,000 G + แร่แสง 20 + อุปกรณ์ Mythic แดง ----
+        BuildMysticRecipe("mystic_craft_light_greatsword", "Radiant Light Greatsword", "ดาบใหญ่แสงลึกลับ", "mystic_light_greatsword", "mythic_solar_greatsword", false),
+        BuildMysticRecipe("mystic_craft_light_aegis",      "Radiant Light Aegis",      "โล่แสงลึกลับ",       "mystic_light_aegis",      "mythic_solar_aegis",      false),
+        BuildMysticRecipe("mystic_craft_light_plate",      "Radiant Light Plate",      "ชุดเกราะแสงลึกลับ",  "mystic_light_plate",      "mythic_solar_plate",      false),
+        BuildMysticRecipe("mystic_craft_light_greaves",    "Radiant Light Greaves",    "สนับแข้งแสงลึกลับ",  "mystic_light_greaves",    "mythic_solar_greaves",    false),
+        BuildMysticRecipe("mystic_craft_light_scepter",    "Radiant Light Scepter",    "คทาแสงลึกลับ",       "mystic_light_scepter",    "mythic_astral_scepter",   false),
+        BuildMysticRecipe("mystic_craft_light_codex",      "Radiant Light Codex",      "คัมภีร์แสงลึกลับ",    "mystic_light_codex",      "mythic_astral_codex",     false),
+        BuildMysticRecipe("mystic_craft_light_vestments",  "Radiant Light Vestments",  "อาภรณ์แสงลึกลับ",   "mystic_light_vestments",  "mythic_astral_vestments", false),
+        BuildMysticRecipe("mystic_craft_light_boots",      "Radiant Light Boots",      "รองเท้าแสงลึกลับ",   "mystic_light_boots",      "mythic_astral_boots",     false),
+
+        // ---- เซตมืดลึกลับ (Abyssal Dark Mystic Set) — 50,000 G + แร่มืด 20 + อุปกรณ์ Mythic แดง ----
+        BuildMysticRecipe("mystic_craft_dark_greatsword",  "Abyssal Dark Greatsword",  "ดาบใหญ่มืดลึกลับ",  "mystic_dark_greatsword",  "mythic_solar_greatsword", true),
+        BuildMysticRecipe("mystic_craft_dark_aegis",       "Abyssal Dark Aegis",       "โล่มืดลึกลับ",       "mystic_dark_aegis",       "mythic_solar_aegis",      true),
+        BuildMysticRecipe("mystic_craft_dark_plate",       "Abyssal Dark Plate",       "ชุดเกราะมืดลึกลับ",  "mystic_dark_plate",       "mythic_solar_plate",      true),
+        BuildMysticRecipe("mystic_craft_dark_greaves",     "Abyssal Dark Greaves",     "สนับแข้งมืดลึกลับ",  "mystic_dark_greaves",     "mythic_solar_greaves",    true),
+        BuildMysticRecipe("mystic_craft_dark_scepter",     "Abyssal Dark Scepter",     "คทามืดลึกลับ",       "mystic_dark_scepter",     "mythic_astral_scepter",   true),
+        BuildMysticRecipe("mystic_craft_dark_codex",       "Abyssal Dark Codex",       "คัมภีร์มืดลึกลับ",    "mystic_dark_codex",       "mythic_astral_codex",     true),
+        BuildMysticRecipe("mystic_craft_dark_vestments",   "Abyssal Dark Vestments",   "อาภรณ์มืดลึกลับ",   "mystic_dark_vestments",   "mythic_astral_vestments", true),
+        BuildMysticRecipe("mystic_craft_dark_boots",       "Abyssal Dark Boots",       "รองเท้ามืดลึกลับ",   "mystic_dark_boots",       "mythic_astral_boots",     true)
+    };
+
+    private static CraftingRecipe BuildMysticRecipe(string recipeId, string nameEn, string nameTh, string resultId, string mythicSourceId, bool isDark)
+    {
+        string oreId = isDark ? "ore_abyssal_dark" : "ore_radiant_light";
+        return new CraftingRecipe
+        {
+            recipeId = recipeId,
+            displayNameEn = nameEn,
+            displayNameTh = nameTh,
+            descriptionEn = isDark
+                ? "Ascend Red Mythic gear into Abyssal Dark Mystic Set (High ATK/CRIT/SPD)."
+                : "Ascend Red Mythic gear into Radiant Light Mystic Set (High HP/DEF/Balanced).",
+            descriptionTh = isDark
+                ? "หลอมอัปเกรดอุปกรณ์ Mythic แดงเป็นเซตมืดลึกลับ (เน้นดาเมจ คริติคอล และความเร็ว)"
+                : "หลอมอัปเกรดอุปกรณ์ Mythic แดงเป็นเซตแสงลึกลับ (เน้นเลือด เกราะ และความสมดุล)",
+            resultItemId = resultId,
+            resultQuantity = 1,
+            goldCost = 50000,
+            requiredLevel = 1,
+            isMysticForge = true,
+            isDarkMysticSet = isDark,
+            ingredients = new[]
+            {
+                new CraftIngredient(mythicSourceId, 1),
+                new CraftIngredient(oreId, 20)
+            }
+        };
+    }
+
     private static Dictionary<string, CraftingRecipe> s_byId;
 
     public static IReadOnlyList<CraftingRecipe> Recipes => s_recipes;
+    public static IReadOnlyList<CraftingRecipe> MysticRecipes => s_mysticRecipes;
 
     public static bool TryGetRecipe(string recipeId, out CraftingRecipe recipe)
     {
@@ -319,6 +373,11 @@ public static class CraftingCatalog
             {
                 if (s_recipes[i] != null && !string.IsNullOrEmpty(s_recipes[i].recipeId))
                     s_byId[s_recipes[i].recipeId] = s_recipes[i];
+            }
+            for (int i = 0; i < s_mysticRecipes.Count; i++)
+            {
+                if (s_mysticRecipes[i] != null && !string.IsNullOrEmpty(s_mysticRecipes[i].recipeId))
+                    s_byId[s_mysticRecipes[i].recipeId] = s_mysticRecipes[i];
             }
         }
         if (string.IsNullOrEmpty(recipeId))

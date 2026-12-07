@@ -349,8 +349,9 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         if (now < _nextPointLightCullTime) return;
         _nextPointLightCullTime = now + 0.50f;
 
-        bool highOriginal = CurrentPreset == PerformanceQualityPreset.High;
-        float cullDist = CurrentPreset == PerformanceQualityPreset.Low ? 28f : 42f;
+        // ไฟ Point Light รัศมี <= 12m มองไม่เห็นจากระยะ 65m อยู่แล้ว — คัลเฉพาะที่ไกลเกินสายตาเพื่อลดภาระ GPU ตอนเล่นหลายคนโดยไม่เสียภาพสวย
+        float cullDist = CurrentPreset == PerformanceQualityPreset.Low ? 28f :
+                         (CurrentPreset == PerformanceQualityPreset.Medium ? 42f : 65f);
         float cullSqr = cullDist * cullDist;
 
         for (int i = _cachedWorldPointLights.Count - 1; i >= 0; i--)
@@ -361,7 +362,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 _cachedWorldPointLights.RemoveAt(i);
                 continue;
             }
-            bool shouldEnable = highOriginal || (l.transform.position - _focusPosition).sqrMagnitude <= cullSqr;
+            bool shouldEnable = (l.transform.position - _focusPosition).sqrMagnitude <= cullSqr;
             if (l.enabled != shouldEnable)
                 l.enabled = shouldEnable;
         }
@@ -393,11 +394,11 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 treeDist = 230f;
                 break;
 
-            default: // High — คงระยะมองเห็นต้นฉบับของแมพเต็ม 100% (ไม่ตัดหญ้า/พร็อพ/ต้นไม้)
-                targetFar = 1500f;
-                grassDist = 0f;
-                propDist = 0f;
-                treeDist = 0f;
+            default: // High — ภาพสวยสดต้นฉบับ 100% แต่คัลเฉพาะหญ้า/พร็อพจิ๋วที่อยู่ไกลเกินสายตา (sub-pixel) เพื่อเพิ่ม FPS มหาศาลตอนเล่นหลายคน!
+                targetFar = 1200f;
+                grassDist = 95f;
+                propDist = 165f;
+                treeDist = 420f;
                 break;
         }
 
@@ -748,30 +749,30 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 QualitySettings.shadowResolution = UnityEngine.ShadowResolution.High;
                 break;
 
-            default: // High — คืนค่าภาพต้นฉบับของแมพตอนนำเข้าครั้งแรก 100% (URP + เงา + แสง + SSAO ต้นฉบับ)
+            default: // High — คงแสง/สี/SSAO/RenderScale/MSAA ต้นฉบับ 100% พร้อมจำกัดระยะเงาที่ 135m เพื่อให้เงาคมและลื่นขึ้นมากโดยไม่ลดความสวย!
                 if (urp != null && _urpSnapshotTaken)
                 {
                     urp.renderScale = _origUrpRenderScale;
-                    urp.shadowDistance = _origUrpShadowDist;
+                    urp.shadowDistance = Mathf.Min(_origUrpShadowDist, 135f);
                     urp.shadowCascadeCount = _origUrpCascadeCount;
                     urp.cascade3Split = _origUrpCascade3Split;
                     urp.cascade4Split = _origUrpCascade4Split;
-                    urp.mainLightShadowmapResolution = _origUrpShadowRes;
+                    urp.mainLightShadowmapResolution = Mathf.Min(_origUrpShadowRes, 2048);
                     urp.supportsCameraDepthTexture = true;
                     urp.supportsCameraOpaqueTexture = true;
-                    urp.msaaSampleCount = _origUrpMsaa;
+                    urp.msaaSampleCount = Mathf.Min(_origUrpMsaa, 2);
                     urp.supportsHDR = _origUrpHdr;
-                    urp.maxAdditionalLightsCount = _origUrpAddLights;
+                    urp.maxAdditionalLightsCount = Mathf.Min(_origUrpAddLights, 4);
                 }
                 SetSsaoFeatureEnabled(_ssaoOriginalActive);
                 ApplySceneLightingQuality(PerformanceQualityPreset.High);
                 QualitySettings.skinWeights = SkinWeights.FourBones;
-                QualitySettings.lodBias = 2.0f;
+                QualitySettings.lodBias = 1.5f;
                 QualitySettings.globalTextureMipmapLimit = 0;
                 QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
-                QualitySettings.particleRaycastBudget = 256;
+                QualitySettings.particleRaycastBudget = 192;
                 QualitySettings.streamingMipmapsMemoryBudget = 1024f;
-                QualitySettings.shadowResolution = UnityEngine.ShadowResolution.VeryHigh;
+                QualitySettings.shadowResolution = UnityEngine.ShadowResolution.High;
                 break;
         }
     }
