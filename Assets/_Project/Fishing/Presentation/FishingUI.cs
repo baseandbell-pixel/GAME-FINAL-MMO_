@@ -614,8 +614,8 @@ public sealed class FishingUI : MonoBehaviour
                 if (_autoFishBtnText != null)
                 {
                     _autoFishBtnText.text = autoOn
-                        ? GameLocalization.T("✦ Auto-Fish: ON", "✦ ออโต้ตกปลา: เปิด")
-                        : GameLocalization.T("Auto-Fish: OFF", "ออโต้ตกปลา: ปิด");
+                        ? GameLocalization.T("✦ [0] Auto-Fish: ON", "✦ [0] ออโต้ตกปลา: เปิด")
+                        : GameLocalization.T("[0] Auto-Fish: OFF", "[0] ออโต้ตกปลา: ปิด");
                     _autoFishBtnText.color = autoOn ? new Color(0.45f, 1.00f, 0.78f, 1f) : GrimoireTheme.ParchmentLight;
                 }
                 if (_autoFishBtnBg != null)
@@ -2120,7 +2120,7 @@ public sealed class FishingUI : MonoBehaviour
         afRt.anchorMin = new Vector2(0.5f, 0f);
         afRt.anchorMax = new Vector2(0.5f, 0f);
         afRt.pivot = new Vector2(0.5f, 0f);
-        afRt.anchoredPosition = new Vector2(0f, 94f);
+        afRt.anchoredPosition = new Vector2(0f, 184f);
         _autoFishBtn.gameObject.SetActive(false);
 
         // Cast Power Bar (Grimoire_WoodPlaque + Zone Badge + Golden Sweet-Spot Band 82%..96%)

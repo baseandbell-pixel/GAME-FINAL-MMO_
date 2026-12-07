@@ -374,6 +374,8 @@ public partial class InventoryManager
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Select a spare equipment piece to salvage.", "เลือกอุปกรณ์สำรองที่ต้องการย่อย") };
         if (IsSlotEquipped(slotIndex))
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Unequip the item before salvaging.", "ถอดอุปกรณ์ออกก่อนย่อย") };
+        if (s.item.tier == ItemTier.Mythic)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Red Mythic gear can only be sold or used in Mystic Forge.", "ของระดับ Mythic แดงใช้ขายหรือหลอมระดับลึกลับเท่านั้น (ห้ามย่อย)") };
         if (s.isLocked)
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Unlock the item before salvaging.", "ปลดล็อกไอเทมก่อนย่อย") };
 
@@ -495,6 +497,15 @@ public partial class InventoryManager
         if (targetSlot == null || targetSlot.IsEmpty || targetSlot.item == null || !targetSlot.item.IsEquippable)
         {
             return new EnhanceResult { attempted = false, message = "Select valid equipment to enhance." };
+        }
+        if (fodderSlotIndices != null)
+        {
+            for (int f = 0; f < fodderSlotIndices.Count; f++)
+            {
+                var fs = GetSlot(fodderSlotIndices[f]);
+                if (fs != null && !fs.IsEmpty && fs.item != null && fs.item.tier == ItemTier.Mythic)
+                    return new EnhanceResult { attempted = false, message = GameLocalization.T("Red Mythic gear can only be sold or used in Mystic Forge (not enhancement fodder).", "ของระดับ Mythic แดงใช้ขายหรือหลอมระดับลึกลับเท่านั้น (ห้ามใช้เป็นวัตถุดิบตีบวก)") };
+            }
         }
         if (targetSlot.enhancementLevel >= EnhancementSystem.MaxEnhancementLevel)
         {

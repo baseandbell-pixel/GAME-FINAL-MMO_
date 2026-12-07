@@ -309,15 +309,19 @@ public static class GrimoireTheme
             ItemTier.Rare => new Color(0.11f, 0.34f, 0.64f, 1.0f),
             ItemTier.Epic => new Color(0.45f, 0.16f, 0.62f, 1.0f),
             ItemTier.Legendary => new Color(0.68f, 0.30f, 0.04f, 1.0f),
+            ItemTier.Mythic => new Color(0.76f, 0.14f, 0.28f, 1.0f),
+            ItemTier.Mystic => new Color(0.08f, 0.08f, 0.11f, 1.0f),
             _ => InkPrimary
         };
     }
 
     /// <summary>
-    /// สีพื้นหลังช่องไอเทมแบบพาร์ชเมนต์ผสมสีระดับความหายากอย่างนุ่มนวล
+    /// สีพื้นหลังช่องไอเทมแบบพาร์ชเมนต์ผสมสีระดับความหายากอย่างนุ่มนวล (ระดับลึกลับ = กรอบ/พื้นดำเข้ม)
     /// </summary>
     public static Color GetSlotTierTint(ItemTier tier, bool selected)
     {
+        if (tier == ItemTier.Mystic)
+            return selected ? new Color(0.16f, 0.16f, 0.20f, 1f) : new Color(0.09f, 0.09f, 0.12f, 1f);
         Color ink = GetInkTierColor(tier);
         Color baseBg = selected ? ParchmentSlotSelected : ParchmentSlotFilled;
         return Color.Lerp(baseBg, ink, selected ? 0.22f : 0.10f);

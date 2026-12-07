@@ -92,76 +92,76 @@ public static class EquipmentSetBonusSystem
 
         if (solarCount >= 4)
         {
-            result.damageBonus += 40;
-            result.maxHealthBonus += 360;
-            result.defenseBonus += 18;
-            result.moveSpeedBonus += 0.45f;
+            result.damageBonus += 28;
+            result.maxHealthBonus += 260;
+            result.defenseBonus += 13;
+            result.moveSpeedBonus += 0.35f;
             sb.AppendLine(GameLocalization.T(
-                "★ Solar Sovereign (4/4): +40 ATK, +360 HP, +18 DEF, +0.45 SPD",
-                "★ เซ็ตอัศวินสุริยัน (4/4): +40 ATK, +360 HP, +18 DEF, +0.45 ความเร็ว"));
+                "★ Solar Sovereign (4/4): +28 ATK, +260 HP, +13 DEF, +0.35 SPD",
+                "★ เซ็ตอัศวินสุริยัน (4/4): +28 ATK, +260 HP, +13 DEF, +0.35 ความเร็ว"));
         }
         else if (solarCount >= 2)
         {
-            result.damageBonus += 18;
-            result.maxHealthBonus += 160;
+            result.damageBonus += 12;
+            result.maxHealthBonus += 115;
             sb.AppendLine(GameLocalization.Tf(
-                "★ Solar Sovereign ({0}/4): +18 ATK, +160 HP",
-                "★ เซ็ตอัศวินสุริยัน ({0}/4): +18 ATK, +160 HP", solarCount));
+                "★ Solar Sovereign ({0}/4): +12 ATK, +115 HP",
+                "★ เซ็ตอัศวินสุริยัน ({0}/4): +12 ATK, +115 HP", solarCount));
         }
 
         if (astralCount >= 4)
         {
-            result.damageBonus += 52;
-            result.maxHealthBonus += 180;
-            result.maxStaminaBonus += 40;
-            result.moveSpeedBonus += 0.55f;
+            result.damageBonus += 36;
+            result.maxHealthBonus += 130;
+            result.maxStaminaBonus += 28;
+            result.moveSpeedBonus += 0.40f;
             sb.AppendLine(GameLocalization.T(
-                "★ Astral Sovereign (4/4): +52 ATK, +180 HP, +40 STA, +0.55 SPD",
-                "★ เซ็ตจอมเวทดารา (4/4): +52 ATK, +180 HP, +40 STA, +0.55 ความเร็ว"));
+                "★ Astral Sovereign (4/4): +36 ATK, +130 HP, +28 STA, +0.40 SPD",
+                "★ เซ็ตจอมเวทดารา (4/4): +36 ATK, +130 HP, +28 STA, +0.40 ความเร็ว"));
         }
         else if (astralCount >= 2)
         {
-            result.damageBonus += 22;
-            result.maxStaminaBonus += 20;
+            result.damageBonus += 15;
+            result.maxStaminaBonus += 14;
             sb.AppendLine(GameLocalization.Tf(
-                "★ Astral Sovereign ({0}/4): +22 ATK, +20 STA",
-                "★ เซ็ตจอมเวทดารา ({0}/4): +22 ATK, +20 STA", astralCount));
+                "★ Astral Sovereign ({0}/4): +15 ATK, +14 STA",
+                "★ เซ็ตจอมเวทดารา ({0}/4): +15 ATK, +14 STA", astralCount));
         }
 
         if (legendaryCount >= 4)
         {
-            result.damageBonus += 24;
-            result.maxHealthBonus += 220;
-            result.defenseBonus += 10;
+            result.damageBonus += 16;
+            result.maxHealthBonus += 150;
+            result.defenseBonus += 7;
             sb.AppendLine(GameLocalization.T(
-                "◆ Legendary Vanguard (4/4): +24 ATK, +220 HP, +10 DEF",
-                "◆ เซ็ตผู้พิชิตตำนาน (4/4): +24 ATK, +220 HP, +10 DEF"));
+                "◆ Legendary Vanguard (4/4): +16 ATK, +150 HP, +7 DEF",
+                "◆ เซ็ตผู้พิชิตตำนาน (4/4): +16 ATK, +150 HP, +7 DEF"));
         }
         else if (legendaryCount >= 2)
         {
-            result.damageBonus += 10;
-            result.maxHealthBonus += 90;
+            result.damageBonus += 7;
+            result.maxHealthBonus += 65;
             sb.AppendLine(GameLocalization.Tf(
-                "◆ Legendary Vanguard ({0}/4): +10 ATK, +90 HP",
-                "◆ เซ็ตผู้พิชิตตำนาน ({0}/4): +10 ATK, +90 HP", legendaryCount));
+                "◆ Legendary Vanguard ({0}/4): +7 ATK, +65 HP",
+                "◆ เซ็ตผู้พิชิตตำนาน ({0}/4): +7 ATK, +65 HP", legendaryCount));
         }
 
         if (epicCount >= 4)
         {
-            result.damageBonus += 12;
-            result.maxHealthBonus += 110;
-            result.defenseBonus += 5;
+            result.damageBonus += 8;
+            result.maxHealthBonus += 75;
+            result.defenseBonus += 4;
             sb.AppendLine(GameLocalization.T(
-                "● Epic Warlord (4/4): +12 ATK, +110 HP, +5 DEF",
-                "● เซ็ตขุนศึกมหากาพย์ (4/4): +12 ATK, +110 HP, +5 DEF"));
+                "● Epic Warlord (4/4): +8 ATK, +75 HP, +4 DEF",
+                "● เซ็ตขุนศึกมหากาพย์ (4/4): +8 ATK, +75 HP, +4 DEF"));
         }
         else if (epicCount >= 2)
         {
-            result.damageBonus += 5;
-            result.maxHealthBonus += 45;
+            result.damageBonus += 3;
+            result.maxHealthBonus += 30;
             sb.AppendLine(GameLocalization.Tf(
-                "● Epic Warlord ({0}/4): +5 ATK, +45 HP",
-                "● เซ็ตขุนศึกมหากาพย์ ({0}/4): +5 ATK, +45 HP", epicCount));
+                "● Epic Warlord ({0}/4): +3 ATK, +30 HP",
+                "● เซ็ตขุนศึกมหากาพย์ ({0}/4): +3 ATK, +30 HP", epicCount));
         }
 
         result.summaryText = sb.ToString().TrimEnd();

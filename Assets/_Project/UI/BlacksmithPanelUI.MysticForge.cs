@@ -216,7 +216,7 @@ public partial class BlacksmithPanelUI
         Place(previewBox.rectTransform, 14f, 12f, 730f, 210f);
 
         _mysticPreviewFrame = MakeImage(previewBox.transform, "IconFrame", Color.white);
-        GrimoireTheme.ApplySliced(_mysticPreviewFrame, GrimoireTheme.GetSlotGoldSprite(), MysticCyan);
+        GrimoireTheme.ApplySliced(_mysticPreviewFrame, GrimoireTheme.GetSlotGoldSprite(), new Color(0.10f, 0.10f, 0.13f, 1f));
         _mysticPreviewFrame.raycastTarget = false;
         Place(_mysticPreviewFrame.rectTransform, 18f, 20f, 106f, 106f);
 
@@ -441,7 +441,7 @@ public partial class BlacksmithPanelUI
         bool ready = CanCraftMysticRecipeNow(sel, playerGold, out int haveMythic, out int haveOre, out bool goldOk);
 
         if (_mysticPreviewFrame != null)
-            _mysticPreviewFrame.color = sel.isDarkMysticSet ? DarkViolet : LightGold;
+            _mysticPreviewFrame.color = new Color(0.10f, 0.10f, 0.13f, 1f);
         if (_mysticPreviewIcon != null)
             _mysticPreviewIcon.sprite = resItem != null ? HudIcons.GetForItem(resItem) : HudIcons.GetSprite("sword");
         if (_mysticPreviewTitle != null)
@@ -484,7 +484,7 @@ public partial class BlacksmithPanelUI
 
         // ช่องที่ 2: แร่แสง / แร่มืด 20 ชิ้น
         ItemData oreItem = sel.ingredients != null && sel.ingredients.Length > 1 ? ItemRegistry.Get(sel.ingredients[1].itemId) : null;
-        if (_mysticReqFrames[1] != null) _mysticReqFrames[1].color = sel.isDarkMysticSet ? DarkViolet : LightGold;
+        if (_mysticReqFrames[1] != null) _mysticReqFrames[1].color = new Color(0.10f, 0.10f, 0.13f, 1f);
         if (_mysticReqIcons[1] != null) _mysticReqIcons[1].sprite = oreItem != null ? HudIcons.GetForItem(oreItem) : GrimoireTheme.GetRpgIcon("Icon_Ingot");
         if (_mysticReqTitles[1] != null) _mysticReqTitles[1].text = sel.isDarkMysticSet
             ? GameLocalization.T("Abyssal Dark Ore", "แร่มืดลึกลับ")

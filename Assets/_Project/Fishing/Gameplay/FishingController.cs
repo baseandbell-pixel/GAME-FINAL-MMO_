@@ -892,6 +892,17 @@ public sealed class FishingController : MonoBehaviour
             HideAimMarker();
         }
 
+        // กดปุ่ม [0] เพื่อเปิด/ปิดออโต้ตกปลาเมื่อถือเบ็ดอยู่ในพื้นที่ตกปลา
+        if (CanShowAutoFishingButton && !GameplayInput.IsBlocked)
+        {
+            var kb0 = Keyboard.current;
+            if (kb0 != null && (kb0.digit0Key.wasPressedThisFrame || kb0.numpad0Key.wasPressedThisFrame))
+            {
+                ToggleAutoFishing();
+                GameAudioManager.Play(GameSfxCue.UiClick);
+            }
+        }
+
         switch (State)
         {
             case FishingState.StanceIdle:

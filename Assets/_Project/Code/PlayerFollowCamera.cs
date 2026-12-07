@@ -724,8 +724,9 @@ public class PlayerFollowCamera : MonoBehaviour
             (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
             _manualUnlock = false;
 
+        bool altHeld = kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed);
         bool rightMouseHeld = mouse != null && mouse.rightButton.isPressed;
-        bool want = LookEnabled && !GameplayInput.IsBlocked && !_manualUnlock && Application.isFocused && (!holdRightMouseToLook || rightMouseHeld);
+        bool want = LookEnabled && !GameplayInput.IsBlocked && !_manualUnlock && !altHeld && Application.isFocused && (!holdRightMouseToLook || rightMouseHeld);
         if (want == _cursorLocked) return;
 
         _cursorLocked = want;

@@ -32,7 +32,7 @@ public class NpcQuestConfig
     public int minBossDifficultyTier = 0;
     public string targetZoneHint = "";
     [Tooltip("ติ๊กถูกหากต้องการให้รับเควสต์นี้ทำซ้ำได้เรื่อยๆ หลังส่งเควสต์แล้ว")]
-    public bool isRepeatable = false;
+    public bool isRepeatable = true;
     [Tooltip("ติ๊กถูกสำหรับเควสล่าค่าหัวรายวัน (จำกัด 1 ครั้ง/วัน ตรวจเวลาผ่าน Firestore Server Timestamp กันโกงเปลี่ยนนาฬิกา)")]
     public bool isDailyBounty = false;
 
@@ -1551,7 +1551,7 @@ public class QuestSystemManager : MonoBehaviour
         prog.completedCount++;
         if (config.isDailyBounty)
             prog.lastCompletedUtcDate = ResolveVerifiedUtcDate();
-        prog.status = (config.isRepeatable && !config.isDailyBounty) ? QuestStatus.NotStarted : QuestStatus.Completed;
+        prog.status = !config.isDailyBounty ? QuestStatus.NotStarted : QuestStatus.Completed;
         prog.currentKills = 0;
 
         SaveLocalQuestProgress();

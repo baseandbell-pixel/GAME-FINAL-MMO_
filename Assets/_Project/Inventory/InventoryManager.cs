@@ -554,12 +554,12 @@ public partial class InventoryManager : MonoBehaviour
         return EquipSlotByIndex(fromSlotIndex, toggleOffIfAlreadyEquipped: false);
     }
 
-    // ------------------------------------------------------------------ Shared Global Potion Cooldowns (กันสแปมยาเลือด/สเตมิน่าตีบอส)
-    public const float HpPotionCooldownNormal = 6.5f;
-    public const float HpPotionCooldownBoss = 8.5f;
-    public const float StaminaPotionCooldownNormal = 6.0f;
-    public const float StaminaPotionCooldownBoss = 8.0f;
-    public const float PurifyPotionCooldown = 4.0f;
+    // ------------------------------------------------------------------ Shared Global Potion Cooldowns (คูลดาวน์ปั้มยา 2 วินาที)
+    public const float HpPotionCooldownNormal = 2.0f;
+    public const float HpPotionCooldownBoss = 2.0f;
+    public const float StaminaPotionCooldownNormal = 2.0f;
+    public const float StaminaPotionCooldownBoss = 2.0f;
+    public const float PurifyPotionCooldown = 2.0f;
     public const float CatalystPotionCooldown = 5.0f;
 
     private float _nextHpPotionAt;

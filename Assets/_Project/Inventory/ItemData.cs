@@ -135,15 +135,42 @@ public class ItemData : ScriptableObject
         };
     }
 
-    // คำนวณค่าสเตตัสหลังตีบวกแบบจำนวนเต็มคงที่ (+1 ถึง +2 ต่อระดับ ไม่มีตัวคูณ % และบังคับ Role Cap บนอุปกรณ์ป้องกัน)
-    public int GetEnhancedDamage(int enhancementLevel) =>
-        EnhancementSystem.ScaleAttackStat(damageBonus, enhancementLevel, GetEquipmentSlot(), tier);
-    public int GetEnhancedMaxHealth(int enhancementLevel) =>
-        EnhancementSystem.ScaleHealthStat(maxHealthBonus, enhancementLevel);
-    public int GetEnhancedMaxStamina(int enhancementLevel) =>
-        EnhancementSystem.ScaleStaminaStat(maxStaminaBonus, enhancementLevel);
-    public int GetEnhancedDefense(int enhancementLevel) =>
-        EnhancementSystem.ScaleDefenseStat(defenseBonus, enhancementLevel);
+    // ตัวคูณสมดุลตามระดับความหายาก (ปรับลด Normal..Mythic แดง ให้มอน/บอสท้าทายขึ้น ส่วนเซตลึกลับ Mystic คงพลังเต็ม 1.00x!)
+    public float GetTierBalanceFactor()
+    {
+        return tier switch
+        {
+            ItemTier.Normal => 0.78f,
+            ItemTier.Rare => 0.75f,
+            ItemTier.Epic => 0.72f,
+            ItemTier.Legendary => 0.70f,
+            ItemTier.Mythic => 0.72f,
+            ItemTier.Mystic => 1.00f,
+            _ => 0.78f
+        };
+    }
+
+    // คำนวณค่าสเตตัสหลังตีบวกแบบจำนวนเต็มคงที่ (+1 ถึง +2 ต่อระดับ พร้อมสมดุลตาม Tier)
+    public int GetEnhancedDamage(int enhancementLevel)
+    {
+        int raw = EnhancementSystem.ScaleAttackStat(damageBonus, enhancementLevel, GetEquipmentSlot(), tier);
+        return raw <= 0 ? 0 : Mathf.Max(1, Mathf.RoundToInt(raw * GetTierBalanceFactor()));
+    }
+    public int GetEnhancedMaxHealth(int enhancementLevel)
+    {
+        int raw = EnhancementSystem.ScaleHealthStat(maxHealthBonus, enhancementLevel);
+        return raw <= 0 ? 0 : Mathf.Max(1, Mathf.RoundToInt(raw * GetTierBalanceFactor()));
+    }
+    public int GetEnhancedMaxStamina(int enhancementLevel)
+    {
+        int raw = EnhancementSystem.ScaleStaminaStat(maxStaminaBonus, enhancementLevel);
+        return raw <= 0 ? 0 : Mathf.Max(1, Mathf.RoundToInt(raw * GetTierBalanceFactor()));
+    }
+    public int GetEnhancedDefense(int enhancementLevel)
+    {
+        int raw = EnhancementSystem.ScaleDefenseStat(defenseBonus, enhancementLevel);
+        return raw <= 0 ? 0 : Mathf.Max(1, Mathf.RoundToInt(raw * GetTierBalanceFactor()));
+    }
     public float GetEnhancedMoveSpeed(int enhancementLevel) =>
         EnhancementSystem.ScaleMoveSpeedStat(moveSpeedBonus, enhancementLevel);
     // ยกเลิกค่า % Critical Chance บนอุปกรณ์ทั้งหมด (ระบบคริติคอลเปลี่ยนเป็น Skill-Based 100%)
