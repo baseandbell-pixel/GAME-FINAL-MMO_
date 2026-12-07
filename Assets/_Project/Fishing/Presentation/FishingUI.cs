@@ -3078,16 +3078,25 @@ public sealed class FishingUI : MonoBehaviour
         GameObject wheelCard = MakeGrimoirePanel("WheelStageCard", leftGo.transform, GrimoireTheme.GetWoodCardDarkSprite(), Color.white);
         AnchorTopLeft((RectTransform)wheelCard.transform, 0f, -48f, 396f, 404f);
 
-        Vector2 wheelCenterPos = new Vector2(198f, -192f);
+        Vector2 wheelCenterPos = new Vector2(198f, -190f);
 
-        // Outer Rim Glow Halo (จัดกึ่งกลางด้วย pivot (0.5, 0.5) ให้ตรงกับวงล้อเป๊ะ!)
-        GameObject wheelBackRim = MakeSimpleSprite("WheelRimGlow", wheelCard.transform, GrimoireTheme.GetAvatarRingSprite() ?? GrimoireTheme.GetSlotRoundGoldSprite(), new Color(1f, 0.88f, 0.48f, 0.92f));
+        // Outer Rim Glow Halo (วงกลมสมมาตร 100% ไม่ใช้ AvatarRing ที่มีหางด้านล่าง ทำให้วงล้อตรงกรอบเป๊ะทุกมุม 360°)
+        Sprite circleSp = GrimoireTheme.GetCircleMaskSprite();
+        GameObject wheelBackRim = MakeSimpleSprite("WheelRimGlow", wheelCard.transform, circleSp, new Color(0.95f, 0.78f, 0.34f, 0.95f));
         RectTransform rimRt = (RectTransform)wheelBackRim.transform;
         rimRt.anchorMin = new Vector2(0f, 1f);
         rimRt.anchorMax = new Vector2(0f, 1f);
         rimRt.pivot = new Vector2(0.5f, 0.5f);
         rimRt.anchoredPosition = wheelCenterPos;
-        rimRt.sizeDelta = new Vector2(326f, 326f);
+        rimRt.sizeDelta = new Vector2(304f, 304f);
+
+        GameObject wheelInnerBezel = MakeSimpleSprite("WheelInnerBezel", wheelCard.transform, circleSp, new Color(0.10f, 0.08f, 0.06f, 1f));
+        RectTransform ibRt = (RectTransform)wheelInnerBezel.transform;
+        ibRt.anchorMin = new Vector2(0f, 1f);
+        ibRt.anchorMax = new Vector2(0f, 1f);
+        ibRt.pivot = new Vector2(0.5f, 0.5f);
+        ibRt.anchoredPosition = wheelCenterPos;
+        ibRt.sizeDelta = new Vector2(294f, 294f);
 
         // Rotating 8-Sector Prize Wheel Sprite (ตั้ง pivot ก่อนกำหนดตำแหน่ง -> หมุนอยู่กลางกรอบทอง 100%!)
         GameObject wheelGo = MakeSimpleSprite("PrizeWheelDisc", wheelCard.transform, GetOrCreateRouletteWheelSprite(), Color.white);
@@ -3108,44 +3117,49 @@ public sealed class FishingUI : MonoBehaviour
             float rad = deg * Mathf.Deg2Rad;
             Vector2 pos = new Vector2(Mathf.Sin(rad) * 95f, Mathf.Cos(rad) * 95f);
 
-            GameObject slotBadge = MakeGrimoirePanel($"WheelSector_{s}", _gachaWheelRt, GrimoireTheme.GetSlotRoundGoldSprite(),
+            GameObject slotBadge = MakeSimpleSprite($"WheelSector_{s}", _gachaWheelRt, circleSp,
                 FishingCatalog.GetRarityColor(FishingRodVfxCatalog.ToDisplayRarity(tier)));
             RectTransform sbRt = (RectTransform)slotBadge.transform;
             sbRt.anchorMin = new Vector2(0.5f, 0.5f);
             sbRt.anchorMax = new Vector2(0.5f, 0.5f);
             sbRt.pivot = new Vector2(0.5f, 0.5f);
             sbRt.anchoredPosition = pos;
-            sbRt.sizeDelta = new Vector2(38f, 38f);
-            slotBadge.GetComponent<Image>().raycastTarget = false;
+            sbRt.sizeDelta = new Vector2(36f, 36f);
 
-            GameObject iconGo = MakeSimpleSprite("SecIcon", slotBadge.transform, tier == 3 ? (gemStarSp ?? diceSp) : (tier >= 1 ? gemStarSp : diceSp),
+            GameObject badgeInner = MakeSimpleSprite("SecInner", slotBadge.transform, circleSp, new Color(0.11f, 0.12f, 0.16f, 0.94f));
+            StretchFull(badgeInner.transform, new Vector2(-5f, -5f));
+
+            GameObject iconGo = MakeSimpleSprite("SecIcon", badgeInner.transform, tier == 3 ? (gemStarSp ?? diceSp) : (tier >= 1 ? gemStarSp : diceSp),
                 tier == 0 ? new Color(0.84f, 0.88f, 0.94f, 1f) : Color.white);
-            StretchFull(iconGo.transform, new Vector2(-10f, -10f));
+            StretchFull(iconGo.transform, new Vector2(-6f, -6f));
         }
 
-        // Fixed Center Medallion Hub (วางทับกึ่งกลางวงล้อเป๊ะที่ (198, -192))
-        GameObject hubGo = MakeGrimoirePanel("WheelCenterHub", wheelCard.transform, GrimoireTheme.GetSlotRoundGoldSprite(), Color.white);
-        RectTransform hubRt = (RectTransform)hubGo.transform;
-        hubRt.anchorMin = new Vector2(0f, 1f);
-        hubRt.anchorMax = new Vector2(0f, 1f);
-        hubRt.pivot = new Vector2(0.5f, 0.5f);
-        hubRt.anchoredPosition = wheelCenterPos;
-        hubRt.sizeDelta = new Vector2(84f, 84f);
+        // Fixed Center Circular Medallion Hub (วงกลมสมมาตรกึ่งกลางวงล้อเป๊ะที่ (198, -190))
+        GameObject hubOuter = MakeSimpleSprite("WheelCenterHubRim", wheelCard.transform, circleSp, new Color(0.95f, 0.78f, 0.34f, 1f));
+        RectTransform hubOuterRt = (RectTransform)hubOuter.transform;
+        hubOuterRt.anchorMin = new Vector2(0f, 1f);
+        hubOuterRt.anchorMax = new Vector2(0f, 1f);
+        hubOuterRt.pivot = new Vector2(0.5f, 0.5f);
+        hubOuterRt.anchoredPosition = wheelCenterPos;
+        hubOuterRt.sizeDelta = new Vector2(88f, 88f);
+
+        GameObject hubGo = MakeSimpleSprite("WheelCenterHub", hubOuter.transform, circleSp, new Color(0.11f, 0.12f, 0.17f, 1f));
+        StretchFull(hubGo.transform, new Vector2(-8f, -8f));
         _gachaWheelCenterBg = hubGo.GetComponent<Image>();
         _gachaWheelCenterBg.raycastTarget = false;
 
         GameObject hubIcon = MakeSimpleSprite("HubIcon", hubGo.transform, diceSp ?? gemStarSp, Color.white);
-        StretchFull(hubIcon.transform, new Vector2(-22f, -22f));
+        StretchFull(hubIcon.transform, new Vector2(-18f, -18f));
         _gachaWheelCenterIcon = hubIcon.GetComponent<Image>();
 
-        // Top Pointer Marker (เข็มชี้ตำแหน่ง 12 นาฬิกาตรงกึ่งกลาง X=198 เป๊ะ!)
+        // Top Pointer Marker (เข็มชี้ตำแหน่ง 12 นาฬิกาตรงกึ่งกลาง X=198 ขอบบนวงล้อ Y=-34 เป๊ะ!)
         GameObject ptrGo = MakeSimpleSprite("WheelPointer", wheelCard.transform, GrimoireTheme.GetAlertDiamondGoldSprite(), new Color(0.95f, 0.22f, 0.20f, 1f));
         _gachaPointerRt = (RectTransform)ptrGo.transform;
         _gachaPointerRt.anchorMin = new Vector2(0f, 1f);
         _gachaPointerRt.anchorMax = new Vector2(0f, 1f);
         _gachaPointerRt.pivot = new Vector2(0.5f, 0.85f);
-        _gachaPointerRt.anchoredPosition = new Vector2(198f, -22f);
-        _gachaPointerRt.sizeDelta = new Vector2(30f, 36f);
+        _gachaPointerRt.anchoredPosition = new Vector2(198f, -34f);
+        _gachaPointerRt.sizeDelta = new Vector2(28f, 34f);
         GameObject ptrPin = MakeSimpleSprite("PtrTip", ptrGo.transform, GrimoireTheme.GetAlertDiamondGoldSprite(), GrimoireTheme.BrassGoldBright);
         RectTransform ptRt = (RectTransform)ptrPin.transform;
         ptRt.anchorMin = new Vector2(0.5f, 0.5f);

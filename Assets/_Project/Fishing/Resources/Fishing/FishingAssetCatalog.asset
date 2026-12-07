@@ -14,6 +14,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FishingAssetCatalog
   rodPrefab: {fileID: 2288062979171090209, guid: 3239ef1a83510f04a827b300aaeb77b8, type: 3}
   anglerNpcPrefab: {fileID: 4025193755796469163, guid: 1b9ac672a5a57e047a5415b74f67af71, type: 3}
+  anglerNpcController: {fileID: 9100000, guid: aa7d30cf4dba0a247b23260785fdbc3b, type: 2}
+  anglerBodyMat: {fileID: 2100000, guid: c8766253b2cb5b442b438771f847240b, type: 2}
+  anglerTopMat: {fileID: 2100000, guid: 6a32ed92c846bac4f802f29cd188241b, type: 2}
+  anglerBotMat: {fileID: 2100000, guid: 82cbbcb26e687c04b8d1f847a322f90d, type: 2}
+  anglerHairMat: {fileID: 2100000, guid: ac9f14e9ca379e54eaca73c2486dd4e8, type: 2}
+  anglerBeardMat: {fileID: 2100000, guid: 4d89a47781510c743978c4d8730bc72d, type: 2}
+  anglerMoustacheMat: {fileID: 2100000, guid: 72217ff27519b4a4ba34e98f2d54126f, type: 2}
+  anglerShoeMat: {fileID: 2100000, guid: a112322e4f8e9b2409eb65f755a44faa, type: 2}
   fishPrefabs:
   - fishId: fish_clown
     prefab: {fileID: 8412817191890420847, guid: 65e0f450267806848a2eb2a40952879c, type: 3}

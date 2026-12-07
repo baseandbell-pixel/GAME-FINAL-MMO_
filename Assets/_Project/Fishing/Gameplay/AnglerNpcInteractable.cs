@@ -36,9 +36,20 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
     private TextMeshPro _overheadLabel;
     private float _bobPhase;
     private GameObject _bodyVisual;
+    private Animator _npcAnimator;
+    private bool _hasRealAnimator;
+    private float _nextIdleLookAt;
+    private bool _wasTalking;
+    private int _talkVariant;
+    private Quaternion _homeRotation = Quaternion.identity;
     private Transform _displayRod;
     private Quaternion _displayRodBaseRot = Quaternion.identity;
     private readonly List<Material> _runtimeMaterials = new List<Material>(8);
+
+    private static readonly int HashIdleLook = Animator.StringToHash("IdleLook");
+    private static readonly int HashTalk = Animator.StringToHash("Talk");
+    private static readonly int HashIsTalking = Animator.StringToHash("IsTalking");
+    private static readonly int HashTalkVariant = Animator.StringToHash("TalkVariant");
 
     private void OnDestroy()
     {
@@ -113,9 +124,20 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
     public void ExecuteInteraction(PlayerCombat interactor)
     {
         if (!CanInteractNow(interactor)) return;
+        TriggerTalkAnimation();
         FishingUI ui = FishingUI.EnsureExists();
         if (ui != null)
             ui.OpenNpcModal(this);
+    }
+
+    private void TriggerTalkAnimation()
+    {
+        if (!_hasRealAnimator || _npcAnimator == null) return;
+        _talkVariant = (_talkVariant + 1) & 1;
+        _npcAnimator.SetInteger(HashTalkVariant, _talkVariant);
+        _npcAnimator.SetBool(HashIsTalking, true);
+        _npcAnimator.SetTrigger(HashTalk);
+        _wasTalking = true;
     }
 
     private void Update()
@@ -133,9 +155,41 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
             }
         }
 
-        // Subtle idle breath animation on NPC torso & gentle rod prop sway
-        if (_bodyVisual != null)
+        // Real Humanoid animation (Idle_Base / Idle_Look / Talk_A / Talk_B) + gentle turn toward player while talking
+        bool talkingNow = FishingUI.Instance != null && FishingUI.Instance.IsNpcModalOpen;
+        if (_hasRealAnimator && _npcAnimator != null)
         {
+            if (talkingNow != _wasTalking)
+            {
+                _wasTalking = talkingNow;
+                _npcAnimator.SetBool(HashIsTalking, talkingNow);
+                if (!talkingNow)
+                    _nextIdleLookAt = Time.time + Random.Range(4.5f, 8.5f);
+            }
+            if (!talkingNow && Time.time >= _nextIdleLookAt)
+            {
+                _npcAnimator.SetTrigger(HashIdleLook);
+                _nextIdleLookAt = Time.time + Random.Range(6.0f, 11.0f);
+            }
+
+            Quaternion targetRot = _homeRotation;
+            if (talkingNow && PlayerCombat.Local != null)
+            {
+                Vector3 toPlayer = PlayerCombat.Local.transform.position - transform.position;
+                toPlayer.y = 0f;
+                if (toPlayer.sqrMagnitude > 0.04f)
+                    targetRot = Quaternion.LookRotation(toPlayer.normalized, Vector3.up);
+            }
+            if (_bodyVisual != null)
+            {
+                // หมุนเฉพาะตัวลุงไคหันหาผู้เล่นเวลาคุย ไม่หมุนลังเหยื่อ/ถังปลา
+                Quaternion localTarget = Quaternion.Inverse(transform.rotation) * targetRot;
+                _bodyVisual.transform.localRotation = Quaternion.Slerp(_bodyVisual.transform.localRotation, localTarget, Time.deltaTime * 5.5f);
+            }
+        }
+        else if (_bodyVisual != null)
+        {
+            // Fallback idle breath sway when no Humanoid AnimatorController is available
             _bobPhase += Time.deltaTime * 2.2f;
             Vector3 lp = _bodyVisual.transform.localPosition;
             lp.y = Mathf.Sin(_bobPhase) * 0.015f;
@@ -196,6 +250,7 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
         AnglerNpcInteractable npc = go.AddComponent<AnglerNpcInteractable>();
         npc.displayNameEn = nameEn;
         npc.displayNameTh = nameTh;
+        npc._homeRotation = go.transform.rotation;
         npc.BuildVisualsAndProps();
         Debug.Log($"[AnglerNpc] Spawned {nameEn} ({objName}) on waterfront at {spawnPos:F1} facing {lookAtWater:F1}");
         return npc;
@@ -234,8 +289,27 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
                 Destroy(c);
             foreach (Rigidbody rb in modelGo.GetComponentsInChildren<Rigidbody>(true))
                 Destroy(rb);
-            foreach (Animator npcAnim in modelGo.GetComponentsInChildren<Animator>(true))
+
+            // ใส่สี + เท็กซ์เจอร์ URP ให้ครบทุกชิ้นส่วนของโมเดลลุงไค (Body, Top, Bot, Hair, Beard, Moustache, Shoes)
+            ApplyCivilianMaterials(modelGo, coatMat, vestMat, skinMat);
+
+            // ใส่อนิเมชัน Humanoid (Idle_Base, Idle_Look, Talk_A, Talk_B) ให้ลุงไคมีชีวิตชีวา
+            RuntimeAnimatorController npcCtrl = FishingAssetCatalog.ResolveAnglerNpcController();
+            Animator npcAnim = modelGo.GetComponentInChildren<Animator>(true);
+            if (npcAnim != null)
+            {
                 npcAnim.applyRootMotion = false;
+                npcAnim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+                if (npcCtrl != null)
+                {
+                    npcAnim.runtimeAnimatorController = npcCtrl;
+                    npcAnim.Rebind();
+                    npcAnim.Update(0f);
+                    _npcAnimator = npcAnim;
+                    _hasRealAnimator = true;
+                    _nextIdleLookAt = Time.time + Random.Range(3.5f, 7.0f);
+                }
+            }
 
             Bounds b = new Bounds(modelGo.transform.position, Vector3.zero);
             bool hasBounds = false;
@@ -265,11 +339,31 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
                 }
             }
 
-            // หมวกฟางชาวประมงสวมบนศีรษะลุงไค (คำนวณจาก Bounds หลังจัดลงพื้นจริงแล้ว)
+            // หมวกฟางชาวประมงสวมบนศีรษะลุงไค (ผูกติดกระดูกศีรษะเพื่อให้ขยับตามอนิเมชันหันหน้า/พูดคุย!)
             float hatY = hasBounds ? Mathf.Clamp(b.max.y - transform.position.y - 0.03f, 1.45f, 1.95f) : 1.70f;
-            CreatePart("HatBrim", PrimitiveType.Cylinder, new Vector3(0f, hatY, 0f), new Vector3(0.72f, 0.025f, 0.72f), hatMat, _bodyVisual.transform);
-            CreatePart("HatCrown", PrimitiveType.Cylinder, new Vector3(0f, hatY + 0.09f, 0f), new Vector3(0.36f, 0.09f, 0.36f), hatMat, _bodyVisual.transform);
-            CreatePart("HatBand", PrimitiveType.Cylinder, new Vector3(0f, hatY + 0.03f, 0f), new Vector3(0.38f, 0.03f, 0.38f), coatMat, _bodyVisual.transform);
+            Transform headBone = npcAnim != null && npcAnim.isHuman ? npcAnim.GetBoneTransform(HumanBodyBones.Head) : null;
+            GameObject hatRoot = new GameObject("AnglerStrawHat");
+            if (headBone != null)
+            {
+                hatRoot.transform.SetParent(headBone, false);
+                Vector3 worldHatPos = new Vector3(transform.position.x, transform.position.y + hatY, transform.position.z);
+                hatRoot.transform.position = worldHatPos;
+                hatRoot.transform.rotation = transform.rotation;
+                // คงสเกลจริงของหมวกไม่ให้ยืด/หดตามสเกลของกระดูก FBX (0.008)
+                Vector3 parentLossy = headBone.lossyScale;
+                hatRoot.transform.localScale = new Vector3(
+                    parentLossy.x > 0.0001f ? 1f / parentLossy.x : 1f,
+                    parentLossy.y > 0.0001f ? 1f / parentLossy.y : 1f,
+                    parentLossy.z > 0.0001f ? 1f / parentLossy.z : 1f);
+            }
+            else
+            {
+                hatRoot.transform.SetParent(_bodyVisual.transform, false);
+                hatRoot.transform.localPosition = new Vector3(0f, hatY, 0f);
+            }
+            CreatePart("HatBrim", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.72f, 0.025f, 0.72f), hatMat, hatRoot.transform);
+            CreatePart("HatCrown", PrimitiveType.Cylinder, new Vector3(0f, 0.09f, 0f), new Vector3(0.36f, 0.09f, 0.36f), hatMat, hatRoot.transform);
+            CreatePart("HatBand", PrimitiveType.Cylinder, new Vector3(0f, 0.03f, 0f), new Vector3(0.38f, 0.03f, 0.38f), coatMat, hatRoot.transform);
         }
         else
         {
@@ -349,6 +443,49 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
             "[G] ซื้อเบ็ด / ขายปลา / สมุดปลา");
         _overheadLabel.text = $"<color=#46E6D2><b>{title}</b></color>\n<size=76%><color=#FFE299>{sub}</color></size>";
         _overheadLabel.overflowMode = TextOverflowModes.Overflow;
+    }
+
+    private void ApplyCivilianMaterials(GameObject modelRoot, Material fallbackCoat, Material fallbackVest, Material fallbackSkin)
+    {
+        if (modelRoot == null) return;
+        Renderer[] renderers = modelRoot.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer r = renderers[i];
+            if (r == null) continue;
+            Material[] shared = r.sharedMaterials;
+            if (shared == null || shared.Length == 0) continue;
+
+            Material[] mapped = new Material[shared.Length];
+            bool changed = false;
+            for (int m = 0; m < shared.Length; m++)
+            {
+                string matName = shared[m] != null ? shared[m].name : string.Empty;
+                string hint = $"{r.name} {matName}";
+                Material resolved = FishingAssetCatalog.ResolveAnglerMaterial(hint);
+                if (resolved != null)
+                {
+                    mapped[m] = resolved;
+                    changed = true;
+                }
+                else if (shared[m] == null || shared[m].shader == null || shared[m].shader.name.Contains("Error") || matName.Contains("Default") || matName.Contains("Lit"))
+                {
+                    string low = hint.ToLowerInvariant();
+                    mapped[m] = low.Contains("top") || low.Contains("shirt") || low.Contains("coat")
+                        ? (fallbackCoat ?? shared[m])
+                        : (low.Contains("bot") || low.Contains("pant") || low.Contains("shoe")
+                            ? (fallbackVest ?? shared[m])
+                            : (fallbackSkin ?? shared[m]));
+                    changed = true;
+                }
+                else
+                {
+                    mapped[m] = shared[m];
+                }
+            }
+            if (changed)
+                r.sharedMaterials = mapped;
+        }
     }
 
     private static GameObject CreatePart(string name, PrimitiveType type, Vector3 localPos, Vector3 localScale, Material mat, Transform parent)

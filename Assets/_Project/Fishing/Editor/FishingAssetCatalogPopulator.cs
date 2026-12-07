@@ -19,7 +19,7 @@ public sealed class FishingAssetCatalogPopulator : IPreprocessBuildWithReport
         EnsurePopulated();
     }
 
-    private const string AssetPath = "Assets/_Project/Resources/Fishing/FishingAssetCatalog.asset";
+    private const string AssetPath = "Assets/_Project/Fishing/Resources/Fishing/FishingAssetCatalog.asset";
 
     static FishingAssetCatalogPopulator()
     {
@@ -57,6 +57,21 @@ public sealed class FishingAssetCatalogPopulator : IPreprocessBuildWithReport
             dirty = true;
         }
 
+        var anglerCtrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/_Project/Animations/NPC_TownCivilian.controller");
+        if (anglerCtrl != null && catalog.anglerNpcController != anglerCtrl)
+        {
+            catalog.anglerNpcController = anglerCtrl;
+            dirty = true;
+        }
+
+        dirty |= AssignMat(ref catalog.anglerBodyMat, "Assets/Organ/Models/NPC_Qestion/Man 1/Body.mat");
+        dirty |= AssignMat(ref catalog.anglerTopMat, "Assets/Organ/Models/NPC_Qestion/Man 1/Top.mat");
+        dirty |= AssignMat(ref catalog.anglerBotMat, "Assets/Organ/Models/NPC_Qestion/Man 1/Bot.mat");
+        dirty |= AssignMat(ref catalog.anglerHairMat, "Assets/Organ/Models/NPC_Qestion/Man 1/Hair.mat");
+        dirty |= AssignMat(ref catalog.anglerBeardMat, "Assets/Organ/Models/NPC_Qestion/Man 1/beard.mat");
+        dirty |= AssignMat(ref catalog.anglerMoustacheMat, "Assets/Organ/Models/NPC_Qestion/Man 1/Mus.mat");
+        dirty |= AssignMat(ref catalog.anglerShoeMat, "Assets/Organ/Models/NPC_Qestion/Man 1/Shoe.mat");
+
         if (catalog.fishPrefabs.Count != FishingCatalog.AllFish.Length)
             dirty = true;
 
@@ -80,6 +95,17 @@ public sealed class FishingAssetCatalogPopulator : IPreprocessBuildWithReport
             EditorUtility.SetDirty(catalog);
             AssetDatabase.SaveAssets();
         }
+    }
+
+    private static bool AssignMat(ref Material field, string assetPath)
+    {
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+        if (mat != null && field != mat)
+        {
+            field = mat;
+            return true;
+        }
+        return false;
     }
 }
 #endif

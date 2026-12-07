@@ -402,6 +402,44 @@ public sealed class FishingEnvironment : MonoBehaviour
         RegisterWaterObjectByName("2_Water_Swamp_Pools", FishingZoneKind.Swamp);
         RegisterWaterObjectByName("SwampWater", FishingZoneKind.Swamp);
         RegisterWaterObjectByName("MarshWater", FishingZoneKind.Swamp);
+
+        // Plug-and-play fallback: หากเอาไปใส่ในแมพใหม่ที่ตั้งชื่อกลุ่มน้ำต่างออกไป ให้สแกนหาน้ำจาก Layer Water (4) หรือชื่อ Mesh อัตโนมัติ
+        if (_waters.Count == 0)
+            ScanFallbackWaterRenderers();
+    }
+
+    private void ScanFallbackWaterRenderers()
+    {
+        var allRenderers = FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude);
+        for (int i = 0; i < allRenderers.Length; i++)
+        {
+            MeshRenderer r = allRenderers[i];
+            if (r == null || !r.enabled) continue;
+            Bounds b = r.bounds;
+            if (b.size.x < 4f || b.size.z < 4f) continue; // ข้ามน้ำพุเล็กๆ หรือ prop จิ๋ว
+
+            string n = r.name.ToLowerInvariant();
+            string p = r.transform.parent != null ? r.transform.parent.name.ToLowerInvariant() : string.Empty;
+            if (n.Contains("fountain") || n.Contains("vfx") || n.Contains("particle") || n.Contains("splash") || n.Contains("probe"))
+                continue;
+
+            bool isWaterLayer = r.gameObject.layer == 4;
+            bool isWaterName = n.Contains("water") || n.Contains("lake") || n.Contains("river") || n.Contains("pond")
+                || n.Contains("swamp") || n.Contains("marsh") || n.Contains("ocean") || n.Contains("coast")
+                || p.Contains("water") || p.Contains("lake") || p.Contains("river") || p.Contains("swamp");
+
+            if (!isWaterLayer && !isWaterName) continue;
+
+            FishingZoneKind kind = FishingZoneKind.Lake;
+            if (n.Contains("swamp") || n.Contains("marsh") || p.Contains("swamp") || p.Contains("marsh"))
+                kind = FishingZoneKind.Swamp;
+            else if (n.Contains("deep") || p.Contains("deep"))
+                kind = FishingZoneKind.Deep;
+            else if (n.Contains("coast") || n.Contains("ocean") || n.Contains("sea") || p.Contains("coast") || p.Contains("ocean"))
+                kind = FishingZoneKind.Coast;
+
+            AddWaterRenderer(r, kind);
+        }
     }
 
     private void RegisterWaterObjectByName(string objectName, FishingZoneKind kind)
@@ -634,9 +672,17 @@ public sealed class FishingEnvironment : MonoBehaviour
                             {
                                 dryCand.y = gy;
                                 float eastFactor = (dryCand.x - b.center.x);
-                                float roadProximity = roadCol != null
-                                    ? -Mathf.Abs(Vector3.Distance(dryCand, roadCol.ClosestPoint(dryCand)) - 7.5f) * 2.2f
-                                    : -Mathf.Abs(dryCand.z - roadAnchor.z) * 1.4f;
+                                float roadProximity;
+                                if (roadCol != null)
+                                {
+                                    bool canExactClosest = roadCol is BoxCollider || roadCol is SphereCollider || roadCol is CapsuleCollider || (roadCol is MeshCollider rmc && rmc.convex);
+                                    Vector3 nearestRoadPt = canExactClosest ? roadCol.ClosestPoint(dryCand) : roadCol.bounds.ClosestPoint(dryCand);
+                                    roadProximity = -Mathf.Abs(Vector3.Distance(dryCand, nearestRoadPt) - 7.5f) * 2.2f;
+                                }
+                                else
+                                {
+                                    roadProximity = -Mathf.Abs(dryCand.z - roadAnchor.z) * 1.4f;
+                                }
                                 float southSideBias = dryCand.z <= b.center.z + 6f ? 18f : -22f;
                                 float score = eastFactor * 1.5f + roadProximity + southSideBias;
 
