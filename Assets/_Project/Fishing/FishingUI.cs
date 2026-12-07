@@ -1476,7 +1476,7 @@ public sealed class FishingUI : MonoBehaviour
             if (medalSp != null)
             {
                 GameObject medalGo = MakeSimpleSprite("TierMedal", card.transform, medalSp, Color.white);
-                AnchorTopLeft((RectTransform)medalGo.transform, 251f, -6f, 22f, 52f);
+                AnchorTopLeft((RectTransform)medalGo.transform, 250f, -22f, 24f, 52f);
             }
 
             Button actionBtn = CreateGrimoireWoodButton("Act", card.transform, new Vector2(96f, 36f), btnLbl, 12, btnTxtCol, () =>
@@ -1546,7 +1546,7 @@ public sealed class FishingUI : MonoBehaviour
             if (reelMedalSp != null)
             {
                 GameObject medalGo = MakeSimpleSprite("TierMedal", card.transform, reelMedalSp, Color.white);
-                AnchorTopLeft((RectTransform)medalGo.transform, 251f, -6f, 22f, 52f);
+                AnchorTopLeft((RectTransform)medalGo.transform, 250f, -22f, 24f, 52f);
             }
 
             Button buyBtn = CreateGrimoireWoodButton("BuyReel", card.transform, new Vector2(96f, 36f), btnLbl, 12,
@@ -1596,13 +1596,12 @@ public sealed class FishingUI : MonoBehaviour
             _baitScrollIconFallbackQ.gameObject.SetActive(selBaitSp == null);
 
         int starRating = _selectedBaitShopIdx switch { 0 => 2, 1 => 4, _ => 5 };
-        Sprite starGold = GrimoireTheme.GetStarGoldSprite() ?? GrimoireTheme.GetIconLevelStar();
-        Sprite starIron = GrimoireTheme.GetStarIronSprite() ?? GrimoireTheme.GetIconLevelStar();
+        Sprite starSp = GrimoireTheme.GetStarGoldSprite() ?? GrimoireTheme.GetIconLevelStar();
         for (int s = 0; s < 5; s++)
         {
             bool lit = s < starRating;
-            _baitScrollStars[s].sprite = lit ? starGold : starIron;
-            _baitScrollStars[s].color = lit ? Color.white : new Color(0.86f, 0.86f, 0.90f, 0.92f);
+            _baitScrollStars[s].sprite = starSp;
+            _baitScrollStars[s].color = lit ? Color.white : new Color(0.28f, 0.25f, 0.23f, 0.72f);
         }
 
         _baitStatSpeedLbl.text = GameLocalization.T("Bite Speed", "ความเร็วตอด");
@@ -2370,8 +2369,8 @@ public sealed class FishingUI : MonoBehaviour
                 RefreshModalContents();
             });
 
-            _tabText[i] = MakeText("Lbl", tabGo.transform, Vector2.zero, new Vector2(114f, 46f), 12, FontStyle.Bold, GrimoireTheme.WaxSealText, TextAnchor.MiddleCenter);
-            ApplyBestFit(_tabText[i], 9, 12);
+            _tabText[i] = MakeText("Lbl", tabGo.transform, Vector2.zero, new Vector2(102f, 36f), 12, FontStyle.Bold, GrimoireTheme.WaxSealText, TextAnchor.MiddleCenter);
+            ApplyBestFit(_tabText[i], 8, 12);
 
             GameObject dotGo = MakeSimpleSprite("AlertBadge", tabGo.transform, GrimoireTheme.GetAlertDotRedSprite(), Color.white);
             RectTransform dRt = (RectTransform)dotGo.transform;
@@ -2615,21 +2614,25 @@ public sealed class FishingUI : MonoBehaviour
         AnchorTopLeft(_baitScrollTitle.rectTransform, 32f, -38f, 316f, 32f);
         ApplyBestFit(_baitScrollTitle, 11, 18);
 
-        // Medallion with Bait Artwork (Worm / Glowfly / Kraken) + Clean '?' Fallback
-        GameObject medBg = MakeGrimoirePanel("Medallion", scrollSheet.transform, GrimoireTheme.GetSlotRoundGoldSprite(), Color.white);
+        // Medallion with Circular Masked Bait Artwork (เอากรอบเหลี่ยมออก ให้รูปเหยื่ออยู่ในวงกลมเนียนๆ)
+        GameObject medBg = MakePanel("Medallion", scrollSheet.transform, Vector2.zero, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero, Color.clear);
+        medBg.GetComponent<Image>().raycastTarget = false;
         AnchorTopLeft((RectTransform)medBg.transform, 124f, -76f, 132f, 132f);
 
-        GameObject ring = MakeSimpleSprite("Ring", medBg.transform, GrimoireTheme.GetAvatarRingSprite(), Color.white);
-        StretchFull(ring.transform, new Vector2(6f, 6f));
+        GameObject circleMaskGo = MakeSimpleSprite("BaitCircleMask", medBg.transform, GrimoireTheme.GetCircleMaskSprite(), new Color(0.11f, 0.09f, 0.07f, 1f));
+        StretchFull(circleMaskGo.transform, new Vector2(-20f, -20f));
+        Mask circleMask = circleMaskGo.AddComponent<Mask>();
+        circleMask.showMaskGraphic = true;
 
-        GameObject iconInset = MakePanel("BaitInset", medBg.transform, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-34f, -34f), Color.clear);
-        iconInset.GetComponent<Image>().raycastTarget = false;
-        GameObject baitArtGo = MakeSimpleSprite("BaitArt", iconInset.transform, GrimoireTheme.GetBaitIconSprite("worm"), Color.white);
-        StretchFull(baitArtGo.transform, Vector2.zero);
+        GameObject baitArtGo = MakeSimpleSprite("BaitArt", circleMaskGo.transform, GrimoireTheme.GetBaitIconSprite("worm"), Color.white);
+        StretchFull(baitArtGo.transform, new Vector2(20f, 20f));
         _baitScrollIconImg = baitArtGo.GetComponent<Image>();
-        _baitScrollIconFallbackQ = MakeText("QMark", iconInset.transform, Vector2.zero, new Vector2(68f, 68f), 42, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleCenter);
+        _baitScrollIconFallbackQ = MakeText("QMark", circleMaskGo.transform, Vector2.zero, new Vector2(68f, 68f), 42, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleCenter);
         _baitScrollIconFallbackQ.text = "?";
         _baitScrollIconFallbackQ.gameObject.SetActive(false);
+
+        GameObject ring = MakeSimpleSprite("Ring", medBg.transform, GrimoireTheme.GetAvatarRingSprite(), Color.white);
+        StretchFull(ring.transform, new Vector2(4f, 4f));
 
         GameObject qtyBadge = MakeSimpleSprite("QtyWax", medBg.transform, GrimoireTheme.GetWaxSealSprite(), new Color(0.45f, 0.52f, 0.94f, 1f));
         RectTransform qRt = (RectTransform)qtyBadge.transform;
@@ -2745,12 +2748,12 @@ public sealed class FishingUI : MonoBehaviour
         AnchorTopLeft((RectTransform)_baitRackBuyBtn.transform, 5f, -5f, 242f, 44f);
 
         _baitRackWalletText = MakeText("Wallet", shopBoard.transform, Vector2.zero, Vector2.zero, 12, FontStyle.Normal, GrimoireTheme.ParchmentLight, TextAnchor.MiddleCenter);
-        AnchorTopLeft(_baitRackWalletText.rectTransform, 14f, -304f, 380f, 24f);
+        AnchorTopLeft(_baitRackWalletText.rectTransform, 26f, -298f, 356f, 22f);
         ApplyBestFit(_baitRackWalletText, 9, 12);
 
         _baitRackTapHint = MakeText("RackTapHint", shopBoard.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Italic, GrimoireTheme.ParchmentMid, TextAnchor.MiddleCenter);
-        AnchorTopLeft(_baitRackTapHint.rectTransform, 14f, -334f, 380f, 24f);
-        ApplyBestFit(_baitRackTapHint, 9, 11);
+        AnchorTopLeft(_baitRackTapHint.rectTransform, 26f, -322f, 356f, 22f);
+        ApplyBestFit(_baitRackTapHint, 8, 11);
 
         // Bottom Keybinds Card (High-contrast ParchmentInset alone without opaque WoodTrim)
         GameObject keyCard = MakeGrimoirePanel("KeybindFooter", rightPage.transform, GrimoireTheme.GetParchmentInsetSprite(), new Color(0.96f, 0.92f, 0.84f, 0.96f));
@@ -3071,19 +3074,29 @@ public sealed class FishingUI : MonoBehaviour
                     _gachaRateTooltipGo.SetActive(false);
             });
 
-        // Main Wheel Stage Card (WoodCardDark)
+        // Main Wheel Stage Card (WoodCardDark — 396 x 404, ศูนย์กลางวงล้ออยู่ที่ (198, -190))
         GameObject wheelCard = MakeGrimoirePanel("WheelStageCard", leftGo.transform, GrimoireTheme.GetWoodCardDarkSprite(), Color.white);
         AnchorTopLeft((RectTransform)wheelCard.transform, 0f, -48f, 396f, 404f);
 
-        // Outer Rim Glow Halo
-        GameObject wheelBackRim = MakeSimpleSprite("WheelRimGlow", wheelCard.transform, GrimoireTheme.GetAvatarRingSprite() ?? GrimoireTheme.GetSlotRoundGoldSprite(), new Color(1f, 0.88f, 0.48f, 0.92f));
-        AnchorTopLeft((RectTransform)wheelBackRim.transform, 34f, -34f, 328f, 328f);
+        Vector2 wheelCenterPos = new Vector2(198f, -192f);
 
-        // Rotating 8-Sector Prize Wheel Sprite
+        // Outer Rim Glow Halo (จัดกึ่งกลางด้วย pivot (0.5, 0.5) ให้ตรงกับวงล้อเป๊ะ!)
+        GameObject wheelBackRim = MakeSimpleSprite("WheelRimGlow", wheelCard.transform, GrimoireTheme.GetAvatarRingSprite() ?? GrimoireTheme.GetSlotRoundGoldSprite(), new Color(1f, 0.88f, 0.48f, 0.92f));
+        RectTransform rimRt = (RectTransform)wheelBackRim.transform;
+        rimRt.anchorMin = new Vector2(0f, 1f);
+        rimRt.anchorMax = new Vector2(0f, 1f);
+        rimRt.pivot = new Vector2(0.5f, 0.5f);
+        rimRt.anchoredPosition = wheelCenterPos;
+        rimRt.sizeDelta = new Vector2(326f, 326f);
+
+        // Rotating 8-Sector Prize Wheel Sprite (ตั้ง pivot ก่อนกำหนดตำแหน่ง -> หมุนอยู่กลางกรอบทอง 100%!)
         GameObject wheelGo = MakeSimpleSprite("PrizeWheelDisc", wheelCard.transform, GetOrCreateRouletteWheelSprite(), Color.white);
         _gachaWheelRt = (RectTransform)wheelGo.transform;
-        AnchorTopLeft(_gachaWheelRt, 44f, -44f, 308f, 308f);
+        _gachaWheelRt.anchorMin = new Vector2(0f, 1f);
+        _gachaWheelRt.anchorMax = new Vector2(0f, 1f);
         _gachaWheelRt.pivot = new Vector2(0.5f, 0.5f);
+        _gachaWheelRt.anchoredPosition = wheelCenterPos;
+        _gachaWheelRt.sizeDelta = new Vector2(288f, 288f);
 
         // 8 Tier Jewel Gems placed cleanly on the 8 wheel slices
         Sprite gemStarSp = GrimoireTheme.GetIconLevelStar();
@@ -3093,7 +3106,7 @@ public sealed class FishingUI : MonoBehaviour
             int tier = s_wheelSectorTiers[s];
             float deg = s * 45f;
             float rad = deg * Mathf.Deg2Rad;
-            Vector2 pos = new Vector2(Mathf.Sin(rad) * 102f, Mathf.Cos(rad) * 102f);
+            Vector2 pos = new Vector2(Mathf.Sin(rad) * 95f, Mathf.Cos(rad) * 95f);
 
             GameObject slotBadge = MakeGrimoirePanel($"WheelSector_{s}", _gachaWheelRt, GrimoireTheme.GetSlotRoundGoldSprite(),
                 FishingCatalog.GetRarityColor(FishingRodVfxCatalog.ToDisplayRarity(tier)));
@@ -3102,40 +3115,47 @@ public sealed class FishingUI : MonoBehaviour
             sbRt.anchorMax = new Vector2(0.5f, 0.5f);
             sbRt.pivot = new Vector2(0.5f, 0.5f);
             sbRt.anchoredPosition = pos;
-            sbRt.sizeDelta = new Vector2(40f, 40f);
+            sbRt.sizeDelta = new Vector2(38f, 38f);
             slotBadge.GetComponent<Image>().raycastTarget = false;
 
             GameObject iconGo = MakeSimpleSprite("SecIcon", slotBadge.transform, tier == 3 ? (gemStarSp ?? diceSp) : (tier >= 1 ? gemStarSp : diceSp),
                 tier == 0 ? new Color(0.84f, 0.88f, 0.94f, 1f) : Color.white);
-            StretchFull(iconGo.transform, new Vector2(-12f, -12f));
+            StretchFull(iconGo.transform, new Vector2(-10f, -10f));
         }
 
-        // Fixed Center Medallion Hub
+        // Fixed Center Medallion Hub (วางทับกึ่งกลางวงล้อเป๊ะที่ (198, -192))
         GameObject hubGo = MakeGrimoirePanel("WheelCenterHub", wheelCard.transform, GrimoireTheme.GetSlotRoundGoldSprite(), Color.white);
         RectTransform hubRt = (RectTransform)hubGo.transform;
-        AnchorTopLeft(hubRt, 152f, -152f, 92f, 92f);
+        hubRt.anchorMin = new Vector2(0f, 1f);
+        hubRt.anchorMax = new Vector2(0f, 1f);
+        hubRt.pivot = new Vector2(0.5f, 0.5f);
+        hubRt.anchoredPosition = wheelCenterPos;
+        hubRt.sizeDelta = new Vector2(84f, 84f);
         _gachaWheelCenterBg = hubGo.GetComponent<Image>();
         _gachaWheelCenterBg.raycastTarget = false;
 
         GameObject hubIcon = MakeSimpleSprite("HubIcon", hubGo.transform, diceSp ?? gemStarSp, Color.white);
-        StretchFull(hubIcon.transform, new Vector2(-26f, -26f));
+        StretchFull(hubIcon.transform, new Vector2(-22f, -22f));
         _gachaWheelCenterIcon = hubIcon.GetComponent<Image>();
 
-        // Top Pointer Marker (Fixed 12 o'clock Arrow ▼)
-        GameObject ptrGo = MakeSimpleSprite("WheelPointer", wheelCard.transform, GrimoireTheme.GetRibbonRedSprite() ?? GrimoireTheme.GetAlertDiamondGoldSprite(), GrimoireTheme.BrassGoldBright);
+        // Top Pointer Marker (เข็มชี้ตำแหน่ง 12 นาฬิกาตรงกึ่งกลาง X=198 เป๊ะ!)
+        GameObject ptrGo = MakeSimpleSprite("WheelPointer", wheelCard.transform, GrimoireTheme.GetAlertDiamondGoldSprite(), new Color(0.95f, 0.22f, 0.20f, 1f));
         _gachaPointerRt = (RectTransform)ptrGo.transform;
-        AnchorTopLeft(_gachaPointerRt, 180f, -12f, 36f, 44f);
+        _gachaPointerRt.anchorMin = new Vector2(0f, 1f);
+        _gachaPointerRt.anchorMax = new Vector2(0f, 1f);
         _gachaPointerRt.pivot = new Vector2(0.5f, 0.85f);
-        GameObject ptrPin = MakeSimpleSprite("PtrTip", ptrGo.transform, GrimoireTheme.GetAlertDiamondGoldSprite(), Color.white);
+        _gachaPointerRt.anchoredPosition = new Vector2(198f, -22f);
+        _gachaPointerRt.sizeDelta = new Vector2(30f, 36f);
+        GameObject ptrPin = MakeSimpleSprite("PtrTip", ptrGo.transform, GrimoireTheme.GetAlertDiamondGoldSprite(), GrimoireTheme.BrassGoldBright);
         RectTransform ptRt = (RectTransform)ptrPin.transform;
-        ptRt.anchorMin = new Vector2(0.5f, 0f);
-        ptRt.anchorMax = new Vector2(0.5f, 0f);
+        ptRt.anchorMin = new Vector2(0.5f, 0.5f);
+        ptRt.anchorMax = new Vector2(0.5f, 0.5f);
         ptRt.pivot = new Vector2(0.5f, 0.5f);
-        ptRt.anchoredPosition = new Vector2(0f, 6f);
-        ptRt.sizeDelta = new Vector2(22f, 22f);
+        ptRt.anchoredPosition = new Vector2(0f, -2f);
+        ptRt.sizeDelta = new Vector2(16f, 18f);
 
         Text wheelHint = MakeText("WheelBottomTxt", wheelCard.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleCenter);
-        AnchorTopLeft(wheelHint.rectTransform, 14f, -368f, 368f, 24f);
+        AnchorTopLeft(wheelHint.rectTransform, 18f, -366f, 360f, 24f);
         ApplyBestFit(wheelHint, 8, 11);
         wheelHint.text = GameLocalization.T("Spin the Arcane Wheel for 50 Unique Rod VFX!", "หมุนวงล้อลุ้น 50 เอฟเฟคคันเบ็ดสุดอลังการ!");
 
@@ -3143,7 +3163,7 @@ public sealed class FishingUI : MonoBehaviour
         GameObject chaseCard = MakeGrimoirePanel("ChaseSummaryBox", leftGo.transform, GrimoireTheme.GetParchmentInsetSprite(), new Color(0.96f, 0.92f, 0.84f, 0.98f));
         AnchorTopLeft((RectTransform)chaseCard.transform, 0f, -458f, 396f, 84f);
         _gachaChaseBannerText = MakeText("ChaseTxt", chaseCard.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Bold, GrimoireTheme.InkPrimary, TextAnchor.MiddleCenter);
-        AnchorTopLeft(_gachaChaseBannerText.rectTransform, 12f, -8f, 372f, 68f);
+        AnchorTopLeft(_gachaChaseBannerText.rectTransform, 14f, -8f, 368f, 68f);
         ApplyBestFit(_gachaChaseBannerText, 8, 11);
 
         // Hover Rate Tooltip (Built last in LeftPage so it renders cleanly on top!)
@@ -3164,30 +3184,32 @@ public sealed class FishingUI : MonoBehaviour
         AnchorTopLeft((RectTransform)deckBox.transform, 0f, -4f, 396f, 186f);
 
         GameObject pullsPlaque = MakeGrimoirePanel("PullsPlaque", deckBox.transform, GrimoireTheme.GetWoodPlaqueSprite(), Color.white);
-        AnchorTopLeft((RectTransform)pullsPlaque.transform, 14f, -12f, 368f, 36f);
-        _gachaPullsCountText = MakeText("PullsTxt", pullsPlaque.transform, Vector2.zero, Vector2.zero, 14, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleCenter);
-        AnchorTopLeft(_gachaPullsCountText.rectTransform, 10f, -4f, 348f, 28f);
-        ApplyBestFit(_gachaPullsCountText, 10, 14);
+        AnchorTopLeft((RectTransform)pullsPlaque.transform, 24f, -14f, 348f, 32f);
+        _gachaPullsCountText = MakeText("PullsTxt", pullsPlaque.transform, Vector2.zero, Vector2.zero, 13, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleCenter);
+        AnchorTopLeft(_gachaPullsCountText.rectTransform, 10f, -2f, 328f, 28f);
+        ApplyBestFit(_gachaPullsCountText, 9, 13);
 
         GameObject tktIcon = MakeSimpleSprite("DeckTktIcon", deckBox.transform, GrimoireTheme.GetRollPassSprite() ?? GrimoireTheme.GetIconCoinGold(), Color.white);
-        AnchorTopLeft((RectTransform)tktIcon.transform, 18f, -56f, 26f, 22f);
+        AnchorTopLeft((RectTransform)tktIcon.transform, 38f, -54f, 20f, 18f);
         _gachaDeckTicketText = MakeText("DeckTkt", deckBox.transform, Vector2.zero, Vector2.zero, 12, FontStyle.Bold, new Color(0.64f, 1f, 0.72f, 1f), TextAnchor.MiddleLeft);
-        AnchorTopLeft(_gachaDeckTicketText.rectTransform, 50f, -54f, 152f, 24f);
+        AnchorTopLeft(_gachaDeckTicketText.rectTransform, 64f, -52f, 130f, 22f);
         ApplyBestFit(_gachaDeckTicketText, 9, 12);
 
         GameObject goldIcon = MakeSimpleSprite("DeckCoinIcon", deckBox.transform, GrimoireTheme.GetIconCoinGold(), Color.white);
-        AnchorTopLeft((RectTransform)goldIcon.transform, 208f, -56f, 22f, 22f);
+        AnchorTopLeft((RectTransform)goldIcon.transform, 204f, -54f, 18f, 18f);
         _gachaDeckGoldText = MakeText("DeckGold", deckBox.transform, Vector2.zero, Vector2.zero, 12, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleLeft);
-        AnchorTopLeft(_gachaDeckGoldText.rectTransform, 236f, -54f, 148f, 24f);
+        AnchorTopLeft(_gachaDeckGoldText.rectTransform, 228f, -52f, 132f, 22f);
         ApplyBestFit(_gachaDeckGoldText, 9, 12);
 
         _gachaEpicPityText = MakeText("EpicPity", deckBox.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Bold, new Color(0.84f, 0.66f, 1.00f, 1f), TextAnchor.MiddleLeft);
-        AnchorTopLeft(_gachaEpicPityText.rectTransform, 18f, -88f, 360f, 20f);
-        _gachaEpicPityFill = CreateCleanGaugeBar("EpicBar", deckBox.transform, 18f, -110f, 360f, 14f, new Color(0.72f, 0.34f, 1.00f, 1f));
+        AnchorTopLeft(_gachaEpicPityText.rectTransform, 38f, -80f, 320f, 18f);
+        ApplyBestFit(_gachaEpicPityText, 8, 11);
+        _gachaEpicPityFill = CreateCleanGaugeBar("EpicBar", deckBox.transform, 38f, -100f, 320f, 13f, new Color(0.72f, 0.34f, 1.00f, 1f));
 
         _gachaLegPityText = MakeText("LegPity", deckBox.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleLeft);
-        AnchorTopLeft(_gachaLegPityText.rectTransform, 18f, -132f, 360f, 20f);
-        _gachaLegPityFill = CreateCleanGaugeBar("LegBar", deckBox.transform, 18f, -154f, 360f, 14f, new Color(1.00f, 0.78f, 0.20f, 1f));
+        AnchorTopLeft(_gachaLegPityText.rectTransform, 38f, -120f, 320f, 18f);
+        ApplyBestFit(_gachaLegPityText, 8, 11);
+        _gachaLegPityFill = CreateCleanGaugeBar("LegBar", deckBox.transform, 38f, -140f, 320f, 13f, new Color(1.00f, 0.78f, 0.20f, 1f));
 
         // Giant Luminous Pull Buttons (1x = 1,000 G | 10x = 9,000 G)
         GameObject p1Frame = MakeGrimoirePanel("Pull1Frame", rightGo.transform, GrimoireTheme.GetSlotGoldSprite(), GrimoireTheme.BrassGoldBright);
@@ -3220,8 +3242,8 @@ public sealed class FishingUI : MonoBehaviour
         _gachaGoVfxBookBtnText = goBookBtn.GetComponentInChildren<Text>();
         AnchorTopLeft((RectTransform)goBookBtn.transform, 0f, -370f, 396f, 48f);
 
-        _gachaSkipSpinBtn = CreateGrimoireWoodButton("SkipSpinBtn", rightGo.transform, new Vector2(150f, 30f), "Skip Spin >>", 11, new Color(1f, 0.92f, 0.54f, 1f), FinishWheelSpinAndReveal);
-        AnchorTopLeft((RectTransform)_gachaSkipSpinBtn.transform, 123f, -158f, 150f, 30f);
+        _gachaSkipSpinBtn = CreateGrimoireWoodButton("SkipSpinBtn", wheelCard.transform, new Vector2(150f, 30f), "Skip Spin >>", 11, new Color(1f, 0.92f, 0.54f, 1f), FinishWheelSpinAndReveal);
+        AnchorTopLeft((RectTransform)_gachaSkipSpinBtn.transform, 123f, -364f, 150f, 30f);
         _gachaSkipSpinBtn.gameObject.SetActive(false);
 
         GameObject guideCard = MakeGrimoirePanel("GachaGuideCard", rightGo.transform, GrimoireTheme.GetParchmentInsetSprite(), new Color(0.96f, 0.92f, 0.84f, 0.96f));
@@ -3412,8 +3434,8 @@ public sealed class FishingUI : MonoBehaviour
         float r2 = FishingRodVfxCatalog.GetTierRatePercent(2);
         float r3 = FishingRodVfxCatalog.GetTierRatePercent(3);
         _gachaChaseBannerText.text = GameLocalization.Tf(
-            "<color=#6E563B><b>DROP ODDS (Hover [?]):</b></color>  T1 {0:0}% • <color=#1C56A3>T2 {1:0}%</color> • <color=#73299E>T3 {2:0.0}%</color> • <color=#AD4D0A>T4 {3:0.0}%</color>\nOwned: <b>{4}/50</b>   •   Duplicates turn into Salt Gold (60 / 120 / 260 / 600 G)",
-            "<color=#6E563B><b>โอกาสออก (ชี้ [?]):</b></color>  T1 {0:0}% • <color=#1C56A3>T2 {1:0}%</color> • <color=#73299E>T3 {2:0.0}%</color> • <color=#AD4D0A>T4 {3:0.0}%</color>\nปลดล็อกแล้ว: <b>{4}/50</b>   •   สุ่มได้ซ้ำเปลี่ยนเป็นเงินคืนเกลือ (60 / 120 / 260 / 600 G)",
+            "<color=#6E563B><b>DROP ODDS (Hover [?]):</b></color> T1 {0:0}% • <color=#1C56A3>T2 {1:0}%</color> • <color=#73299E>T3 {2:0.0}%</color> • <color=#AD4D0A>T4 {3:0.0}%</color>\nOwned: <b>{4}/50</b>  •  Dupe Salt: 60 / 120 / 260 / 600 G",
+            "<color=#6E563B><b>โอกาสออก (ชี้ [?]):</b></color> T1 {0:0}% • <color=#1C56A3>T2 {1:0}%</color> • <color=#73299E>T3 {2:0.0}%</color> • <color=#AD4D0A>T4 {3:0.0}%</color>\nปลดล็อกแล้ว: <b>{4}/50</b>  •  ได้ซ้ำคืนเกลือ: 60 / 120 / 260 / 600 G",
             r0, r1, r2, r3, FishingInventoryState.OwnedRodVfxCount);
 
         _gachaRateTooltipText.text = GameLocalization.Tf(
@@ -3465,10 +3487,12 @@ public sealed class FishingUI : MonoBehaviour
 
         _gachaResHeaderTitle = MakeText("ResHead", innerSlate.transform, Vector2.zero, Vector2.zero, 22, FontStyle.Bold, new Color(0.96f, 0.90f, 0.64f, 1f), TextAnchor.MiddleCenter);
         AnchorTopLeft(_gachaResHeaderTitle.rectTransform, 24f, -14f, 896f, 34f);
+        ApplyBestFit(_gachaResHeaderTitle, 14, 22);
         UITheme.AddOutline(_gachaResHeaderTitle.gameObject, Color.black, 1.2f);
 
         _gachaResSubSummary = MakeText("ResSub", innerSlate.transform, Vector2.zero, Vector2.zero, 13, FontStyle.Bold, new Color(0.76f, 0.86f, 0.98f, 1f), TextAnchor.MiddleCenter);
         AnchorTopLeft(_gachaResSubSummary.rectTransform, 24f, -48f, 896f, 24f);
+        ApplyBestFit(_gachaResSubSummary, 9, 13);
 
         // 10 Reference-2 Sleek Dark Vertical Stat/Medal Cards
         Sprite roundSlot = GrimoireTheme.GetSlotRoundGoldSprite();
@@ -3490,31 +3514,31 @@ public sealed class FishingUI : MonoBehaviour
             mRt.anchorMin = new Vector2(0.5f, 1f);
             mRt.anchorMax = new Vector2(0.5f, 1f);
             mRt.pivot = new Vector2(0.5f, 1f);
-            mRt.anchoredPosition = new Vector2(0f, -12f);
-            mRt.sizeDelta = new Vector2(64f, 64f);
+            mRt.anchoredPosition = new Vector2(0f, -10f);
+            mRt.sizeDelta = new Vector2(56f, 56f);
             _resCardMedalBg[i] = medalBg.GetComponent<Image>();
 
             GameObject mStar = MakeSimpleSprite("MedalStar", medalBg.transform, starSp, Color.white);
-            StretchFull(mStar.transform, new Vector2(-18f, -18f));
+            StretchFull(mStar.transform, new Vector2(-14f, -14f));
             _resCardMedalStar[i] = mStar.GetComponent<Image>();
 
-            _resCardHeadline[i] = MakeText("Headline", cGo.transform, Vector2.zero, Vector2.zero, 15, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            _resCardHeadline[i] = MakeText("Headline", cGo.transform, Vector2.zero, Vector2.zero, 14, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
             RectTransform hRt = _resCardHeadline[i].rectTransform;
             hRt.anchorMin = new Vector2(0f, 1f);
             hRt.anchorMax = new Vector2(1f, 1f);
             hRt.pivot = new Vector2(0.5f, 1f);
-            hRt.anchoredPosition = new Vector2(0f, -82f);
-            hRt.sizeDelta = new Vector2(-12f, 26f);
-            ApplyBestFit(_resCardHeadline[i], 10, 16);
+            hRt.anchoredPosition = new Vector2(0f, -72f);
+            hRt.sizeDelta = new Vector2(-14f, 24f);
+            ApplyBestFit(_resCardHeadline[i], 9, 14);
 
-            _resCardName[i] = MakeText("VfxName", cGo.transform, Vector2.zero, Vector2.zero, 12, FontStyle.Bold, Color.white, TextAnchor.UpperCenter);
+            _resCardName[i] = MakeText("VfxName", cGo.transform, Vector2.zero, Vector2.zero, 12, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
             RectTransform nRt = _resCardName[i].rectTransform;
             nRt.anchorMin = new Vector2(0f, 1f);
             nRt.anchorMax = new Vector2(1f, 1f);
             nRt.pivot = new Vector2(0.5f, 1f);
-            nRt.anchoredPosition = new Vector2(0f, -110f);
-            nRt.sizeDelta = new Vector2(-12f, 38f);
-            ApplyBestFit(_resCardName[i], 9, 13);
+            nRt.anchoredPosition = new Vector2(0f, -98f);
+            nRt.sizeDelta = new Vector2(-14f, 44f);
+            ApplyBestFit(_resCardName[i], 8, 12);
 
             _resCardStats[i] = MakeText("StatsLine", cGo.transform, Vector2.zero, Vector2.zero, 10, FontStyle.Normal, new Color(0.55f, 0.96f, 0.65f, 1f), TextAnchor.MiddleCenter);
             RectTransform sRt = _resCardStats[i].rectTransform;
@@ -3522,7 +3546,7 @@ public sealed class FishingUI : MonoBehaviour
             sRt.anchorMax = new Vector2(1f, 0f);
             sRt.pivot = new Vector2(0.5f, 0f);
             sRt.anchoredPosition = new Vector2(0f, 10f);
-            sRt.sizeDelta = new Vector2(-10f, 34f);
+            sRt.sizeDelta = new Vector2(-14f, 34f);
             ApplyBestFit(_resCardStats[i], 8, 10);
 
             cGo.SetActive(false);
@@ -3545,6 +3569,7 @@ public sealed class FishingUI : MonoBehaviour
         confirmFrame.GetComponent<Image>().raycastTarget = false;
         Button confirmBtn = MakeButton("ConfirmCollectBtn", confirmFrame.transform, Vector2.zero, new Vector2(390f, 42f), new Color(0.96f, 0.78f, 0.12f, 1f), "CONFIRM & STORE", 16, out _resConfirmBtnText, HideGachaResultModal);
         _resConfirmBtnText.color = new Color(0.14f, 0.08f, 0.02f, 1f);
+        ApplyBestFit(_resConfirmBtnText, 11, 16);
         StretchFull(confirmBtn.transform, new Vector2(-10f, -10f));
 
         _resRevealAllBtn = CreateGrimoireWoodButton("RevealAllBtn", innerSlate.transform, new Vector2(210f, 44f), "Reveal All >>", 12, GrimoireTheme.ParchmentLight, RevealAllRemainingResultCards);
@@ -3706,7 +3731,8 @@ public sealed class FishingUI : MonoBehaviour
         innerPage.GetComponent<Image>().raycastTarget = false;
 
         _gachaPoolModalTitle = MakeText("PoolTitle", innerPage.transform, Vector2.zero, Vector2.zero, 17, FontStyle.Bold, GrimoireTheme.InkCrimson, TextAnchor.MiddleCenter);
-        AnchorTopLeft(_gachaPoolModalTitle.rectTransform, 20f, -10f, 804f, 30f);
+        AnchorTopLeft(_gachaPoolModalTitle.rectTransform, 24f, -10f, 796f, 30f);
+        ApplyBestFit(_gachaPoolModalTitle, 11, 17);
 
         Button closeBtn = MakeButton("ClosePoolBtn", box.transform, Vector2.zero, new Vector2(38f, 38f), Color.white, "", 12, out _, HideGachaPoolModal);
         GrimoireTheme.ApplyCloseIconButton(closeBtn, closeBtn.GetComponent<Image>());
@@ -3727,7 +3753,8 @@ public sealed class FishingUI : MonoBehaviour
                 RefreshGachaPoolModal();
             });
             _gachaPoolFilterLbls[f] = fBtn.GetComponentInChildren<Text>();
-            AnchorTopLeft((RectTransform)fBtn.transform, 18f + f * 164f, -44f, 154f, 30f);
+            ApplyBestFit(_gachaPoolFilterLbls[f], 8, 11);
+            AnchorTopLeft((RectTransform)fBtn.transform, 22f + f * 164f, -44f, 154f, 30f);
         }
 
         GameObject view = MakePanel("PoolScrollView", innerPage.transform, Vector2.zero, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero, Color.clear);
@@ -3772,15 +3799,15 @@ public sealed class FishingUI : MonoBehaviour
             _gachaPoolRowOrb[i] = orbStar.GetComponent<Image>();
 
             _gachaPoolRowTitle[i] = MakeText("Title", row.transform, Vector2.zero, Vector2.zero, 13, FontStyle.Bold, GrimoireTheme.InkPrimary, TextAnchor.MiddleLeft);
-            AnchorTopLeft(_gachaPoolRowTitle[i].rectTransform, 56f, -4f, 290f, 22f);
+            AnchorTopLeft(_gachaPoolRowTitle[i].rectTransform, 56f, -4f, 486f, 22f);
             ApplyBestFit(_gachaPoolRowTitle[i], 9, 13);
 
             _gachaPoolRowStats[i] = MakeText("Stats", row.transform, Vector2.zero, Vector2.zero, 10, FontStyle.Normal, GrimoireTheme.InkSecondary, TextAnchor.MiddleLeft);
-            AnchorTopLeft(_gachaPoolRowStats[i].rectTransform, 56f, -26f, 490f, 20f);
+            AnchorTopLeft(_gachaPoolRowStats[i].rectTransform, 56f, -26f, 486f, 20f);
             ApplyBestFit(_gachaPoolRowStats[i], 8, 10);
 
             _gachaPoolRowRate[i] = MakeText("Rate", row.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Bold, GrimoireTheme.InkGoldAccent, TextAnchor.MiddleRight);
-            AnchorTopLeft(_gachaPoolRowRate[i].rectTransform, 550f, -6f, 222f, 40f);
+            AnchorTopLeft(_gachaPoolRowRate[i].rectTransform, 548f, -6f, 222f, 40f);
             ApplyBestFit(_gachaPoolRowRate[i], 8, 11);
         }
 
@@ -3898,43 +3925,55 @@ public sealed class FishingUI : MonoBehaviour
 
         // Dark Ornamental Stage Showcase Card (Matching Fishpedia Showcase size)
         GameObject stageCard = MakeGrimoirePanel("VfxStageCard", leftPage.transform, GrimoireTheme.GetWoodCardDarkSprite(), Color.white);
-        AnchorTopLeft((RectTransform)stageCard.transform, 20f, -58f, 356f, 160f);
+        AnchorTopLeft((RectTransform)stageCard.transform, 14f, -58f, 368f, 156f);
 
+        // วงแหวนรูนหมุนจัดกึ่งกลางด้วย anchor/pivot (0.5, 0.5) ไม่ให้เหวี่ยงหลุดกรอบซ้าย!
         GameObject spinAura = MakeSimpleSprite("SpinAura", stageCard.transform, GrimoireTheme.GetRuneSpinnerSprite() ?? GrimoireTheme.GetRadialWheelSprite(), Color.white);
-        AnchorTopLeft((RectTransform)spinAura.transform, 114f, -16f, 128f, 128f);
         _vfxPreviewSpinRt = (RectTransform)spinAura.transform;
+        _vfxPreviewSpinRt.anchorMin = new Vector2(0.5f, 0.5f);
+        _vfxPreviewSpinRt.anchorMax = new Vector2(0.5f, 0.5f);
+        _vfxPreviewSpinRt.pivot = new Vector2(0.5f, 0.5f);
+        _vfxPreviewSpinRt.anchoredPosition = Vector2.zero;
+        _vfxPreviewSpinRt.sizeDelta = new Vector2(126f, 126f);
 
         GameObject pOrb = MakeGrimoirePanel("StageOrb", stageCard.transform, GrimoireTheme.GetSlotRoundGoldSprite(), Color.white);
-        AnchorTopLeft((RectTransform)pOrb.transform, 140f, -42f, 76f, 76f);
+        RectTransform pOrbRt = (RectTransform)pOrb.transform;
+        pOrbRt.anchorMin = new Vector2(0.5f, 0.5f);
+        pOrbRt.anchorMax = new Vector2(0.5f, 0.5f);
+        pOrbRt.pivot = new Vector2(0.5f, 0.5f);
+        pOrbRt.anchoredPosition = Vector2.zero;
+        pOrbRt.sizeDelta = new Vector2(74f, 74f);
         _vfxPreviewOrbBg = pOrb.GetComponent<Image>();
         _vfxPreviewOrbBg.raycastTarget = false;
 
         GameObject pStar = MakeSimpleSprite("StageStar", pOrb.transform, GrimoireTheme.GetIconLevelStar(), Color.white);
-        StretchFull(pStar.transform, new Vector2(-20f, -20f));
+        StretchFull(pStar.transform, new Vector2(-18f, -18f));
         _vfxPreviewOrbStar = pStar.GetComponent<Image>();
 
-        GameObject medalGo = MakeSimpleSprite("VfxMedal", leftPage.transform, GrimoireTheme.GetMedalSprite(0), Color.white);
-        AnchorTopLeft((RectTransform)medalGo.transform, 32f, -66f, 28f, 64f);
+        GameObject medalGo = MakeSimpleSprite("VfxMedal", stageCard.transform, GrimoireTheme.GetMedalSprite(0), Color.white);
+        AnchorTopLeft((RectTransform)medalGo.transform, 16f, -10f, 26f, 56f);
         _vfxDetailMedalImg = medalGo.GetComponent<Image>();
 
         GameObject rarPill = MakeGrimoirePanel("RarityPill", leftPage.transform, GrimoireTheme.GetWoodPlaqueSprite(), Color.white);
-        AnchorTopLeft((RectTransform)rarPill.transform, 14f, -224f, 166f, 28f);
-        _vfxRarityPillText = MakeText("RarTxt", rarPill.transform, Vector2.zero, new Vector2(150f, 20f), 11, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleCenter);
+        AnchorTopLeft((RectTransform)rarPill.transform, 14f, -220f, 166f, 28f);
+        _vfxRarityPillText = MakeText("RarTxt", rarPill.transform, Vector2.zero, new Vector2(148f, 20f), 11, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleCenter);
         ApplyBestFit(_vfxRarityPillText, 8, 11);
 
         _vfxPreviewShapeMeta = MakeText("ShapeMeta", leftPage.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Bold, GrimoireTheme.InkGoldAccent, TextAnchor.MiddleRight);
-        AnchorTopLeft(_vfxPreviewShapeMeta.rectTransform, 184f, -224f, 198f, 28f);
+        AnchorTopLeft(_vfxPreviewShapeMeta.rectTransform, 184f, -220f, 198f, 28f);
         ApplyBestFit(_vfxPreviewShapeMeta, 8, 11);
 
-        // Stats Box (Fishing Boosts + Combat Item Drop Multiplier)
+        // Stats + Lore Box (รวมค่าพลัง + คำอธิบายไว้ในกรอบครีมเดียวกัน ไม่ให้ฟอนต์ลอยหลุดนอกกรอบ!)
         GameObject statCard = MakeGrimoirePanel("VfxStatCard", leftPage.transform, GrimoireTheme.GetParchmentInsetSprite(), new Color(0.96f, 0.92f, 0.84f, 0.98f));
-        AnchorTopLeft((RectTransform)statCard.transform, 14f, -256f, 368f, 88f);
+        AnchorTopLeft((RectTransform)statCard.transform, 14f, -254f, 368f, 144f);
         _vfxBonusStatsText = MakeText("StatsTxt", statCard.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Bold, GrimoireTheme.InkPrimary, TextAnchor.MiddleCenter);
-        AnchorTopLeft(_vfxBonusStatsText.rectTransform, 12f, -6f, 344f, 76f);
+        AnchorTopLeft(_vfxBonusStatsText.rectTransform, 14f, -8f, 340f, 70f);
         ApplyBestFit(_vfxBonusStatsText, 8, 11);
 
-        _vfxDescText = MakeText("VfxLore", leftPage.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Italic, GrimoireTheme.InkSecondary, TextAnchor.UpperCenter);
-        AnchorTopLeft(_vfxDescText.rectTransform, 18f, -348f, 360f, 54f);
+        AddGoldDivider(statCard.transform, 24f, -82f, 320f);
+
+        _vfxDescText = MakeText("VfxLore", statCard.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Italic, GrimoireTheme.InkSecondary, TextAnchor.MiddleCenter);
+        AnchorTopLeft(_vfxDescText.rectTransform, 14f, -88f, 340f, 48f);
         ApplyBestFit(_vfxDescText, 8, 11);
 
         // Equip & Classic Revert Buttons
@@ -3947,7 +3986,7 @@ public sealed class FishingUI : MonoBehaviour
             _forceModalRefresh = true;
         });
         _vfxEquipBtnText = _vfxEquipBtn.GetComponentInChildren<Text>();
-        AnchorTopLeft((RectTransform)_vfxEquipBtn.transform, 14f, -410f, 216f, 40f);
+        AnchorTopLeft((RectTransform)_vfxEquipBtn.transform, 14f, -408f, 216f, 40f);
 
         _vfxClearBtn = CreateGrimoireWoodButton("ClearBookVfxBtn", leftPage.transform, new Vector2(142f, 40f), "Classic Aura", 11, GrimoireTheme.ParchmentLight, () =>
         {
@@ -3956,15 +3995,15 @@ public sealed class FishingUI : MonoBehaviour
             _forceModalRefresh = true;
         });
         _vfxClearBtnText = _vfxClearBtn.GetComponentInChildren<Text>();
-        AnchorTopLeft((RectTransform)_vfxClearBtn.transform, 240f, -410f, 142f, 40f);
+        AnchorTopLeft((RectTransform)_vfxClearBtn.transform, 240f, -408f, 142f, 40f);
 
         // VFX Collection Milestone Strip (Matching Fishpedia!)
         GameObject msCard = MakeGrimoirePanel("VfxMilestoneCard", leftPage.transform, GrimoireTheme.GetParchmentInsetSprite(), new Color(0.96f, 0.92f, 0.84f, 0.96f));
-        AnchorTopLeft((RectTransform)msCard.transform, 14f, -462f, 368f, 74f);
+        AnchorTopLeft((RectTransform)msCard.transform, 14f, -458f, 368f, 76f);
         _vfxMilestoneTitleText = MakeText("VfxMsTitle", msCard.transform, Vector2.zero, Vector2.zero, 12, FontStyle.Bold, GrimoireTheme.InkPrimary, TextAnchor.MiddleLeft);
-        AnchorTopLeft(_vfxMilestoneTitleText.rectTransform, 12f, -8f, 242f, 24f);
+        AnchorTopLeft(_vfxMilestoneTitleText.rectTransform, 14f, -10f, 238f, 24f);
         ApplyBestFit(_vfxMilestoneTitleText, 8, 12);
-        _vfxMilestoneBarFill = CreateCleanGaugeBar("VfxMsTrack", msCard.transform, 12f, -38f, 240f, 16f, new Color(0.38f, 0.78f, 0.34f, 1f));
+        _vfxMilestoneBarFill = CreateCleanGaugeBar("VfxMsTrack", msCard.transform, 14f, -42f, 236f, 16f, new Color(0.38f, 0.78f, 0.34f, 1f));
         _vfxMilestoneBtn = CreateGrimoireWoodButton("ClaimVfxMs", msCard.transform, new Vector2(98f, 40f), "...", 11, GrimoireTheme.WaxSealText, () =>
         {
             int idx = FishingInventoryState.GetNextClaimableVfxMilestoneIndex();
@@ -3976,18 +4015,20 @@ public sealed class FishingUI : MonoBehaviour
             }
         });
         _vfxMilestoneBtnText = _vfxMilestoneBtn.GetComponentInChildren<Text>();
-        AnchorTopLeft((RectTransform)_vfxMilestoneBtn.transform, 260f, -17f, 98f, 40f);
+        AnchorTopLeft((RectTransform)_vfxMilestoneBtn.transform, 258f, -18f, 98f, 40f);
 
         // ---- RIGHT PAGE: Counter + Filter + 50-Slot Collection Grid (4 Columns matching Fishpedia!) ----
         GameObject rightPage = MakePanel("VfxRight", _vfxBookSpreadGo.transform, Vector2.zero, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero, Color.clear);
         AnchorTopLeft((RectTransform)rightPage.transform, 480f, -14f, 412f, 546f);
         rightPage.GetComponent<Image>().raycastTarget = false;
 
-        _vfxCounterText = MakeText("Counter", rightPage.transform, Vector2.zero, Vector2.zero, 24, FontStyle.Bold, GrimoireTheme.InkGoldAccent, TextAnchor.MiddleLeft);
-        AnchorTopLeft(_vfxCounterText.rectTransform, 6f, -2f, 136f, 38f);
+        _vfxCounterText = MakeText("Counter", rightPage.transform, Vector2.zero, Vector2.zero, 22, FontStyle.Bold, GrimoireTheme.InkGoldAccent, TextAnchor.MiddleLeft);
+        AnchorTopLeft(_vfxCounterText.rectTransform, 8f, -4f, 136f, 34f);
+        ApplyBestFit(_vfxCounterText, 14, 22);
 
         _vfxFilterPrefixText = MakeText("FilterLbl", rightPage.transform, Vector2.zero, Vector2.zero, 12, FontStyle.Bold, GrimoireTheme.InkSecondary, TextAnchor.MiddleRight);
-        AnchorTopLeft(_vfxFilterPrefixText.rectTransform, 144f, -8f, 98f, 26f);
+        AnchorTopLeft(_vfxFilterPrefixText.rectTransform, 148f, -8f, 92f, 26f);
+        ApplyBestFit(_vfxFilterPrefixText, 9, 12);
 
         Button filterBtn = CreateGrimoireWoodButton("VfxFilterBtn", rightPage.transform, new Vector2(130f, 30f), "ALL", 11, GrimoireTheme.WaxSealText, () =>
         {
@@ -3996,11 +4037,11 @@ public sealed class FishingUI : MonoBehaviour
             RefreshVfxBookSpread();
         });
         _vfxFilterBtnText = filterBtn.GetComponentInChildren<Text>();
-        AnchorTopLeft((RectTransform)filterBtn.transform, 250f, -6f, 130f, 30f);
+        AnchorTopLeft((RectTransform)filterBtn.transform, 248f, -6f, 130f, 30f);
         ApplyBestFit(_vfxFilterBtnText, 8, 11);
 
         GameObject gridView = MakePanel("VfxGridView", rightPage.transform, Vector2.zero, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero, Color.clear);
-        AnchorTopLeft((RectTransform)gridView.transform, 2f, -44f, 384f, 496f);
+        AnchorTopLeft((RectTransform)gridView.transform, 2f, -46f, 384f, 492f);
         gridView.AddComponent<RectMask2D>();
         _vfxGridScroll = gridView.AddComponent<ScrollRect>();
         _vfxGridScroll.horizontal = false;
