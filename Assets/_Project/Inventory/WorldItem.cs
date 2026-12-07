@@ -171,9 +171,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
         if (visualRenderer == null) visualRenderer = GetComponentInChildren<Renderer>();
         if (visual == null && visualRenderer != null) visual = visualRenderer.transform;
         if (visual != null) _visualBase = visual.localPosition;
-        _despawnTimerRemaining = (IsPlayerDropped && DespawnAtSimTime > 0.01f && Runner != null && Runner.IsRunning)
-            ? Mathf.Max(0f, DespawnAtSimTime - Runner.SimulationTime)
-            : droppedDespawnSeconds;
+        _despawnTimerRemaining = droppedDespawnSeconds;
     }
 
     public override void Spawned()
@@ -353,7 +351,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
 
     private void Update()
     {
-        if (!IsSpawned) return;
+        if (!IsSpawned || Object == null || !Object.IsValid) return;
 
         // นับเวลาถอยหลังฝั่ง Client ด้วย SimulationTime ที่ซิงก์มาจาก Authority เพื่อให้จังหวะกะพริบ 5 วินาทีสุดท้ายตรงกันทุกเครื่อง
         if (IsPlayerDropped && !Claimed && (Object == null || !Object.HasStateAuthority))
