@@ -592,7 +592,18 @@ public class MMOMinotaurChargeRushVFX : MonoBehaviour
             var em = layer2BodyWindSlipstream.emission; em.rateOverTime = 75f;
             var sh = layer2BodyWindSlipstream.shape; sh.shapeType = ParticleSystemShapeType.Donut; sh.radius = 0.85f; sh.donutRadius = 0.25f;
             var vel = layer2BodyWindSlipstream.velocityOverLifetime;
-            vel.enabled = true; vel.space = ParticleSystemSimulationSpace.Local; vel.z = new ParticleSystem.MinMaxCurve(14f, 22f);
+            vel.enabled = true; vel.space = ParticleSystemSimulationSpace.Local;
+            vel.x = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.y = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.z = new ParticleSystem.MinMaxCurve(14f, 22f);
+            vel.orbitalX = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.orbitalY = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.orbitalZ = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.orbitalOffsetX = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.orbitalOffsetY = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.orbitalOffsetZ = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.radial = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.speedModifier = new ParticleSystem.MinMaxCurve(1f, 1f);
             var ren = layer2BodyWindSlipstream.GetComponent<ParticleSystemRenderer>();
             ren.renderMode = ParticleSystemRenderMode.Stretch; ren.velocityScale = 0.055f; ren.lengthScale = 5.2f; ren.material = streakMat;
         }

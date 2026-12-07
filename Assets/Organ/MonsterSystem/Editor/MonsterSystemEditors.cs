@@ -472,7 +472,82 @@ public class MonsterSpawnZoneEditor : Editor
         Prop("gizmoAnchorColor", "สีจุดเกิดแต่ละตัว (Scene View)", "สีลูกกลมบอกตำแหน่งเกิดแต่ละตัว");
         Prop("verboseLogs", "แสดง Log รายละเอียดใน Console", "ปิดไว้เพื่อไม่ให้ Console รก");
 
+        EditorGUILayout.Space(8);
+        EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+        EditorGUILayout.LabelField("4. ขยับ & Bake NavMesh ของโซนมอนนี้ (เคลื่อนย้ายได้อิสระ!)", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("ลากย้ายโซนมอนนี้ไปจุดไหนก็ได้ใน Scene View แล้วกดปุ่มด้านล่างเพื่อให้ NavMesh ขยับตามและ Bake ใหม่ทันที", EditorStyles.wordWrappedMiniLabel);
+        EditorGUILayout.BeginHorizontal();
+        if (GUILayout.Button("เลือก/ขยับ NavMesh โซนนี้", GUILayout.Height(28)))
+        {
+            var surf = FindOrCreateLinkedNavMesh(zone);
+            if (surf != null)
+            {
+                Selection.activeGameObject = surf.gameObject;
+                SceneView.FrameLastActiveSceneView();
+            }
+        }
+        GUI.backgroundColor = new Color(0.28f, 0.85f, 0.55f);
+        if (GUILayout.Button("ย้าย NavMesh ตามมา & Bake ใหม่", GUILayout.Height(28)))
+        {
+            var surf = FindOrCreateLinkedNavMesh(zone);
+            if (surf != null)
+            {
+                Undo.RecordObject(surf.transform, "Sync NavMesh to MonsterSpawnZone");
+                surf.transform.position = zone.transform.position;
+                surf.center = Vector3.zero;
+                float minSide = Mathf.Max(95f, zone.TerritoryRadius * 2.8f + 35f);
+                if (surf.size.x < minSide || surf.size.z < minSide)
+                    surf.size = new Vector3(Mathf.Max(surf.size.x, minSide), Mathf.Max(surf.size.y, 45f), Mathf.Max(surf.size.z, minSide));
+                NavMeshZoneSizerEditor.BakeSafe(surf);
+                Debug.Log($"[MonsterSpawnZone] Synced & re-baked '{surf.name}' at {zone.transform.position}!");
+            }
+        }
+        GUI.backgroundColor = Color.white;
+        EditorGUILayout.EndHorizontal();
+        EditorGUILayout.EndVertical();
+
         serializedObject.ApplyModifiedProperties();
+    }
+
+    private static Unity.AI.Navigation.NavMeshSurface FindOrCreateLinkedNavMesh(MonsterSpawnZone zone)
+    {
+        if (zone == null) return null;
+        var allSizers = UnityEngine.Object.FindObjectsByType<NavMeshZoneSizer>(FindObjectsInactive.Include);
+        for (int i = 0; i < allSizers.Length; i++)
+        {
+            if (allSizers[i] != null && allSizers[i].linkedZone == zone)
+            {
+                var surf = allSizers[i].GetComponent<Unity.AI.Navigation.NavMeshSurface>();
+                if (surf != null) return surf;
+            }
+        }
+
+        string expected = $"NavMesh_{zone.name}";
+        var allSurfs = UnityEngine.Object.FindObjectsByType<Unity.AI.Navigation.NavMeshSurface>(FindObjectsInactive.Include);
+        for (int i = 0; i < allSurfs.Length; i++)
+        {
+            if (allSurfs[i] != null && allSurfs[i].gameObject.name.Equals(expected, System.StringComparison.OrdinalIgnoreCase))
+            {
+                var sz = allSurfs[i].GetComponent<NavMeshZoneSizer>() ?? Undo.AddComponent<NavMeshZoneSizer>(allSurfs[i].gameObject);
+                sz.linkedZone = zone;
+                EditorUtility.SetDirty(sz);
+                return allSurfs[i];
+            }
+        }
+
+        GameObject navParent = GameObject.Find("NavMeshZones") ?? new GameObject("NavMeshZones");
+        GameObject go = new GameObject(expected);
+        Undo.RegisterCreatedObjectUndo(go, "Create Linked NavMeshSurface");
+        go.transform.SetParent(navParent.transform, false);
+        go.transform.position = zone.transform.position;
+        var created = go.AddComponent<Unity.AI.Navigation.NavMeshSurface>();
+        created.collectObjects = Unity.AI.Navigation.CollectObjects.Volume;
+        created.useGeometry = UnityEngine.AI.NavMeshCollectGeometry.PhysicsColliders;
+        created.size = new Vector3(100f, 45f, 100f);
+        var sizer = go.AddComponent<NavMeshZoneSizer>();
+        sizer.linkedZone = zone;
+        sizer.savedVolumeSize = created.size;
+        return created;
     }
 
     private void Prop(string name, string label, string tooltip, bool includeChildren = false)

@@ -67,7 +67,10 @@ public class EnemyWorldHealthBar : MonoBehaviour
         _canvasGo = new GameObject("EnemyWorldHealthBarCanvas");
         _canvasGo.transform.SetParent(transform, false);
         _canvasGo.transform.localPosition = new Vector3(0f, _verticalOffset, 0f);
-        _canvasGo.transform.localScale = Vector3.one * 0.011f;
+        // ชดเชย Scale เมื่อขยายขนาดบอสเป็น 2x-3x ไม่ให้หลอดเลือดบนหัวขยายยักษ์ตามจนบังจอ
+        float parentScale = Mathf.Max(0.25f, Mathf.Abs(transform.lossyScale.x));
+        float barScaleComp = parentScale > 1.35f ? (1.35f / parentScale) : 1f;
+        _canvasGo.transform.localScale = Vector3.one * (0.011f * barScaleComp);
 
         _canvas = _canvasGo.AddComponent<Canvas>();
         _canvas.renderMode = RenderMode.WorldSpace;

@@ -18,4 +18,7 @@ public class NavMeshZoneSizer : MonoBehaviour
 
     [Tooltip("ขนาดปัจจุบันที่บันทึกไว้ (เมตร: กว้าง X, สูง Y, ยาว Z)")]
     public Vector3 savedVolumeSize = new Vector3(90f, 28f, 90f);
+
+    [Tooltip("โซนมอนสเตอร์ (MonsterSpawnZone) ที่ผูกกับ NavMesh นี้ — ใช้ซิงก์ตำแหน่งและ Bake ใหม่ในคลิกเดียว")]
+    public MonsterSpawnZone linkedZone;
 }

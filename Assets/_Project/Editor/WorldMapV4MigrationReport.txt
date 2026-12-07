@@ -1,0 +1,3 @@
+=== POPULATE EMPTY CAMPS REPORT (2569-12-07 15:18:07) ===
+[Empty Camps] Scanned 9 V4 camp/pad sites -> filled 0 previously empty camp(s).
+[NavMesh] Synced 17 movable linked zone NavMeshes (removed 0 duplicates) & re-baked 17/17 surfaces (PhysicsColliders, Water excluded).

@@ -439,7 +439,8 @@ public class GUIControl : MonoBehaviour
         var allTransforms = stageRoot.GetComponentsInChildren<Transform>(true);
         for (int i = 0; i < allTransforms.Length; i++)
         {
-            if (allTransforms[i].name.IndexOf("FinalTestv1", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (allTransforms[i].name.IndexOf("MMORPG_Map_V4_Final", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                allTransforms[i].name.IndexOf("FinalTestv1", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 mapRoot = allTransforms[i];
                 break;

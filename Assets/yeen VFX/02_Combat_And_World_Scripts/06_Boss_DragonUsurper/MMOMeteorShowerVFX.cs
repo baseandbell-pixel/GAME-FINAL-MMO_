@@ -703,6 +703,7 @@ public class MMOMeteorShowerVFX : MonoBehaviour
         GameObject clouds = new GameObject("L0A_Sky_DarkStormClouds");
         clouds.transform.SetParent(root.transform, false);
         ParticleSystem psC = clouds.AddComponent<ParticleSystem>();
+        psC.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var mc = psC.main;
         mc.duration = 2.6f; mc.loop = false;
         mc.startLifetime = new ParticleSystem.MinMaxCurve(2.2f, 3.4f);
@@ -727,6 +728,7 @@ public class MMOMeteorShowerVFX : MonoBehaviour
         rift.transform.SetParent(root.transform, false);
         rift.transform.localPosition = new Vector3(0f, -1.2f, 0f);
         ParticleSystem psR = rift.AddComponent<ParticleSystem>();
+        psR.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var mr = psR.main;
         mr.duration = 2.2f; mr.loop = false;
         mr.startLifetime = new ParticleSystem.MinMaxCurve(1.6f, 2.4f);

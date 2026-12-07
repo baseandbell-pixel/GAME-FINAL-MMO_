@@ -618,7 +618,18 @@ public partial class MonsterEnemyNPC : EnemyNPC
 
         if (cfg != null)
         {
-            if (cfg.attackRange >= 1.0f) AttackRange = cfg.attackRange;
+            if (cfg.attackRange >= 1.0f)
+            {
+                float range = cfg.attackRange;
+                // เมื่อขยายขนาดบอส (เช่น 1.2x -> 2x-3x) ให้ขยายระยะตีประชิดตามรัศมีลำตัวที่ใหญ่ขึ้น เพื่อไม่ให้บอสเดินชนดันตัวผู้เล่นก่อนจะง้างตี!
+                float scaleFactor = Mathf.Abs(transform.lossyScale.x) / 1.2f;
+                if (IsBoss && scaleFactor > 1.08f)
+                {
+                    float baseRadius = (BodyCollider is CapsuleCollider cap) ? cap.radius : 0.85f;
+                    range += (scaleFactor - 1f) * baseRadius * 0.90f;
+                }
+                AttackRange = range;
+            }
             if (cfg.attackImpactDelay >= 0.05f) attackImpactDelay = cfg.attackImpactDelay;
             if (cfg.counterImpactDelay >= 0.05f) counterImpactDelay = cfg.counterImpactDelay;
         }

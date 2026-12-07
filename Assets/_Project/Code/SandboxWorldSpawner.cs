@@ -171,9 +171,9 @@ public class SandboxWorldSpawner : MonoBehaviour
     /// </summary>
     public static float SampleGroundY(Vector3 worldXZ, float fallbackY = 0f)
     {
-        float originY = Mathf.Max(fallbackY + 25f, 120f);
+        float originY = Mathf.Max(fallbackY + 40f, 260f);
         Vector3 origin = new Vector3(worldXZ.x, originY, worldXZ.z);
-        int count = Physics.RaycastNonAlloc(origin, Vector3.down, s_sampleGroundHits, originY + 200f, ~0, QueryTriggerInteraction.Ignore);
+        int count = Physics.RaycastNonAlloc(origin, Vector3.down, s_sampleGroundHits, originY + 260f, ~0, QueryTriggerInteraction.Ignore);
 
         bool found = false;
         float bestY = fallbackY;
@@ -185,12 +185,14 @@ public class SandboxWorldSpawner : MonoBehaviour
             Collider col = h.collider;
             if (col == null || h.normal.y < 0.45f) continue;
             if (col.attachedRigidbody != null) continue;
+            if (col.gameObject.layer == 4) continue;
             if (col.GetComponentInParent<PlayerCombat>() != null) continue;
             if (col.GetComponentInParent<EnemyNPC>() != null) continue;
             if (col.GetComponentInParent<LootChest>() != null) continue;
             if (col.GetComponentInParent<WorldItem>() != null) continue;
             if (col.GetComponentInParent<LocalPersonalLoot>() != null) continue;
             if (col.name.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            if (col.name.IndexOf("NoCol", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
             float delta = Mathf.Abs(h.point.y - fallbackY);
             if (!found || delta < bestDelta)

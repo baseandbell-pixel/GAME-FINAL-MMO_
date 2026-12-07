@@ -174,7 +174,9 @@ public static class CharacterProfileManager
         }
 
         bool isGameplayScene = mode == LoadSceneMode.Single ||
-                               (!string.IsNullOrEmpty(scene.name) && scene.name.Equals("Dev_Kulpat", StringComparison.OrdinalIgnoreCase));
+                               (!string.IsNullOrEmpty(scene.name) &&
+                                (scene.name.Equals("MMORPG_WorldMap", StringComparison.OrdinalIgnoreCase) ||
+                                 scene.name.Equals("Dev_Kulpat", StringComparison.OrdinalIgnoreCase)));
         if (!isGameplayScene && PendingLobbyProfileSlot < 0) return;
 
         ResetSessionSelection();

@@ -208,8 +208,13 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         _cachedWorldPointLights.Clear();
         _nextPointLightCullTime = 0f;
 
+        OptimizeWorldRootRenderers(GameObject.Find("MMORPG_Map_V4_Final"), forceNoShadowsSmallOrFar: true);
         OptimizeWorldRootRenderers(GameObject.Find("FinalTestv1"), forceNoShadowsSmallOrFar: true);
         OptimizeWorldRootRenderers(GameObject.Find("TeleportWaystones"), forceNoShadowsSmallOrFar: true, disableAllShadows: true);
+        OptimizeFoliageGroupLayer(GameObject.Find("Deciduous_tree3_group"), LayerScatteredTrees, disableShadows: false);
+        OptimizeFoliageGroupLayer(GameObject.Find("UNS_Spruce_01_group"), LayerScatteredTrees, disableShadows: false);
+        OptimizeFoliageGroupLayer(GameObject.Find("UNS_Spruce_02_group"), LayerScatteredTrees, disableShadows: false);
+        OptimizeFoliageGroupLayer(GameObject.Find("UNS_Bush_group"), LayerGrassFoliage, disableShadows: true);
 
         // เก็บ Point Lights ประดับฉาก (เช่น WaystoneLight) เพื่อปิดอัตโนมัติเมื่อผู้เล่นอยู่ไกลเกิน 42m
         var allLights = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude);
@@ -218,6 +223,20 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             Light l = allLights[i];
             if (l != null && l.type == LightType.Point && l.range <= 12f)
                 _cachedWorldPointLights.Add(l);
+        }
+    }
+
+    private static void OptimizeFoliageGroupLayer(GameObject groupRoot, int targetLayer, bool disableShadows)
+    {
+        if (groupRoot == null) return;
+        var renderers = groupRoot.GetComponentsInChildren<MeshRenderer>(false);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            var mr = renderers[i];
+            if (mr == null) continue;
+            mr.gameObject.layer = targetLayer;
+            if (disableShadows)
+                mr.shadowCastingMode = ShadowCastingMode.Off;
         }
     }
 
@@ -232,6 +251,13 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             if (mr == null) continue;
 
             string n = mr.gameObject.name;
+            if (n.IndexOf("NoCol", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                var col = mr.GetComponent<Collider>();
+                if (col != null && col.enabled) col.enabled = false;
+            }
+            if (n.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0)
+                continue;
             float sizeMag = mr.bounds.size.magnitude;
             float horizExtent = Mathf.Max(mr.bounds.size.x, mr.bounds.size.z);
             bool isTerrainOrGround =
@@ -264,7 +290,10 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 mr.receiveShadows = false;
                 mr.gameObject.layer = LayerGrassFoliage;
             }
-            else if (!isTerrainOrGround && sizeMag < 40.0f && n.IndexOf("4_Tree_", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (!isTerrainOrGround && sizeMag < 45.0f &&
+                     (n.IndexOf("4_Tree_", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("Deciduous_tree", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      n.IndexOf("UNS_Spruce", StringComparison.OrdinalIgnoreCase) >= 0))
             {
                 mr.gameObject.layer = LayerScatteredTrees;
             }
@@ -656,11 +685,12 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 if (urp != null)
                 {
                     urp.renderScale = 0.75f;
-                    urp.shadowDistance = 20f;
+                    urp.shadowDistance = 45f;
                     urp.shadowCascadeCount = 1;
-                    urp.mainLightShadowmapResolution = 512;
-                    urp.supportsCameraDepthTexture = false;
-                    urp.supportsCameraOpaqueTexture = false;
+                    urp.mainLightShadowmapResolution = 1024;
+                    // คง Depth + Opaque Texture เปิดไว้ตลอดเพื่อไม่ให้ Stylized Water (Bitgem) ของแผนที่ใหม่ดำหรือโฟมหาย
+                    urp.supportsCameraDepthTexture = true;
+                    urp.supportsCameraOpaqueTexture = true;
                     urp.msaaSampleCount = 1;
                     urp.supportsHDR = false;
                     urp.maxAdditionalLightsCount = 1;
@@ -678,12 +708,12 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             case PerformanceQualityPreset.Medium:
                 if (urp != null)
                 {
-                    urp.renderScale = 0.90f; // คงความคมชัดและลดภาระ GPU + ปิด SSAO สำหรับโน้ตบุ๊ก/PC ทั่วไป
-                    urp.shadowDistance = 36f;
+                    urp.renderScale = 0.90f; // คงความคมชัดและลดภาระ GPU + เปิด Depth/Opaque เพื่อรองรับน้ำ Stylized Water
+                    urp.shadowDistance = 90f;
                     urp.shadowCascadeCount = 2;
-                    urp.mainLightShadowmapResolution = 1024;
+                    urp.mainLightShadowmapResolution = 2048;
                     urp.supportsCameraDepthTexture = true;
-                    urp.supportsCameraOpaqueTexture = false;
+                    urp.supportsCameraOpaqueTexture = true;
                     urp.msaaSampleCount = 1;
                     urp.supportsHDR = true;
                     urp.maxAdditionalLightsCount = 4;
@@ -702,9 +732,9 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 if (urp != null)
                 {
                     urp.renderScale = 1.0f;
-                    urp.shadowDistance = 50f;
-                    urp.shadowCascadeCount = 2;
-                    urp.mainLightShadowmapResolution = 2048;
+                    urp.shadowDistance = 220f;
+                    urp.shadowCascadeCount = 4;
+                    urp.mainLightShadowmapResolution = 4096;
                     urp.supportsCameraDepthTexture = true;
                     urp.supportsCameraOpaqueTexture = true;
                     urp.msaaSampleCount = 1;

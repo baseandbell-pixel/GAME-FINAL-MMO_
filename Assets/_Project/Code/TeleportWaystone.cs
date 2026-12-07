@@ -23,6 +23,9 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
 
     private static float s_lastFastTravelTime = -100f;
     public const float FastTravelCooldownSeconds = 1.5f;
+    private static readonly int s_baseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int s_colorId = Shader.PropertyToID("_Color");
+    private static MaterialPropertyBlock s_mpb;
 
     [Header("Waystone Identity")]
     [Tooltip("รหัสเฉพาะของหินเทเลพอร์ต (ใช้บันทึกในไฟล์เซฟและ Firestore ห้ามซ้ำกัน)")]
@@ -36,6 +39,8 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     [Min(1.5f)] [SerializeField] private float interactRadius = 3.8f;
     [Tooltip("ระยะห่างหน้าหินเวลาวาร์ปมาลง เพื่อไม่ให้ติดอยู่ในเสาหิน")]
     [SerializeField] private Vector3 arrivalLocalOffset = new Vector3(0f, 0.1f, 2.6f);
+    [Tooltip("จุด Spawn เฉพาะของ Waypoint 3D ในแผนที่ใหม่ (หากมีจะใช้พิกัดนี้แทน arrivalLocalOffset)")]
+    [SerializeField] private Transform customArrivalPoint;
 
     [Header("Optional Visual References (Auto-Wired in Prefab)")]
     [SerializeField] private Renderer crystalRenderer;
@@ -43,6 +48,8 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     [SerializeField] private Light waystoneLight;
     [SerializeField] private TextMeshPro worldLabel;
     [SerializeField] private Transform floatingCrystal;
+    [Tooltip("คง Material เดิมของโมเดล 3D Waypoint (ไม่แทนที่ด้วย Unlit สีเดียวเมื่อเป็นโมเดลหลาย Submesh)")]
+    [SerializeField] private bool preserveMeshMaterials;
 
     public string WaystoneId => waystoneId;
     public string DisplayName => string.IsNullOrWhiteSpace(displayName) ? waystoneId : displayName;
@@ -184,9 +191,10 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
 
     public Vector3 GetSafeArrivalPosition()
     {
-        Vector3 worldOffset = transform.TransformDirection(arrivalLocalOffset);
-        Vector3 candidate = transform.position + worldOffset;
-        float groundY = SandboxWorldSpawner.SampleGroundY(candidate, transform.position.y);
+        Vector3 candidate = customArrivalPoint != null
+            ? customArrivalPoint.position
+            : transform.position + transform.TransformDirection(arrivalLocalOffset);
+        float groundY = SandboxWorldSpawner.SampleGroundY(candidate, Mathf.Max(transform.position.y, candidate.y));
         return new Vector3(candidate.x, groundY + 0.12f, candidate.z);
     }
 
@@ -198,12 +206,59 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         RefreshVisualState();
     }
 
+    public void ConfigureCustomVisuals(
+        Transform spire,
+        Renderer spireRenderer,
+        Transform spawnPoint,
+        Light lightComp,
+        TextMeshPro labelComp,
+        Renderer ringRend,
+        bool keepOriginalMaterials)
+    {
+        floatingCrystal = spire;
+        crystalRenderer = spireRenderer;
+        customArrivalPoint = spawnPoint;
+        waystoneLight = lightComp;
+        worldLabel = labelComp;
+        ringRenderer = ringRend;
+        preserveMeshMaterials = keepOriginalMaterials;
+        _capturedCrystalPos = false;
+        RefreshVisualState();
+    }
+
     private void AutoBindVisualReferences()
     {
         if (floatingCrystal == null)
+        {
             floatingCrystal = transform.Find("Crystal");
+            if (floatingCrystal == null)
+            {
+                for (int i = 0; i < transform.childCount; i++)
+                {
+                    Transform ch = transform.GetChild(i);
+                    if (ch != null && ch.name.IndexOf("FloatingSpire", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        floatingCrystal = ch;
+                        preserveMeshMaterials = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (customArrivalPoint == null)
+        {
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                Transform ch = transform.GetChild(i);
+                if (ch != null && ch.name.IndexOf("SpawnPoint", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    customArrivalPoint = ch;
+                    break;
+                }
+            }
+        }
         if (crystalRenderer == null && floatingCrystal != null)
-            crystalRenderer = floatingCrystal.GetComponent<Renderer>();
+            crystalRenderer = floatingCrystal.GetComponent<Renderer>() ?? floatingCrystal.GetComponentInChildren<Renderer>();
         if (ringRenderer == null)
         {
             Transform r = transform.Find("BeaconRing");
@@ -226,7 +281,12 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
             : new Color(0.45f, 0.52f, 0.62f, 0.45f);
 
         if (crystalRenderer != null)
-            UrpMaterialHelper.ApplyUnlitColor(crystalRenderer, crystalColor);
+        {
+            if (preserveMeshMaterials)
+                ApplyTintPropertyBlock(crystalRenderer, unlocked ? new Color(0.65f, 1.0f, 0.92f, 1f) : new Color(0.70f, 0.74f, 0.80f, 1f));
+            else
+                UrpMaterialHelper.ApplyUnlitColor(crystalRenderer, crystalColor);
+        }
         if (ringRenderer != null)
             UrpMaterialHelper.ApplyUnlitColor(ringRenderer, ringColor);
         if (waystoneLight != null)
@@ -242,6 +302,16 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
                 ? $"<color=#42F5C8>[WAYSTONE] {DisplayName}</color>{sub}\n<size=58%>[E] Fast Travel</size>"
                 : $"<color=#FFD166>[UNATTUNED] Ancient Waystone</color>{sub}\n<size=58%>[E] Attune to Unlock</size>";
         }
+    }
+
+    private static void ApplyTintPropertyBlock(Renderer r, Color tint)
+    {
+        if (r == null) return;
+        if (s_mpb == null) s_mpb = new MaterialPropertyBlock();
+        r.GetPropertyBlock(s_mpb);
+        s_mpb.SetColor(s_baseColorId, tint);
+        s_mpb.SetColor(s_colorId, tint);
+        r.SetPropertyBlock(s_mpb);
     }
 
     // ------------------------------------------------------------------ Static Registry, Fast Travel & Save API

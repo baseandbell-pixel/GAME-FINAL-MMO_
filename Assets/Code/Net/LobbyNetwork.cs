@@ -45,7 +45,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
 
     [Header("Gameplay")]
     [Tooltip("Name of the map scene to load when the first player presses PLAY. It must be in Build Settings.")]
-    public string gameSceneName = "SimpleScene";
+    public string gameSceneName = "MMORPG_WorldMap";
 
     public event Action<State, string> OnStateChanged;
     public event Action<PlayerRef, bool> OnMasterClientChanged;
@@ -65,7 +65,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public string LastRoomDisplayName { get; private set; }
     public bool LastRoomIsPrivate { get; private set; }
     public string LastRoomPassword { get; private set; }
-    public string LastGameSceneName { get; private set; } = "Dev_Kulpat";
+    public string LastGameSceneName { get; private set; } = "MMORPG_WorldMap";
 
     void Awake()
     {
@@ -392,13 +392,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             return;
         }
 
-        string targetScene = gameSceneName.Trim();
-        if (targetScene.Equals("Dev_Kulphat", StringComparison.OrdinalIgnoreCase) ||
-            targetScene.Equals("TestScene", StringComparison.OrdinalIgnoreCase) ||
-            targetScene.Equals("Map1", StringComparison.OrdinalIgnoreCase))
-        {
-            targetScene = "Dev_Kulpat";
-        }
+        string targetScene = ResolveNormalizedGameScene(gameSceneName);
 
         // Keep the room open so disconnected friends or late-joiners can rejoin from the Lobby.
         if (Runner != null && Runner.SessionInfo.IsValid)
@@ -585,13 +579,14 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
 
     private static string ResolveNormalizedGameScene(string rawScene)
     {
-        string targetScene = string.IsNullOrWhiteSpace(rawScene) ? "Dev_Kulpat" : rawScene.Trim();
+        string targetScene = string.IsNullOrWhiteSpace(rawScene) ? "MMORPG_WorldMap" : rawScene.Trim();
         if (targetScene.Equals("Dev_Kulphat", StringComparison.OrdinalIgnoreCase) ||
+            targetScene.Equals("Dev_Kulpat", StringComparison.OrdinalIgnoreCase) ||
             targetScene.Equals("TestScene", StringComparison.OrdinalIgnoreCase) ||
             targetScene.Equals("Map1", StringComparison.OrdinalIgnoreCase) ||
             targetScene.Equals("SimpleScene", StringComparison.OrdinalIgnoreCase))
         {
-            targetScene = "Dev_Kulpat";
+            targetScene = "MMORPG_WorldMap";
         }
         return targetScene;
     }
@@ -600,7 +595,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     /// เชื่อมต่ออินเทอร์เน็ตและห้องเล่นเกมใหม่อัตโนมัติหลังเน็ตหลุด โดยคืนค่าสถานะและข้อความแจ้งเตือนให้ UI ทราบ
     /// ป้องกันการแอบสร้างห้องเดี่ยวใหม่โดยพลการ (จะสร้างห้องใหม่ต่อเมื่อผู้ใช้เลือก allowCreateFallbackRoom = true เท่านั้น)
     /// </summary>
-    public async Task<(bool ok, string statusMessage)> TryReconnectInGameAsync(string fallbackSceneName = "Dev_Kulpat", bool allowCreateFallbackRoom = false)
+    public async Task<(bool ok, string statusMessage)> TryReconnectInGameAsync(string fallbackSceneName = "MMORPG_WorldMap", bool allowCreateFallbackRoom = false)
     {
         if (_isLeaving)
         {

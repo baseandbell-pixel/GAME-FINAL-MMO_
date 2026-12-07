@@ -100,16 +100,56 @@ public class NavMeshZoneSizerEditor : Editor
         if (GUILayout.Button("×1.5")) ApplySizeToSurface(sizer, surface, new Vector3(curSize.x * 1.5f, curSize.y, curSize.z * 1.5f), surface.center);
         EditorGUILayout.EndHorizontal();
 
+        EditorGUILayout.Space(4);
+        EditorGUI.BeginChangeCheck();
+        MonsterSpawnZone newLinked = (MonsterSpawnZone)EditorGUILayout.ObjectField(
+            new GUIContent("โซนมอนสเตอร์ที่ผูกอยู่ (Linked Zone)", "เชื่อมกับ MonsterSpawnZone เพื่อให้ซิงก์ตำแหน่งและ Bake ใหม่ได้ในปุ่มเดียว"),
+            sizer.linkedZone, typeof(MonsterSpawnZone), allowSceneObjects: true);
+        if (EditorGUI.EndChangeCheck())
+        {
+            Undo.RecordObject(sizer, "Assign Linked MonsterSpawnZone");
+            sizer.linkedZone = newLinked;
+            EditorUtility.SetDirty(sizer);
+        }
+
+        if (sizer.linkedZone != null)
+        {
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("ดึง NavMesh ตามโซนมอน", GUILayout.Height(24)))
+            {
+                Undo.RecordObject(surface.transform, "Snap NavMesh to Linked Zone");
+                surface.transform.position = sizer.linkedZone.transform.position;
+                surface.center = Vector3.zero;
+                BakeSafe(surface);
+            }
+            if (GUILayout.Button("ย้ายโซนมอนมาตรง NavMesh", GUILayout.Height(24)))
+            {
+                Undo.RecordObject(sizer.linkedZone.transform, "Move Zone to NavMesh");
+                sizer.linkedZone.transform.position = surface.transform.position + surface.center;
+                EditorUtility.SetDirty(sizer.linkedZone);
+                BakeSafe(surface);
+            }
+            EditorGUILayout.EndHorizontal();
+        }
+
         EditorGUILayout.Space(8);
         GUI.backgroundColor = new Color(0.28f, 0.85f, 0.55f);
         if (GUILayout.Button("Bake NavMesh โซนนี้ทันที (Rebake Now)", GUILayout.Height(34)))
         {
-            surface.BuildNavMesh();
-            EditorUtility.SetDirty(surface);
-            SceneView.RepaintAll();
+            BakeSafe(surface);
             Debug.Log($"[NavMeshZoneSizer] Rebaked '{sizer.gameObject.name}' (Size={surface.size}).");
         }
         GUI.backgroundColor = Color.white;
+    }
+
+    public static void BakeSafe(NavMeshSurface surface)
+    {
+        if (surface == null) return;
+        surface.useGeometry = UnityEngine.AI.NavMeshCollectGeometry.PhysicsColliders;
+        surface.layerMask &= ~(1 << 4); // ห้าม Bake บน Layer น้ำ
+        surface.BuildNavMesh();
+        EditorUtility.SetDirty(surface);
+        SceneView.RepaintAll();
     }
 
     private void DrawGroupParentInspector(NavMeshZoneSizer parentSizer)
@@ -131,6 +171,28 @@ public class NavMeshZoneSizerEditor : Editor
         EditorGUILayout.EndHorizontal();
 
         EditorGUILayout.Space(6);
+        GUI.backgroundColor = new Color(0.32f, 0.72f, 1.0f);
+        if (GUILayout.Button("ดึง NavMesh ทุกโซนตามตำแหน่งมอน + Bake ใหม่ทั้งหมด", GUILayout.Height(32)))
+        {
+            int synced = 0;
+            for (int i = 0; i < childSurfaces.Length; i++)
+            {
+                NavMeshSurface s = childSurfaces[i];
+                if (s == null) continue;
+                NavMeshZoneSizer cs = s.GetComponent<NavMeshZoneSizer>();
+                if (cs != null && cs.linkedZone != null)
+                {
+                    Undo.RecordObject(s.transform, "Sync NavMesh to Linked Zone");
+                    s.transform.position = cs.linkedZone.transform.position;
+                    s.center = Vector3.zero;
+                    synced++;
+                }
+                BakeSafe(s);
+            }
+            Debug.Log($"[NavMeshZoneSizer] Synced {synced} linked zones & rebaked all {childSurfaces.Length} NavMeshSurface zones.");
+        }
+
+        EditorGUILayout.Space(4);
         GUI.backgroundColor = new Color(0.28f, 0.85f, 0.55f);
         if (GUILayout.Button($"Bake NavMesh ใหม่ทั้งหมด ({childSurfaces.Length} โซน)", GUILayout.Height(34)))
         {
@@ -138,11 +200,9 @@ public class NavMeshZoneSizerEditor : Editor
             for (int i = 0; i < childSurfaces.Length; i++)
             {
                 if (childSurfaces[i] == null) continue;
-                childSurfaces[i].BuildNavMesh();
-                EditorUtility.SetDirty(childSurfaces[i]);
+                BakeSafe(childSurfaces[i]);
                 baked++;
             }
-            SceneView.RepaintAll();
             Debug.Log($"[NavMeshZoneSizer] Rebaked all {baked} NavMeshSurface zones under '{parentSizer.name}'.");
         }
         GUI.backgroundColor = Color.white;
@@ -176,8 +236,7 @@ public class NavMeshZoneSizerEditor : Editor
                 ApplySizeToSurface(cs, s, new Vector3(s.size.x + 20f, s.size.y, s.size.z + 20f), s.center);
             if (GUILayout.Button("Bake", GUILayout.Width(46)))
             {
-                s.BuildNavMesh();
-                EditorUtility.SetDirty(s);
+                BakeSafe(s);
             }
             EditorGUILayout.EndHorizontal();
         }

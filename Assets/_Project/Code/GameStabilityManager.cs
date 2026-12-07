@@ -259,7 +259,7 @@ public sealed class GameStabilityManager : MonoBehaviour
         GameplayInput.ClearAllBlockers("ReconnectFallback");
         string activeScene = SceneManager.GetActiveScene().name;
         if (string.IsNullOrEmpty(activeScene) || activeScene.StartsWith("Lobby", StringComparison.OrdinalIgnoreCase))
-            activeScene = "Dev_Kulpat";
+            activeScene = "MMORPG_WorldMap";
         GrimoireLoadingScreenUI.Show(
             GameLocalization.T("RECONNECTING TO REALM", "กำลังเชื่อมต่อกลับเข้าสู่เกม"),
             GameLocalization.T("Reloading world...", "กำลังโหลดโลกเกม..."));

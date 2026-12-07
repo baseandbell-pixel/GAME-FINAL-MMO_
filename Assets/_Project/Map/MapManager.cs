@@ -420,7 +420,7 @@ public class MapManager : MonoBehaviour
     private void EnsureWorldTerrainVisibleForMap()
     {
         _groundLevelY = 0f;
-        GameObject terrainRoot = GameObject.Find("FinalTestv1");
+        GameObject terrainRoot = GameObject.Find("MMORPG_Map_V4_Final") ?? GameObject.Find("FinalTestv1");
         if (terrainRoot == null) return;
 
         _terrainScanned = true;
@@ -428,6 +428,7 @@ public class MapManager : MonoBehaviour
         float maxY = float.MinValue;
         Bounds combinedTerrainBounds = new Bounds(worldMapCenter, new Vector3(worldMapRadius * 2f, 20f, worldMapRadius * 2f));
         bool hasTerrainBounds = false;
+        bool sampledCenterGround = false;
 
         var mrs = terrainRoot.GetComponentsInChildren<MeshRenderer>(true);
         for (int i = 0; i < mrs.Length; i++)
@@ -441,21 +442,29 @@ public class MapManager : MonoBehaviour
             if (mr.bounds.max.y > maxY) maxY = mr.bounds.max.y;
 
             string n = mr.gameObject.name;
-            if (n.IndexOf("Terrain", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                n.IndexOf("Hunting", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                n.IndexOf("Ground", StringComparison.OrdinalIgnoreCase) >= 0)
+            bool isWater = n.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isWater &&
+                (n.IndexOf("Terrain", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 n.IndexOf("Hunting", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 n.IndexOf("Ground", StringComparison.OrdinalIgnoreCase) >= 0))
             {
                 if (!mr.enabled) mr.enabled = true;
                 mr.forceRenderingOff = false;
                 if (mr.gameObject.layer == 1 || mr.gameObject.layer == 2 || mr.gameObject.layer == 5 || mr.gameObject.layer == 31)
                     mr.gameObject.layer = 0;
                 UrpMaterialHelper.EnsureValidUrpMaterial(mr);
-                if (n.IndexOf("1_Terrain_Base", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (!sampledCenterGround &&
+                    (n.IndexOf("1_Terrain_Base", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("MMO_Terrain", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     n.IndexOf("GRP_01_Terrain", StringComparison.OrdinalIgnoreCase) >= 0))
                 {
                     _groundLevelY = SandboxWorldSpawner.SampleGroundY(Vector3.zero, mr.bounds.center.y);
+                    sampledCenterGround = true;
                 }
             }
         }
+        if (!sampledCenterGround && hasTerrainBounds)
+            _groundLevelY = SandboxWorldSpawner.SampleGroundY(Vector3.zero, 6.0f);
 
         if (minY < float.MaxValue) _worldMinY = minY;
         if (maxY > float.MinValue) _worldMaxY = maxY;

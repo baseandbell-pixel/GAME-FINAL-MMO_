@@ -34,7 +34,8 @@ public static class FiveBossesWorldBuilder
     private const string WaystonePrefabPath = "Assets/_Project/Prefabs/World/TeleportWaystone.prefab";
     private const string WorldItemPrefabPath = "Assets/_Project/Prefabs/WorldItem.prefab";
     private const string ResourcesItemsRoot = "Assets/_Project/Resources/Items";
-    private const string DevKulpatScenePath = "Assets/Scenes/Dev_Kulpat.unity";
+    private const string DevKulpatScenePath = "Assets/Scenes/MMORPG_WorldMap.unity";
+    private const string LegacyDevKulpatScenePath = "Assets/Scenes/Dev_Kulpat.unity";
     public const string BossAuditReportPath = SystemRoot + "/BossVerificationReport.txt";
     private const string AuditStamp = "5-New-Bosses-Complete-1234-v10";
 
@@ -779,27 +780,28 @@ public static class FiveBossesWorldBuilder
         string prevPath = prevScene.IsValid() ? prevScene.path : string.Empty;
         bool openedTemp = false;
 
-        if (!prevPath.Equals(DevKulpatScenePath, StringComparison.OrdinalIgnoreCase))
+        string targetScenePath = File.Exists(DevKulpatScenePath) ? DevKulpatScenePath : LegacyDevKulpatScenePath;
+        if (!prevPath.Equals(targetScenePath, StringComparison.OrdinalIgnoreCase))
         {
-            if (!File.Exists(DevKulpatScenePath))
+            if (!File.Exists(targetScenePath))
             {
-                Debug.LogWarning($"[FiveBosses] Scene '{DevKulpatScenePath}' not found.");
+                Debug.LogWarning($"[FiveBosses] Scene '{targetScenePath}' not found.");
                 return "Scene not found";
             }
             if (!string.IsNullOrEmpty(prevPath) && prevScene.isDirty)
                 EditorSceneManager.SaveScene(prevScene);
-            EditorSceneManager.OpenScene(DevKulpatScenePath, OpenSceneMode.Single);
+            EditorSceneManager.OpenScene(targetScenePath, OpenSceneMode.Single);
             openedTemp = true;
         }
 
         var log = new StringBuilder();
         try
         {
-            GameObject worldRoot = GameObject.Find("FinalTestv1");
+            GameObject worldRoot = GameObject.Find("MMORPG_Map_V4_Final") ?? GameObject.Find("FinalTestv1");
             if (worldRoot == null)
             {
-                Debug.LogError("[FiveBosses] Could not find 'FinalTestv1' inside Dev_Kulpat.unity!");
-                return "FinalTestv1 missing";
+                Debug.LogError($"[FiveBosses] Could not find 'MMORPG_Map_V4_Final' or 'FinalTestv1' inside {targetScenePath}!");
+                return "World map root missing";
             }
 
             // Ensure MonsterSystem_Manager and TeleportWaystones parents exist
@@ -1100,7 +1102,23 @@ public static class FiveBossesWorldBuilder
         Transform target = FindChildRecursive(worldRoot, landmarkName);
         if (target == null)
         {
-            Debug.LogWarning($"[FiveBosses] Landmark '{landmarkName}' not found under FinalTestv1.");
+            // Support V4 split landmarks (e.g. 3B_2_West_Swamp_Landmarks_01..05)
+            var matchedRends = new List<Renderer>();
+            Transform[] all = worldRoot.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && all[i].name.StartsWith(landmarkName + "_", StringComparison.OrdinalIgnoreCase))
+                {
+                    Renderer[] childRends = all[i].GetComponentsInChildren<Renderer>(true);
+                    if (childRends.Length > 0) matchedRends.AddRange(childRends);
+                }
+            }
+            if (matchedRends.Count > 0)
+            {
+                bounds = ComputeCombinedRendererBounds(matchedRends.ToArray());
+                return true;
+            }
+            Debug.LogWarning($"[FiveBosses] Landmark '{landmarkName}' not found under {worldRoot.name}.");
             bounds = default;
             return false;
         }

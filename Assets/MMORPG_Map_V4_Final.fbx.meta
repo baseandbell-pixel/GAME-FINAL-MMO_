@@ -1,0 +1,904 @@
+fileFormatVersion: 2
+guid: baa1582050a9ece43be7eb7a80903611
+ModelImporter:
+  serializedVersion: 24501
+  internalIDToNameTable: []
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Roof_Ochre_A
+    second: {fileID: 2100000, guid: 3ee2cd0cf333847459ee013243b8f40d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Roof_Ochre_B
+    second: {fileID: 2100000, guid: 1f8d2b798ad8a6d4ca00fc2cb07fbb5a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Roof_Slate_A
+    second: {fileID: 2100000, guid: 18b35e4591cce3942814122c0e4dd738, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Roof_Slate_B
+    second: {fileID: 2100000, guid: 5b075c5b6151d27489f6038205391412, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Roof_Terra_A
+    second: {fileID: 2100000, guid: 0e7966bcc7627d34c81748e13f38dfa7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Roof_Terra_B
+    second: {fileID: 2100000, guid: a148e992ec2270647a3f14e8a01fdf6a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Tudor_Candle_Glow
+    second: {fileID: 2100000, guid: 9921287a7460756418afa7fb42121b22, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Tudor_Closed_Door
+    second: {fileID: 2100000, guid: 69074ea3762cd4247a59e2187aaf0aae, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Tudor_Dark_Wood
+    second: {fileID: 2100000, guid: 1d7cc905d6066eb4aa5a0b9766d355e8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Tudor_Interior_Wood
+    second: {fileID: 2100000, guid: ef1e137602fc9424bb467481505e370e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Tudor_Iron_Lock
+    second: {fileID: 2100000, guid: f3da1a6e977805c48b08543b3c924907, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Tudor_Plaster
+    second: {fileID: 2100000, guid: 21421da12fa50be42879b71460e2a0f2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Tudor_Stone_Base
+    second: {fileID: 2100000, guid: 6f0e3be9c623fdd418db4d6e0a093a01, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 2D_Tudor_Window_Glass
+    second: {fileID: 2100000, guid: 67f6a82997a699a418393e37247fae08, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 3C_Mat_Tent_Canvas_Tan
+    second: {fileID: 2100000, guid: a635ed21692ff4e43b5f6ca451778f03, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 3C_Mat_Tent_Canvas_Warm
+    second: {fileID: 2100000, guid: 6a461bbc199103242894d2e307b049cc, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: 3C_Mat_Tent_Shadow
+    second: {fileID: 2100000, guid: 947b5418bbfe8ec40be13189a6922d41, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_City_StoneRoad
+    second: {fileID: 2100000, guid: 8bd4ccb196d073c4da5d96487fa441ed, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_Waypoint_DarkCore
+    second: {fileID: 2100000, guid: 523b973ea2789f14fac29e617797643b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_Waypoint_GlowCrystal
+    second: {fileID: 2100000, guid: 8e3cc2faa5ebeb64e86e176e17446719, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_Waypoint_GoldTrim
+    second: {fileID: 2100000, guid: 440122b86f0e7b74e9c37dc7f4ce9940, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_Waypoint_Stone
+    second: {fileID: 2100000, guid: b8ae6b1969198b84d880a2b0ce8ed097, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_World_DirtRoad
+    second: {fileID: 2100000, guid: 6fd3d31c656ec914bac759ea76a39de8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Banner_Crimson
+    second: {fileID: 2100000, guid: 4093e1faef78b9f448166ceeb67a4f2f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Banner_RoyalBlue
+    second: {fileID: 2100000, guid: 4ee457e9b9df2df498f01092361ada5b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Bark_Gnarled
+    second: {fileID: 2100000, guid: 2efe886a2c9cca94da9957838435784e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Brazier_Flame
+    second: {fileID: 2100000, guid: b5c8add33762f1746aacfe4a335eddbd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Burlap_Sack
+    second: {fileID: 2100000, guid: 00c85cf520f4f024c84f0d08ea74c2ae, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Canvas_Wagon
+    second: {fileID: 2100000, guid: 791d8651bf76b504797a4d10d33bf9da, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Burlap_Sack
+    second: {fileID: 2100000, guid: 15621341f252ee94b8450429a426d1b6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Cloth_Cream
+    second: {fileID: 2100000, guid: eca61e46bcf4dd9428b75ae77910fba1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Cloth_Crimson
+    second: {fileID: 2100000, guid: 03195361dc7c03e489bc076640ce4f99, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Cloth_Emerald
+    second: {fileID: 2100000, guid: 146a3c8316bc6dc4fbfb84ef88bb1a54, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Cloth_Gold
+    second: {fileID: 2100000, guid: 857ad1a16ad215340b2b6c0a62735f68, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Cloth_RoyalBlue
+    second: {fileID: 2100000, guid: a4391946799d11048994d012575160ac, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Cobble_Cool
+    second: {fileID: 2100000, guid: ddb1e10002495404ba98ae19b6241e3c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Cobble_Tan
+    second: {fileID: 2100000, guid: 05f5055c3fa942341863c845b9e05c67, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Cobble_Warm
+    second: {fileID: 2100000, guid: 622d21c35a1ce614692a98805186710e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Flower_Gold
+    second: {fileID: 2100000, guid: d89cdd6e41a3db946827a951ae2b0112, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Flower_Red
+    second: {fileID: 2100000, guid: c4bbabd292382e64a89a7db9ee40d438, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Flower_Violet
+    second: {fileID: 2100000, guid: e4683f4eaecfbfd4f987a6ae0ae0565d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Flower_White
+    second: {fileID: 2100000, guid: 1406fffabb10d2944bbc0ca43b48da53, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Foliage_BushDeep
+    second: {fileID: 2100000, guid: aae22b4489eb11f45adf1d8a6cc2037c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Foliage_BushLit
+    second: {fileID: 2100000, guid: d36b703e041f70243a0f873ad7113d6c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Gold_Brass
+    second: {fileID: 2100000, guid: 26cf6042594c9624ba329997df7af818, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Iron_Wrought
+    second: {fileID: 2100000, guid: de1f48c6624b9b7459958ec0401e6751, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Lantern_Glow
+    second: {fileID: 2100000, guid: c1cc6f30c6dee854fa7c95c77b88ec6f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Pottery_Clay
+    second: {fileID: 2100000, guid: a79c2b6ae47629c48a4a146b76ab2d1a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Produce_Gold
+    second: {fileID: 2100000, guid: 5d9529470993edd4eb2009fb9fc000a2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Produce_Green
+    second: {fileID: 2100000, guid: 3df9cf69854d9cd4bba7620cb1c0e276, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Produce_Red
+    second: {fileID: 2100000, guid: 566e0158d06440643b9ba24d4b954677, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Sign_RoyalBlue
+    second: {fileID: 2100000, guid: c67f6afd6d0ee294aa4b58fc9e2658f6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Soil_Rich
+    second: {fileID: 2100000, guid: 73b7c6b21c657ee41815d754ca650f02, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Stone_Carved
+    second: {fileID: 2100000, guid: d3d1ec5224f98f6438b9a5fe445a1f1f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Stone_TrimDark
+    second: {fileID: 2100000, guid: 196c52306523e294284157cacea9f002, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Wood_Barrel
+    second: {fileID: 2100000, guid: 1632ff3b4e05c9940b98966dff675828, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Wood_DarkTimber
+    second: {fileID: 2100000, guid: 9a1baa66566268447b4a38a54e0e404c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_FBX_Wood_WarmOak
+    second: {fileID: 2100000, guid: 6218cb6fafad9324ab06b893e1f8bae7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Foliage_Deep
+    second: {fileID: 2100000, guid: d67965033ee510e42b3cbbd91ab8914e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Foliage_Mid
+    second: {fileID: 2100000, guid: 14b1d84cb7710fe4ea267055d7b75b84, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Gold_Ornate
+    second: {fileID: 2100000, guid: 61bf13c7a52cf1540bab0012af83126b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Iron_Wrought
+    second: {fileID: 2100000, guid: 7d09dec9f293afe46bddf3532b2ba4bf, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_KeepFloor_DarkInlay
+    second: {fileID: 2100000, guid: 4e491640636683b498f4fa8e6c396c6b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_KeepFloor_StoneTile
+    second: {fileID: 2100000, guid: 3221e58fda5fa344f819856d514e6d16, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_BookBlue
+    second: {fileID: 2100000, guid: cb5168ccb74198048894dc4457f1052c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_BookGreen
+    second: {fileID: 2100000, guid: 953e061c1547192408631ca435754d56, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_BookRed
+    second: {fileID: 2100000, guid: a09368bc65bb27f459bf8b3d2441834f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_CandleWax
+    second: {fileID: 2100000, guid: 81fb5353e989690408bf568b752e775a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_CorkBoard
+    second: {fileID: 2100000, guid: 255af2807f62bcb46bb51ceedb50e42a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_GoldMuted
+    second: {fileID: 2100000, guid: ad7e82db928280e4e80ae330424002bd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_MarbleFloor
+    second: {fileID: 2100000, guid: 26623ac1643f069418a091d737e1d889, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_Parchment
+    second: {fileID: 2100000, guid: 9adba7a6a07183646a1554bd5538c9ca, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_RoofRoyalBlue
+    second: {fileID: 2100000, guid: 5caca9e1b91a40e49974f300ee46a221, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_RoyalCarpet
+    second: {fileID: 2100000, guid: 04673d3da45f04940acad8cdca134289, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_WallStone
+    second: {fileID: 2100000, guid: 35e5fd12ef1ce5548b25d227bdc96de8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Keep_WaxSeal
+    second: {fileID: 2100000, guid: b1ad825ba43d7df4890e463eef7c6cae, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Lantern_Glow
+    second: {fileID: 2100000, guid: 2264bfb4dd61928468a034c837ef3d78, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Mtn_SmoothTerrain
+    second: {fileID: 2100000, guid: 36ccc78cb4a657b40a9611a9447c7ee9, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Stone_Carved
+    second: {fileID: 2100000, guid: eb0b18d003df1284cbc55c290e51eafd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Stone_CarvedDark
+    second: {fileID: 2100000, guid: b51027c1e09c7b0469af926baefa9bae, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Stone_MossyRock
+    second: {fileID: 2100000, guid: 8c6476423f63d1c41afd78de5ae8d21e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Stone_WarmAshlar
+    second: {fileID: 2100000, guid: ac4e867079e050b4d9cf6ba257ef17d5, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Terrain_Baked
+    second: {fileID: 2100000, guid: 8c5e706ef44435345b53d2594763ac7e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Window_Recess
+    second: {fileID: 2100000, guid: 900d89c85f2346d4ba037e309e728269, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Wood_DarkTrim
+    second: {fileID: 2100000, guid: acca9db1cbf1f76448e49236eab251a1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Wood_FirewoodEnd
+    second: {fileID: 2100000, guid: 5d7120be95390cc40a8dac8a4ec61880, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Wood_PlankWarm
+    second: {fileID: 2100000, guid: 9e4e576f6f6466046bc81e3c442cd6e0, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MMO_Wood_Weathered
+    second: {fileID: 2100000, guid: 8c0467b9844e4424482257541a792387, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Altar_Ancient_Stone
+    second: {fileID: 2100000, guid: c297e4cd12813ef4185176676e96f33f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Altar_Dark_Slate
+    second: {fileID: 2100000, guid: f0a006c1566f3634cb36ef91d6aebdac, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Altar_Light_Stone
+    second: {fileID: 2100000, guid: ff36cc51a3c09454084725d66a14d258, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Altar_Purple_Rune
+    second: {fileID: 2100000, guid: 5e1380e1c3aaf7d4fbc8f808f363c3cb, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Arena_Sand
+    second: {fileID: 2100000, guid: 2ab4b3274c4361343ae14202993533fd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Banner_Royal_Blue
+    second: {fileID: 2100000, guid: df40269c718030d4ebf35a2bb5cb05b3, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Beast_Bone_Bleached
+    second: {fileID: 2100000, guid: 56e9d2fcee8adf641b70922774a6b236, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Camp_Palisade_Log
+    second: {fileID: 2100000, guid: e944f72e10dfde8438eeabec817fadb2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Camp_Wood_Brown
+    second: {fileID: 2100000, guid: 3298bb42e8677b349842f04bc829f0b9, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Camp_Wood_Light
+    second: {fileID: 2100000, guid: d03ad626d8c648049b33ce630d53ced1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Corrupted_Rock_Dark
+    second: {fileID: 2100000, guid: b951e8e041ee088479f9f7a0f5cc52db, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Crystal_Arcane_Purple
+    second: {fileID: 2100000, guid: 55a8f0e676a48e54798ff0c7829b9b7b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Crystal_Mana_Blue
+    second: {fileID: 2100000, guid: f160ed79254993d4d9995b6443c6e7ed, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Crystal_Mana_Cyan
+    second: {fileID: 2100000, guid: b746dd8411c988b48ae62b3515d2e5b9, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Dummy_Straw
+    second: {fileID: 2100000, guid: 9bb7584c2b986b74fb6c429005a61f0c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Elite_Ice_Glow
+    second: {fileID: 2100000, guid: f614e1d663c363042aa39d9db9fa9529, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Elite_Ice_Slate
+    second: {fileID: 2100000, guid: f9f0eab672e84334d9f9917392f0b399, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Elite_Obsidian
+    second: {fileID: 2100000, guid: db6383f9428a8de4686d4500a0f48e72, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Elite_Red_Glow
+    second: {fileID: 2100000, guid: c06d4dcc547c45d44a9b2b297767b7d3, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Forge_Brick
+    second: {fileID: 2100000, guid: b393879830dede145aa42bd1af589e6d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Forge_Ember
+    second: {fileID: 2100000, guid: a16b6f58ea3acb14097c57c935ad0b94, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Fortress_Stone_Dark
+    second: {fileID: 2100000, guid: a396149a4cc116e49b397d13135a6446, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Fortress_Stone_Grey
+    second: {fileID: 2100000, guid: 87fabcb569b3356439bd293885ac3553, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Fountain_Water
+    second: {fileID: 2100000, guid: 9a7aff94841c7d14f952b7819e12efd4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Gold_Trim
+    second: {fileID: 2100000, guid: ac5edd34fd58aa54e806044a498f5cf2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Herb_Glow_Blue
+    second: {fileID: 2100000, guid: e0e07d68a81cde1419e40e01555a3a33, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Herb_Glow_Green
+    second: {fileID: 2100000, guid: 21e424b291c0035468d7962e158e844d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Iron_Dark
+    second: {fileID: 2100000, guid: aedab2fa30fd5874d9bb0a91838cd9ba, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Keep_Cream_Stone
+    second: {fileID: 2100000, guid: deb8fca33770e3f49aadcc635613b540, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Monster_Bone
+    second: {fileID: 2100000, guid: 4e54b4af27ae4804ab246d88d6add820, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Monster_Den_Dirt
+    second: {fileID: 2100000, guid: 6355cdc1b62fbda459a79ac5c9397651, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Mushroom_Cap_Teal
+    second: {fileID: 2100000, guid: 11bf5d61899b9254cb04860532f374a4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Mushroom_Stem
+    second: {fileID: 2100000, guid: ff4b2787564bd8f4798422e35f73cdb1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Outcrop_Rock
+    second: {fileID: 2100000, guid: 02489e55f39b3e84c908510f4a5ebc93, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Plaza_Cobblestone
+    second: {fileID: 2100000, guid: 451a721194eb6aa46966aea3bbcf1e91, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Potion_Emerald
+    second: {fileID: 2100000, guid: 82905c09f481b214d98f3c9758472619, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Potion_Ruby
+    second: {fileID: 2100000, guid: 540e65e0152c4db42bdff67878564eb2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Potion_Sapphire
+    second: {fileID: 2100000, guid: b4bf3237961b3bb40bf274a1c0160958, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Purple_Arena_Rune_Glow
+    second: {fileID: 2100000, guid: e809adb48025dc744910d533dbefd740, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Purple_Crystal_Bright
+    second: {fileID: 2100000, guid: b1a0ae7b2607a0440be3f24b2275d745, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Purple_Crystal_Main
+    second: {fileID: 2100000, guid: a588b1efad5b07448b8901cc6564c42c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Quest_Parchment
+    second: {fileID: 2100000, guid: fc3235fde28be764db69f0e6e6b17f82, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Roof_Slate_Blue
+    second: {fileID: 2100000, guid: 9ff4f59064ca0674ca471da0c9ea6fc8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Ruin_Mossy_Stone
+    second: {fileID: 2100000, guid: e63f9313e2bef6a4ba59b540f26465f5, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Ruin_Weathered_Stone
+    second: {fileID: 2100000, guid: ca2da80805e5a0048ad1c420478ed7ca, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Smoke_Puff
+    second: {fileID: 2100000, guid: 01143f89ae178af40b86d0769e566b49, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Stall_Blue
+    second: {fileID: 2100000, guid: addc9734d17ff5f48aac138142faf454, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Stall_Gold
+    second: {fileID: 2100000, guid: f903eadb4921a784198ddc454d79c68b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Stall_Red
+    second: {fileID: 2100000, guid: d9648f08cd0491749bc5c71da942703f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Swamp_Dock_Wood
+    second: {fileID: 2100000, guid: ba4013d13418c6444a5928524511bf51, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Swamp_Eerie_Glow
+    second: {fileID: 2100000, guid: b70d29d24d5d29c4b920d5777238e465, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Temple_Ancient_Grey
+    second: {fileID: 2100000, guid: 53cd63464a7d0f940bae9bfb912e3175, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Temple_Cyan_Rune
+    second: {fileID: 2100000, guid: 0c6351174af8d7c4986b18eae4fd6534, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Temple_Dark_Stone
+    second: {fileID: 2100000, guid: 6b35e55bd4e6e8744bffbbc2df5bbde1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Temple_Light_Trim
+    second: {fileID: 2100000, guid: c27690921ed55924ebb4918b5cf02dba, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Town_Plaster_Cream
+    second: {fileID: 2100000, guid: 0b581f5848472c648a370817ceb0b86f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Water_Clear_Blue
+    second: {fileID: 2100000, guid: ab248fcdbef60b64dba8a6f218c2fca6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Water_Swamp_Murky
+    second: {fileID: 2100000, guid: b5cfd6d9a78393e42a88ecc4fbf1958a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Weapon_Steel
+    second: {fileID: 2100000, guid: 697b9576de63bfa4a9dace861f571b93, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Window_Dark
+    second: {fileID: 2100000, guid: 2ec6e3cae24ceda40ad20d9571a12e1d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Window_Warm_Glow
+    second: {fileID: 2100000, guid: dd72741c5c0541f40a5153b27362200a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Wood_Light
+    second: {fileID: 2100000, guid: d7a106d838bf4234692fc62302613030, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Wood_Medium
+    second: {fileID: 2100000, guid: 2ca1befaca7ee794eb2ebe7c65fdb60e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Zone_Rock_Dark
+    second: {fileID: 2100000, guid: ed31cbc38e3375642b4cdec7bf5ae6ae, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_Zone_Rock_Grey
+    second: {fileID: 2100000, guid: d43c7088b22bc974882a4f14f3623258, type: 2}
+  - first:
+      type: UnityEngine:Texture2D
+      assembly: UnityEngine.CoreModule
+      name: Mountains_Smooth_BaseColor
+    second: {fileID: 2800000, guid: fb26bdbabc08b664f8c65a585b1d878d, type: 3}
+  - first:
+      type: UnityEngine:Texture2D
+      assembly: UnityEngine.CoreModule
+      name: T_CityStoneSurface_Normal
+    second: {fileID: 2800000, guid: 8ba01633b63b0df47b00be1b84af997b, type: 3}
+  - first:
+      type: UnityEngine:Texture2D
+      assembly: UnityEngine.CoreModule
+      name: T_DirtRoadSurface_Albedo
+    second: {fileID: 2800000, guid: 33bd29f99763f5d4399aafdf511378a5, type: 3}
+  - first:
+      type: UnityEngine:Texture2D
+      assembly: UnityEngine.CoreModule
+      name: T_DirtRoadSurface_Normal
+    second: {fileID: 2800000, guid: 9e56e4e03cef3044b879406288b25583, type: 3}
+  - first:
+      type: UnityEngine:Texture2D
+      assembly: UnityEngine.CoreModule
+      name: Terrain_BaseColor
+    second: {fileID: 2800000, guid: b62a3adca18916741bca479f22b55994, type: 3}
+  materials:
+    materialImportMode: 2
+    materialName: 0
+    materialSearch: 1
+    materialLocation: 1
+    searchTexturesGlobally: 0
+  animations:
+    legacyGenerateAnimations: 4
+    bakeSimulation: 0
+    resampleCurves: 1
+    optimizeGameObjects: 0
+    removeConstantScaleCurves: 0
+    motionNodeName: 
+    animationImportErrors: 
+    animationImportWarnings: 
+    animationRetargetingWarnings: 
+    animationDoRetargetingWarnings: 0
+    importAnimatedCustomProperties: 0
+    importConstraints: 0
+    animationCompression: 1
+    animationRotationError: 0.5
+    animationPositionError: 0.5
+    animationScaleError: 0.5
+    animationWrapMode: 0
+    extraExposedTransformPaths: []
+    extraUserProperties: []
+    clipAnimations: []
+    isReadable: 0
+  meshes:
+    lODScreenPercentages: []
+    globalScale: 1
+    meshCompression: 0
+    addColliders: 1
+    useSRGBMaterialColor: 1
+    sortHierarchyByName: 1
+    importPhysicalCameras: 1
+    importVisibility: 1
+    importBlendShapes: 1
+    importCameras: 1
+    importLights: 1
+    nodeNameCollisionStrategy: 1
+    fileIdsGeneration: 2
+    swapUVChannels: 0
+    generateSecondaryUV: 0
+    useFileUnits: 1
+    keepQuads: 0
+    weldVertices: 1
+    bakeAxisConversion: 0
+    preserveHierarchy: 0
+    skinWeightsMode: 0
+    maxBonesPerVertex: 4
+    minBoneWeight: 0.001
+    optimizeBones: 1
+    generateMeshLods: 0
+    meshLodGenerationFlags: 0
+    maximumMeshLod: -1
+    importUVs: -1
+    importVertexColors: 1
+    meshOptimizationFlags: -1
+    indexFormat: 0
+    secondaryUVAngleDistortion: 8
+    secondaryUVAreaDistortion: 15.000001
+    secondaryUVHardAngle: 88
+    secondaryUVMarginMethod: 1
+    secondaryUVMinLightmapResolution: 40
+    secondaryUVMinObjectScale: 1
+    secondaryUVPackMargin: 4
+    useFileScale: 1
+    strictVertexDataChecks: 0
+  tangentSpace:
+    normalSmoothAngle: 60
+    normalImportMode: 0
+    tangentImportMode: 3
+    normalCalculationMode: 4
+    legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: 0
+    blendShapeNormalImportMode: 1
+    normalSmoothingSource: 0
+    calculateBlendshapeNormalsDeltaFromImportedNormals: 0
+  referencedClips: []
+  importAnimation: 1
+  humanDescription:
+    serializedVersion: 3
+    human: []
+    skeleton: []
+    armTwist: 0.5
+    foreArmTwist: 0.5
+    upperLegTwist: 0.5
+    legTwist: 0.5
+    armStretch: 0.05
+    legStretch: 0.05
+    feetSpacing: 0
+    globalScale: 1
+    rootMotionBoneName: 
+    hasTranslationDoF: 0
+    hasExtraRoot: 0
+    skeletonHasParents: 1
+  lastHumanDescriptionAvatarSource: {instanceID: 0}
+  autoGenerateAvatarMappingIfUnspecified: 1
+  animationType: 2
+  humanoidOversampling: 1
+  avatarSetup: 0
+  addHumanoidExtraRootOnlyWhenUsingAvatar: 1
+  importBlendShapeDeformPercent: 1
+  remapMaterialsIfMaterialImportModeIsNone: 0
+  additionalBone: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

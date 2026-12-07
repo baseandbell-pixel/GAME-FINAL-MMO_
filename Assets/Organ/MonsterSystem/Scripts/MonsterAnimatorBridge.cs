@@ -322,33 +322,59 @@ public class MonsterAnimatorBridge : MonoBehaviour
                     visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + ((_footLiftWorld + totalHover) / scaleY), _visualBaseLocalPos.z);
                 }
             }
-            else if (_leftFootBone != null || _rightFootBone != null)
+            else
             {
-                float lowestFootY = float.MaxValue;
-                if (_leftFootBone != null && _leftFootBone.position.y < lowestFootY) lowestFootY = _leftFootBone.position.y;
-                if (_rightFootBone != null && _rightFootBone.position.y < lowestFootY) lowestFootY = _rightFootBone.position.y;
+                // ตรวจจุดต่ำสุดจริงของตัวมอน/บอส: รองรับทั้งกระดูกเท้า (Humanoid) และ Renderer.bounds.min.y (DragonFly, LordOfDeath, Minotaur, บอสขยายใหญ่ 2x-5x!)
+                float lowestWorldY = float.MaxValue;
+                if (_leftFootBone != null && _leftFootBone.position.y < lowestWorldY) lowestWorldY = _leftFootBone.position.y;
+                if (_rightFootBone != null && _rightFootBone.position.y < lowestWorldY) lowestWorldY = _rightFootBone.position.y;
 
-                // Remove our previously applied lift + hover to obtain raw un-lifted foot height (prevents any feedback oscillation!)
-                float rawFootY = lowestFootY - _footLiftWorld - totalHover;
-                float floorY = transform.position.y - _expectedPivotH;
-                float neededLiftWorld = Mathf.Clamp((floorY + 0.03f) - rawFootY, 0f, 2.4f);
-
-                if (_instantFootSnapFrames > 0)
+                // หากไม่มีกระดูกเท้า (เช่น มังกร DragonFly, LordOfDeath) หรือขยายบอสจนขอบล่างเมชจมลึกกว่ากระดูก ให้วัดจาก SkinnedMeshRenderer/Renderer จริง!
+                if (visualRenderers != null && visualRenderers.Length > 0)
                 {
-                    _instantFootSnapFrames--;
-                    _footLiftWorld = neededLiftWorld;
-                }
-                else
-                {
-                    float rate = neededLiftWorld > _footLiftWorld ? 14f : 3.5f;
-                    _footLiftWorld = Mathf.MoveTowards(_footLiftWorld, neededLiftWorld, rate * Time.deltaTime);
+                    float lowestRendererY = float.MaxValue;
+                    for (int r = 0; r < visualRenderers.Length; r++)
+                    {
+                        Renderer rend = visualRenderers[r];
+                        if (rend == null || !rend.enabled || !rend.gameObject.activeInHierarchy) continue;
+                        if (rend is ParticleSystemRenderer || rend is TrailRenderer || rend is LineRenderer) continue;
+                        float minY = rend.bounds.min.y;
+                        if (minY < lowestRendererY) lowestRendererY = minY;
+                    }
+                    if (lowestRendererY < float.MaxValue)
+                    {
+                        if (lowestWorldY == float.MaxValue)
+                            lowestWorldY = lowestRendererY;
+                        else
+                            lowestWorldY = Mathf.Min(lowestWorldY, lowestRendererY);
+                    }
                 }
 
-                visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + ((_footLiftWorld + totalHover) / scaleY), _visualBaseLocalPos.z);
-            }
-            else if (Mathf.Abs(totalHover) > 0.001f)
-            {
-                visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + (totalHover / scaleY), _visualBaseLocalPos.z);
+                if (lowestWorldY < float.MaxValue)
+                {
+                    // ถอดค่า lift + hover เดิมออกเพื่อหาความสูงฐานจริง (กันสั่น/ดีดขึ้นเรื่อยๆ)
+                    float rawBottomY = lowestWorldY - _footLiftWorld - totalHover;
+                    float floorY = transform.position.y - _expectedPivotH;
+                    float maxLift = Mathf.Max(5.5f, _expectedPivotH * 2.5f);
+                    float neededLiftWorld = Mathf.Clamp((floorY + 0.04f) - rawBottomY, 0f, maxLift);
+
+                    if (_instantFootSnapFrames > 0)
+                    {
+                        _instantFootSnapFrames--;
+                        _footLiftWorld = neededLiftWorld;
+                    }
+                    else
+                    {
+                        float rate = neededLiftWorld > _footLiftWorld ? 18f : 4.0f;
+                        _footLiftWorld = Mathf.MoveTowards(_footLiftWorld, neededLiftWorld, rate * Time.deltaTime);
+                    }
+
+                    visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + ((_footLiftWorld + totalHover) / scaleY), _visualBaseLocalPos.z);
+                }
+                else if (Mathf.Abs(totalHover) > 0.001f)
+                {
+                    visualRoot.localPosition = new Vector3(_visualBaseLocalPos.x, _visualBaseLocalPos.y + (totalHover / scaleY), _visualBaseLocalPos.z);
+                }
             }
         }
     }

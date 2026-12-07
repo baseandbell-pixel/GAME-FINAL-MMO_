@@ -660,6 +660,9 @@ public partial class EnemyNPC
             if (col == null) continue;
             if (col.transform.IsChildOf(transform)) continue;
             if (col.attachedRigidbody != null) continue;
+            if (col.gameObject.layer == 4) continue;
+            if (col.name.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            if (col.name.IndexOf("NoCol", StringComparison.OrdinalIgnoreCase) >= 0) continue;
             if (col.GetComponentInParent<PlayerCombat>() != null) continue;
             if (col.GetComponentInParent<EnemyNPC>() != null) continue;
 

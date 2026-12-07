@@ -118,7 +118,9 @@ public static class MonsterAnimatorBuilder
             {
                 Scene activeScene = SceneManager.GetActiveScene();
                 bool needSceneWire = !hasLatestCombatAudit;
-                if (!needSceneWire && activeScene.IsValid() && activeScene.name.Equals("Dev_Kulpat", StringComparison.OrdinalIgnoreCase))
+                if (!needSceneWire && activeScene.IsValid() &&
+                    (activeScene.name.Equals("MMORPG_WorldMap", StringComparison.OrdinalIgnoreCase) ||
+                     activeScene.name.Equals("Dev_Kulpat", StringComparison.OrdinalIgnoreCase)))
                 {
                     SandboxWorldSpawner sp = UnityEngine.Object.FindAnyObjectByType<SandboxWorldSpawner>(FindObjectsInactive.Include);
                     if (sp != null)
@@ -424,7 +426,7 @@ public static class MonsterAnimatorBuilder
         }
     }
 
-    private const string DevKulpatScenePath = "Assets/Scenes/Dev_Kulpat.unity";
+    private const string DevKulpatScenePath = "Assets/Scenes/MMORPG_WorldMap.unity";
 
     [MenuItem("Tools/ระบบมอนสเตอร์ (Monster System)/3b. จัดวางแคมป์มอนสเตอร์ครบทั้ง 7 ตัวลงฉากนี้ (4 แคมป์หลัก + 2 แคมป์เสริม + บอส)")]
     public static void AssignAllCampsAndBossToSpawnerMenu()

@@ -477,12 +477,12 @@ public sealed class PlayerAudioHooks : MonoBehaviour
         Collider col = hit.collider;
         if (col == null) return -1;
 
-        // 1) เช็กชื่อ Object และ Parent
+        // 1) เช็กชื่อ Object และ Parent (พื้นแข็ง/ถนน/หิน/สะพาน/ท่าเรือ/ลานบอส)
         string objName = col.name;
         string parentName = col.transform.parent != null ? col.transform.parent.name : string.Empty;
-        if (ContainsAny(objName, "road", "path", "street", "stone", "cobble", "brick", "tile", "floor", "wood", "bridge", "plaza", "pave", "sidewalk", "stair", "concrete", "castle", "courtyard", "gate", "wall"))
+        if (ContainsAny(objName, "road", "path", "street", "stone", "cobble", "brick", "tile", "floor", "wood", "bridge", "plaza", "pave", "sidewalk", "stair", "concrete", "castle", "courtyard", "gate", "wall", "pier", "dock", "keep", "arena", "temple", "altar", "house", "tent", "palisade", "camp"))
             return 0;
-        if (ContainsAny(parentName, "road", "path", "street", "bridge", "plaza", "sidewalk", "stair", "building", "house", "castle"))
+        if (ContainsAny(parentName, "road", "path", "street", "bridge", "plaza", "sidewalk", "stair", "building", "house", "castle", "keep", "arena", "fishing_pier", "bandit_camp"))
             return 0;
         if (ContainsAny(objName, "grass", "lawn", "meadow", "turf"))
             return 1;
@@ -511,20 +511,23 @@ public sealed class PlayerAudioHooks : MonoBehaviour
             }
         }
 
-        // 3) เช็ก Material ประจำ Submesh จาก triangleIndex (รองรับ Mesh ที่มีทั้งถนนและหญ้าใน Object เดียว แม้ isReadable=false!)
+        // 3) เช็ก Material ประจำ Submesh จาก triangleIndex + GPU Grass Instancer (รองรับแผนที่ V4 ที่พื้นเป็น Baked Texture เดียว!)
         Material mat = ResolveMaterialAtHit(hit);
         if (mat != null)
         {
-            if (ContainsAny(mat.name, "road", "path", "stone", "concrete", "brick", "wood", "sand", "dirt", "rock", "pave", "floor", "grey", "gray", "asphalt", "cobble", "plaza"))
+            if (ContainsAny(mat.name, "road", "path", "stone", "concrete", "brick", "wood", "sand", "dirt", "rock", "pave", "floor", "grey", "gray", "asphalt", "cobble", "plaza", "marble", "carpet"))
                 return 0;
             if (ContainsAny(mat.name, "grass", "lawn", "meadow", "turf", "foliage", "green"))
                 return 1;
 
-            // ตรวจสีจาก _BaseColor / _Color (หญ้าเขียวสด vs ถนนสีเทา)
+            // ตรวจว่ามีกอหญ้าจริงจาก GrassGPUInstancer ใต้เท้าหรือไม่ (แม่นยำ 100% บน MMORPG_WorldMap V4 แม้ Texture ไม่เปิด Read/Write!)
+            if (GrassGPUInstancer.IsNearAnyGrass(hit.point, 1.85f))
+                return 1;
+
+            // ตรวจสีจาก _BaseColor / _Color + พิกเซลจริงจาก _BaseMap / mainTexture (เช่น Terrain_BaseColor 2.png)
             Color c = mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor")
                     : (mat.HasProperty("_Color") ? mat.GetColor("_Color") : Color.gray);
 
-            // ถ้ามี Texture2D ที่อ่านได้ ให้คูณสีพิกเซลตรงจุด UV ที่เหยียบด้วย
             Texture tex = mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : mat.mainTexture;
             if (tex is Texture2D t2d && t2d.isReadable)
             {
@@ -532,10 +535,14 @@ public sealed class PlayerAudioHooks : MonoBehaviour
                 c *= t2d.GetPixelBilinear(uv.x, uv.y);
             }
 
-            if (c.g > 0.24f && c.g > c.r * 1.18f && c.g > c.b * 1.18f)
+            // V4 หญ้าเขียวสดมีค่า G สูงกว่า R และสูงกว่า B ชัดเจน (ส่วนถนน/ทราย/ดินจะมี R >= G หรือใกล้เคียง B)
+            if (c.g > 0.22f && c.g > c.r * 1.08f && c.g > c.b * 1.25f)
                 return 1;
             return 0;
         }
+
+        if (GrassGPUInstancer.IsNearAnyGrass(hit.point, 1.75f))
+            return 1;
 
         return -1;
     }

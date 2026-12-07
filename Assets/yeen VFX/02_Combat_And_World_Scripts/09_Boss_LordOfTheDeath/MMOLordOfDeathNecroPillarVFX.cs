@@ -858,7 +858,17 @@ public class MMOLordOfDeathNecroPillarVFX : MonoBehaviour
         var em3 = ps3.emission; em3.rateOverTime = 0f; em3.SetBursts(new[] { new ParticleSystem.Burst(0.60f, 68) });
         var sh3 = ps3.shape; sh3.shapeType = ParticleSystemShapeType.Circle; sh3.radius = 1.45f; sh3.rotation = new Vector3(-90f, 0f, 0f);
         var vel3 = ps3.velocityOverLifetime; vel3.enabled = true; vel3.space = ParticleSystemSimulationSpace.Local;
-        vel3.y = new ParticleSystem.MinMaxCurve(22f, 36f); vel3.orbitalY = 0f;
+        vel3.x = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel3.y = new ParticleSystem.MinMaxCurve(22f, 36f);
+        vel3.z = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel3.orbitalX = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel3.orbitalY = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel3.orbitalZ = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel3.orbitalOffsetX = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel3.orbitalOffsetY = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel3.orbitalOffsetZ = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel3.radial = new ParticleSystem.MinMaxCurve(0f, 0f);
+        vel3.speedModifier = new ParticleSystem.MinMaxCurve(1f, 1f);
         var ren3 = ps3.GetComponent<ParticleSystemRenderer>();
         ren3.renderMode = ParticleSystemRenderMode.Stretch; ren3.velocityScale = 0.065f; ren3.lengthScale = 6.2f; ren3.material = pillarMat;
 

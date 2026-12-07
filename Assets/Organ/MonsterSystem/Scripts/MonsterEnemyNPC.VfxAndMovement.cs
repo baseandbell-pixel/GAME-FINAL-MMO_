@@ -523,11 +523,13 @@ public partial class MonsterEnemyNPC
         // ป้องกันบอสบนลานหินยกสูง (เช่น โคลอสเซียม Minotaur Y=6.20 ที่มีหญ้า Y=5.00 ซ่อนอยู่ข้างใต้!) ตกทะลุลงไปเดินบนหญ้าใต้พื้นหินจนจมถึงเข่า!
         float pivotH = GetGroundPivotHeight();
         float currentFootY = pos.y - pivotH;
-        float maxStepUp = preferHighestDeck ? 3.2f : 2.15f;
-        float maxStepDown = preferHighestDeck ? 8.0f : (searchDown < 18f ? 2.6f : 12.0f);
+        float effectiveSearchUp = Mathf.Max(searchUp, pivotH * 0.55f + 3.0f);
+        float effectiveSearchDown = Mathf.Max(searchDown, pivotH + 6.5f);
+        float maxStepUp = preferHighestDeck ? Mathf.Max(3.2f, pivotH * 0.8f) : Mathf.Max(2.15f, pivotH * 0.45f);
+        float maxStepDown = preferHighestDeck ? Mathf.Max(8.0f, pivotH + 4.0f) : (searchDown < 18f ? Mathf.Max(2.6f, pivotH * 0.65f) : Mathf.Max(12.0f, pivotH + 6.0f));
 
-        Vector3 origin = new Vector3(pos.x, pos.y + searchUp, pos.z);
-        int count = Physics.RaycastNonAlloc(origin, Vector3.down, s_monsterCastBuf, searchUp + searchDown, ~0, QueryTriggerInteraction.Ignore);
+        Vector3 origin = new Vector3(pos.x, pos.y + effectiveSearchUp, pos.z);
+        int count = Physics.RaycastNonAlloc(origin, Vector3.down, s_monsterCastBuf, effectiveSearchUp + effectiveSearchDown, ~0, QueryTriggerInteraction.Ignore);
 
         bool foundBand = false;
         float highestBandY = float.MinValue;

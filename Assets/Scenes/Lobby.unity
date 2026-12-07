@@ -2439,7 +2439,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LobbyNetwork
   lobbyPlayerPrefab: {fileID: 21127809959360558, guid: 80402fad062a5b94f99f68d0938fc5af, type: 3}
-  gameSceneName: Dev_Kulpat
+  gameSceneName: MMORPG_WorldMap
 --- !u!114 &822562829
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -6676,7 +6676,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LobbyNetwork
   lobbyPlayerPrefab: {fileID: 21127809959360558, guid: 80402fad062a5b94f99f68d0938fc5af, type: 3}
-  gameSceneName: Dev_Kulpat
+  gameSceneName: MMORPG_WorldMap
 --- !u!114 &1988961706
 MonoBehaviour:
   m_ObjectHideFlags: 0

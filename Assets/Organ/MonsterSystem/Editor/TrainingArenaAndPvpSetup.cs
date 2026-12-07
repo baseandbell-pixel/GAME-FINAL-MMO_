@@ -17,7 +17,8 @@ public static class TrainingArenaAndPvpSetup
 {
     private const string DummySourcePrefabPath = "Assets/Blink/Art/NPCs/Stylized/DummyTarget/DummyTarget.prefab";
     private const string OutputDummyPrefabPath = "Assets/Organ/MonsterSystem/Prefabs/Monsters/Enemy_TrainingDummy.prefab";
-    private const string DevKulpatScenePath = "Assets/Scenes/Dev_Kulpat.unity";
+    private const string DevKulpatScenePath = "Assets/Scenes/MMORPG_WorldMap.unity";
+    private const string LegacyDevKulpatScenePath = "Assets/Scenes/Dev_Kulpat.unity";
     private const string AuditPath = "Assets/Organ/MonsterSystem/TrainingArenaAuditReport.txt";
     private const string Stamp = "TrainingArena-SceneDummyTarget-PvP-v2";
 
@@ -48,12 +49,13 @@ public static class TrainingArenaAndPvpSetup
         string prevPath = prevScene.IsValid() ? prevScene.path : "";
         bool openedTemp = false;
 
-        if (!prevPath.Equals(DevKulpatScenePath, StringComparison.OrdinalIgnoreCase))
+        string targetScenePath = File.Exists(DevKulpatScenePath) ? DevKulpatScenePath : LegacyDevKulpatScenePath;
+        if (!prevPath.Equals(targetScenePath, StringComparison.OrdinalIgnoreCase))
         {
-            if (!File.Exists(DevKulpatScenePath)) return;
+            if (!File.Exists(targetScenePath)) return;
             if (!string.IsNullOrEmpty(prevPath) && prevScene.isDirty)
                 EditorSceneManager.SaveScene(prevScene);
-            EditorSceneManager.OpenScene(DevKulpatScenePath, OpenSceneMode.Single);
+            EditorSceneManager.OpenScene(targetScenePath, OpenSceneMode.Single);
             openedTemp = true;
         }
 
@@ -220,8 +222,11 @@ public static class TrainingArenaAndPvpSetup
 
     private static void PlaceTrainingArenaInTown(EnemyNPC dummyPrefab, StringBuilder log)
     {
-        GameObject worldRoot = GameObject.Find("FinalTestv1");
-        Transform arenaRoot = worldRoot != null ? FindChildRecursive(worldRoot.transform, "2D_South_Training_Arena_And_Tavern") : null;
+        GameObject worldRoot = GameObject.Find("MMORPG_Map_V4_Final") ?? GameObject.Find("FinalTestv1");
+        Transform arenaRoot = worldRoot != null
+            ? (FindChildRecursive(worldRoot.transform, "2D_South_Training_Arena_And_Tavern")
+               ?? FindChildRecursive(worldRoot.transform, "2D_South_Training_Arena_And_Tavern_01"))
+            : null;
 
         // 1. Find old straw dummy positions & hide/remove old placeholder dummies cleanly!
         var detectedDummyPositions = new List<Vector3>();

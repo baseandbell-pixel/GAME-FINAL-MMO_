@@ -645,11 +645,125 @@ public class MonsterSpawnZone : MonoBehaviour
             }
         }
 
+        var accepted = new List<Vector3>(anchors.Count);
         for (int i = 0; i < anchors.Count; i++)
         {
-            Vector3 grounded = ProjectPointOntoGround(anchors[i]);
+            Vector3 candidate = anchors[i];
+            if (!IsBossZone && !IsDryNonBossPoint(candidate))
+                candidate = FindNearbyDryNonBossPoint(transform.position, candidate, Mathf.Max(16f, territoryRadius), accepted, minDist * 0.72f);
+
+            accepted.Add(candidate);
+            Vector3 grounded = ProjectPointOntoGround(candidate);
             _slots.Add(new SpawnSlotState { SlotIndex = i, AnchorPosition = grounded });
         }
+    }
+
+    private static readonly RaycastHit[] s_waterCheckHits = new RaycastHit[16];
+    private static bool s_cachedWaterPlaneChecked;
+    private static float s_cachedWaterPlaneY = -0.25f;
+
+    /// <summary>วัดความสูงผิวน้ำจริงจาก Renderer ของ Water_Unified_Plane (แม่นกว่า Convex MeshCollider ที่โป่งขึ้นเหนือพื้นบก!)</summary>
+    private static float GetWorldWaterPlaneY()
+    {
+        if (s_cachedWaterPlaneChecked) return s_cachedWaterPlaneY;
+        s_cachedWaterPlaneChecked = true;
+        GameObject waterGo = GameObject.Find("Water_Unified_Plane");
+        if (waterGo != null)
+        {
+            Renderer r = waterGo.GetComponent<Renderer>();
+            if (r != null)
+            {
+                s_cachedWaterPlaneY = r.bounds.max.y;
+                return s_cachedWaterPlaneY;
+            }
+        }
+        return s_cachedWaterPlaneY;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetWaterPlaneCache()
+    {
+        s_cachedWaterPlaneChecked = false;
+        s_cachedWaterPlaneY = -0.25f;
+    }
+
+    /// <summary>ตรวจว่าพิกัด XZ จมน้ำจริงหรือไม่ (เทียบกับความสูงผิวน้ำจริงของ Water_Unified_Plane ไม่ให้ Convex Trigger หลอกบนพื้นบก!)</summary>
+    public static bool IsPointInWater(Vector3 worldXZ)
+    {
+        float groundY = SandboxWorldSpawner.SampleGroundY(worldXZ, worldXZ.y);
+        float waterY = GetWorldWaterPlaneY();
+        if (groundY <= waterY + 0.05f)
+            return true;
+
+        float originY = Mathf.Max(groundY + 40f, 180f);
+        int count = Physics.RaycastNonAlloc(new Vector3(worldXZ.x, originY, worldXZ.z), Vector3.down, s_waterCheckHits, originY + 180f, ~0, QueryTriggerInteraction.Collide);
+        for (int i = 0; i < count; i++)
+        {
+            Collider col = s_waterCheckHits[i].collider;
+            if (col == null) continue;
+            bool isWater = col.gameObject.layer == 4 || col.name.IndexOf("Water", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isWater) continue;
+            // ข้าม Convex MeshCollider ขนาดใหญ่ที่หุ้มข้ามภูเขา (เช็กผ่าน GetWorldWaterPlaneY ด้านบนแล้ว)
+            if (col is MeshCollider mc && mc.convex) continue;
+            if (s_waterCheckHits[i].point.y >= groundY + 0.05f)
+                return true;
+        }
+        return false;
+    }
+
+    private bool IsDryNonBossPoint(Vector3 point)
+    {
+        if (SafeZone.IsPointInAnySafeZone(point, 2.0f)) return false;
+        if (IsPointInWater(point)) return false;
+
+        for (int i = 0; i < All.Count; i++)
+        {
+            MonsterSpawnZone other = All[i];
+            if (other == null || other == this || !other.IsBossZone) continue;
+            float excl = Mathf.Max(48f, other.TerritoryRadius + 24f);
+            Vector2 d = new Vector2(point.x - other.transform.position.x, point.z - other.transform.position.z);
+            if (d.sqrMagnitude < excl * excl)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsFarEnoughFromAccepted(Vector3 point, List<Vector3> accepted, float minSpacing)
+    {
+        if (accepted == null || accepted.Count == 0 || minSpacing <= 0.1f) return true;
+        float minSq = minSpacing * minSpacing;
+        for (int i = 0; i < accepted.Count; i++)
+        {
+            float dx = point.x - accepted[i].x;
+            float dz = point.z - accepted[i].z;
+            if (dx * dx + dz * dz < minSq) return false;
+        }
+        return true;
+    }
+
+    private Vector3 FindNearbyDryNonBossPoint(Vector3 zoneCenter, Vector3 preferred, float maxRadius, List<Vector3> accepted, float minSpacing)
+    {
+        // ลองดึงเข้าหาศูนย์กลางทีละขั้นโดยยังคงระยะห่างจากสล็อตอื่น ไม่ให้มอนไปซ้อนทับกันตรงกลาง!
+        for (float t = 0.8f; t >= 0.25f; t -= 0.15f)
+        {
+            Vector3 lerped = Vector3.Lerp(zoneCenter, preferred, t);
+            if (IsDryNonBossPoint(lerped) && IsFarEnoughFromAccepted(lerped, accepted, minSpacing))
+                return lerped;
+        }
+
+        float[] radii = { Mathf.Max(6f, minSpacing), Mathf.Max(10f, maxRadius * 0.65f), Mathf.Max(14f, maxRadius * 0.9f) };
+        for (int r = 0; r < radii.Length; r++)
+        {
+            for (int a = 0; a < 12; a++)
+            {
+                float ang = (a / 12f) * Mathf.PI * 2f;
+                Vector3 probe = new Vector3(zoneCenter.x + Mathf.Cos(ang) * radii[r], zoneCenter.y, zoneCenter.z + Mathf.Sin(ang) * radii[r]);
+                if (IsDryNonBossPoint(probe) && IsFarEnoughFromAccepted(probe, accepted, minSpacing))
+                    return probe;
+            }
+        }
+        // หากจำเป็นจริงๆ ยังคงตำแหน่งกระจายรอบ preferred (ไม่ยุบทุกตัวไปรวมกันที่จุดเดียว!)
+        return preferred;
     }
 
     /// <summary>

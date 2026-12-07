@@ -545,6 +545,7 @@ public class MMOLeapClawRockSlamVFX : MonoBehaviour
         root.transform.SetParent(parent, false);
 
         ParticleSystem ps = root.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var main = ps.main;
         main.duration = 1f;
         main.loop = true;
@@ -580,6 +581,7 @@ public class MMOLeapClawRockSlamVFX : MonoBehaviour
         GameObject rocksObj = new GameObject("L3_Secondary_BouncingRocks");
         rocksObj.transform.SetParent(root.transform, false);
         ParticleSystem ps = rocksObj.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var main = ps.main;
         main.duration = 2.5f;
         main.loop = false;

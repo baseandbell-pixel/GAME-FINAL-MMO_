@@ -30,7 +30,7 @@ public class SandboxBootstrap : MonoBehaviour
 
     // ชื่อห้อง Shared Mode เวอร์ชันใหม่ (อัปเกรดตรงตามโครงสร้าง [Networked] State ล่าสุด เพื่อไม่ให้ Client ต่างเวอร์ชันปะปนกัน)
     [Tooltip("All instances using the same name end up in the same room.")]
-    [SerializeField] private string sessionName = "Dev_Kulpat_CoopV4";
+    [SerializeField] private string sessionName = "MMORPG_WorldMap_CoopV5";
 
     [Min(1)]
     [SerializeField] private int maxPlayers = 4;
