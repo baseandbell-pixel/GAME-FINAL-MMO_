@@ -493,20 +493,13 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         if (s_heroicBtnLabel != null)
         {
             Button heroicBtn = s_heroicBtnLabel.GetComponentInParent<Button>();
-            if (heroicBtn != null) heroicBtn.interactable = isHostOrSolo;
-            if (!isHostOrSolo)
+            if (heroicBtn != null) heroicBtn.interactable = true;
+            s_heroicBtnLabel.text = diffTier switch
             {
-                s_heroicBtnLabel.text = GameLocalization.T("Host Only (Locked)", "เฉพาะหัวห้อง (ล็อก)");
-            }
-            else
-            {
-                s_heroicBtnLabel.text = diffTier switch
-                {
-                    0 => GameLocalization.T("Activate HEROIC (+50% Loot)", "เปิดโหมด HEROIC (+50% รางวัล)"),
-                    1 => GameLocalization.T("Escalate to MYTHIC+ Lv.80 (2x Loot)", "อัปเป็น MYTHIC+ Lv.80 (ทอง+120%/ดรอปx2)"),
-                    _ => GameLocalization.T("Return to NORMAL Mode", "สลับกลับโหมดปกติ (Normal)")
-                };
-            }
+                0 => GameLocalization.T("Activate HEROIC (+50% Loot)", "เปิดโหมด HEROIC (+50% รางวัล)"),
+                1 => GameLocalization.T("Escalate to MYTHIC+ Lv.80 (2x Loot)", "อัปเป็น MYTHIC+ Lv.80 (ทอง+120%/ดรอปx2)"),
+                _ => GameLocalization.T("Return to NORMAL Mode", "สลับกลับโหมดปกติ (Normal)")
+            };
         }
 
         if (s_summonBtn != null && s_summonBtnLabel != null)
@@ -532,7 +525,6 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         GameAudioManager.Play(GameSfxCue.UiClick);
         PlayerCombat local = PlayerCombat.Local;
         if (local == null || _cachedZone == null) return;
-        if (!CheckHostPermission(local)) return;
 
         // ห้ามเปลี่ยนโหมดระหว่างที่บอสกำลังต่อสู้อยู่ (ป้องกันประกาศหลอกแต่บอสไม่เปลี่ยน)
         for (int i = 0; i < EnemyNPC.All.Count; i++)

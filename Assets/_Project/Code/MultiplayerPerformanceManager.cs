@@ -87,6 +87,16 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
     private static bool _ssaoFeatureResolved;
     private static bool _ssaoModifiedInSession;
 
+    // ---- Original Scene Lighting & URP Cascade Snapshot (so High preset matches the exact untouched imported map!) ----
+    private static Vector3 _origUrpCascade4Split = new Vector3(0.067f, 0.2f, 0.467f);
+    private static Vector2 _origUrpCascade3Split = new Vector2(0.1f, 0.3f);
+    private static Light _origSunLight;
+    private static bool _origSunSnapshotTaken;
+    private static LightShadows _origSunShadows = LightShadows.Soft;
+    private static float _origSunShadowStrength = 1f;
+    private static float _origSunIntensity = 1f;
+    private static float _origAmbientIntensity = 1f;
+
     // ---- Smoothed FPS metrics ----
     public static float SmoothedFps { get; private set; } = 60f;
     public static float SmoothedFrameMs { get; private set; } = 16.6f;
@@ -109,6 +119,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         _ssaoModifiedInSession = false;
         _cachedUrpAsset = null;
         _urpSnapshotTaken = false;
+        _origSunLight = null;
+        _origSunSnapshotTaken = false;
         _cachedWorldPointLights.Clear();
         _nextPointLightCullTime = 0f;
         SettingsChanged = null;
@@ -172,6 +184,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             _cachedUrpAsset.renderScale = _origUrpRenderScale;
             _cachedUrpAsset.shadowDistance = _origUrpShadowDist;
             _cachedUrpAsset.shadowCascadeCount = _origUrpCascadeCount;
+            _cachedUrpAsset.cascade3Split = _origUrpCascade3Split;
+            _cachedUrpAsset.cascade4Split = _origUrpCascade4Split;
             _cachedUrpAsset.mainLightShadowmapResolution = _origUrpShadowRes;
             _cachedUrpAsset.supportsCameraDepthTexture = _origUrpDepthTex;
             _cachedUrpAsset.supportsCameraOpaqueTexture = _origUrpOpaqueTex;
@@ -185,6 +199,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         _cachedMainCamera = null;
+        _origSunLight = null;
+        _origSunSnapshotTaken = false;
         OptimizeLoadedWorldScene();
         ApplyAllRuntimeSettings();
     }
@@ -333,8 +349,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         if (now < _nextPointLightCullTime) return;
         _nextPointLightCullTime = now + 0.50f;
 
-        float cullDist = CurrentPreset == PerformanceQualityPreset.Low ? 28f :
-                         (CurrentPreset == PerformanceQualityPreset.Medium ? 42f : 58f);
+        bool highOriginal = CurrentPreset == PerformanceQualityPreset.High;
+        float cullDist = CurrentPreset == PerformanceQualityPreset.Low ? 28f : 42f;
         float cullSqr = cullDist * cullDist;
 
         for (int i = _cachedWorldPointLights.Count - 1; i >= 0; i--)
@@ -345,7 +361,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 _cachedWorldPointLights.RemoveAt(i);
                 continue;
             }
-            bool shouldEnable = (l.transform.position - _focusPosition).sqrMagnitude <= cullSqr;
+            bool shouldEnable = highOriginal || (l.transform.position - _focusPosition).sqrMagnitude <= cullSqr;
             if (l.enabled != shouldEnable)
                 l.enabled = shouldEnable;
         }
@@ -377,11 +393,11 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 treeDist = 230f;
                 break;
 
-            default: // High
-                targetFar = 1250f;
-                grassDist = 115f;
-                propDist = 190f;
-                treeDist = 340f;
+            default: // High — คงระยะมองเห็นต้นฉบับของแมพเต็ม 100% (ไม่ตัดหญ้า/พร็อพ/ต้นไม้)
+                targetFar = 1500f;
+                grassDist = 0f;
+                propDist = 0f;
+                treeDist = 0f;
                 break;
         }
 
@@ -671,6 +687,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             _origUrpRenderScale = urp.renderScale;
             _origUrpShadowDist = urp.shadowDistance;
             _origUrpCascadeCount = urp.shadowCascadeCount;
+            _origUrpCascade3Split = urp.cascade3Split;
+            _origUrpCascade4Split = urp.cascade4Split;
             _origUrpShadowRes = urp.mainLightShadowmapResolution;
             _origUrpDepthTex = urp.supportsCameraDepthTexture;
             _origUrpOpaqueTex = urp.supportsCameraOpaqueTexture;
@@ -730,25 +748,25 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 QualitySettings.shadowResolution = UnityEngine.ShadowResolution.High;
                 break;
 
-            default: // High
-                if (urp != null)
+            default: // High — คืนค่าภาพต้นฉบับของแมพตอนนำเข้าครั้งแรก 100% (URP + เงา + แสง + SSAO ต้นฉบับ)
+                if (urp != null && _urpSnapshotTaken)
                 {
-                    urp.renderScale = 1.0f;
-                    // ลดระยะยืดเงาจาก 220m -> 145m พร้อมกระจาย 4 Cascades ให้เงาระยะใกล้/กลางคมชัดและมีมิติขึ้นมาก!
-                    urp.shadowDistance = 145f;
-                    urp.shadowCascadeCount = 4;
-                    urp.cascade4Split = new Vector3(0.08f, 0.22f, 0.48f);
-                    urp.mainLightShadowmapResolution = 4096;
+                    urp.renderScale = _origUrpRenderScale;
+                    urp.shadowDistance = _origUrpShadowDist;
+                    urp.shadowCascadeCount = _origUrpCascadeCount;
+                    urp.cascade3Split = _origUrpCascade3Split;
+                    urp.cascade4Split = _origUrpCascade4Split;
+                    urp.mainLightShadowmapResolution = _origUrpShadowRes;
                     urp.supportsCameraDepthTexture = true;
                     urp.supportsCameraOpaqueTexture = true;
-                    urp.msaaSampleCount = 4;
-                    urp.supportsHDR = true;
-                    urp.maxAdditionalLightsCount = 6;
+                    urp.msaaSampleCount = _origUrpMsaa;
+                    urp.supportsHDR = _origUrpHdr;
+                    urp.maxAdditionalLightsCount = _origUrpAddLights;
                 }
-                SetSsaoFeatureEnabled(true);
+                SetSsaoFeatureEnabled(_ssaoOriginalActive);
                 ApplySceneLightingQuality(PerformanceQualityPreset.High);
                 QualitySettings.skinWeights = SkinWeights.FourBones;
-                QualitySettings.lodBias = 1.55f;
+                QualitySettings.lodBias = 2.0f;
                 QualitySettings.globalTextureMipmapLimit = 0;
                 QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
                 QualitySettings.particleRaycastBudget = 256;
@@ -773,13 +791,37 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 }
             }
         }
+        if (sun != null && (!_origSunSnapshotTaken || _origSunLight != sun))
+        {
+            _origSunLight = sun;
+            _origSunSnapshotTaken = true;
+            _origSunShadows = sun.shadows;
+            _origSunShadowStrength = sun.shadowStrength;
+            _origSunIntensity = sun.intensity;
+            _origAmbientIntensity = RenderSettings.ambientIntensity;
+        }
+
+        if (preset == PerformanceQualityPreset.High)
+        {
+            if (sun != null && _origSunSnapshotTaken)
+            {
+                sun.shadows = _origSunShadows;
+                sun.shadowStrength = _origSunShadowStrength;
+                sun.intensity = _origSunIntensity;
+            }
+            if (_origSunSnapshotTaken)
+                RenderSettings.ambientIntensity = _origAmbientIntensity;
+            return;
+        }
+
         if (sun != null)
         {
             sun.shadows = preset == PerformanceQualityPreset.Low ? LightShadows.Hard : LightShadows.Soft;
-            sun.shadowStrength = preset == PerformanceQualityPreset.High ? 0.86f : (preset == PerformanceQualityPreset.Medium ? 0.78f : 0.65f);
-            sun.intensity = preset == PerformanceQualityPreset.High ? 1.32f : (preset == PerformanceQualityPreset.Medium ? 1.24f : 1.15f);
+            sun.shadowStrength = preset == PerformanceQualityPreset.Medium ? Mathf.Min(_origSunShadowStrength, 0.78f) : Mathf.Min(_origSunShadowStrength, 0.65f);
+            sun.intensity = _origSunSnapshotTaken ? _origSunIntensity : sun.intensity;
         }
-        RenderSettings.ambientIntensity = preset == PerformanceQualityPreset.High ? 1.12f : (preset == PerformanceQualityPreset.Medium ? 1.06f : 1.0f);
+        if (_origSunSnapshotTaken)
+            RenderSettings.ambientIntensity = _origAmbientIntensity;
     }
 
     private static void ApplyTerrainQualityForPreset()

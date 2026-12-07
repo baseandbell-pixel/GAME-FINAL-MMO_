@@ -145,6 +145,8 @@ public partial class InventoryManager
 
         ValidateHotbarBindings();
         AutoMergeStackablesInBag(silent: true);
+        if (FishingInventoryState.HasRod)
+            GrantFishingRodToBagAndHotbar(FishingCatalog.GetRod(FishingInventoryState.EquippedRodTier).rodId);
         RecomputeBonus();
         Changed?.Invoke();
     }
@@ -226,12 +228,101 @@ public partial class InventoryManager
                     break;
                 }
             }
-            if (targetHotbar < 0) targetHotbar = 0;
+            if (targetHotbar < 0) return false;
         }
 
         if (AssignHotbarSlot(targetHotbar, inventorySlotIndex))
         {
             assignedHotbarSlot = targetHotbar;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// เพิ่มคันเบ็ดเข้ากระเป๋าผู้เล่นและผูกเข้าแถบ Hotbar ด้านล่าง [2-7] อัตโนมัติ (หรือแทนที่ช่องเดิมเมื่ออัปเกรด/สลับ Tier)
+    /// </summary>
+    public bool GrantFishingRodToBagAndHotbar(string rodId, string previousRodId = null)
+    {
+        if (string.IsNullOrEmpty(rodId)) return false;
+        ItemRegistry.EnsureFishingRodItemsRegistered();
+        var item = ItemRegistry.Get(rodId);
+        if (item == null) return false;
+
+        int existingIdx = -1;
+        int reusedHotbarSlot = -1;
+        bool hasAnyOtherRod = false;
+        for (int s = 0; s < _slots.Count; s++)
+        {
+            var sl = _slots[s];
+            if (sl == null || sl.IsEmpty || sl.item == null) continue;
+            if (sl.item == item)
+            {
+                if (existingIdx < 0) existingIdx = s;
+                continue;
+            }
+            if (FishingCatalog.TryGetRodTierByItemId(sl.item.itemId, out _) ||
+                (!string.IsNullOrEmpty(previousRodId) && string.Equals(sl.item.itemId, previousRodId, StringComparison.OrdinalIgnoreCase)))
+            {
+                hasAnyOtherRod = true;
+            }
+        }
+
+        if (existingIdx < 0 && !hasAnyOtherRod && !CanAdd(item, 1))
+            return false;
+
+        for (int s = _slots.Count - 1; s >= 0; s--)
+        {
+            var sl = _slots[s];
+            if (sl == null || sl.IsEmpty || sl.item == null || sl.item == item) continue;
+            bool isOtherRod = FishingCatalog.TryGetRodTierByItemId(sl.item.itemId, out _) ||
+                              (!string.IsNullOrEmpty(previousRodId) && string.Equals(sl.item.itemId, previousRodId, StringComparison.OrdinalIgnoreCase));
+            if (!isOtherRod) continue;
+
+            for (int h = 0; h < HotbarCapacity; h++)
+            {
+                if (_hotbarSlotIndices[h] == s || _hotbarInstanceIds[h] == sl.instanceId)
+                {
+                    reusedHotbarSlot = h;
+                    break;
+                }
+            }
+            ConsumeSlotAtExactIndex(s, sl.quantity);
+        }
+
+        if (existingIdx < 0)
+        {
+            if (AddItem(item, 1) > 0) return false;
+            for (int s = 0; s < _slots.Count; s++)
+            {
+                if (_slots[s] != null && !_slots[s].IsEmpty && _slots[s].item == item)
+                {
+                    existingIdx = s;
+                    break;
+                }
+            }
+        }
+
+        if (existingIdx >= 0)
+        {
+            bool alreadyOnHotbar = false;
+            var curSlot = _slots[existingIdx];
+            for (int h = 0; h < HotbarCapacity; h++)
+            {
+                if (_hotbarSlotIndices[h] == existingIdx || (curSlot != null && _hotbarInstanceIds[h] == curSlot.instanceId))
+                {
+                    alreadyOnHotbar = true;
+                    break;
+                }
+            }
+
+            if (reusedHotbarSlot >= 0)
+                AssignHotbarSlot(reusedHotbarSlot, existingIdx);
+            else if (!alreadyOnHotbar)
+                TryAutoAssignConsumableToHotbar(existingIdx, out _);
+
+            if (!alreadyOnHotbar || reusedHotbarSlot >= 0)
+                Changed?.Invoke();
             return true;
         }
         return false;

@@ -310,6 +310,8 @@ public partial class PlayerCombat
         if (parryWindowReady) _parryCounterReadyUntil = -100f;
 
         int finalDamage = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult));
+        if (IsLocallyControlled && npc.IsBoss && FishingInventoryState.HasDeepSetMastery)
+            finalDamage = Mathf.Max(1, Mathf.RoundToInt(finalDamage * 1.06f));
         _lastCombatActivityTime = Time.time;
 
         int reportComboStep = isHeavyCast ? 3 : comboStep;
@@ -826,6 +828,8 @@ public partial class PlayerCombat
             out bool isCrit,
             out bool isParryCounter,
             out float appliedMult);
+        if (IsLocallyControlled && npc.IsBoss && FishingInventoryState.HasDeepSetMastery)
+            finalDamage = Mathf.Max(1, Mathf.RoundToInt(finalDamage * 1.06f));
 
         // เมื่อใช้โบนัสฟันสวนกลับหลัง Perfect Parry แล้ว ให้ล้างหน้าต่างทันที (1 Perfect Parry = 1 Counter CRIT)
         if (isParryCounter && parryWindowReady)
@@ -936,10 +940,12 @@ public partial class PlayerCombat
     public void HealSelf(int amount)
     {
         if (!_isSpawned || !Object.HasStateAuthority || IsDead || amount <= 0) return;
-        int effectiveAmount = amount;
+        int effectiveAmount = (IsLocallyControlled && FishingInventoryState.HasSwampSetMastery)
+            ? Mathf.Max(1, Mathf.RoundToInt(amount * 1.15f))
+            : amount;
         if (IsLocallyControlled && BossStatusEffectController.LocalInstance != null && BossStatusEffectController.LocalInstance.IsCursed)
         {
-            effectiveAmount = Mathf.Max(1, Mathf.RoundToInt(amount * BossStatusEffectController.LocalInstance.HealingEfficiencyMultiplier));
+            effectiveAmount = Mathf.Max(1, Mathf.RoundToInt(effectiveAmount * BossStatusEffectController.LocalInstance.HealingEfficiencyMultiplier));
             FloatingDamagePopup.SpawnWarning(transform.position + Vector3.up * 2.15f,
                 GameLocalization.T("CURSED (-50% HEAL)", "คำสาป (-50% ฮีล)"), new Color(0.28f, 0.96f, 0.52f, 1f), isBoss: false);
         }

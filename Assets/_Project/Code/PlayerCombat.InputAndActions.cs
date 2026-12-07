@@ -227,7 +227,17 @@ public partial class PlayerCombat
         // ตรวจจับปุ่ม [1] สำหรับชักดาบ / เก็บดาบด้วยตนเองนอกเขตปลอดภัย
         if (PollWeaponTogglePressed())
         {
-            TryToggleWeaponDraw();
+            if (FishingController.IsFishingModeActive)
+                FishingController.ExitLocalFishingMode();
+            else
+                TryToggleWeaponDraw();
+        }
+
+        if (FishingController.IsFishingModeActive)
+        {
+            _bufferedUntil = -1f;
+            SetBlockingInput(false);
+            return;
         }
 
         if (PollDodgePressed())
@@ -666,6 +676,7 @@ public partial class PlayerCombat
     public bool TrySetWeaponDrawn(bool drawn)
     {
         if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting) return false;
+        if (drawn && FishingController.IsFishingModeActive) return false;
         if (Time.time < _nextWeaponToggleTime) return false;
 
         bool inSafe = IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position);

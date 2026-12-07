@@ -317,6 +317,34 @@ public partial class PlayerCombat
         CoopChatUI.ReceiveNetworkMessage(sender, message.ToString(), channelType, Object.StateAuthority);
     }
 
+    /// <summary>
+    /// ประกาศโชว์ความสำเร็จให้เพื่อนทุกคนในห้อง Co-op เห็นเมื่อจับปลาหายาก (Rare / Epic / Legendary)
+    /// </summary>
+    [Rpc(RpcSources.InputAuthority | RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_BroadcastFishingCatch(NetworkString<_64> fishTitle, float weightKg, int rarityIdx)
+    {
+        if (!_isSpawned) return;
+        string angler = PartyManager.GetDisplayName(this);
+        string rawIdOrTitle = fishTitle.ToString();
+        FishSpeciesDef def = FishingCatalog.GetFish(rawIdOrTitle);
+        string fishName = def != null ? GameLocalization.T(def.nameEn, def.nameTh) : rawIdOrTitle;
+        FishRarity rar = (FishRarity)Mathf.Clamp(rarityIdx, 0, 4);
+        Color col = FishingCatalog.GetRarityColor(rar);
+        string rLbl = FishingCatalog.GetRarityLabel(rar);
+
+        string line = GameLocalization.Tf(
+            "[{0}] Caught {1} ({2:0.00} kg)!",
+            "[{0}] ตกได้ {1} ({2:0.00} กก.)!",
+            rLbl, fishName, weightKg);
+
+        CoopChatUI.ReceiveNetworkMessage(angler, line, 0, Object.StateAuthority);
+        FishingController.RecordCoopRoomCatch(angler, fishName, weightKg, rar, def != null ? def.fishId : null);
+        if (!IsLocallyControlled)
+        {
+            PlayerStatusHud.Instance?.ShowToast($"★ {angler}: {line}", col, 3.6f);
+        }
+    }
+
     public enum SharedPotionRejectReason : byte
     {
         None = 0,

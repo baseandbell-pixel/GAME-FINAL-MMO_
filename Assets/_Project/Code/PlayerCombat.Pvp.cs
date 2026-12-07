@@ -12,9 +12,9 @@ public partial class PlayerCombat
 
     /// <summary>
     /// กฎ PvP มาตรฐานเกม MMORPG:
-    ///   1) ห้ามโจมตีผู้เล่นใน Safe Zone (ยกเว้นในวงลานฝึกซ้อม TrainingArenaZone ที่เปิดให้ประลองได้!)
+    ///   1) ห้ามโจมตีผู้เล่นใน Safe Zone และในเขตลานดัมมี่ฝึกซ้อม (TrainingArenaZone ใช้ซ้อมตีหุ่นเท่านั้น ห้ามตี PvP)
     ///   2) ต้องเปิดธง PvP (IsPvpFlagged) ทั้งผู้โจมตีและผู้รับ (กันเกรียนไล่ฆ่าสายฟาร์ม PvE!)
-    ///   3) ห้ามทำดาเมจเพื่อนในปาร์ตี้เดียวกันนอกลานฝึกซ้อม (Party Friendly-Fire Off)
+    ///   3) ห้ามทำดาเมจเพื่อนในปาร์ตี้เดียวกัน (Party Friendly-Fire Off)
     /// </summary>
     public static bool CanPvpDamage(PlayerCombat attacker, PlayerCombat victim)
     {
@@ -22,13 +22,14 @@ public partial class PlayerCombat
         if (!attacker.IsSpawned || !victim.IsSpawned || attacker.IsDead || victim.IsDead) return false;
         if (!attacker.IsPvpFlagged || !victim.IsPvpFlagged) return false;
         if (SafeZone.IsPlayerInAnySafeZone(attacker) || SafeZone.IsPlayerInAnySafeZone(victim)) return false;
-
-        bool inTrainingSpar = TrainingArenaZone.IsPointInTrainingArena(attacker.transform.position) &&
-                              TrainingArenaZone.IsPointInTrainingArena(victim.transform.position);
-        if (!inTrainingSpar && attacker.NetworkPartyId != 0 && attacker.NetworkPartyId == victim.NetworkPartyId)
+        if (TrainingArenaZone.IsPointInTrainingArena(attacker.transform.position) ||
+            TrainingArenaZone.IsPointInTrainingArena(victim.transform.position))
             return false;
 
-        if (!inTrainingSpar && PartyManager.Instance != null && PartyManager.Instance.IsInParty)
+        if (attacker.NetworkPartyId != 0 && attacker.NetworkPartyId == victim.NetworkPartyId)
+            return false;
+
+        if (PartyManager.Instance != null && PartyManager.Instance.IsInParty)
         {
             PlayerRef aRef = PartyManager.GetPlayerRef(attacker);
             PlayerRef vRef = PartyManager.GetPlayerRef(victim);
@@ -308,12 +309,10 @@ public partial class PlayerCombat
         RPC_BroadcastBossZoneDifficultyTier(zoneSignature, (byte)(heroicEnabled ? 1 : 0), bossName);
     }
 
-    /// <summary>ซิงก์ระดับความยากบอส 3 ขั้น (0=Normal, 1=Heroic, 2=Mythic+ Lv.65-80) จาก Host ไปยังเพื่อนทุกคนในห้อง Co-op</summary>
+    /// <summary>ซิงก์ระดับความยากบอส 3 ขั้น (0=Normal, 1=Heroic, 2=Mythic+ Lv.65-80) ให้ผู้เล่นทุกคนในห้องปรับและเห็นตรงกัน</summary>
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     public void RPC_BroadcastBossZoneDifficultyTier(int zoneSignature, byte tier, NetworkString<_32> bossName, RpcInfo info = default)
     {
-        if (Runner != null && info.Source != PlayerRef.None && Runner.GetMasterClient() != PlayerRef.None && info.Source != Runner.GetMasterClient())
-            return;
         int clampedTier = Mathf.Clamp(tier, 0, 2);
         MonsterSpawnZone.ApplyNetworkedDifficultyTier(zoneSignature, clampedTier);
         string nameStr = bossName.ToString();
