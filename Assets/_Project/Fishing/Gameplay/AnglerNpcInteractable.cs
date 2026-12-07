@@ -38,13 +38,12 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
     private GameObject _bodyVisual;
     private Animator _npcAnimator;
     private bool _hasRealAnimator;
+    private bool _initialized;
     private float _nextIdleLookAt;
     private bool _wasTalking;
     private int _talkVariant;
     private Quaternion _homeRotation = Quaternion.identity;
-    private Transform _displayRod;
-    private Quaternion _displayRodBaseRot = Quaternion.identity;
-    private readonly List<Material> _runtimeMaterials = new List<Material>(8);
+    private readonly List<Material> _runtimeMaterials = new List<Material>(4);
 
     private static readonly int HashIdleLook = Animator.StringToHash("IdleLook");
     private static readonly int HashTalk = Animator.StringToHash("Talk");
@@ -74,6 +73,12 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
         InteractionManager.Register(this);
         GameLocalization.LanguageChanged += RefreshOverheadLabel;
         RefreshOverheadLabel();
+    }
+
+    private void Start()
+    {
+        if (!_initialized)
+            InitializeScenePlacedNpc();
     }
 
     private void OnDisable()
@@ -195,14 +200,18 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
             lp.y = Mathf.Sin(_bobPhase) * 0.015f;
             _bodyVisual.transform.localPosition = lp;
         }
-        if (_displayRod != null)
-        {
-            _displayRod.localRotation = _displayRodBaseRot * Quaternion.Euler(Mathf.Sin(Time.time * 1.6f) * 1.4f, 0f, Mathf.Cos(Time.time * 1.1f) * 0.8f);
-        }
     }
 
     public static AnglerNpcInteractable EnsureAnglerAtWaterfront(Vector3 preferredAnchor)
     {
+        // หากมี NPC ลุงไคที่ลากวางไว้ใน Scene เองอยู่แล้ว ให้ใช้ตัวนั้นเลย ไม่ย้ายและไม่สร้างทับ!
+        AnglerNpcInteractable scenePlaced = FindAnyObjectByType<AnglerNpcInteractable>();
+        if (scenePlaced != null)
+        {
+            HasPlacedWaterfrontOutposts = true;
+            return scenePlaced;
+        }
+
         FishingEnvironment env = FishingEnvironment.EnsureExists();
         if (env != null && !env.HasAnyWater)
             env.ScanSceneWaterMeshes();
@@ -256,8 +265,82 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
         return npc;
     }
 
+    private void InitializeScenePlacedNpc()
+    {
+        _initialized = true;
+        _homeRotation = transform.rotation;
+
+        Transform existingBody = transform.Find("AnglerBody");
+        if (existingBody != null)
+        {
+            _bodyVisual = existingBody.gameObject;
+            ApplyCivilianMaterials(_bodyVisual, null, null, null);
+            BindAnimator(_bodyVisual);
+            EnsureColliderAndLabel();
+        }
+        else if (GetComponentInChildren<Renderer>(true) != null)
+        {
+            _bodyVisual = gameObject;
+            ApplyCivilianMaterials(gameObject, null, null, null);
+            BindAnimator(gameObject);
+            EnsureColliderAndLabel();
+        }
+        else
+        {
+            BuildVisualsAndProps();
+        }
+    }
+
+    private void BindAnimator(GameObject root)
+    {
+        if (root == null) return;
+        RuntimeAnimatorController npcCtrl = FishingAssetCatalog.ResolveAnglerNpcController();
+        Animator npcAnim = root.GetComponentInChildren<Animator>(true);
+        if (npcAnim == null) return;
+
+        npcAnim.applyRootMotion = false;
+        npcAnim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+        if (npcCtrl != null && npcAnim.runtimeAnimatorController == null)
+            npcAnim.runtimeAnimatorController = npcCtrl;
+
+        if (npcAnim.runtimeAnimatorController != null)
+        {
+            npcAnim.Rebind();
+            npcAnim.Update(0f);
+            _npcAnimator = npcAnim;
+            _hasRealAnimator = true;
+            _nextIdleLookAt = Time.time + Random.Range(3.5f, 7.0f);
+        }
+    }
+
+    private void EnsureColliderAndLabel()
+    {
+        if (GetComponent<CapsuleCollider>() == null)
+        {
+            CapsuleCollider bodyCol = gameObject.AddComponent<CapsuleCollider>();
+            bodyCol.center = new Vector3(0f, 1.0f, 0f);
+            bodyCol.radius = 0.42f;
+            bodyCol.height = 2.0f;
+        }
+
+        _overheadLabel = GetComponentInChildren<TextMeshPro>(true);
+        if (_overheadLabel == null)
+        {
+            GameObject labelGo = new GameObject("OverheadLabel");
+            labelGo.transform.SetParent(transform, false);
+            labelGo.transform.localPosition = new Vector3(0f, 2.35f, 0f);
+            _overheadLabel = labelGo.AddComponent<TextMeshPro>();
+            _overheadLabel.fontSize = 3.8f;
+            _overheadLabel.alignment = TextAlignmentOptions.Center;
+            _overheadLabel.rectTransform.sizeDelta = new Vector2(8.0f, 2.0f);
+            GameLocalization.EnsureTmpThaiSupport(_overheadLabel);
+        }
+        RefreshOverheadLabel();
+    }
+
     private void BuildVisualsAndProps()
     {
+        _initialized = true;
         Material baseLit = UrpMaterialHelper.GetLitMaterial();
         Material CreateMat(Color col)
         {
@@ -270,9 +353,6 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
         Material coatMat = CreateMat(new Color(0.14f, 0.34f, 0.44f, 1f));
         Material vestMat = CreateMat(new Color(0.55f, 0.38f, 0.20f, 1f));
         Material skinMat = CreateMat(new Color(0.86f, 0.68f, 0.54f, 1f));
-        Material hatMat = CreateMat(new Color(0.76f, 0.62f, 0.32f, 1f));
-        Material woodMat = CreateMat(new Color(0.42f, 0.27f, 0.14f, 1f));
-        Material brassMat = CreateMat(new Color(0.95f, 0.78f, 0.28f, 1f));
 
         _bodyVisual = new GameObject("AnglerBody");
         _bodyVisual.transform.SetParent(transform, false);
@@ -290,26 +370,9 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
             foreach (Rigidbody rb in modelGo.GetComponentsInChildren<Rigidbody>(true))
                 Destroy(rb);
 
-            // ใส่สี + เท็กซ์เจอร์ URP ให้ครบทุกชิ้นส่วนของโมเดลลุงไค (Body, Top, Bot, Hair, Beard, Moustache, Shoes)
+            // ใส่สี + เท็กซ์เจอร์ URP ครบทุกชิ้นส่วน (ไม่มีหมวกฟางและไม่มีพร็อพเสริม)
             ApplyCivilianMaterials(modelGo, coatMat, vestMat, skinMat);
-
-            // ใส่อนิเมชัน Humanoid (Idle_Base, Idle_Look, Talk_A, Talk_B) ให้ลุงไคมีชีวิตชีวา
-            RuntimeAnimatorController npcCtrl = FishingAssetCatalog.ResolveAnglerNpcController();
-            Animator npcAnim = modelGo.GetComponentInChildren<Animator>(true);
-            if (npcAnim != null)
-            {
-                npcAnim.applyRootMotion = false;
-                npcAnim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
-                if (npcCtrl != null)
-                {
-                    npcAnim.runtimeAnimatorController = npcCtrl;
-                    npcAnim.Rebind();
-                    npcAnim.Update(0f);
-                    _npcAnimator = npcAnim;
-                    _hasRealAnimator = true;
-                    _nextIdleLookAt = Time.time + Random.Range(3.5f, 7.0f);
-                }
-            }
+            BindAnimator(modelGo);
 
             Bounds b = new Bounds(modelGo.transform.position, Vector3.zero);
             bool hasBounds = false;
@@ -335,101 +398,18 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
                 {
                     float yShift = transform.position.y - b.min.y;
                     modelGo.transform.position += new Vector3(0f, yShift, 0f);
-                    b.center += new Vector3(0f, yShift, 0f);
                 }
             }
-
-            // หมวกฟางชาวประมงสวมบนศีรษะลุงไค (ผูกติดกระดูกศีรษะเพื่อให้ขยับตามอนิเมชันหันหน้า/พูดคุย!)
-            float hatY = hasBounds ? Mathf.Clamp(b.max.y - transform.position.y - 0.03f, 1.45f, 1.95f) : 1.70f;
-            Transform headBone = npcAnim != null && npcAnim.isHuman ? npcAnim.GetBoneTransform(HumanBodyBones.Head) : null;
-            GameObject hatRoot = new GameObject("AnglerStrawHat");
-            if (headBone != null)
-            {
-                hatRoot.transform.SetParent(headBone, false);
-                Vector3 worldHatPos = new Vector3(transform.position.x, transform.position.y + hatY, transform.position.z);
-                hatRoot.transform.position = worldHatPos;
-                hatRoot.transform.rotation = transform.rotation;
-                // คงสเกลจริงของหมวกไม่ให้ยืด/หดตามสเกลของกระดูก FBX (0.008)
-                Vector3 parentLossy = headBone.lossyScale;
-                hatRoot.transform.localScale = new Vector3(
-                    parentLossy.x > 0.0001f ? 1f / parentLossy.x : 1f,
-                    parentLossy.y > 0.0001f ? 1f / parentLossy.y : 1f,
-                    parentLossy.z > 0.0001f ? 1f / parentLossy.z : 1f);
-            }
-            else
-            {
-                hatRoot.transform.SetParent(_bodyVisual.transform, false);
-                hatRoot.transform.localPosition = new Vector3(0f, hatY, 0f);
-            }
-            CreatePart("HatBrim", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.72f, 0.025f, 0.72f), hatMat, hatRoot.transform);
-            CreatePart("HatCrown", PrimitiveType.Cylinder, new Vector3(0f, 0.09f, 0f), new Vector3(0.36f, 0.09f, 0.36f), hatMat, hatRoot.transform);
-            CreatePart("HatBand", PrimitiveType.Cylinder, new Vector3(0f, 0.03f, 0f), new Vector3(0.38f, 0.03f, 0.38f), coatMat, hatRoot.transform);
         }
         else
         {
-            // Fallback Stylized Body
+            // Fallback Stylized Body (ไม่มีหมวกฟาง)
             CreatePart("Legs", PrimitiveType.Cylinder, new Vector3(0f, 0.45f, 0f), new Vector3(0.42f, 0.45f, 0.42f), vestMat, _bodyVisual.transform);
             CreatePart("Torso", PrimitiveType.Capsule, new Vector3(0f, 1.12f, 0f), new Vector3(0.62f, 0.52f, 0.48f), coatMat, _bodyVisual.transform);
             CreatePart("Head", PrimitiveType.Sphere, new Vector3(0f, 1.76f, 0f), new Vector3(0.40f, 0.42f, 0.40f), skinMat, _bodyVisual.transform);
-            CreatePart("HatBrim", PrimitiveType.Cylinder, new Vector3(0f, 1.94f, 0f), new Vector3(0.92f, 0.035f, 0.92f), hatMat, _bodyVisual.transform);
-            CreatePart("HatCrown", PrimitiveType.Cylinder, new Vector3(0f, 2.06f, 0f), new Vector3(0.44f, 0.12f, 0.44f), hatMat, _bodyVisual.transform);
-            CreatePart("HatBand", PrimitiveType.Cylinder, new Vector3(0f, 1.98f, 0f), new Vector3(0.46f, 0.04f, 0.46f), coatMat, _bodyVisual.transform);
         }
 
-        // Bait Crate + Wooden Fish Bucket + Display Rod Prop next to the Angler
-        GameObject propCrate = CreatePart("BaitCrate", PrimitiveType.Cube, new Vector3(-0.95f, 0.28f, 0.35f), new Vector3(0.62f, 0.56f, 0.52f), woodMat, transform);
-        propCrate.AddComponent<BoxCollider>();
-
-        CreatePart("FishBucket", PrimitiveType.Cylinder, new Vector3(0.88f, 0.22f, 0.32f), new Vector3(0.42f, 0.22f, 0.42f), woodMat, transform);
-        CreatePart("LanternBody", PrimitiveType.Cube, new Vector3(-0.95f, 0.68f, 0.35f), new Vector3(0.18f, 0.24f, 0.18f), brassMat, transform);
-
-        GameObject lightGo = new GameObject("AnglerLanternLight");
-        lightGo.transform.SetParent(transform, false);
-        lightGo.transform.localPosition = new Vector3(-0.95f, 0.92f, 0.35f);
-        Light pointLight = lightGo.AddComponent<Light>();
-        pointLight.type = LightType.Point;
-        pointLight.color = new Color(1f, 0.80f, 0.45f, 1f);
-        pointLight.intensity = 2.0f;
-        pointLight.range = 7.0f;
-
-        // Leaning display fishing rod from friend's prefab!
-        GameObject rodPrefab = FishingAssetCatalog.ResolveRodPrefab();
-        if (rodPrefab != null)
-        {
-            GameObject displayRod = Instantiate(rodPrefab, transform);
-            displayRod.name = "DisplayRodProp";
-            displayRod.transform.localPosition = new Vector3(-0.62f, 0.08f, 0.36f);
-            displayRod.transform.localRotation = Quaternion.Euler(14f, 20f, -12f);
-
-            Bounds rb = new Bounds(displayRod.transform.position, Vector3.zero);
-            bool hasB = false;
-            foreach (Renderer r in displayRod.GetComponentsInChildren<Renderer>(true))
-            {
-                if (!hasB) { rb = r.bounds; hasB = true; }
-                else rb.Encapsulate(r.bounds);
-            }
-            float maxD = hasB ? Mathf.Max(rb.size.x, Mathf.Max(rb.size.y, rb.size.z)) : 1f;
-            if (maxD > 0.001f)
-                displayRod.transform.localScale *= Mathf.Clamp(2.15f / maxD, 0.005f, 120f);
-            _displayRod = displayRod.transform;
-            _displayRodBaseRot = displayRod.transform.localRotation;
-        }
-
-        CapsuleCollider bodyCol = gameObject.AddComponent<CapsuleCollider>();
-        bodyCol.center = new Vector3(0f, 1.0f, 0f);
-        bodyCol.radius = 0.42f;
-        bodyCol.height = 2.0f;
-
-        // Overhead TMP Nameplate (มองเห็นจากระยะไกลขึ้น)
-        GameObject labelGo = new GameObject("OverheadLabel");
-        labelGo.transform.SetParent(transform, false);
-        labelGo.transform.localPosition = new Vector3(0f, 3.05f, 0f);
-        _overheadLabel = labelGo.AddComponent<TextMeshPro>();
-        _overheadLabel.fontSize = 3.8f;
-        _overheadLabel.alignment = TextAlignmentOptions.Center;
-        _overheadLabel.rectTransform.sizeDelta = new Vector2(8.0f, 2.0f);
-        GameLocalization.EnsureTmpThaiSupport(_overheadLabel);
-        RefreshOverheadLabel();
+        EnsureColliderAndLabel();
     }
 
     private void RefreshOverheadLabel()

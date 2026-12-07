@@ -18,6 +18,8 @@
   - `FishingRodVfxAssembler.cs`
 - **`Editor/`** — สคริปต์ซิงก์พรีแฟบลง `FishingAssetCatalog.asset` อัตโนมัติตอนเปิด Editor และก่อน Build จริง (`Tools -> Fishing -> Sync Fishing Asset Catalog`)
   - `FishingAssetCatalogPopulator.cs`
+- **`Prefabs/`** — พรีแฟบ NPC ลุงไค (โมเดลล้วน ไม่มีหมวกฟาง/พร็อพ พร้อมสีและอนิเมชัน ลากวางและขยับตำแหน่งเองใน Scene ได้เลย)
+  - `NPC_Angler_Kai.prefab` (สร้าง/อัปเดตอัตโนมัติตอนเปิด Editor หรือกดเมนู `Tools -> Fishing -> Create or Rebuild Uncle Kai Prefab`)
 - **`Resources/Fishing/`** — คลังอ้างอิงพรีแฟบสำหรับโหลดใน Standalone Build (`Resources.Load("Fishing/FishingAssetCatalog")`)
   - `FishingAssetCatalog.asset`
 
