@@ -8,7 +8,8 @@ public enum FishRarity
     Uncommon = 1,
     Rare = 2,
     Epic = 3,
-    Legendary = 4
+    Legendary = 4,
+    Mystic = 5
 }
 
 public enum FishingZoneKind
@@ -124,7 +125,7 @@ public static class FishingCatalog
             descTh = "ปลาสีส้มสดใส พบได้ทั่วไปตามริมฝั่งทะเลสาบ",
             rarity = FishRarity.Common, primaryZone = FishingZoneKind.Lake, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 0.25f, maxWeightKg = 1.15f,
-            basePriceGold = 18, pricePerKgGold = 14f, wildness = 0.45f, baseWeightOdds = 1.30f,
+            basePriceGold = 7, pricePerKgGold = 5f, wildness = 0.45f, baseWeightOdds = 1.30f,
             prefabAssetPath = "Assets/Fish/Comon/Clown Fish/Clown Fish.prefab",
             badgeColor = new Color(0.86f, 0.88f, 0.90f, 1f)
         },
@@ -135,7 +136,7 @@ public static class FishingCatalog
             descTh = "ปลาน้ำจืดปราดเปรียว ชอบงับเหยื่อไส้เดือนตามริมบึง",
             rarity = FishRarity.Common, primaryZone = FishingZoneKind.Coast, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 0.40f, maxWeightKg = 1.80f,
-            basePriceGold = 20, pricePerKgGold = 13f, wildness = 0.50f, baseWeightOdds = 1.25f,
+            basePriceGold = 8, pricePerKgGold = 5f, wildness = 0.50f, baseWeightOdds = 1.25f,
             prefabAssetPath = "Assets/Fish/Comon/Krensel Fish/Krensel Fish.prefab",
             badgeColor = new Color(0.86f, 0.88f, 0.90f, 1f)
         },
@@ -146,7 +147,7 @@ public static class FishingCatalog
             descTh = "ปลาลวดลายสีฟ้าครามสวยงาม นิยมนำไปทำเครื่องประดับ",
             rarity = FishRarity.Common, primaryZone = FishingZoneKind.Lake, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 0.20f, maxWeightKg = 0.95f,
-            basePriceGold = 22, pricePerKgGold = 18f, wildness = 0.48f, baseWeightOdds = 1.20f,
+            basePriceGold = 9, pricePerKgGold = 7f, wildness = 0.48f, baseWeightOdds = 1.20f,
             prefabAssetPath = "Assets/Fish/Comon/Mandarin Fish/fish.prefab",
             badgeColor = new Color(0.86f, 0.88f, 0.90f, 1f)
         },
@@ -157,7 +158,7 @@ public static class FishingCatalog
             descTh = "พองตัวกลมเวลาติดเบ็ด แรงดึงสม่ำเสมอไม่พยศมาก",
             rarity = FishRarity.Common, primaryZone = FishingZoneKind.Swamp, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 0.35f, maxWeightKg = 1.65f,
-            basePriceGold = 24, pricePerKgGold = 15f, wildness = 0.55f, baseWeightOdds = 1.18f,
+            basePriceGold = 10, pricePerKgGold = 6f, wildness = 0.55f, baseWeightOdds = 1.18f,
             prefabAssetPath = "Assets/Fish/Comon/SmallPuffer Fish/fish.prefab",
             badgeColor = new Color(0.86f, 0.88f, 0.90f, 1f)
         },
@@ -170,7 +171,7 @@ public static class FishingCatalog
             descTh = "ปลาคาร์ฟมงคลสีทองขาว ชอบว่ายวนใกล้น้ำพุและบึงหลวง",
             rarity = FishRarity.Uncommon, primaryZone = FishingZoneKind.Lake, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 1.40f, maxWeightKg = 5.60f,
-            basePriceGold = 42, pricePerKgGold = 16f, wildness = 0.72f, baseWeightOdds = 1.15f,
+            basePriceGold = 16, pricePerKgGold = 5.5f, wildness = 0.72f, baseWeightOdds = 1.15f,
             prefabAssetPath = "Assets/Fish/Uncommon/Koi Fish/koi_fish.prefab",
             badgeColor = new Color(0.32f, 0.90f, 0.54f, 1f)
         },
@@ -181,7 +182,7 @@ public static class FishingCatalog
             descTh = "ปลาเกล็ดเงินวาว ชอบพุ่งสลับทิศเวลาเย่อสาย",
             rarity = FishRarity.Uncommon, primaryZone = FishingZoneKind.Coast, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 1.80f, maxWeightKg = 7.40f,
-            basePriceGold = 38, pricePerKgGold = 14f, wildness = 0.78f, baseWeightOdds = 1.12f,
+            basePriceGold = 15, pricePerKgGold = 5.0f, wildness = 0.78f, baseWeightOdds = 1.12f,
             prefabAssetPath = "Assets/Fish/Uncommon/Silver Fish/tolstolobik.prefab",
             badgeColor = new Color(0.32f, 0.90f, 0.54f, 1f)
         },
@@ -192,7 +193,7 @@ public static class FishingCatalog
             descTh = "ปลากินเนื้อสีม่วงคางแกร่ง มักโผล่ชุกชุมยามโพล้เพล้และริมฝั่งทะเลสาบ",
             rarity = FishRarity.Uncommon, primaryZone = FishingZoneKind.Swamp, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.RainPreferred, minWeightKg = 2.10f, maxWeightKg = 8.50f,
-            basePriceGold = 48, pricePerKgGold = 15f, wildness = 0.85f, baseWeightOdds = 1.10f,
+            basePriceGold = 18, pricePerKgGold = 5.5f, wildness = 0.85f, baseWeightOdds = 1.10f,
             prefabAssetPath = "Assets/Fish/Uncommon/Thanos Fish/ThanosFish.prefab",
             badgeColor = new Color(0.32f, 0.90f, 0.54f, 1f)
         },
@@ -203,7 +204,7 @@ public static class FishingCatalog
             descTh = "ปลาลายขวางประจำหนองน้ำ ชอบซุ่มตามโขดหินใต้น้ำ",
             rarity = FishRarity.Uncommon, primaryZone = FishingZoneKind.Swamp, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 1.10f, maxWeightKg = 4.20f,
-            basePriceGold = 40, pricePerKgGold = 16f, wildness = 0.75f, baseWeightOdds = 1.12f,
+            basePriceGold = 15, pricePerKgGold = 5.5f, wildness = 0.75f, baseWeightOdds = 1.12f,
             prefabAssetPath = "Assets/Fish/Uncommon/Tillapia Buttikoferi Fish/Tillapia_buttikoferi1.prefab",
             badgeColor = new Color(0.32f, 0.90f, 0.54f, 1f)
         },
@@ -216,7 +217,7 @@ public static class FishingCatalog
             descTh = "ปลามีไฟล่อเหยื่อบนหัว มักออกมาล่าเฉพาะช่วงค่ำและกลางคืน",
             rarity = FishRarity.Rare, primaryZone = FishingZoneKind.Deep, appearsInAnyZone = false,
             envPreference = FishEnvironmentPreference.NightOnly, minWeightKg = 3.20f, maxWeightKg = 11.8f,
-            basePriceGold = 92, pricePerKgGold = 20f, wildness = 1.08f, baseWeightOdds = 1.15f,
+            basePriceGold = 34, pricePerKgGold = 7.0f, wildness = 1.08f, baseWeightOdds = 1.15f,
             prefabAssetPath = "Assets/Fish/Rare/AnglerFish/AnglerFish.prefab",
             badgeColor = new Color(0.26f, 0.72f, 1.00f, 1f)
         },
@@ -227,7 +228,7 @@ public static class FishingCatalog
             descTh = "ปลาโบราณเกล็ดหนา แรงสะบัดรุนแรงเมื่อใกล้เข้าฝั่ง",
             rarity = FishRarity.Rare, primaryZone = FishingZoneKind.Lake, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 4.00f, maxWeightKg = 14.5f,
-            basePriceGold = 86, pricePerKgGold = 18f, wildness = 1.04f, baseWeightOdds = 1.05f,
+            basePriceGold = 32, pricePerKgGold = 6.5f, wildness = 1.04f, baseWeightOdds = 1.05f,
             prefabAssetPath = "Assets/Fish/Rare/BatuhanFish/FishSketchfab.prefab",
             badgeColor = new Color(0.26f, 0.72f, 1.00f, 1f)
         },
@@ -238,7 +239,7 @@ public static class FishingCatalog
             descTh = "แมงกะพรุนเรืองแสงโปร่งใส ชอบลอยขึ้นผิวน้ำตอนกลางคืนหรือฝนตก",
             rarity = FishRarity.Rare, primaryZone = FishingZoneKind.Swamp, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.NightOrRain, minWeightKg = 0.80f, maxWeightKg = 3.90f,
-            basePriceGold = 96, pricePerKgGold = 26f, wildness = 0.96f, baseWeightOdds = 1.08f,
+            basePriceGold = 36, pricePerKgGold = 9.0f, wildness = 0.96f, baseWeightOdds = 1.08f,
             prefabAssetPath = "Assets/Fish/Rare/JellyFish/JellyFish.prefab",
             badgeColor = new Color(0.26f, 0.72f, 1.00f, 1f)
         },
@@ -249,7 +250,7 @@ public static class FishingCatalog
             descTh = "นักล่าความเร็วสูงแห่งชายฝั่งและน่านน้ำเปิด ต้องเลี้ยงแรงตึงสายเอ็นให้ดี!",
             rarity = FishRarity.Rare, primaryZone = FishingZoneKind.Coast, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 12.0f, maxWeightKg = 48.0f,
-            basePriceGold = 105, pricePerKgGold = 7.5f, wildness = 1.15f, baseWeightOdds = 1.12f,
+            basePriceGold = 38, pricePerKgGold = 2.6f, wildness = 1.15f, baseWeightOdds = 1.12f,
             prefabAssetPath = "Assets/Fish/Rare/Tuna/TunaFish.prefab",
             badgeColor = new Color(0.26f, 0.72f, 1.00f, 1f)
         },
@@ -262,7 +263,7 @@ public static class FishingCatalog
             descTh = "สัตว์น้ำลึกลับจากรอยแยกมิติ ผิวเรืองแสงและดีดตัวเร็วมาก",
             rarity = FishRarity.Epic, primaryZone = FishingZoneKind.Deep, appearsInAnyZone = false,
             envPreference = FishEnvironmentPreference.NightOrRain, minWeightKg = 5.5f, maxWeightKg = 18.0f,
-            basePriceGold = 195, pricePerKgGold = 24f, wildness = 1.42f, baseWeightOdds = 1.05f,
+            basePriceGold = 72, pricePerKgGold = 8.0f, wildness = 1.42f, baseWeightOdds = 1.05f,
             prefabAssetPath = "Assets/Fish/Epic/AlienSmallFish/Alien fish.prefab",
             badgeColor = new Color(0.76f, 0.34f, 1.00f, 1f)
         },
@@ -273,7 +274,7 @@ public static class FishingCatalog
             descTh = "แองเกลอร์ยักษ์เขี้ยวโง้ง กระชากสายรุนแรงในทุกจังหวะพุ่งหนี",
             rarity = FishRarity.Epic, primaryZone = FishingZoneKind.Swamp, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 16.0f, maxWeightKg = 52.0f,
-            basePriceGold = 210, pricePerKgGold = 10f, wildness = 1.48f, baseWeightOdds = 1.00f,
+            basePriceGold = 78, pricePerKgGold = 3.5f, wildness = 1.48f, baseWeightOdds = 1.00f,
             prefabAssetPath = "Assets/Fish/Epic/AnglerMonster/AnglerFishMonster.prefab",
             badgeColor = new Color(0.76f, 0.34f, 1.00f, 1f)
         },
@@ -284,7 +285,7 @@ public static class FishingCatalog
             descTh = "ปลาหมึกแสนรู้ที่ใช้หนวดยึดก้นบ่อ ต้องเย่อดึงจังหวะ QTE ให้แม่น",
             rarity = FishRarity.Epic, primaryZone = FishingZoneKind.Lake, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 6.0f, maxWeightKg = 24.0f,
-            basePriceGold = 188, pricePerKgGold = 18f, wildness = 1.38f, baseWeightOdds = 1.02f,
+            basePriceGold = 68, pricePerKgGold = 6.0f, wildness = 1.38f, baseWeightOdds = 1.02f,
             prefabAssetPath = "Assets/Fish/Epic/Octopus/Octopus.prefab",
             badgeColor = new Color(0.76f, 0.34f, 1.00f, 1f)
         },
@@ -295,7 +296,7 @@ public static class FishingCatalog
             descTh = "ปลาดาวอสูรเกราะหนามเฉพาะโซนชายฝั่ง มักโผล่ริมโขดหินช่วงฝนตก",
             rarity = FishRarity.Epic, primaryZone = FishingZoneKind.Coast, appearsInAnyZone = false,
             envPreference = FishEnvironmentPreference.RainPreferred, minWeightKg = 4.5f, maxWeightKg = 16.5f,
-            basePriceGold = 215, pricePerKgGold = 24f, wildness = 1.35f, baseWeightOdds = 1.15f,
+            basePriceGold = 78, pricePerKgGold = 8.0f, wildness = 1.35f, baseWeightOdds = 1.15f,
             prefabAssetPath = "Assets/Fish/Epic/StarFish/StarFishMonster.prefab",
             badgeColor = new Color(0.76f, 0.34f, 1.00f, 1f)
         },
@@ -308,7 +309,7 @@ public static class FishingCatalog
             descTh = "ตำนานสัตว์ประหลาดแห่งร่องน้ำลึก เสียงคำรามสะเทือนผิวน้ำทั้งบ่อ!",
             rarity = FishRarity.Legendary, primaryZone = FishingZoneKind.Deep, appearsInAnyZone = false,
             envPreference = FishEnvironmentPreference.NightOrRain, minWeightKg = 45.0f, maxWeightKg = 135.0f,
-            basePriceGold = 480, pricePerKgGold = 6.5f, wildness = 1.78f, baseWeightOdds = 1.00f,
+            basePriceGold = 175, pricePerKgGold = 2.2f, wildness = 1.78f, baseWeightOdds = 1.00f,
             prefabAssetPath = "Assets/Fish/Legendary/BloopKid/bloopKid.prefab",
             badgeColor = new Color(1.00f, 0.76f, 0.16f, 1f)
         },
@@ -319,7 +320,7 @@ public static class FishingCatalog
             descTh = "จ้าวสมุทรมรกตในตำนาน แรงเย่อมหาศาล ต้องใช้รอกระดับสูงถึงจะเอาอยู่!",
             rarity = FishRarity.Legendary, primaryZone = FishingZoneKind.Lake, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 55.0f, maxWeightKg = 165.0f,
-            basePriceGold = 540, pricePerKgGold = 6.0f, wildness = 1.85f, baseWeightOdds = 1.05f,
+            basePriceGold = 195, pricePerKgGold = 2.0f, wildness = 1.85f, baseWeightOdds = 1.05f,
             prefabAssetPath = "Assets/Fish/Legendary/EmeraldLeviathan/EmeraldLeviathan.prefab",
             badgeColor = new Color(1.00f, 0.76f, 0.16f, 1f)
         },
@@ -330,7 +331,7 @@ public static class FishingCatalog
             descTh = "ปลาลึกลับจากฟากฟ้าจะปรากฏตัวเฉพาะค่ำคืนอันเงียบสงัดเท่านั้น",
             rarity = FishRarity.Legendary, primaryZone = FishingZoneKind.Deep, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.NightOnly, minWeightKg = 28.0f, maxWeightKg = 88.0f,
-            basePriceGold = 520, pricePerKgGold = 9.0f, wildness = 1.75f, baseWeightOdds = 1.00f,
+            basePriceGold = 188, pricePerKgGold = 3.0f, wildness = 1.75f, baseWeightOdds = 1.00f,
             prefabAssetPath = "Assets/Fish/Legendary/JJFish/JJFish.prefab",
             badgeColor = new Color(1.00f, 0.76f, 0.16f, 1f)
         },
@@ -341,9 +342,22 @@ public static class FishingCatalog
             descTh = "ราชันย์นักล่าแห่งหนองน้ำและห้วงลึก ความพยศขั้นสุดยอดและราคาสูงที่สุดในเกม!",
             rarity = FishRarity.Legendary, primaryZone = FishingZoneKind.Swamp, appearsInAnyZone = true,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 68.0f, maxWeightKg = 210.0f,
-            basePriceGold = 620, pricePerKgGold = 5.5f, wildness = 1.95f, baseWeightOdds = 0.92f,
+            basePriceGold = 220, pricePerKgGold = 1.8f, wildness = 1.95f, baseWeightOdds = 0.92f,
             prefabAssetPath = "Assets/Fish/Legendary/Reaper/Reaper.prefab",
             badgeColor = new Color(1.00f, 0.76f, 0.16f, 1f)
+        },
+
+        // ---- MYSTIC EVENT EXCLUSIVE (1) ----
+        new FishSpeciesDef
+        {
+            fishId = "fish_mystic_leviathan", nameEn = "Abyssal Mystic Sovereign", nameTh = "จ้าวมัจฉาลึกลับแห่งห้วงมิติ",
+            descEn = "An ancient Mystic Leviathan that surfaces ONLY inside Uncle Kai's 10-minute Event Ring. Cannot be auto-fished!",
+            descTh = "พญามัจฉาระดับลึกลับ ปรากฏตัวเฉพาะในวงอีเว้นบ่อลุงไคทุก 10 นาที! ตกยากสุดขีดและห้ามใช้ออโต้!",
+            rarity = FishRarity.Mystic, primaryZone = FishingZoneKind.Lake, appearsInAnyZone = false,
+            envPreference = FishEnvironmentPreference.Any, minWeightKg = 140.0f, maxWeightKg = 320.0f,
+            basePriceGold = 450, pricePerKgGold = 1.5f, wildness = 2.20f, baseWeightOdds = 0.0f,
+            prefabAssetPath = "Assets/Fish/Legendary/EmeraldLeviathan/EmeraldLeviathan.prefab",
+            badgeColor = new Color(0.16f, 0.14f, 0.22f, 1f)
         }
     };
 
@@ -361,25 +375,41 @@ public static class FishingCatalog
         {
             tier = 1, rodId = "rod_carbon",
             nameEn = "Riverfront Oak & Steel Rod", nameTh = "คันเบ็ดไม้โอ๊คเสริมเหล็ก",
-            descEn = "Range 14m • +15% Rare/Epic Luck • -8% Fish Speed • -10% Wait.",
-            descTh = "เหวี่ยง 14m • โชคปลาหายาก +15% • ปลาช้าลง 8% • รอไวขึ้น 10%",
-            buyCostGold = 260, maxCastDistance = 14f, rareLuckBonus = 0.15f, fishCalmFactor = 0.92f, waitReductionRatio = 0.10f
+            descEn = "Range 13.5m • +12% Rare Luck • -7% Fish Speed • -8% Wait.",
+            descTh = "เหวี่ยง 13.5m • โชคปลาหายาก +12% • ปลาช้าลง 7% • รอไวขึ้น 8%",
+            buyCostGold = 1500, maxCastDistance = 13.5f, rareLuckBonus = 0.12f, fishCalmFactor = 0.93f, waitReductionRatio = 0.08f
         },
         new FishingRodSpec
         {
             tier = 2, rodId = "rod_abyssal",
             nameEn = "Abyssal Tide Rod", nameTh = "คันเบ็ดกระแสน้ำลึก",
-            descEn = "Range 17.5m • +32% Rare+ Luck • -16% Fish Speed • -18% Wait.",
-            descTh = "เหวี่ยง 17.5m (ถึงโซนน้ำลึก!) • โชคปลาหายาก +32% • ปลาช้าลง 16%",
-            buyCostGold = 820, maxCastDistance = 17.5f, rareLuckBonus = 0.32f, fishCalmFactor = 0.84f, waitReductionRatio = 0.18f
+            descEn = "Range 16.5m • +26% Rare+ Luck • -14% Fish Speed • -15% Wait.",
+            descTh = "เหวี่ยง 16.5m (ถึงโซนน้ำลึก!) • โชคปลาหายาก +26% • ปลาช้าลง 14%",
+            buyCostGold = 4500, maxCastDistance = 16.5f, rareLuckBonus = 0.26f, fishCalmFactor = 0.86f, waitReductionRatio = 0.15f
         },
         new FishingRodSpec
         {
             tier = 3, rodId = "rod_leviathan",
             nameEn = "Sovereign Leviathan Rod", nameTh = "คันเบ็ดจ้าวสมุทรจักรพรรดิ",
-            descEn = "Range 22m • +55% Rare/Leg Luck • -25% Fish Speed • -25% Wait.",
-            descTh = "เหวี่ยง 22m • โชคปลาตำนาน +55% • ปลาเชื่องลง 25% • รอไวขึ้น 25%",
-            buyCostGold = 2100, maxCastDistance = 22f, rareLuckBonus = 0.55f, fishCalmFactor = 0.75f, waitReductionRatio = 0.25f
+            descEn = "Range 19.5m • +42% Rare/Leg Luck • -21% Fish Speed • -22% Wait.",
+            descTh = "เหวี่ยง 19.5m • โชคปลาตำนาน +42% • ปลาเชื่องลง 21% • รอไวขึ้น 22%",
+            buyCostGold = 12000, maxCastDistance = 19.5f, rareLuckBonus = 0.42f, fishCalmFactor = 0.79f, waitReductionRatio = 0.22f
+        },
+        new FishingRodSpec
+        {
+            tier = 4, rodId = "rod_celestial",
+            nameEn = "Celestial Starweaver Rod", nameTh = "คันเบ็ดทอแสงดาราจักร",
+            descEn = "Range 22.5m • +58% Rare/Leg Luck • -28% Fish Speed • -28% Wait.",
+            descTh = "เหวี่ยง 22.5m • โชคปลาหายาก +58% • ปลาเชื่องลง 28% • รอไวขึ้น 28%",
+            buyCostGold = 28000, maxCastDistance = 22.5f, rareLuckBonus = 0.58f, fishCalmFactor = 0.72f, waitReductionRatio = 0.28f
+        },
+        new FishingRodSpec
+        {
+            tier = 5, rodId = "rod_mystic_sovereign",
+            nameEn = "Mystic Abyssal Sovereign Rod", nameTh = "คันเบ็ดราชันย์ลึกลับนิรันดร์",
+            descEn = "Range 26m • +78% Apex Luck • -35% Fish Speed • -34% Wait.",
+            descTh = "เหวี่ยง 26m • โชคปลาสูงสุด +78% • ปลาเชื่องลง 35% • รอไวขึ้น 34%",
+            buyCostGold = 55000, maxCastDistance = 26f, rareLuckBonus = 0.78f, fishCalmFactor = 0.65f, waitReductionRatio = 0.34f
         }
     };
 
@@ -399,7 +429,7 @@ public static class FishingCatalog
             nameEn = "Tempered Mono Reel", nameTh = "รอกสปินนิ่งสายเอ็นชุบแข็ง",
             descEn = "+15% Reel Speed • +18% Tension Limit • +8% Tracker Bar Size.",
             descTh = "ดึงไว +15% • รับแรงตึง +18% • แถบเลี้ยงปลากว้างขึ้น +8%",
-            buyCostGold = 240, reelSpeedBonus = 1.15f, maxTensionCapacity = 1.18f, trackerHeightScale = 1.08f
+            buyCostGold = 1200, reelSpeedBonus = 1.15f, maxTensionCapacity = 1.18f, trackerHeightScale = 1.08f
         },
         new FishingReelSpec
         {
@@ -407,7 +437,7 @@ public static class FishingCatalog
             nameEn = "Titanium Tidewinch", nameTh = "รอกไทเทเนียมทลายคลื่น",
             descEn = "+32% Reel Speed • +36% Tension Limit • +16% Tracker Bar Size.",
             descTh = "ดึงไว +32% • รับแรงตึง +36% • แถบเลี้ยงปลากว้างขึ้น +16%",
-            buyCostGold = 760, reelSpeedBonus = 1.32f, maxTensionCapacity = 1.36f, trackerHeightScale = 1.16f
+            buyCostGold = 4200, reelSpeedBonus = 1.32f, maxTensionCapacity = 1.36f, trackerHeightScale = 1.16f
         },
         new FishingReelSpec
         {
@@ -415,7 +445,7 @@ public static class FishingCatalog
             nameEn = "Mythril Dragonwire Reel", nameTh = "รอกมิธริลเอ็นเกล็ดมังกร",
             descEn = "+52% Reel Speed • +58% Tension Limit • +26% Tracker Bar Size.",
             descTh = "ดึงไว +52% • รับแรงตึง +58% • แถบเลี้ยงปลากว้างขึ้น +26%",
-            buyCostGold = 1950, reelSpeedBonus = 1.52f, maxTensionCapacity = 1.58f, trackerHeightScale = 1.26f
+            buyCostGold = 11500, reelSpeedBonus = 1.52f, maxTensionCapacity = 1.58f, trackerHeightScale = 1.26f
         }
     };
 
@@ -635,6 +665,7 @@ public static class FishingCatalog
         FishRarity.Rare => new Color(0.28f, 0.74f, 1.00f, 1f),
         FishRarity.Epic => new Color(0.76f, 0.34f, 1.00f, 1f),
         FishRarity.Legendary => new Color(1.00f, 0.78f, 0.16f, 1f),
+        FishRarity.Mystic => new Color(0.14f, 0.14f, 0.20f, 1f),
         _ => new Color(0.86f, 0.88f, 0.90f, 1f)
     };
 
@@ -644,6 +675,7 @@ public static class FishingCatalog
         FishRarity.Rare => GameLocalization.T("Rare", "หายาก"),
         FishRarity.Epic => GameLocalization.T("Epic", "มหากาพย์"),
         FishRarity.Legendary => GameLocalization.T("Legendary", "ตำนาน"),
+        FishRarity.Mystic => GameLocalization.T("Mystic", "ลึกลับ"),
         _ => GameLocalization.T("Common", "ทั่วไป")
     };
 
@@ -653,6 +685,7 @@ public static class FishingCatalog
         FishRarity.Rare => "fish_meal_rare",
         FishRarity.Epic => "fish_meal_epic",
         FishRarity.Legendary => "fish_meal_legendary",
+        FishRarity.Mystic => "fish_meal_legendary",
         _ => "fish_meal_common"
     };
 
@@ -700,6 +733,11 @@ public static class FishingCatalog
         for (int i = 0; i < AllFish.Length; i++)
         {
             var f = AllFish[i];
+            if (f.rarity == FishRarity.Mystic || f.baseWeightOdds <= 0f)
+            {
+                weights[i] = 0f;
+                continue;
+            }
             // ปลาเฉพาะถิ่น (appearsInAnyZone == false เช่น ปลาห้วงลึก Deep) จะเกิดเฉพาะในโซนหลักของตัวเองเท่านั้น เพื่อให้เบ็ดระดับสูงมีคุณค่า!
             if (f.primaryZone != zone && !f.appearsInAnyZone)
             {
@@ -888,19 +926,10 @@ public static class FishingCatalog
         return ItemRegistry.ResolveClassMatchedReward(rolled);
     }
 
-    /// <summary>สุ่มโอกาสได้ตั๋วกาชาปองเอฟเฟคเบ็ดจากปลาหายาก (Rare 25% / Epic 55% / Legendary 100%)</summary>
+    /// <summary>ยกเลิกระบบดรอปตั๋วสุ่มจากปลา — ตู้กาชาเอฟเฟคใช้เงิน Gold เท่านั้น (3,000 G / 28,000 G)</summary>
     public static bool TryRollGachaTicketOnCatch(FishRarity rarity, System.Random rng = null)
     {
-        double chance = rarity switch
-        {
-            FishRarity.Legendary => 1.00,
-            FishRarity.Epic => 0.55,
-            FishRarity.Rare => 0.25,
-            _ => 0.0
-        };
-        if (chance <= 0.0) return false;
-        double u = rng != null ? rng.NextDouble() : NextUnityRandom01();
-        return u < chance;
+        return false;
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

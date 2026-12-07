@@ -812,6 +812,8 @@ public static class ItemRegistry
                 1 => ItemTier.Rare,
                 2 => ItemTier.Epic,
                 3 => ItemTier.Legendary,
+                4 => ItemTier.Mythic,
+                5 => ItemTier.Mystic,
                 _ => ItemTier.Normal
             };
             Color col = r.tier switch
@@ -819,6 +821,8 @@ public static class ItemRegistry
                 1 => new Color(0.28f, 0.78f, 1.0f),
                 2 => new Color(0.76f, 0.34f, 1.0f),
                 3 => new Color(1.0f, 0.78f, 0.16f),
+                4 => new Color(0.95f, 0.22f, 0.24f),
+                5 => new Color(0.14f, 0.14f, 0.20f),
                 _ => new Color(0.84f, 0.72f, 0.44f)
             };
             RegisterOrUpdate(

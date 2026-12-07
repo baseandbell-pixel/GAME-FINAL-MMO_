@@ -221,6 +221,8 @@ public class EnemyWorldHealthBar : MonoBehaviour
         return outer;
     }
 
+    private float _nextHiddenVisCheckAt;
+
     private void LateUpdate()
     {
         if (_enemy == null)
@@ -230,9 +232,20 @@ public class EnemyWorldHealthBar : MonoBehaviour
         }
         if (_canvasGo == null) BuildWorldCanvas();
 
+        // เมื่อหลอดเลือดซ่อนอยู่ (มอนไกล/อยู่นอกสายตา) เช็กการมองเห็นแค่ ~6 Hz เพื่อลดภาระ CPU บนมอนหลายสิบตัวข้ามแมป
+        if (!_canvasGo.activeSelf)
+        {
+            if (Time.unscaledTime < _nextHiddenVisCheckAt) return;
+            _nextHiddenVisCheckAt = Time.unscaledTime + 0.16f;
+        }
+
         bool shouldShow = ComputeVisibility();
         if (_canvasGo.activeSelf != shouldShow)
+        {
             _canvasGo.SetActive(shouldShow);
+            if (!shouldShow)
+                _nextHiddenVisCheckAt = Time.unscaledTime + 0.16f;
+        }
 
         if (!shouldShow) return;
 

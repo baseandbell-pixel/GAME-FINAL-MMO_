@@ -29,10 +29,72 @@ public class TrainingArenaZone : MonoBehaviour
     private bool _spawnedOrAdopted;
     private float _nextSpawnAttemptAt;
     private float _clientWaitStartedAt = -1f;
+    private bool _floorEnsured;
+    private GameObject _safetyFloorGo;
     private readonly List<TrainingDummyNPC> _localFallbackDummies = new List<TrainingDummyNPC>(6);
 
     public float ArenaRadius => arenaRadius;
     public Vector3 Center => transform.position;
+
+    private void Start()
+    {
+        EnsureSolidArenaFloor();
+    }
+
+    private void EnsureSolidArenaFloor()
+    {
+        if (_floorEnsured) return;
+        _floorEnsured = true;
+
+        // 1. เช็กพื้นเดิมในเขตลานดัมมี่ (เช่น Arena_Sand / 2D_South_Training_Arena) หาก Collider ถูกปิดอยู่ให้เปิดคืน
+        Vector3 center = transform.position;
+        float probeRadius = Mathf.Max(arenaRadius + 4f, 18f);
+        var renderers = FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude);
+        float? measuredSandTopY = null;
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            MeshRenderer mr = renderers[i];
+            if (mr == null) continue;
+            Vector3 p = mr.bounds.center;
+            float dx = p.x - center.x;
+            float dz = p.z - center.z;
+            if (dx * dx + dz * dz > probeRadius * probeRadius) continue;
+
+            string n = mr.gameObject.name;
+            bool isArenaFloor = n.IndexOf("Arena_Sand", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                n.IndexOf("Training_Arena", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isArenaFloor) continue;
+
+            if (n.IndexOf("Arena_Sand", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                measuredSandTopY = mr.bounds.max.y;
+                var existingCol = mr.GetComponent<Collider>();
+                if (existingCol != null && !existingCol.enabled)
+                    existingCol.enabled = true;
+            }
+        }
+
+        // 2. สร้างพื้นกันตกแมพแบบถาวร (Invisible Safety Floor BoxCollider) ครอบคลุมลานดัมมี่ทั้งหมด
+        //    วางผิวบนให้เสมอกับระดับพื้นลานทรายจริง ป้องกันผู้เล่นทั้ง Host และ Client เดินตกแมพ 100%
+        float groundY = measuredSandTopY.HasValue
+            ? measuredSandTopY.Value
+            : SandboxWorldSpawner.SampleGroundY(center, center.y);
+
+        if (_safetyFloorGo == null)
+        {
+            _safetyFloorGo = new GameObject("TrainingArena_SafetyFloor");
+            _safetyFloorGo.layer = 0; // Default layer (solid ground)
+            _safetyFloorGo.transform.SetParent(transform, false);
+            var box = _safetyFloorGo.AddComponent<BoxCollider>();
+            box.isTrigger = false;
+            float span = Mathf.Max(arenaRadius * 2.35f, 34f);
+            box.size = new Vector3(span, 2.0f, span);
+        }
+
+        // วางผิวด้านบนของ BoxCollider (center.y + 1.0f) ให้ตรงกับ groundY - 0.03f
+        _safetyFloorGo.transform.position = new Vector3(center.x, groundY - 1.03f, center.z);
+        _safetyFloorGo.transform.rotation = Quaternion.identity;
+    }
 
     public void Configure(float radius, EnemyNPC prefab, Vector3[] worldDummyPoints)
     {

@@ -118,8 +118,9 @@ public class MapManager : MonoBehaviour
         _cam.allowHDR = false;
         _cam.allowMSAA = false;
         _cam.useOcclusionCulling = false;
-        // รวมทุก Layer ของฉาก ยกเว้น UI (5) และ Character Preview (31)
-        _cam.cullingMask = ~((1 << 5) | (1 << 31));
+        // รวมทุก Layer ของฉาก ยกเว้น UI (5), หญ้า (28), พร็อพจิ๋ว (29) และ Character Preview (31)
+        // เพื่อลดภาระเรนเดอร์ซ้ำของกล้อง Minimap โดยไม่กระทบภาพหลัก 3D แม้แต่นิดเดียว!
+        _cam.cullingMask = ~((1 << 5) | (1 << 28) | (1 << 29) | (1 << 31));
         _cam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
 
         var urp = _cam.GetUniversalAdditionalCameraData();

@@ -17,6 +17,10 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
     private static readonly Dictionary<RodVfxShapeKind, Texture2D> s_shapeTextures = new Dictionary<RodVfxShapeKind, Texture2D>(8);
     private static readonly Dictionary<RodVfxShapeKind, Material> s_shapeMaterials = new Dictionary<RodVfxShapeKind, Material>(8);
     private static Material s_trailMaterial;
+    private static Mesh s_sharedRingInner;
+    private static Mesh s_sharedRingOuter;
+    private static Mesh s_sharedRingThird;
+    private static Mesh s_sharedRingShockwave;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -24,6 +28,10 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
         s_shapeTextures.Clear();
         s_shapeMaterials.Clear();
         s_trailMaterial = null;
+        s_sharedRingInner = null;
+        s_sharedRingOuter = null;
+        s_sharedRingThird = null;
+        s_sharedRingShockwave = null;
     }
 
     private Transform _gripAnchor;
@@ -32,6 +40,9 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
     private int _activeFallbackTier = -1;
     private FishingRodVfxSpec _activeSpec;
     private float _cachedRodLen = 1.6f;
+    private float _lastAppliedShaftLen = -1f;
+    private bool _isLocalOwner = true;
+    private bool _culledByDistance;
 
     private GameObject _vfxRoot;
     private ParticleSystem _shaftPs;
@@ -42,6 +53,7 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
     private Transform _orbitPivot;
     private Transform _haloRingInner;
     private Transform _haloRingOuter;
+    private Transform _haloRingThird;
     private readonly List<Transform> _orbiters = new List<Transform>(4);
     private readonly List<Transform> _crystals = new List<Transform>(4);
     private readonly List<TrailRenderer> _trails = new List<TrailRenderer>(4);
@@ -53,9 +65,6 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
     private Material _ringMatSecondary;
     private Material _crystalMat;
     private Material _shockwaveMat;
-    private Mesh _meshInner;
-    private Mesh _meshOuter;
-    private Mesh _meshShockwave;
     private float _shockwaveAge = -1f;
     private float _shockwaveDuration = 0.45f;
     private float _shockwaveMaxScale = 1.6f;
@@ -68,6 +77,8 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
     {
         _gripAnchor = gripAnchor != null ? gripAnchor : transform;
         _tipAnchor = tipAnchor != null ? tipAnchor : transform;
+        var combat = GetComponentInParent<PlayerCombat>();
+        _isLocalOwner = combat == null || combat.IsLocallyControlled;
         SyncAnchors();
     }
 
@@ -107,22 +118,22 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
 
     public void TriggerCastBurst()
     {
-        if (_activeSpec == null) return;
-        int tier = Mathf.Clamp(_activeSpec.recommendedTier, 0, 3);
+        if (_activeSpec == null || _culledByDistance) return;
+        int tier = Mathf.Clamp(_activeSpec.recommendedTier, 0, 4);
         if (_burstPs != null)
-            _burstPs.Emit(14 + tier * 14);
-        TriggerShockwave(0.42f, 0.75f + tier * 0.42f);
+            _burstPs.Emit(10 + tier * 7);
+        TriggerShockwave(0.42f, 0.78f + tier * 0.36f);
     }
 
     public void TriggerCatchBurst()
     {
-        if (_activeSpec == null) return;
-        int tier = Mathf.Clamp(_activeSpec.recommendedTier, 0, 3);
+        if (_activeSpec == null || _culledByDistance) return;
+        int tier = Mathf.Clamp(_activeSpec.recommendedTier, 0, 4);
         if (_burstPs != null)
-            _burstPs.Emit(24 + tier * 20);
+            _burstPs.Emit(16 + tier * 9);
         if (_cascadePs != null)
-            _cascadePs.Emit(12 + tier * 12);
-        TriggerShockwave(0.55f, 1.15f + tier * 0.58f);
+            _cascadePs.Emit(8 + tier * 6);
+        TriggerShockwave(0.55f, 1.15f + tier * 0.48f);
     }
 
     private void TriggerShockwave(float duration, float maxScale)
@@ -137,51 +148,76 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (_vfxRoot == null || !_vfxRoot.activeInHierarchy || _activeSpec == null)
+        if (_vfxRoot == null || _activeSpec == null)
+            return;
+
+        // คัลเอฟเฟคคันเบ็ดผู้เล่นคนอื่นที่อยู่ไกล (> 24m) หรืออยู่นอกมุมกล้อง เพื่อรักษา FPS สูงตลอดเวลา!
+        if (!_isLocalOwner && _tipAnchor != null)
+        {
+            bool visibleInRange = MultiplayerPerformanceManager.IsWithinDistanceAndView(_tipAnchor.position, 24f * 24f, 16f);
+            if (!visibleInRange)
+            {
+                if (!_culledByDistance)
+                {
+                    _culledByDistance = true;
+                    if (_vfxRoot.activeSelf) _vfxRoot.SetActive(false);
+                }
+                return;
+            }
+            if (_culledByDistance)
+            {
+                _culledByDistance = false;
+                _vfxRoot.SetActive(true);
+            }
+        }
+
+        if (!_vfxRoot.activeInHierarchy)
             return;
 
         SyncAnchors();
 
         float dt = Time.deltaTime;
         float t = Time.time;
-        int tier = Mathf.Clamp(_activeSpec.recommendedTier, 0, 3);
+        int tier = Mathf.Clamp(_activeSpec.recommendedTier, 0, 4);
 
         // 1. Rotate Orbital Ribbons & Helical Dragon/Comet Trails
         if (_orbitPivot != null)
         {
             float spd = _activeSpec.motionKind switch
             {
-                RodVfxMotionKind.ImperialDragon => 320f,
-                RodVfxMotionKind.StormCrackling => 410f,
-                RodVfxMotionKind.CelestialHalo => 235f,
-                RodVfxMotionKind.HelixOrbit => 255f,
-                _ => 110f
+                RodVfxMotionKind.ImperialDragon => 280f,
+                RodVfxMotionKind.StormCrackling => 340f,
+                RodVfxMotionKind.CelestialHalo => 210f,
+                RodVfxMotionKind.HelixOrbit => 225f,
+                _ => 105f
             };
             _orbitAngle += dt * spd;
             _orbitPivot.localRotation = Quaternion.Euler(0f, 0f, _orbitAngle);
 
-            float baseRad = 0.085f + tier * 0.036f;
+            float baseRad = 0.085f + tier * 0.032f;
             bool isDragon = _activeSpec.motionKind == RodVfxMotionKind.ImperialDragon;
-            float zSpan = isDragon ? Mathf.Min(0.85f, _cachedRodLen * 0.45f) : (0.10f + tier * 0.10f);
+            float zSpan = isDragon ? Mathf.Min(0.80f, _cachedRodLen * 0.42f) : (0.10f + tier * 0.08f);
 
             for (int i = 0; i < _orbiters.Count; i++)
             {
                 Transform orb = _orbiters[i];
                 if (orb == null) continue;
                 float phase = _orbitAngle * Mathf.Deg2Rad + i * (Mathf.PI * 2f / Mathf.Max(1, _orbiters.Count));
-                float r = baseRad + Mathf.Sin(phase * 2.0f + t * 2.2f) * (0.025f + tier * 0.012f);
+                float r = baseRad + Mathf.Sin(phase * 2.0f + t * 2.2f) * (0.022f + tier * 0.010f);
                 float axial = isDragon
-                    ? -Mathf.PingPong(t * 0.7f + i * 0.35f, zSpan)
-                    : Mathf.Sin(t * 4.5f + i * 1.57f) * zSpan;
+                    ? -Mathf.PingPong(t * 0.65f + i * 0.35f, zSpan)
+                    : Mathf.Sin(t * 4.2f + i * 1.57f) * zSpan;
                 orb.localPosition = new Vector3(Mathf.Cos(phase) * r, Mathf.Sin(phase) * r, axial);
             }
         }
 
-        // 2. Rotate 3D Sacred Rings & Crystal Satellites around Tip (Tier 2..3)
+        // 2. Rotate 3D Sacred Rings & Crystal Satellites around Tip (Tier 2..4)
         if (_haloRingInner != null)
             _haloRingInner.localRotation = Quaternion.Euler(Mathf.Sin(t * 1.9f) * 24f, t * 95f, t * 140f);
         if (_haloRingOuter != null)
             _haloRingOuter.localRotation = Quaternion.Euler(90f + Mathf.Cos(t * 1.5f) * 28f, -t * 115f, -t * 75f);
+        if (_haloRingThird != null)
+            _haloRingThird.localRotation = Quaternion.Euler(45f + Mathf.Sin(t * 2.3f) * 32f, t * 135f, -t * 165f);
 
         for (int c = 0; c < _crystals.Count; c++)
         {
@@ -236,9 +272,11 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
         _trails.Clear();
         _haloRingInner = null;
         _haloRingOuter = null;
+        _haloRingThird = null;
         _shockwaveGo = null;
         _shockwaveRend = null;
         _shockwaveAge = -1f;
+        _lastAppliedShaftLen = -1f;
 
         if (_vfxRoot != null)
         {
@@ -249,9 +287,6 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
         if (_ringMatSecondary != null) { Destroy(_ringMatSecondary); _ringMatSecondary = null; }
         if (_crystalMat != null) { Destroy(_crystalMat); _crystalMat = null; }
         if (_shockwaveMat != null) { Destroy(_shockwaveMat); _shockwaveMat = null; }
-        if (_meshInner != null) { Destroy(_meshInner); _meshInner = null; }
-        if (_meshOuter != null) { Destroy(_meshOuter); _meshOuter = null; }
-        if (_meshShockwave != null) { Destroy(_meshShockwave); _meshShockwave = null; }
     }
 
     private void SyncAnchors()
@@ -267,10 +302,12 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
             {
                 _cachedRodLen = Mathf.Clamp(len, 0.5f, 3.0f);
                 _vfxRoot.transform.rotation = Quaternion.LookRotation(dir / len, transform.up);
-                if (_shaftPs != null)
+                // อัปเดต Shape Length ของ ParticleSystem เฉพาะเมื่อความยาวเบ็ดเปลี่ยนจริง (ลด CPU overhead ทุกเฟรม!)
+                if (_shaftPs != null && Mathf.Abs(_cachedRodLen - _lastAppliedShaftLen) > 0.05f)
                 {
+                    _lastAppliedShaftLen = _cachedRodLen;
                     var shape = _shaftPs.shape;
-                    float rodSpan = Mathf.Clamp(len * 0.78f, 0.40f, 2.3f);
+                    float rodSpan = Mathf.Clamp(_cachedRodLen * 0.78f, 0.40f, 2.3f);
                     shape.length = rodSpan;
                     _shaftPs.transform.localPosition = new Vector3(0f, 0f, -rodSpan * 0.88f);
                 }
@@ -291,77 +328,80 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
 
         Material psMat = GetOrCreateShapeMaterial(_activeSpec.shapeKind);
         Material sparkMat = GetOrCreateShapeMaterial(RodVfxShapeKind.FourPointStar);
-        int tier = Mathf.Clamp(_activeSpec.recommendedTier, 0, 3);
+        int tier = Mathf.Clamp(_activeSpec.recommendedTier, 0, 4);
+        float density = MultiplayerPerformanceManager.GetParticleDensityMultiplier();
+        if (!_isLocalOwner) density *= 0.65f;
 
-        // Layer 1: Shaft Ambient Flow (ทุก Tier)
+        // Layer 1: Shaft Ambient Flow (GPU-Optimized: ลด Overdraw แต่สว่างคมชัด!)
+        float shaftRate = Mathf.Clamp(_activeSpec.emitRate * 0.42f, 4f, 12f + tier * 2.8f) * density;
         _shaftPs = CreateConfiguredParticleSystem(
             "ShaftAmbientPS", _vfxRoot.transform, psMat,
-            duration: 1.5f, loop: true,
-            minLifetime: 0.50f, maxLifetime: 1.05f,
-            minSpeed: 0.14f, maxSpeed: 0.55f + tier * 0.22f,
-            minSize: _activeSpec.tipScale * 0.55f, maxSize: _activeSpec.tipScale * 1.15f,
+            duration: 1.4f, loop: true,
+            minLifetime: 0.42f, maxLifetime: 0.82f,
+            minSpeed: 0.14f, maxSpeed: 0.48f + tier * 0.16f,
+            minSize: _activeSpec.tipScale * 0.52f, maxSize: _activeSpec.tipScale * 1.05f,
             c1: _activeSpec.primaryColor, c2: _activeSpec.secondaryColor,
-            rateOverTime: _activeSpec.emitRate,
+            rateOverTime: shaftRate,
             shapeType: ParticleSystemShapeType.Cone,
-            radius: 0.055f + tier * 0.022f,
-            angle: 16f + tier * 5f,
+            radius: 0.052f + tier * 0.018f,
+            angle: 14f + tier * 4f,
             gravity: _activeSpec.shapeKind == RodVfxShapeKind.BlossomPetal ? 0.10f : -0.14f,
             stretchBillboard: _activeSpec.shapeKind == RodVfxShapeKind.SparkStreak,
-            maxParticles: 110);
+            maxParticles: 24 + tier * 6);
 
-        // Layer 2: Tip Core Supernova / Aura Glow (ทุก Tier — ขยายตาม Tier!)
+        // Layer 2: Tip Core Supernova / Aura Glow
         _tipCorePs = CreateConfiguredParticleSystem(
             "TipCoreAuraPS", _vfxRoot.transform, psMat,
             duration: 1.0f, loop: true,
-            minLifetime: 0.35f, maxLifetime: 0.78f,
-            minSpeed: 0.08f, maxSpeed: 0.35f + tier * 0.18f,
-            minSize: _activeSpec.tipScale * 0.90f, maxSize: _activeSpec.tipScale * 1.75f,
+            minLifetime: 0.30f, maxLifetime: 0.62f,
+            minSpeed: 0.08f, maxSpeed: 0.30f + tier * 0.14f,
+            minSize: _activeSpec.tipScale * 0.85f, maxSize: _activeSpec.tipScale * 1.55f,
             c1: _activeSpec.tipGlowColor, c2: _activeSpec.primaryColor,
-            rateOverTime: 10f + tier * 9f,
+            rateOverTime: (5.5f + tier * 3.0f) * density,
             shapeType: ParticleSystemShapeType.Sphere,
-            radius: 0.065f + tier * 0.028f,
-            angle: 30f,
+            radius: 0.060f + tier * 0.022f,
+            angle: 28f,
             gravity: -0.04f,
             stretchBillboard: false,
-            maxParticles: 72);
+            maxParticles: 18 + tier * 4);
 
-        // Layer 3 (Tier 2..3): Radial Falling Starlight / Flame Cascade Emitter
+        // Layer 3 (Tier 2..4): Radial Falling Starlight / Flame Cascade Emitter
         if (tier >= 2)
         {
             _cascadePs = CreateConfiguredParticleSystem(
                 "TipCascadeSparkPS", _vfxRoot.transform, sparkMat,
-                duration: 1.2f, loop: true,
-                minLifetime: 0.55f, maxLifetime: 1.15f,
-                minSpeed: 0.45f + tier * 0.22f, maxSpeed: 1.10f + tier * 0.38f,
-                minSize: _activeSpec.tipScale * 0.45f, maxSize: _activeSpec.tipScale * 1.05f,
+                duration: 1.1f, loop: true,
+                minLifetime: 0.45f, maxLifetime: 0.88f,
+                minSpeed: 0.42f + tier * 0.18f, maxSpeed: 0.95f + tier * 0.28f,
+                minSize: _activeSpec.tipScale * 0.44f, maxSize: _activeSpec.tipScale * 0.96f,
                 c1: _activeSpec.secondaryColor, c2: _activeSpec.tipGlowColor,
-                rateOverTime: 16f + (tier - 1) * 14f,
+                rateOverTime: (7.5f + (tier - 1) * 4.2f) * density,
                 shapeType: ParticleSystemShapeType.Sphere,
-                radius: 0.10f + tier * 0.04f,
-                angle: 45f,
-                gravity: 0.22f,
-                stretchBillboard: tier == 3 && _activeSpec.motionKind == RodVfxMotionKind.StormCrackling,
-                maxParticles: 96);
+                radius: 0.09f + tier * 0.032f,
+                angle: 42f,
+                gravity: 0.20f,
+                stretchBillboard: tier >= 3 && _activeSpec.motionKind == RodVfxMotionKind.StormCrackling,
+                maxParticles: 22 + tier * 6);
         }
 
         // Layer 4: Cast/Catch Action Burst Emitter
         _burstPs = CreateConfiguredParticleSystem(
             "RodActionBurstPS", _vfxRoot.transform, psMat,
-            duration: 0.75f, loop: false,
-            minLifetime: 0.42f, maxLifetime: 0.95f,
-            minSpeed: 1.45f + tier * 0.55f, maxSpeed: 3.10f + tier * 0.85f,
-            minSize: _activeSpec.tipScale * 0.95f, maxSize: _activeSpec.tipScale * 2.15f,
+            duration: 0.70f, loop: false,
+            minLifetime: 0.38f, maxLifetime: 0.80f,
+            minSpeed: 1.40f + tier * 0.45f, maxSpeed: 2.90f + tier * 0.70f,
+            minSize: _activeSpec.tipScale * 0.90f, maxSize: _activeSpec.tipScale * 1.95f,
             c1: _activeSpec.primaryColor, c2: _activeSpec.tipGlowColor,
             rateOverTime: 0f,
             shapeType: ParticleSystemShapeType.Sphere,
-            radius: 0.09f + tier * 0.04f,
-            angle: 40f,
-            gravity: 0.24f,
+            radius: 0.09f + tier * 0.032f,
+            angle: 38f,
+            gravity: 0.22f,
             stretchBillboard: _activeSpec.shapeKind == RodVfxShapeKind.SparkStreak,
-            maxParticles: 96);
+            maxParticles: 44);
         _burstPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
-        // Layer 5: Multi-Helix Gradient Trail Ribbons (1..4 เส้นตามระดับ)
+        // Layer 5: Multi-Helix Gradient Trail Ribbons (Optimized Vertex Distance + Zero Cap Verts!)
         if (_activeSpec.trailCount > 0)
         {
             var pivotGo = new GameObject("RodOrbitTrails");
@@ -370,7 +410,8 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
             _orbitPivot = pivotGo.transform;
 
             Material trailMat = GetOrCreateTrailMaterial();
-            int count = Mathf.Clamp(_activeSpec.trailCount, 1, 4);
+            int maxTrails = !_isLocalOwner ? 2 : (MultiplayerPerformanceManager.CurrentPreset == PerformanceQualityPreset.Low ? 2 : 4);
+            int count = Mathf.Clamp(_activeSpec.trailCount, 1, maxTrails);
             for (int i = 0; i < count; i++)
             {
                 var orbGo = new GameObject($"OrbTrail_{i}");
@@ -379,28 +420,28 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
 
                 var tr = orbGo.AddComponent<TrailRenderer>();
                 tr.sharedMaterial = trailMat;
-                tr.time = 0.34f + tier * 0.11f;
-                tr.startWidth = 0.026f + tier * 0.011f;
+                tr.time = 0.22f + tier * 0.045f;
+                tr.startWidth = 0.024f + tier * 0.008f;
                 tr.endWidth = 0.002f;
-                tr.minVertexDistance = 0.018f;
-                tr.numCapVertices = 3;
+                tr.minVertexDistance = 0.055f;
+                tr.numCapVertices = 0;
                 tr.shadowCastingMode = ShadowCastingMode.Off;
                 tr.receiveShadows = false;
 
                 Color cA = (i % 2 == 0) ? _activeSpec.primaryColor : _activeSpec.secondaryColor;
                 Color cB = _activeSpec.tipGlowColor;
-                cA.a = 0.96f;
+                cA.a = 0.94f;
                 cB.a = 0f;
                 var grad = new Gradient();
                 grad.SetKeys(
                     new[] { new GradientColorKey(cA, 0f), new GradientColorKey(_activeSpec.tipGlowColor, 0.45f), new GradientColorKey(cB, 1f) },
-                    new[] { new GradientAlphaKey(0.96f, 0f), new GradientAlphaKey(0.65f, 0.50f), new GradientAlphaKey(0f, 1f) });
+                    new[] { new GradientAlphaKey(0.94f, 0f), new GradientAlphaKey(0.60f, 0.50f), new GradientAlphaKey(0f, 1f) });
                 tr.colorGradient = grad;
                 _trails.Add(tr);
             }
         }
 
-        // Layer 6: 3D Glowing Orbiting Crystal Satellites (Tier 1: 1, Tier 2: 2, Tier 3: 3)
+        // Layer 6: 3D Glowing Orbiting Crystal Satellites (Tier 1: 1, Tier 2: 2, Tier 3: 3, Tier 4 Mystic: 4!)
         int cryCount = Mathf.Clamp(_activeSpec.crystalCount, 0, 4);
         if (cryCount > 0)
         {
@@ -416,8 +457,8 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
                 gem.name = $"OrbitCrystal_{c}";
                 Destroy(gem.GetComponent<Collider>());
                 gem.transform.SetParent(_vfxRoot.transform, false);
-                float gSz = 0.026f + tier * 0.008f;
-                gem.transform.localScale = new Vector3(gSz, gSz * 1.45f, gSz);
+                float gSz = 0.025f + tier * 0.007f;
+                gem.transform.localScale = new Vector3(gSz, gSz * 1.55f, gSz);
                 var r = gem.GetComponent<Renderer>();
                 if (r != null)
                 {
@@ -429,32 +470,41 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
             }
         }
 
-        // Layer 7: Spinning 3D Sacred Rings around Rod Tip (Tier 2: 1 ring, Tier 3: Dual Perpendicular Halos!)
-        int ringCount = Mathf.Clamp(_activeSpec.haloRings, 0, 2);
+        // Layer 7: Spinning 3D Sacred Rings around Rod Tip (Shared Static Meshes — 0 Mesh Alloc! Tier 4 Mystic = 3 Rings!)
+        int ringCount = Mathf.Clamp(_activeSpec.haloRings, 0, 3);
         if (ringCount > 0)
         {
             Material baseTrans = UrpMaterialHelper.GetUnlitTransparentMaterial();
             if (baseTrans != null)
             {
-                Color pCol = _activeSpec.primaryColor; pCol.a = 0.85f;
-                Color sCol = _activeSpec.secondaryColor; sCol.a = 0.78f;
+                Color pCol = _activeSpec.primaryColor; pCol.a = 0.88f;
+                Color sCol = _activeSpec.secondaryColor; sCol.a = 0.82f;
                 _ringMatPrimary = new Material(baseTrans) { color = pCol };
                 UrpMaterialHelper.ConfigureUrpTransparent(_ringMatPrimary);
                 _ringMatSecondary = new Material(baseTrans) { color = sCol };
                 UrpMaterialHelper.ConfigureUrpTransparent(_ringMatSecondary);
 
-                _haloRingInner = BuildFlatRingMesh("HaloRingInner", 0.14f, 0.185f + tier * 0.015f, 28, _ringMatPrimary, out _meshInner);
+                s_sharedRingInner ??= CreateFlatRingMeshAsset("RodVfx_SharedRingInner", 0.14f, 0.21f, 20);
+                _haloRingInner = AttachSharedRingObject("HaloRingInner", s_sharedRingInner, _ringMatPrimary);
                 _haloRingInner.SetParent(_vfxRoot.transform, false);
 
                 if (ringCount >= 2)
                 {
-                    _haloRingOuter = BuildFlatRingMesh("HaloRingOuter", 0.24f, 0.29f, 32, _ringMatSecondary, out _meshOuter);
+                    s_sharedRingOuter ??= CreateFlatRingMeshAsset("RodVfx_SharedRingOuter", 0.24f, 0.295f, 24);
+                    _haloRingOuter = AttachSharedRingObject("HaloRingOuter", s_sharedRingOuter, _ringMatSecondary);
                     _haloRingOuter.SetParent(_vfxRoot.transform, false);
+                }
+
+                if (ringCount >= 3)
+                {
+                    s_sharedRingThird ??= CreateFlatRingMeshAsset("RodVfx_SharedRingThird", 0.33f, 0.385f, 24);
+                    _haloRingThird = AttachSharedRingObject("HaloRingThird", s_sharedRingThird, _ringMatPrimary);
+                    _haloRingThird.SetParent(_vfxRoot.transform, false);
                 }
             }
         }
 
-        // Layer 8: Shockwave Burst Ring Pool (Tier 1..3 Cast / Catch Pulse)
+        // Layer 8: Shockwave Burst Ring Pool (Shared Static Mesh)
         if (tier >= 1)
         {
             Material baseTrans = UrpMaterialHelper.GetUnlitTransparentMaterial();
@@ -462,7 +512,8 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
             {
                 _shockwaveMat = new Material(baseTrans) { color = _activeSpec.primaryColor };
                 UrpMaterialHelper.ConfigureUrpTransparent(_shockwaveMat);
-                Transform swTr = BuildFlatRingMesh("CastCatchShockwave", 0.36f, 0.50f, 32, _shockwaveMat, out _meshShockwave);
+                s_sharedRingShockwave ??= CreateFlatRingMeshAsset("RodVfx_SharedShockwave", 0.36f, 0.50f, 24);
+                Transform swTr = AttachSharedRingObject("CastCatchShockwave", s_sharedRingShockwave, _shockwaveMat);
                 swTr.SetParent(_vfxRoot.transform, false);
                 _shockwaveGo = swTr.gameObject;
                 _shockwaveRend = _shockwaveGo.GetComponent<Renderer>();
@@ -470,8 +521,8 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
             }
         }
 
-        // Layer 9: Dynamic Tip PointLight
-        if (_activeSpec.hasPointLight)
+        // Layer 9: Dynamic Tip PointLight (เฉพาะ Local Player + Medium/High เพื่อไม่ให้ดึง Forward+ Lighting บนผิวน้ำและท่าเรือ!)
+        if (_activeSpec.hasPointLight && _isLocalOwner && MultiplayerPerformanceManager.CurrentPreset != PerformanceQualityPreset.Low)
         {
             var lightGo = new GameObject("TipAuraLight");
             lightGo.transform.SetParent(_vfxRoot.transform, false);
@@ -479,22 +530,27 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
             _tipLight = lightGo.AddComponent<Light>();
             _tipLight.type = LightType.Point;
             _tipLight.color = _activeSpec.tipGlowColor;
-            _baseLightIntensity = 0.85f + tier * 0.75f;
+            _baseLightIntensity = 0.75f + tier * 0.45f;
             _tipLight.intensity = _baseLightIntensity;
-            _tipLight.range = 2.1f + tier * 0.95f;
+            _tipLight.range = 1.6f + tier * 0.40f;
             _tipLight.shadows = LightShadows.None;
         }
     }
 
-    private static Transform BuildFlatRingMesh(string objName, float innerRadius, float outerRadius, int segments, Material mat, out Mesh createdMesh)
+    private static Transform AttachSharedRingObject(string objName, Mesh sharedMesh, Material mat)
     {
         var go = new GameObject(objName);
         var mf = go.AddComponent<MeshFilter>();
         var mr = go.AddComponent<MeshRenderer>();
+        mf.sharedMesh = sharedMesh;
         mr.sharedMaterial = mat;
         mr.shadowCastingMode = ShadowCastingMode.Off;
         mr.receiveShadows = false;
+        return go.transform;
+    }
 
+    private static Mesh CreateFlatRingMeshAsset(string meshName, float innerRadius, float outerRadius, int segments)
+    {
         int seg = Mathf.Max(12, segments);
         var verts = new Vector3[seg * 2];
         var tris = new int[seg * 12]; // double-sided
@@ -519,14 +575,12 @@ public sealed class FishingRodVfxAssembler : MonoBehaviour
             tris[ti++] = i0; tris[ti++] = n0; tris[ti++] = n1;
         }
 
-        var mesh = new Mesh { name = objName + "_Mesh" };
+        var mesh = new Mesh { name = meshName };
         mesh.vertices = verts;
         mesh.triangles = tris;
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
-        mf.sharedMesh = mesh;
-        createdMesh = mesh;
-        return go.transform;
+        return mesh;
     }
 
     private static ParticleSystem CreateConfiguredParticleSystem(

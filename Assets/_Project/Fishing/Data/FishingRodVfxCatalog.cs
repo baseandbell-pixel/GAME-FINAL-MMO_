@@ -83,24 +83,25 @@ public readonly struct RodVfxRollOutcome
 /// </summary>
 public static class FishingRodVfxCatalog
 {
-    public const int PullCostGoldSingle = 1000;
-    public const int PullCostGoldTen = 9000;
-    public const int EpicPlusPityThreshold = 15;
-    public const int LegendaryPityThreshold = 40;
+    public const int PullCostGoldSingle = 3000;
+    public const int PullCostGoldTen = 28000;
+    public const int EpicPlusPityThreshold = 20;
+    public const int LegendaryPityThreshold = 50;
 
-    // โอกาสออกแยกตามระดับ (รวม 10,000 น้ำหนัก = 100.00%):
-    // Tier 0 (12 แบบ x 500) = 6,000 (60.0%)
-    // Tier 1 (14 แบบ ~193) = 2,700 (27.0%)
-    // Tier 2 (14 แบบ  = 75) = 1,050 (10.5%)
-    // Tier 3 (10 แบบ  = 25) =   250 ( 2.5%) -> ยิ่งแรร์ยิ่งออกยาก!
-    public static readonly FishingRodVfxSpec[] AllEffects = BuildCatalog50();
+    // โอกาสออกแยกตามระดับ (รวม ~10,002 น้ำหนัก = 100.00% — เกลือออกบ่อยขึ้น แต่ยังมีโอกาสได้ระดับสูง + ระดับลึกลับ 5 ชิ้น!):
+    // Tier 0 Common (12 แบบ x 567) = 6,804 (68.0%)
+    // Tier 1 Rare   (14 แบบ x 150) = 2,100 (21.0%)
+    // Tier 2 Epic   (14 แบบ x  57) =   798 ( 8.0%)
+    // Tier 3 Mythic (10 แบบ x  22) =   220 ( 2.2%)
+    // Tier 4 Mystic ( 5 แบบ x  16) =    80 ( 0.8%) -> 5 ชิ้นพิเศษระดับลึกลับ!
+    public static readonly FishingRodVfxSpec[] AllEffects = BuildCatalog55();
 
     public static readonly VfxCollectionMilestoneSpec[] CollectionMilestones =
     {
-        new VfxCollectionMilestoneSpec { requiredUnlocked = 10, rewardGold = 1200, rewardTickets = 1 },
-        new VfxCollectionMilestoneSpec { requiredUnlocked = 25, rewardGold = 3000, rewardTickets = 2 },
-        new VfxCollectionMilestoneSpec { requiredUnlocked = 40, rewardGold = 6000, rewardTickets = 3 },
-        new VfxCollectionMilestoneSpec { requiredUnlocked = 50, rewardGold = 12000, rewardTickets = 5 }
+        new VfxCollectionMilestoneSpec { requiredUnlocked = 10, rewardGold = 2500, rewardTickets = 0 },
+        new VfxCollectionMilestoneSpec { requiredUnlocked = 25, rewardGold = 6500, rewardTickets = 0 },
+        new VfxCollectionMilestoneSpec { requiredUnlocked = 40, rewardGold = 14000, rewardTickets = 0 },
+        new VfxCollectionMilestoneSpec { requiredUnlocked = 55, rewardGold = 30000, rewardTickets = 0 }
     };
 
     private static FishingRodVfxSpec Make(
@@ -109,6 +110,14 @@ public static class FishingRodVfxCatalog
         int trails, int crystals, int rings, bool light, float rate, float scale, int weight,
         float waitRed, float calm, float goldPct, float rareLuck, float dropMult)
     {
+        int tunedWeight = tier switch
+        {
+            4 => 16,   // 5 x 16   =    80 (0.8%)
+            3 => 22,   // 10 x 22  =   220 (2.2%)
+            2 => 57,   // 14 x 57  =   798 (8.0%)
+            1 => 150,  // 14 x 150 = 2,100 (21.0%)
+            _ => 567   // 12 x 567 = 6,804 (68.0%)
+        };
         return new FishingRodVfxSpec
         {
             vfxId = id,
@@ -128,7 +137,7 @@ public static class FishingRodVfxCatalog
             hasPointLight = light,
             emitRate = rate,
             tipScale = scale,
-            gachaWeight = weight,
+            gachaWeight = tunedWeight,
             waitReductionBonus = waitRed,
             fishCalmBonus = calm,
             sellGoldBonusPct = goldPct,
@@ -137,7 +146,7 @@ public static class FishingRodVfxCatalog
         };
     }
 
-    private static FishingRodVfxSpec[] BuildCatalog50()
+    private static FishingRodVfxSpec[] BuildCatalog55()
     {
         return new[]
         {
@@ -403,7 +412,38 @@ public static class FishingRodVfxCatalog
                 "Abyssal sovereign dual crown rings, 4 diamond frostfire ribbons & relic aura!",
                 "มกุฎจ้าวสมุทรเลเวียธาน 2 ชั้นโอบล้อมด้วย 4 เกลียวเหมันต์ทองและแสงพลังมหาศาล!",
                 new Color(0.18f, 0.86f, 1.00f, 1.00f), new Color(1.00f, 0.82f, 0.24f, 0.98f), new Color(0.48f, 0.96f, 1.00f, 1f),
-                RodVfxShapeKind.EmberDiamond, RodVfxMotionKind.ImperialDragon, 4, 3, 2, true, 72f, 0.225f, 25, 0.09f, 0.08f, 0.16f, 0.13f, 2.95f)
+                RodVfxShapeKind.EmberDiamond, RodVfxMotionKind.ImperialDragon, 4, 3, 2, true, 72f, 0.225f, 25, 0.09f, 0.08f, 0.16f, 0.13f, 2.95f),
+
+            // ==================== TIER 4 : MYSTIC SOVEREIGN SERIES (5 Ultra-Rare Styles — 0.8%) ====================
+            Make("vfx_t4_void_sovereign", 4, "Mystic Void Sovereign", "จักรพรรดิสุญญากาศลึกลับ",
+                "MYSTIC: Triple obsidian-gold celestial rings, 4 void prisms & starlight eclipse corona!",
+                "ระดับลึกลับ: วงแหวนดาราจักรนิลกาฬ-ทอง 3 แกน พร้อมผลึกสุญญากาศ 4 ดวงและรัศมีสุริยุปราคา!",
+                new Color(0.14f, 0.10f, 0.22f, 1.00f), new Color(1.00f, 0.86f, 0.34f, 1.00f), new Color(1.00f, 0.92f, 0.56f, 1f),
+                RodVfxShapeKind.HexagonRune, RodVfxMotionKind.CelestialHalo, 4, 4, 3, true, 24f, 0.21f, 16, 0.11f, 0.11f, 0.20f, 0.17f, 3.45f),
+
+            Make("vfx_t4_radiant_seraph", 4, "Mystic Radiant Seraphim", "เทวทูตแสงนิรันดร์ลึกลับ",
+                "MYSTIC: Triple sacred golden-white halos, 4 seraphic prisms & ascending divine starlight!",
+                "ระดับลึกลับ: วงแหวนแสงศักดิ์สิทธิ์ 3 ชั้น ขนนกแสงเทวทูตและประกายทองนิรันดร์สุดตระการตา!",
+                new Color(1.00f, 0.94f, 0.62f, 1.00f), new Color(1.00f, 1.00f, 0.94f, 1.00f), new Color(1.00f, 0.90f, 0.42f, 1f),
+                RodVfxShapeKind.FourPointStar, RodVfxMotionKind.CelestialHalo, 4, 4, 3, true, 24f, 0.21f, 16, 0.12f, 0.10f, 0.22f, 0.16f, 3.40f),
+
+            Make("vfx_t4_abyssal_leviathan", 4, "Mystic Abyssal Maelstrom", "วังวนพญามังกรห้วงลึกลับ",
+                "MYSTIC: Deep abyssal obsidian-cyan dragon vortex with triple tidal rings & lightning surge!",
+                "ระดับลึกลับ: วังวนพญามังกรห้วงลึกดำ-ครามเรืองแสง วงแหวน 3 แกนและสายฟ้าสมุทร!",
+                new Color(0.06f, 0.22f, 0.32f, 1.00f), new Color(0.14f, 0.98f, 0.96f, 1.00f), new Color(0.32f, 1.00f, 0.98f, 1f),
+                RodVfxShapeKind.SparkStreak, RodVfxMotionKind.ImperialDragon, 4, 4, 3, true, 25f, 0.21f, 16, 0.11f, 0.12f, 0.19f, 0.18f, 3.55f),
+
+            Make("vfx_t4_crimson_eclipse", 4, "Mystic Crimson Eclipse", "ราชันย์สุริยุปราคาโลหิต",
+                "MYSTIC: Black-hole crimson corona, triple eclipse rings & 4 obsidian-ruby blades!",
+                "ระดับลึกลับ: สุริยุปราคาหลุมดำขอบแดงเพลิง วงแหวน 3 ชั้นและคมผลึกนิลโลหิต 4 ดวง!",
+                new Color(0.16f, 0.04f, 0.08f, 1.00f), new Color(1.00f, 0.18f, 0.24f, 1.00f), new Color(1.00f, 0.42f, 0.26f, 1f),
+                RodVfxShapeKind.EmberDiamond, RodVfxMotionKind.StormCrackling, 4, 4, 3, true, 25f, 0.21f, 16, 0.12f, 0.10f, 0.20f, 0.17f, 3.50f),
+
+            Make("vfx_t4_astral_chrono", 4, "Mystic Astral Chrono-Prism", "ปริซึมกาลอวกาศลึกลับ",
+                "MYSTIC: Tri-axial chrono-prism rings in cosmic violet-obsidian & iridescent starlight!",
+                "ระดับลึกลับ: ปริซึมกาลอวกาศหมุน 3 แกนสีม่วงนิลตัดฟ้าคราม ดาวตกและอักขระโบราณ!",
+                new Color(0.20f, 0.08f, 0.36f, 1.00f), new Color(0.56f, 0.88f, 1.00f, 1.00f), new Color(0.84f, 0.54f, 1.00f, 1f),
+                RodVfxShapeKind.HexagonRune, RodVfxMotionKind.CelestialHalo, 4, 4, 3, true, 24f, 0.21f, 16, 0.12f, 0.12f, 0.21f, 0.18f, 3.60f)
         };
     }
 
@@ -463,15 +503,16 @@ public static class FishingRodVfxCatalog
         return idx >= 0 && idx < AllEffects.Length ? AllEffects[idx] : null;
     }
 
-    /// <summary>เงินคืนเมื่อสุ่มได้เอฟเฟคซ้ำ ("เกลือ" — คืนเงินน้อยกว่าค่าสุ่มมากตามความตั้งใจกาชา)</summary>
+    /// <summary>เงินคืนเมื่อสุ่มได้เอฟเฟคซ้ำ ("เกลือ" — คืนเงินน้อยกว่าค่าสุ่ม 3,000 G ตามความตั้งใจกาชา)</summary>
     public static int GetDuplicateRefundGold(int tier)
     {
         return tier switch
         {
-            3 => 600,
-            2 => 260,
-            1 => 120,
-            _ => 60
+            4 => 3500,
+            3 => 1400,
+            2 => 650,
+            1 => 300,
+            _ => 150
         };
     }
 
@@ -479,6 +520,7 @@ public static class FishingRodVfxCatalog
     {
         return tier switch
         {
+            4 => FishRarity.Mystic,
             3 => FishRarity.Legendary,
             2 => FishRarity.Epic,
             1 => FishRarity.Rare,
@@ -488,6 +530,7 @@ public static class FishingRodVfxCatalog
 
     public static string GetTierDisplayName(int tier) => tier switch
     {
+        4 => GameLocalization.T("Tier 5 • MYSTIC", "ระดับ 5 • ลึกลับ"),
         3 => GameLocalization.T("Tier 4 • MYTHIC", "ระดับ 4 • มหาตำนาน"),
         2 => GameLocalization.T("Tier 3 • EPIC", "ระดับ 3 • มหากาพย์"),
         1 => GameLocalization.T("Tier 2 • RARE", "ระดับ 2 • หายาก"),
@@ -495,7 +538,7 @@ public static class FishingRodVfxCatalog
     };
 
     /// <summary>
-    /// สุ่มกาชาเอฟเฟค 1 ครั้ง (รองรับ Pity 15 Epic+ และ 40 Mythic; ยิ่งแรร์ยิ่งออกยาก และมีโอกาสซ้ำจริง)
+    /// สุ่มกาชาเอฟเฟค 1 ครั้ง (รองรับ Pity 20 Epic+ และ 50 Mythic/Mystic; เกลือออกบ่อยขึ้นแต่ยังมีโอกาสออกระดับสูง & ลึกลับจริง!)
     /// </summary>
     public static FishingRodVfxSpec RollSingle(
         System.Random rng,
@@ -523,12 +566,14 @@ public static class FishingRodVfxCatalog
         int rolledTier;
         if (forcedMinTier == 3)
         {
-            rolledTier = 3;
+            // การันตีครบ 50 ครั้ง: 82% Mythic (T4) / 18% Mystic (T5 ลึกลับ!)
+            rolledTier = rng.NextDouble() < 0.18 ? 4 : 3;
         }
         else if (forcedMinTier == 2)
         {
-            // การันตี Epic+ : 82% Epic / 18% Mythic
-            rolledTier = rng.NextDouble() < 0.18 ? 3 : 2;
+            // การันตีครบ 20 ครั้ง: 84% Epic / 13% Mythic / 3% Mystic
+            double p = rng.NextDouble();
+            rolledTier = p < 0.03 ? 4 : (p < 0.16 ? 3 : 2);
         }
         else
         {
@@ -547,7 +592,7 @@ public static class FishingRodVfxCatalog
             rolledTier = picked.recommendedTier;
         }
 
-        // สุ่มแบบตรงไปตรงมาภายในระดับที่สุ่มได้ (ลดซ้ำเพียงเล็กน้อย 25% เพื่อยังมีความเกลือและลุ้นได้ซ้ำตามกาชาจริง!)
+        // สุ่มแบบตรงไปตรงมาภายในระดับที่สุ่มได้ (ลดซ้ำเพียงเล็กน้อย 15% เพื่อยังมีความเกลือและลุ้นได้ซ้ำตามกาชาจริง!)
         var tierAll = new List<FishingRodVfxSpec>(16);
         var tierUnowned = new List<FishingRodVfxSpec>(16);
         for (int i = 0; i < AllEffects.Length; i++)
@@ -559,7 +604,7 @@ public static class FishingRodVfxCatalog
                 tierUnowned.Add(e);
         }
 
-        if (tierUnowned.Count > 0 && (tierAll.Count == tierUnowned.Count || rng.NextDouble() < 0.25))
+        if (tierUnowned.Count > 0 && (tierAll.Count == tierUnowned.Count || rng.NextDouble() < 0.15))
             return tierUnowned[rng.Next(tierUnowned.Count)];
 
         return tierAll.Count > 0 ? tierAll[rng.Next(tierAll.Count)] : AllEffects[0];

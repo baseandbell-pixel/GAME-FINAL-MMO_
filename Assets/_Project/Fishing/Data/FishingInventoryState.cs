@@ -721,7 +721,6 @@ public static class FishingInventoryState
             s_fishBag.RemoveAt(matchingIndices[i]);
 
         BountiesCompleted++;
-        GachaTickets = Mathf.Clamp(GachaTickets + 1, 0, 9999);
         inv.AddGold(bounty.rewardGold);
         combat.AddExperience(bounty.rewardExp);
         if (!string.IsNullOrEmpty(bounty.rewardBaitId) && bounty.rewardBaitQty > 0)
@@ -1041,10 +1040,9 @@ public static class FishingInventoryState
         }
         ClaimedVfxMilestonesMask |= (1 << index);
         inv.AddGold(ms.rewardGold);
-        GachaTickets = Mathf.Clamp(GachaTickets + ms.rewardTickets, 0, 9999);
         Changed?.Invoke();
         PlayerSaveManager.RequestAutoSave("ClaimVfxMilestone");
-        message = GameLocalization.Tf("Milestone Reward: +{0:N0} G & +{1} Gacha Tickets!", "รางวัลสะสมเอฟเฟค: +{0:N0} G และ +{1} ตั๋วกาชา!", ms.rewardGold, ms.rewardTickets);
+        message = GameLocalization.Tf("Milestone Reward: +{0:N0} G!", "รางวัลสะสมเอฟเฟค: +{0:N0} G!", ms.rewardGold);
         return true;
     }
 
@@ -1081,20 +1079,18 @@ public static class FishingInventoryState
 
     public static int GetGachaPullGoldCost(int pullCount, out int ticketsUsed)
     {
-        int n = pullCount >= 10 ? 10 : 1;
-        ticketsUsed = Mathf.Min(Mathf.Max(0, GachaTickets), n);
-        int remaining = n - ticketsUsed;
-        if (remaining <= 0) return 0;
-        if (n == 1) return FishingRodVfxCatalog.PullCostGoldSingle;
-        if (ticketsUsed == 0) return FishingRodVfxCatalog.PullCostGoldTen;
-        return remaining * (FishingRodVfxCatalog.PullCostGoldTen / 10);
+        // ตู้กาชาใช้เงิน Gold เท่านั้น (1 ครั้ง = 3,000 G | 10 ครั้ง = 28,000 G) — ไม่สามารถนำปลา/ตั๋วมาแลกสุ่มได้แล้ว
+        ticketsUsed = 0;
+        return pullCount >= 10
+            ? FishingRodVfxCatalog.PullCostGoldTen
+            : FishingRodVfxCatalog.PullCostGoldSingle;
     }
 
     public static bool TryRollGachapon(int pullCount, out List<RodVfxRollOutcome> outcomes, out string message, System.Random rngOverride = null)
     {
         int n = pullCount >= 10 ? 10 : 1;
         outcomes = new List<RodVfxRollOutcome>(n);
-        int goldCost = GetGachaPullGoldCost(n, out int ticketsToSpend);
+        int goldCost = GetGachaPullGoldCost(n, out _);
 
         PlayerCombat combat = PlayerCombat.Local;
         InventoryManager inv = InventoryManager.Local;
@@ -1107,7 +1103,7 @@ public static class FishingInventoryState
             }
             if (combat.NetworkGold < goldCost)
             {
-                message = GameLocalization.Tf("Need {0:N0} Gold (or Gacha Tickets)!", "ต้องใช้ {0:N0} G (หรือตั๋วกาชา)!", goldCost);
+                message = GameLocalization.Tf("Need {0:N0} Gold to spin!", "ต้องใช้เงิน {0:N0} G ในการสุ่ม!", goldCost);
                 return false;
             }
             if (!combat.TrySpendGold(goldCost))
@@ -1117,9 +1113,6 @@ public static class FishingInventoryState
             }
         }
 
-        if (ticketsToSpend > 0)
-            GachaTickets = Mathf.Max(0, GachaTickets - ticketsToSpend);
-
         System.Random rng = rngOverride ?? new System.Random();
         int totalRefundGold = 0;
         string bestUnlockedId = null;
@@ -1127,7 +1120,7 @@ public static class FishingInventoryState
 
         for (int i = 0; i < n; i++)
         {
-            bool usedTkt = i < ticketsToSpend;
+            bool usedTkt = false;
             FishingRodVfxSpec rolled = FishingRodVfxCatalog.RollSingle(
                 rng, GachaEpicPity, GachaLegendPity, id => s_ownedRodVfx.Contains(id), out bool hitPity);
 

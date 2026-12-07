@@ -306,6 +306,14 @@ public sealed class FishingController : MonoBehaviour
             AutoFishingEnabled = false;
             return;
         }
+        if (!AutoFishingEnabled && (_activeFightIsMysticEvent || IsBobberInMysticEvent))
+        {
+            ShowToast(
+                GameLocalization.T("Mystic Event Ring cannot use Auto-Fishing! Fight manually!", "วงอีเว้นปลาระดับลึกลับห้ามใช้ออโต้! ต้องตกด้วยมือเท่านั้น!"),
+                new Color(1f, 0.55f, 0.32f, 1f),
+                3.0f);
+            return;
+        }
         AutoFishingEnabled = !AutoFishingEnabled;
         _autoNextCastAt = Time.time + 0.35f;
         ShowToast(
@@ -319,6 +327,9 @@ public sealed class FishingController : MonoBehaviour
     public FishingHotspotKind AimTargetHotspotKind { get; private set; }
     public bool IsBobberInHotspot { get; private set; }
     public FishingHotspotKind BobberHotspotKind { get; private set; }
+    public bool IsBobberInMysticEvent { get; private set; }
+    private bool _activeFightIsMysticEvent;
+    private long _lastClaimedMysticEventCycle = -1L;
     public FishingZoneKind AimTargetZone { get; private set; }
     public FishingZoneKind ActiveWaterZone => _activeWaterZone;
     public Vector3 AimLandingPoint { get; private set; }
@@ -754,6 +765,8 @@ public sealed class FishingController : MonoBehaviour
         _pendingBiteBaitId = string.Empty;
         _hookedBaitId = string.Empty;
         MinigameSurgeActive = false;
+        IsBobberInMysticEvent = false;
+        _activeFightIsMysticEvent = false;
         SetRodVisible(false);
         State = FishingState.StanceOff;
     }
@@ -799,6 +812,8 @@ public sealed class FishingController : MonoBehaviour
         _pendingBiteBaitId = string.Empty;
         _hookedBaitId = string.Empty;
         MinigameSurgeActive = false;
+        IsBobberInMysticEvent = false;
+        _activeFightIsMysticEvent = false;
         _fishStunUntil = -1f;
         CastChargeNormalized = 0f;
         _suppressKeyUntil = Time.time + 0.18f;
@@ -1046,6 +1061,25 @@ public sealed class FishingController : MonoBehaviour
             // Calculate wait duration reduced by Rod, Bait, Hotspot, Golden Cast & Co-op Party Anglers
             IsBobberInHotspot = env.IsPointInHotspot(_flightEndPos);
             BobberHotspotKind = IsBobberInHotspot ? env.ActiveHotspotKind : FishingHotspotKind.School;
+            IsBobberInMysticEvent = env.IsPointInMysticEvent(_flightEndPos);
+            if (IsBobberInMysticEvent)
+            {
+                if (AutoFishingEnabled)
+                {
+                    IsBobberInMysticEvent = false;
+                    ShowToast(
+                        GameLocalization.T("Mystic Event Ring requires MANUAL fishing! Press [0] to turn off Auto-Fish.", "วงอีเว้นปลาระดับลึกลับห้ามใช้ออโต้! กด [0] ปิดออโต้เพื่อท้าทายด้วยมือ!"),
+                        new Color(1f, 0.56f, 0.28f, 1f),
+                        3.4f);
+                }
+                else
+                {
+                    ShowToast(
+                        GameLocalization.T("✦ Cast into MYSTIC EVENT RING! Brace for an extreme battle!", "✦ โยนเข้าวงอีเว้นปลาระดับลึกลับแล้ว! เตรียมรับมือปลาระดับลึกลับสุดโหด!"),
+                        new Color(0.88f, 0.72f, 1.00f, 1f),
+                        3.0f);
+                }
+            }
             FishingRodSpec rod = FishingCatalog.GetRod(FishingInventoryState.EquippedRodTier);
             FishingBaitSpec bait = FishingCatalog.GetBait(FishingInventoryState.EquippedBaitId);
             float rawWait = Mathf.Lerp(3.2f, 8.6f, (float)_rng.NextDouble());
@@ -1142,15 +1176,23 @@ public sealed class FishingController : MonoBehaviour
             partyLuck += 0.10f; // โบนัสตกเป็นปาร์ตี้กลางวงฝูงปลา Co-op!
         float streakLuck = FishingInventoryState.GetStreakLuckBonus();
         FishingInventoryState.GetActiveVfxBonuses(out _, out _, out _, out float vfxRareLuck, out _);
-        HookedFish = FishingCatalog.RollFishForCast(
-            _activeWaterZone,
-            timeOfDay,
-            weather,
-            FishingInventoryState.EquippedRodTier,
-            _pendingBiteBaitId,
-            _rng,
-            hotspotLuck + goldenCastLuck + partyLuck + streakLuck + vfxRareLuck,
-            IsBobberInHotspot ? BobberHotspotKind : FishingHotspotKind.School);
+        _activeFightIsMysticEvent = IsBobberInMysticEvent && !AutoFishingEnabled && env != null && env.HasActiveMysticEvent;
+        if (_activeFightIsMysticEvent)
+        {
+            HookedFish = FishingCatalog.GetFish("fish_mystic_leviathan") ?? FishingCatalog.AllFish[FishingCatalog.AllFish.Length - 1];
+        }
+        else
+        {
+            HookedFish = FishingCatalog.RollFishForCast(
+                _activeWaterZone,
+                timeOfDay,
+                weather,
+                FishingInventoryState.EquippedRodTier,
+                _pendingBiteBaitId,
+                _rng,
+                hotspotLuck + goldenCastLuck + partyLuck + streakLuck + vfxRareLuck,
+                IsBobberInHotspot ? BobberHotspotKind : FishingHotspotKind.School);
+        }
         if (IsBobberInHotspot && env != null)
             env.NotifyHotspotCatchUsed();
 
@@ -1229,7 +1271,8 @@ public sealed class FishingController : MonoBehaviour
 
         LastHookWasPerfect = isPerfectHook;
         float wild = HookedFish.wildness;
-        MinigameTrackerSize = Mathf.Clamp(0.27f * reel.trackerHeightScale - wild * 0.038f, 0.16f, 0.42f);
+        float baseTracker = Mathf.Clamp(0.27f * reel.trackerHeightScale - wild * 0.038f, 0.16f, 0.42f);
+        MinigameTrackerSize = _activeFightIsMysticEvent ? Mathf.Clamp(baseTracker * 0.78f, 0.135f, 0.24f) : baseTracker;
         MinigameTrackerPos = 0.48f;
         MinigameFishPos = 0.50f;
         _fishTargetPos = 0.64f;
@@ -1311,21 +1354,24 @@ public sealed class FishingController : MonoBehaviour
         if (!MinigameFishStunned && Time.time >= _fishNextDecisionAt)
         {
             float decisionDelay = Mathf.Lerp(0.36f, 1.00f, 1f - HookedFish.wildness * 0.45f) + (float)_rng.NextDouble() * 0.42f;
+            if (_activeFightIsMysticEvent) decisionDelay *= 0.68f;
             _fishNextDecisionAt = Time.time + decisionDelay;
             float span = Mathf.Lerp(0.18f, 0.44f, Mathf.Clamp01(HookedFish.wildness * 0.55f));
+            if (_activeFightIsMysticEvent) span = Mathf.Min(0.62f, span * 1.25f);
             float offset = ((float)_rng.NextDouble() * 2f - 1f) * span;
-            _fishTargetPos = Mathf.Clamp(MinigameFishPos + offset, 0.07f, 0.93f);
-            _fishSpeedBoost = (HookedFish.wildness > 0.75f && _rng.NextDouble() < 0.30) ? 1.32f : 1.0f;
+            _fishTargetPos = Mathf.Clamp(MinigameFishPos + offset, 0.06f, 0.94f);
+            _fishSpeedBoost = (HookedFish.wildness > 0.75f && _rng.NextDouble() < (_activeFightIsMysticEvent ? 0.48 : 0.30)) ? (_activeFightIsMysticEvent ? 1.48f : 1.32f) : 1.0f;
         }
 
         FishingInventoryState.GetActiveVfxBonuses(out _, out float vfxCalm, out _, out _, out _);
         float fishBaseSpeed = (0.28f + HookedFish.wildness * 0.54f) * rod.fishCalmFactor * Mathf.Clamp(1f - vfxCalm, 0.78f, 1f) * _fishSpeedBoost;
+        if (_activeFightIsMysticEvent) fishBaseSpeed *= 1.28f;
         if (MinigameSurgeActive) fishBaseSpeed *= 1.24f;
         if (MinigameFishStunned) fishBaseSpeed *= 0.20f;
         MinigameFishPos = Mathf.MoveTowards(MinigameFishPos, _fishTargetPos, fishBaseSpeed * dt);
 
-        // 3. Player Tracker Bar physics (ในโหมดออโต้ตกปลาจะเลี้ยงแถบตามปลาอัตโนมัติให้ได้ปลาแน่นอน แต่กรอช้ากว่าตกมือ)
-        if (AutoFishingEnabled)
+        // 3. Player Tracker Bar physics (ในโหมดออโต้ตกปลาจะเลี้ยงแถบตามปลาอัตโนมัติให้ได้ปลาแน่นอน — แต่ห้ามใช้ในอีเว้นปลาระดับลึกลับ!)
+        if (AutoFishingEnabled && !_activeFightIsMysticEvent)
         {
             MinigameTrackerPos = Mathf.MoveTowards(MinigameTrackerPos, MinigameFishPos, dt * 1.45f);
             _trackerVelocity = 0f;
@@ -1359,6 +1405,7 @@ public sealed class FishingController : MonoBehaviour
         if (holdingReel)
         {
             float baseTensionGain = (0.19f + HookedFish.wildness * 0.23f) / Mathf.Max(0.85f, reel.maxTensionCapacity);
+            if (_activeFightIsMysticEvent) baseTensionGain *= 1.28f;
             if (!inZone) baseTensionGain *= 1.22f;
             if (MinigameSurgeActive) baseTensionGain *= 1.40f;
             if (MinigameFishStunned) baseTensionGain *= 0.45f;
@@ -1404,12 +1451,13 @@ public sealed class FishingController : MonoBehaviour
         {
             float stunBonus = MinigameFishStunned ? 1.25f : 1.0f;
             float autoScale = AutoFishingEnabled ? 0.68f : 1.0f;
-            float gainRate = (0.25f + reel.reelSpeedBonus * 0.17f) * (holdingReel ? 1.15f : 0.78f) * stunBonus * autoScale;
+            float mysticScale = _activeFightIsMysticEvent ? 0.72f : 1.0f;
+            float gainRate = (0.25f + reel.reelSpeedBonus * 0.17f) * (holdingReel ? 1.15f : 0.78f) * stunBonus * autoScale * mysticScale;
             MinigameCatchProgress += gainRate * dt;
         }
         else
         {
-            float decayRate = 0.105f * (0.65f + HookedFish.wildness * 0.48f);
+            float decayRate = 0.105f * (0.65f + HookedFish.wildness * 0.48f) * (_activeFightIsMysticEvent ? 1.32f : 1.0f);
             MinigameCatchProgress -= decayRate * dt;
         }
 
@@ -1544,7 +1592,40 @@ public sealed class FishingController : MonoBehaviour
             }
         }
 
-        // โอกาส 1% ตกได้แร่ลึกลับ (แร่แสง / แร่มืด) สำหรับเอาไปหลอมอุปกรณ์ระดับลึกลับที่ร้านตีบวก!
+        // รางวัลอีเว้นปลาระดับลึกลับ (บ่อลุงไค): แร่ลึกลับ 1 ชิ้น + เงิน 8,000 G (รับโบนัสได้รอบละ 1 ครั้งต่อวงอีเว้น 10 นาที)
+        if (_activeFightIsMysticEvent)
+        {
+            long curCycle = env != null ? env.MysticEventCycleIndex : -1L;
+            if (curCycle >= 0L && _lastClaimedMysticEventCycle != curCycle)
+            {
+                _lastClaimedMysticEventCycle = curCycle;
+                var inv = InventoryManager.Local;
+                if (inv != null && inv.IsActivated)
+                {
+                    inv.AddGold(8000);
+                    string oreId = _rng.NextDouble() < 0.5 ? "ore_radiant_light" : "ore_abyssal_dark";
+                    ItemData ore = ItemRegistry.Get(oreId);
+                    if (ore != null)
+                        inv.AddItem(ore, 1);
+                    string oreLabel = ore != null ? ore.displayName : "Mystic Ore";
+                    ShowToast(
+                        GameLocalization.Tf("✦ MYSTIC EVENT CONQUERED! +8,000 G & {0} x1!", "✦ พิชิตอีเว้นปลาระดับลึกลับสำเร็จ! รับ +8,000 G และ {0} x1!", oreLabel),
+                        new Color(0.92f, 0.78f, 1.00f, 1f),
+                        5.2f);
+                }
+            }
+            else
+            {
+                ShowToast(
+                    GameLocalization.T("✦ Mystic Fish caught! (8,000 G + Mystic Ore bonus already claimed this cycle)", "✦ ตกปลาระดับลึกลับสำเร็จ! (รับโบนัส 8,000 G + แร่ลึกลับของรอบนี้ไปแล้ว)"),
+                    new Color(0.84f, 0.78f, 0.96f, 1f),
+                    3.8f);
+            }
+        }
+        _activeFightIsMysticEvent = false;
+        IsBobberInMysticEvent = false;
+
+        // โอกาส 1% ตกได้แร่ลึกลับ (แร่แสง / แร่มืด) จากการตกปลาทั่วไป
         if (_rng.NextDouble() < 0.01)
         {
             string oreId = _rng.NextDouble() < 0.5 ? "ore_radiant_light" : "ore_abyssal_dark";
@@ -1559,10 +1640,8 @@ public sealed class FishingController : MonoBehaviour
             }
         }
 
-        // ปลาหายากมีโอกาสให้ตั๋วสุ่มตู้กาชาปองเอฟเฟคคันเบ็ด (Rare 25% / Epic 55% / Legendary 100%)
-        bool bonusTicket = !AutoFishingEnabled && FishingCatalog.TryRollGachaTicketOnCatch(HookedFish.rarity, _rng);
-        if (bonusTicket)
-            FishingInventoryState.GrantGachaTickets(1);
+        // ยกเลิกการแจกตั๋วสุ่มจากปลา (ตู้กาชาใช้เงิน Gold เท่านั้น)
+        bool bonusTicket = false;
 
         FishingInventoryState.RecordCatch(
             HookedFish,
@@ -2824,7 +2903,7 @@ public sealed class FishingController : MonoBehaviour
         }
     }
 
-    private void ShowToast(string msg, Color color, float seconds)
+    public void ShowToast(string msg, Color color, float seconds)
     {
         StatusToastMessage = msg;
         StatusToastColor = color;

@@ -63,3 +63,5 @@ MonoBehaviour:
     prefab: {fileID: 1807123081241844467, guid: 51d4261ffca238641868b6f04e07de66, type: 3}
   - fishId: fish_reaper
     prefab: {fileID: 958513728253854717, guid: b9a008669ee12fa4887bb2e0b801a2b8, type: 3}
+  - fishId: fish_mystic_leviathan
+    prefab: {fileID: 5461128435668104771, guid: 9093d4d6fcd4ff94daeed329a1804c33, type: 3}

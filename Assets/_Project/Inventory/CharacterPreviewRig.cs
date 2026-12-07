@@ -77,19 +77,16 @@ public sealed class CharacterPreviewRig : MonoBehaviour
 
         _active = active;
         if (_cam != null) _cam.enabled = false;
-        if (_keyLight != null) _keyLight.enabled = active;
-        if (_rimLight != null) _rimLight.enabled = active;
+        if (_keyLight != null) _keyLight.enabled = false;
+        if (_rimLight != null) _rimLight.enabled = false;
 
         if (active)
         {
             _orbitYaw = 0f;
+            _nextPreviewRenderAt = 0f;
             SyncPlayerVisualLayers();
             UpdateCameraFraming();
-            if (_cam != null)
-            {
-                if (_rt != null) _rt.DiscardContents(true, true);
-                _cam.Render();
-            }
+            RenderPreviewNow();
         }
         else
         {
@@ -97,15 +94,34 @@ public sealed class CharacterPreviewRig : MonoBehaviour
         }
     }
 
+    private float _nextPreviewRenderAt;
+    private bool _orbitDirty;
+    private const float PreviewRenderInterval = 1f / 24f; // 24 FPS ลื่นตาและประหยัด GPU ลง ~65%
+
     /// <summary>หมุนมุมกล้องพรีวิวรอบตัวละครเมื่อผู้เล่นลากเมาส์บนภาพ 3D</summary>
     public void AddOrbitYaw(float deltaDegrees)
     {
         _orbitYaw = (_orbitYaw + deltaDegrees) % 360f;
+        _orbitDirty = true;
     }
 
     public void ResetOrbit()
     {
         _orbitYaw = 0f;
+        _orbitDirty = true;
+    }
+
+    private void RenderPreviewNow()
+    {
+        if (_cam == null) return;
+        if (_cam.enabled) _cam.enabled = false;
+        if (_keyLight != null) _keyLight.enabled = true;
+        if (_rimLight != null) _rimLight.enabled = true;
+        if (_rt != null) _rt.DiscardContents(true, true);
+        _cam.Render();
+        // ปิดไฟพรีวิวทันทีหลังเรนเดอร์เสร็จ เพื่อไม่ให้เข้าไปกินโควต้า URP Forward+ Light ของกล้องหลัก!
+        if (_keyLight != null) _keyLight.enabled = false;
+        if (_rimLight != null) _rimLight.enabled = false;
     }
 
     private void LateUpdate()
@@ -115,14 +131,18 @@ public sealed class CharacterPreviewRig : MonoBehaviour
         // ซิงก์ Renderer เป็นระยะเผื่อผู้เล่นเพิ่งสวมใส่/สลับอาวุธหรือชักดาบ
         if (Time.unscaledTime >= _nextLayerSyncAt)
         {
-            _nextLayerSyncAt = Time.unscaledTime + 0.35f;
+            _nextLayerSyncAt = Time.unscaledTime + 0.45f;
             SyncPlayerVisualLayers();
         }
 
+        if (!_orbitDirty && Time.unscaledTime < _nextPreviewRenderAt)
+            return;
+
+        _orbitDirty = false;
+        _nextPreviewRenderAt = Time.unscaledTime + PreviewRenderInterval;
+
         UpdateCameraFraming();
-        if (_cam.enabled) _cam.enabled = false;
-        if (_rt != null) _rt.DiscardContents(true, true);
-        _cam.Render();
+        RenderPreviewNow();
     }
 
     private void BuildRig()

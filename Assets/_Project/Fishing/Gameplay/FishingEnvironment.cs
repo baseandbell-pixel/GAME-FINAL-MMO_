@@ -54,6 +54,25 @@ public sealed class FishingEnvironment : MonoBehaviour
     private Texture2D _hotspotTex;
     private readonly List<GameObject> _createdWaterProbeObjects = new List<GameObject>(4);
 
+    // ---- วงอีเว้นปลาระดับลึกลับ (เฉพาะบ่อ/แม่น้ำโซนลุงไคเท่านั้น! เกิดทุก 10 นาที อยู่ 5 นาที แล้วนับต่ออีก 10 นาที) ----
+    private const long MysticEventCooldownSeconds = 600L; // 10 นาที
+    private const long MysticEventDurationSeconds = 300L; // 5 นาที
+    private const long MysticEventCycleSeconds = MysticEventCooldownSeconds + MysticEventDurationSeconds; // 900 วิ
+
+    public bool HasActiveMysticEvent { get; private set; }
+    public Vector3 MysticEventPos { get; private set; }
+    public float MysticEventRadius { get; private set; } = 4.2f;
+    public long MysticEventCycleIndex { get; private set; } = -1L;
+    public int MysticEventRemainingSeconds { get; private set; }
+    public int MysticEventNextInSeconds { get; private set; }
+
+    private bool _hasMysticAnchorPos;
+    private bool _wasMysticEventActive;
+    private float _nextMysticAnchorRetryAt;
+    private GameObject _mysticRingGo;
+    private Material _mysticRingMat;
+    private Texture2D _mysticRingTex;
+
     public static long ComputeHotspotUtcSlot(long unixSeconds) => unixSeconds / 75L;
     public static int ComputeHotspotSeed(long slot) => unchecked((int)(slot * 1103515245L + 12345L));
 
@@ -89,6 +108,9 @@ public sealed class FishingEnvironment : MonoBehaviour
         if (_hotspotMarkerGo != null) Destroy(_hotspotMarkerGo);
         if (_hotspotMat != null) Destroy(_hotspotMat);
         if (_hotspotTex != null) Destroy(_hotspotTex);
+        if (_mysticRingGo != null) Destroy(_mysticRingGo);
+        if (_mysticRingMat != null) Destroy(_mysticRingMat);
+        if (_mysticRingTex != null) Destroy(_mysticRingTex);
         for (int i = 0; i < _createdWaterProbeObjects.Count; i++)
         {
             if (_createdWaterProbeObjects[i] != null)
@@ -167,6 +189,172 @@ public sealed class FishingEnvironment : MonoBehaviour
         CurrentWeather = wHash < 3 ? FishingWeatherKind.Rain : FishingWeatherKind.Clear;
 
         UpdateHotspotVisualAndLifecycle(weatherSec);
+        UpdateMysticEventRingAndLifecycle(weatherSec);
+    }
+
+    public bool IsPointInMysticEvent(Vector3 worldPos)
+    {
+        if (!HasActiveMysticEvent || !_hasMysticAnchorPos) return false;
+        float dx = worldPos.x - MysticEventPos.x;
+        float dz = worldPos.z - MysticEventPos.z;
+        return (dx * dx + dz * dz) <= (MysticEventRadius * MysticEventRadius);
+    }
+
+    private void UpdateMysticEventRingAndLifecycle(long clockSec)
+    {
+        if (_waters.Count == 0)
+        {
+            HasActiveMysticEvent = false;
+            return;
+        }
+
+        if (!_hasMysticAnchorPos && Time.time >= _nextMysticAnchorRetryAt)
+        {
+            _nextMysticAnchorRetryAt = Time.time + 2.0f;
+            ResolveUncleKaiPondEventPos();
+        }
+
+        long cycleIdx = clockSec / MysticEventCycleSeconds;
+        long offset = clockSec % MysticEventCycleSeconds;
+        bool activeNow = _hasMysticAnchorPos && offset >= MysticEventCooldownSeconds;
+
+        MysticEventCycleIndex = cycleIdx;
+        HasActiveMysticEvent = activeNow;
+        if (activeNow)
+        {
+            MysticEventRemainingSeconds = (int)(MysticEventCycleSeconds - offset);
+            MysticEventNextInSeconds = 0;
+        }
+        else
+        {
+            MysticEventRemainingSeconds = 0;
+            MysticEventNextInSeconds = (int)(MysticEventCooldownSeconds - offset);
+        }
+
+        if (activeNow && !_wasMysticEventActive)
+        {
+            FishingController.LocalInstance?.ShowToast(
+                GameLocalization.T(
+                    "✦ MYSTIC FISHING EVENT spawned at Uncle Kai's pond! (5 min — Manual only!)",
+                    "✦ วงอีเว้นปลาระดับลึกลับเกิดแล้วที่บ่อลุงไค! (อยู่ 5 นาที — ต้องตกด้วยมือเท่านั้น!)"),
+                new Color(0.88f, 0.72f, 1.00f, 1f),
+                5.0f);
+        }
+        _wasMysticEventActive = activeNow;
+
+        if (!activeNow)
+        {
+            if (_mysticRingGo != null && _mysticRingGo.activeSelf)
+                _mysticRingGo.SetActive(false);
+            return;
+        }
+
+        if (_mysticRingGo == null)
+            BuildMysticEventRingMarker();
+
+        if (_mysticRingGo != null)
+        {
+            if (!_mysticRingGo.activeSelf) _mysticRingGo.SetActive(true);
+            _mysticRingGo.transform.position = MysticEventPos + Vector3.up * 0.08f;
+            float pulse = MysticEventRadius * 2.05f + Mathf.Sin(Time.time * 4.2f) * 0.55f;
+            _mysticRingGo.transform.localScale = new Vector3(pulse, pulse, pulse);
+            _mysticRingGo.transform.Rotate(Vector3.forward, -Time.deltaTime * 42f, Space.Self);
+        }
+    }
+
+    private void ResolveUncleKaiPondEventPos()
+    {
+        AnglerNpcInteractable kai = AnglerNpcInteractable.All.Count > 0 ? AnglerNpcInteractable.All[0] : FindAnyObjectByType<AnglerNpcInteractable>();
+        if (kai == null) return;
+
+        Vector3 kaiPos = kai.transform.position;
+        Vector3 kaiFwd = kai.transform.forward;
+        kaiFwd.y = 0f;
+        if (kaiFwd.sqrMagnitude < 0.01f) kaiFwd = Vector3.forward;
+        kaiFwd.Normalize();
+
+        float bestScore = float.MinValue;
+        Vector3 bestPos = Vector3.zero;
+        bool found = false;
+
+        float[] radii = { 8.5f, 11.5f, 14.5f, 17.5f };
+        for (int r = 0; r < radii.Length; r++)
+        {
+            float dist = radii[r];
+            for (int a = 0; a < 24; a++)
+            {
+                float ang = (a / 24f) * Mathf.PI * 2f;
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Vector3 cand = kaiPos + dir * dist;
+                if (!IsPointOverWaterRaw(cand, out float waterY, out WaterVolume vol))
+                    continue;
+                if (vol.kind == FishingZoneKind.Swamp)
+                    continue;
+
+                // ให้คะแนนจุดที่อยู่ด้านหน้าลุงไคและห่างกำลังดี (~10-14m) เพื่อให้โยนเบ็ดจากท่าเรือถึงได้ทุกคัน!
+                float fwdDot = Vector3.Dot(dir, kaiFwd);
+                float distPref = 1f - Mathf.Abs(dist - 11.5f) * 0.08f;
+                float score = fwdDot * 2.2f + distPref;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestPos = new Vector3(cand.x, waterY, cand.z);
+                    found = true;
+                }
+            }
+        }
+
+        if (found)
+        {
+            MysticEventPos = bestPos;
+            _hasMysticAnchorPos = true;
+        }
+    }
+
+    private void BuildMysticEventRingMarker()
+    {
+        _mysticRingGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        _mysticRingGo.name = "MysticFishingEventRing";
+        var col = _mysticRingGo.GetComponent<Collider>();
+        if (col != null) Destroy(col);
+        _mysticRingGo.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+
+        const int sz = 128;
+        _mysticRingTex = new Texture2D(sz, sz, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var px = new Color[sz * sz];
+        for (int y = 0; y < sz; y++)
+        {
+            for (int x = 0; x < sz; x++)
+            {
+                float u = (x / (sz - 1f)) * 2f - 1f;
+                float v = (y / (sz - 1f)) * 2f - 1f;
+                float d = Mathf.Sqrt(u * u + v * v);
+                float ang = Mathf.Atan2(v, u);
+                float runeWave = 0.85f + 0.15f * Mathf.Sin(ang * 8f);
+                float outerGold = Mathf.Exp(-Mathf.Pow((d - 0.86f * runeWave) * 16f, 2f));
+                float midVoid = Mathf.Exp(-Mathf.Pow((d - 0.64f) * 12f, 2f));
+                float innerViolet = Mathf.Exp(-Mathf.Pow((d - 0.42f) * 14f, 2f)) * 0.78f;
+
+                Color c = Color.Lerp(new Color(0.10f, 0.06f, 0.18f, 1f), new Color(1.00f, 0.84f, 0.28f, 1f), outerGold);
+                c = Color.Lerp(c, new Color(0.76f, 0.34f, 1.00f, 1f), innerViolet * 0.75f);
+                float a = Mathf.Clamp01(outerGold + midVoid * 0.72f + innerViolet);
+                px[y * sz + x] = new Color(c.r, c.g, c.b, a * 0.92f);
+            }
+        }
+        _mysticRingTex.SetPixels(px);
+        _mysticRingTex.Apply(false, true);
+
+        Material baseUnlit = UrpMaterialHelper.GetUnlitTransparentMaterial();
+        if (baseUnlit != null)
+        {
+            _mysticRingMat = new Material(baseUnlit) { mainTexture = _mysticRingTex, color = Color.white };
+            UrpMaterialHelper.ConfigureUrpTransparent(_mysticRingMat);
+            _mysticRingMat.renderQueue = 3025;
+            var rend = _mysticRingGo.GetComponent<Renderer>();
+            rend.sharedMaterial = _mysticRingMat;
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+        }
     }
 
     private static bool IsOnlineMultiplayerSession()

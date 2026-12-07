@@ -33,9 +33,9 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     public static float MinimapRefreshInterval => CurrentPreset switch
     {
-        PerformanceQualityPreset.Low => 0.65f,
-        PerformanceQualityPreset.Medium => 0.38f,
-        _ => 0.25f
+        PerformanceQualityPreset.Low => 0.85f,
+        PerformanceQualityPreset.Medium => 0.55f,
+        _ => 0.38f
     };
 
     private static bool _loaded;
@@ -749,13 +749,13 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 QualitySettings.shadowResolution = UnityEngine.ShadowResolution.High;
                 break;
 
-            default: // High — คงแสง/สี/SSAO/RenderScale/MSAA ต้นฉบับ 100% พร้อมจำกัดระยะเงาที่ 135m เพื่อให้เงาคมและลื่นขึ้นมากโดยไม่ลดความสวย!
+            default: // High — คงแสง/สี/SSAO/RenderScale ต้นฉบับ 100% พร้อมปรับเงา 3 ชั้น (115m) + MSAA 2x ให้ภาพคมสวยเหมือนเดิมแต่เฟรมพุ่งลื่นขึ้นมหาศาล!
                 if (urp != null && _urpSnapshotTaken)
                 {
                     urp.renderScale = _origUrpRenderScale;
-                    urp.shadowDistance = Mathf.Min(_origUrpShadowDist, 135f);
-                    urp.shadowCascadeCount = _origUrpCascadeCount;
-                    urp.cascade3Split = _origUrpCascade3Split;
+                    urp.shadowDistance = Mathf.Min(_origUrpShadowDist, 115f);
+                    urp.shadowCascadeCount = Mathf.Min(_origUrpCascadeCount, 3);
+                    urp.cascade3Split = new Vector2(0.14f, 0.42f);
                     urp.cascade4Split = _origUrpCascade4Split;
                     urp.mainLightShadowmapResolution = Mathf.Min(_origUrpShadowRes, 2048);
                     urp.supportsCameraDepthTexture = true;

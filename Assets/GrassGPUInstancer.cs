@@ -202,10 +202,11 @@ public class GrassGPUInstancer : MonoBehaviour
             }
             else
             {
-                effectiveDrawDist = Mathf.Min(maxDrawDistance, 105f);
+                effectiveDrawDist = Mathf.Min(maxDrawDistance, 90f);
             }
         }
         float maxDistSqr = effectiveDrawDist * effectiveDrawDist;
+        float shadowReceiveDistSqr = 52f * 52f;
         ShadowCastingMode shadowMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
         int targetLayer = gameObject.layer;
 
@@ -215,11 +216,18 @@ public class GrassGPUInstancer : MonoBehaviour
             if (batch == null || batch.mesh == null || batch.material == null) continue;
             if (!batch.material.enableInstancing) batch.material.enableInstancing = true;
 
-            RenderParams rp = new RenderParams(batch.material)
+            RenderParams rpNear = new RenderParams(batch.material)
             {
                 layer = targetLayer,
                 shadowCastingMode = shadowMode,
                 receiveShadows = effectiveReceiveShadows,
+                camera = Application.isPlaying ? primaryCam : null
+            };
+            RenderParams rpFar = new RenderParams(batch.material)
+            {
+                layer = targetLayer,
+                shadowCastingMode = ShadowCastingMode.Off,
+                receiveShadows = false,
                 camera = Application.isPlaying ? primaryCam : null
             };
 
@@ -230,21 +238,22 @@ public class GrassGPUInstancer : MonoBehaviour
                 if (chunk.runtimeMatrices == null || chunk.instanceCount == 0) continue;
 
                 bool visible = false;
+                float distSqrA = 0f;
                 if (!hasPrimary && !hasSecondary)
                 {
                     visible = true;
                 }
                 else
                 {
-                    if (hasPrimary &&
-                        chunk.bounds.SqrDistance(camPosA) <= maxDistSqr &&
-                        GeometryUtility.TestPlanesAABB(frustumPlanesA, chunk.bounds))
+                    if (hasPrimary)
                     {
-                        visible = true;
+                        distSqrA = chunk.bounds.SqrDistance(camPosA);
+                        if (distSqrA <= maxDistSqr && GeometryUtility.TestPlanesAABB(frustumPlanesA, chunk.bounds))
+                            visible = true;
                     }
-                    else if (hasSecondary &&
-                             chunk.bounds.SqrDistance(camPosB) <= maxDistSqr &&
-                             GeometryUtility.TestPlanesAABB(frustumPlanesB, chunk.bounds))
+                    if (!visible && hasSecondary &&
+                        chunk.bounds.SqrDistance(camPosB) <= maxDistSqr &&
+                        GeometryUtility.TestPlanesAABB(frustumPlanesB, chunk.bounds))
                     {
                         visible = true;
                     }
@@ -252,6 +261,7 @@ public class GrassGPUInstancer : MonoBehaviour
 
                 if (!visible) continue;
 
+                RenderParams rp = (effectiveReceiveShadows && distSqrA <= shadowReceiveDistSqr) ? rpNear : rpFar;
                 rp.worldBounds = chunk.bounds;
                 int total = chunk.instanceCount;
                 for (int start = 0; start < total; start += 1023)

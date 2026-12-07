@@ -259,14 +259,14 @@ public sealed class FishingUI : MonoBehaviour
     private GameObject _gachaPoolModalGo;
     private Text _gachaPoolModalTitle;
     private int _gachaPoolFilterTier = -1;
-    private readonly Text[] _gachaPoolFilterLbls = new Text[5];
+    private readonly Text[] _gachaPoolFilterLbls = new Text[6];
     private ScrollRect _gachaPoolScroll;
-    private readonly GameObject[] _gachaPoolRows = new GameObject[50];
-    private readonly Image[] _gachaPoolRowBg = new Image[50];
-    private readonly Image[] _gachaPoolRowOrb = new Image[50];
-    private readonly Text[] _gachaPoolRowTitle = new Text[50];
-    private readonly Text[] _gachaPoolRowStats = new Text[50];
-    private readonly Text[] _gachaPoolRowRate = new Text[50];
+    private readonly GameObject[] _gachaPoolRows = new GameObject[55];
+    private readonly Image[] _gachaPoolRowBg = new Image[55];
+    private readonly Image[] _gachaPoolRowOrb = new Image[55];
+    private readonly Text[] _gachaPoolRowTitle = new Text[55];
+    private readonly Text[] _gachaPoolRowStats = new Text[55];
+    private readonly Text[] _gachaPoolRowRate = new Text[55];
 
     // Tab 5: Dedicated VFX Collection Book (เหมือนหน้าสมุดสะสมปลา + สวมใส่เอฟเฟค)
     private GameObject _vfxBookSpreadGo;
@@ -293,12 +293,12 @@ public sealed class FishingUI : MonoBehaviour
     private Text _vfxFilterBtnText;
     private ScrollRect _vfxGridScroll;
     private int _selectedVfxBookIdx = 0;
-    private int _vfxBookFilterMode = 0; // 0=All, 1=Owned, 2..5=Tier 1..4
-    private readonly GameObject[] _vfxSlotGo = new GameObject[50];
-    private readonly Image[] _vfxSlotBg = new Image[50];
-    private readonly Image[] _vfxSlotOrb = new Image[50];
-    private readonly Image[] _vfxSlotEquipStar = new Image[50];
-    private readonly Image[] _vfxSlotLock = new Image[50];
+    private int _vfxBookFilterMode = 0; // 0=All, 1=Owned, 2..6=Tier 1..5
+    private readonly GameObject[] _vfxSlotGo = new GameObject[55];
+    private readonly Image[] _vfxSlotBg = new Image[55];
+    private readonly Image[] _vfxSlotOrb = new Image[55];
+    private readonly Image[] _vfxSlotEquipStar = new Image[55];
+    private readonly Image[] _vfxSlotLock = new Image[55];
 
     // Fishpedia 2-Page Spread (Tab 3)
     private GameObject _fishpediaSpreadGo;
@@ -3063,7 +3063,7 @@ public sealed class FishingUI : MonoBehaviour
 
     // ------------------------------------------------------------------ Tab 4: Spinning Roulette Gacha Machine (Reference รูป 1)
 
-    private static readonly int[] s_wheelSectorTiers = { 3, 0, 1, 0, 2, 0, 1, 2 };
+    private static readonly int[] s_wheelSectorTiers = { 4, 0, 1, 0, 2, 0, 1, 3 };
 
     private void BuildGachaMachineSpread(Transform spreadParent)
     {
@@ -3264,23 +3264,23 @@ public sealed class FishingUI : MonoBehaviour
         ApplyBestFit(_gachaLegPityText, 8, 11);
         _gachaLegPityFill = CreateCleanGaugeBar("LegBar", deckBox.transform, 38f, -140f, 320f, 13f, new Color(1.00f, 0.78f, 0.20f, 1f));
 
-        // Giant Luminous Pull Buttons (1x = 1,000 G | 10x = 9,000 G)
+        // Giant Luminous Pull Buttons (1x = 3,000 G | 10x = 28,000 G — Gold Only!)
         GameObject p1Frame = MakeGrimoirePanel("Pull1Frame", rightGo.transform, GrimoireTheme.GetSlotGoldSprite(), GrimoireTheme.BrassGoldBright);
         AnchorTopLeft((RectTransform)p1Frame.transform, 0f, -198f, 396f, 52f);
         p1Frame.GetComponent<Image>().raycastTarget = false;
-        _gachaPull1Btn = CreateGrimoireWoodButton("Pull1Btn", p1Frame.transform, new Vector2(386f, 42f), "ROLL x1 (1,000 G)", 14, GrimoireTheme.BrassGoldBright, () => StartWheelSpin(1));
+        _gachaPull1Btn = CreateGrimoireWoodButton("Pull1Btn", p1Frame.transform, new Vector2(386f, 42f), "ROLL x1 (3,000 G)", 14, GrimoireTheme.BrassGoldBright, () => StartWheelSpin(1));
         _gachaPull1BtnText = _gachaPull1Btn.GetComponentInChildren<Text>();
         AnchorTopLeft((RectTransform)_gachaPull1Btn.transform, 5f, -5f, 386f, 42f);
 
         GameObject p10Frame = MakeGrimoirePanel("Pull10Frame", rightGo.transform, GrimoireTheme.GetSlotGoldSprite(), new Color(1f, 0.88f, 0.35f, 1f));
         AnchorTopLeft((RectTransform)p10Frame.transform, 0f, -256f, 396f, 56f);
         p10Frame.GetComponent<Image>().raycastTarget = false;
-        _gachaPull10Btn = CreateGrimoireWoodButton("Pull10Btn", p10Frame.transform, new Vector2(386f, 46f), "ROLL x10 (9,000 G)", 15, new Color(1f, 0.94f, 0.56f, 1f), () => StartWheelSpin(10));
+        _gachaPull10Btn = CreateGrimoireWoodButton("Pull10Btn", p10Frame.transform, new Vector2(386f, 46f), "ROLL x10 (28,000 G)", 15, new Color(1f, 0.94f, 0.56f, 1f), () => StartWheelSpin(10));
         _gachaPull10BtnText = _gachaPull10Btn.GetComponentInChildren<Text>();
         AnchorTopLeft((RectTransform)_gachaPull10Btn.transform, 5f, -5f, 386f, 46f);
 
         // Prize Pool Preview & Go To VFX Book Buttons
-        Button poolBtn = CreateGrimoireWoodButton("OpenPoolBtn", rightGo.transform, new Vector2(396f, 44f), "Preview All 50 Rewards", 12, GrimoireTheme.ParchmentLight, OpenGachaPoolModal);
+        Button poolBtn = CreateGrimoireWoodButton("OpenPoolBtn", rightGo.transform, new Vector2(396f, 44f), "Preview All 55 Rewards", 12, GrimoireTheme.ParchmentLight, OpenGachaPoolModal);
         _gachaPoolBtnText = poolBtn.GetComponentInChildren<Text>();
         AnchorTopLeft((RectTransform)poolBtn.transform, 0f, -320f, 396f, 44f);
 
@@ -3305,8 +3305,8 @@ public sealed class FishingUI : MonoBehaviour
         AnchorTopLeft(guideTxt.rectTransform, 14f, -10f, 368f, 94f);
         ApplyBestFit(guideTxt, 8, 11);
         guideTxt.text = GameLocalization.T(
-            "<b>Why roll Rod VFX?</b>\n• 50 escalating Unity Particle & 3D Halo effects!\n• Minor fishing boosts + <b>HUGE +25% to +195% Combat Item Drop Rate</b> when fishing!\n• Earn free Gacha Tickets from Rare+ fish & Angler Kai Orders.",
-            "<b>ทำไมต้องสุ่มเอฟเฟคคันเบ็ด?</b>\n• สะสมเอฟเฟคพาร์ติเคิลและวงแหวนแสง 3D สุดอลังการครบ 50 แบบ!\n• ช่วยค่าตกปลาเล็กน้อย + <b>บวกเรตดรอปอุปกรณ์ต่อสู้จากปลาแรงสุดถึง +195%!</b>\n• ตั๋วสุ่มฟรีหาได้จากปลา Rare+ และส่งใบสั่งลุงไค (ซ้ำ = เกลือ 60-600 G)");
+            "<b>Why roll Rod VFX?</b>\n• 55 escalating 3D Halo & Aura effects — including <b>5 Ultra-Rare MYSTIC</b> effects!\n• Gold Only: <b>3,000 G (1x)</b> or <b>28,000 G (10x)</b> (no fish exchange).\n• Boosts Fishing & up to <b>+260% Combat Item Drop Rate</b>!",
+            "<b>ทำไมต้องสุ่มเอฟเฟคคันเบ็ด?</b>\n• สะสมเอฟเฟค 3D ครบ 55 แบบ รวม <b>ระดับลึกลับ 5 ชิ้นพิเศษสุดโหด!</b>\n• ใช้เงิน Gold สุ่มเท่านั้น: <b>3,000 G (1x)</b> หรือ <b>28,000 G (10x)</b> (แลกด้วยปลาไม่ได้)\n• ช่วยค่าตกปลา + <b>บวกเรตดรอปอุปกรณ์ต่อสู้สูงสุดถึง +260%!</b>");
 
         _gachaSpreadGo.SetActive(false);
     }
@@ -3451,63 +3451,59 @@ public sealed class FishingUI : MonoBehaviour
 
         PlayerCombat local = PlayerCombat.Local;
         int playerGold = local != null ? local.NetworkGold : 0;
-        int tickets = FishingInventoryState.GachaTickets;
         int epPity = FishingInventoryState.GachaEpicPity;
         int legPity = FishingInventoryState.GachaLegendPity;
 
         _gachaPullsCountText.text = GameLocalization.Tf("TOTAL ROLLS: {0}", "จำนวนการสุ่มสะสม: {0} ครั้ง", FishingInventoryState.GachaPullCount);
-        _gachaDeckTicketText.text = GameLocalization.Tf("Tickets: {0}", "ตั๋วฟรี: {0} ใบ", tickets);
+        _gachaDeckTicketText.text = GameLocalization.T("Gold Only", "ใช้เงิน Gold เท่านั้น");
         _gachaDeckGoldText.text = GameLocalization.Tf("Gold: {0:N0} G", "เงิน: {0:N0} G", playerGold);
 
         _gachaEpicPityText.text = GameLocalization.Tf("Tier 3+ Guarantee: {0} / {1}", "การันตีระดับ 3+ (Epic): {0} / {1}", epPity, FishingRodVfxCatalog.EpicPlusPityThreshold);
         _gachaEpicPityFill.fillAmount = Mathf.Clamp01((float)epPity / FishingRodVfxCatalog.EpicPlusPityThreshold);
 
-        _gachaLegPityText.text = GameLocalization.Tf("Tier 4 Mythic Guarantee: {0} / {1}", "การันตีระดับ 4 ตำนาน: {0} / {1}", legPity, FishingRodVfxCatalog.LegendaryPityThreshold);
+        _gachaLegPityText.text = GameLocalization.Tf("Tier 4-5 Guarantee: {0} / {1}", "การันตีระดับ 4-5 ตำนาน/ลึกลับ: {0} / {1}", legPity, FishingRodVfxCatalog.LegendaryPityThreshold);
         _gachaLegPityFill.fillAmount = Mathf.Clamp01((float)legPity / FishingRodVfxCatalog.LegendaryPityThreshold);
 
-        int cost1 = FishingInventoryState.GetGachaPullGoldCost(1, out int tkt1);
-        _gachaPull1BtnText.text = tkt1 > 0
-            ? GameLocalization.T("SPIN x1  (Use 1 Ticket ★)", "หมุนกาชา x1  (ใช้ 1 ตั๋วฟรี ★)")
-            : GameLocalization.Tf("SPIN x1  ({0:N0} G)", "หมุนกาชา x1  ({0:N0} G)", cost1);
-        _gachaPull1BtnText.color = (cost1 == 0 || playerGold >= cost1) ? GrimoireTheme.BrassGoldBright : GrimoireTheme.ParchmentMid;
+        int cost1 = FishingInventoryState.GetGachaPullGoldCost(1, out _);
+        _gachaPull1BtnText.text = GameLocalization.Tf("SPIN x1  ({0:N0} G)", "หมุนกาชา x1  ({0:N0} G)", cost1);
+        _gachaPull1BtnText.color = playerGold >= cost1 ? GrimoireTheme.BrassGoldBright : GrimoireTheme.ParchmentMid;
 
-        int cost10 = FishingInventoryState.GetGachaPullGoldCost(10, out int tkt10);
-        _gachaPull10BtnText.text = cost10 == 0
-            ? GameLocalization.Tf("SPIN x10  ({0} Tickets ★)", "หมุนกาชา x10  (ใช้ {0} ตั๋วฟรี ★)", tkt10)
-            : (tkt10 > 0
-                ? GameLocalization.Tf("SPIN x10  ({0} Tkt + {1:N0} G)", "หมุนกาชา x10  ({0} ตั๋ว + {1:N0} G)", tkt10, cost10)
-                : GameLocalization.Tf("SPIN x10  ({0:N0} G • Save 1,000 G!)", "หมุนกาชา x10  ({0:N0} G • คุ้มกว่าเดิม!)", cost10));
-        _gachaPull10BtnText.color = (cost10 == 0 || playerGold >= cost10) ? new Color(1f, 0.94f, 0.56f, 1f) : GrimoireTheme.ParchmentMid;
+        int cost10 = FishingInventoryState.GetGachaPullGoldCost(10, out _);
+        _gachaPull10BtnText.text = GameLocalization.Tf("SPIN x10  ({0:N0} G • Save 2,000 G!)", "หมุนกาชา x10  ({0:N0} G • ประหยัด 2,000 G!)", cost10);
+        _gachaPull10BtnText.color = playerGold >= cost10 ? new Color(1f, 0.94f, 0.56f, 1f) : GrimoireTheme.ParchmentMid;
 
-        _gachaPoolBtnText.text = GameLocalization.T("View All 50 Rewards & Rates", "ดูของรางวัลทั้งหมด (50 แบบ) & เรตออก");
-        _gachaGoVfxBookBtnText.text = GameLocalization.Tf("Open VFX Book & Equip ({0}/50)", "เปิดสมุดเอฟเฟค & สวมใส่ ({0}/50)", FishingInventoryState.OwnedRodVfxCount);
+        int totalFx = FishingRodVfxCatalog.AllEffects.Length;
+        _gachaPoolBtnText.text = GameLocalization.Tf("View All {0} Rewards & Rates", "ดูของรางวัลทั้งหมด ({0} แบบ) & เรตออก", totalFx);
+        _gachaGoVfxBookBtnText.text = GameLocalization.Tf("Open VFX Book & Equip ({0}/{1})", "เปิดสมุดเอฟเฟค & สวมใส่ ({0}/{1})", FishingInventoryState.OwnedRodVfxCount, totalFx);
 
         float r0 = FishingRodVfxCatalog.GetTierRatePercent(0);
         float r1 = FishingRodVfxCatalog.GetTierRatePercent(1);
         float r2 = FishingRodVfxCatalog.GetTierRatePercent(2);
         float r3 = FishingRodVfxCatalog.GetTierRatePercent(3);
+        float r4 = FishingRodVfxCatalog.GetTierRatePercent(4);
         _gachaChaseBannerText.text = GameLocalization.Tf(
-            "<color=#6E563B><b>DROP ODDS (Hover [?]):</b></color> T1 {0:0}% • <color=#1C56A3>T2 {1:0}%</color> • <color=#73299E>T3 {2:0.0}%</color> • <color=#AD4D0A>T4 {3:0.0}%</color>\nOwned: <b>{4}/50</b>  •  Dupe Salt: 60 / 120 / 260 / 600 G",
-            "<color=#6E563B><b>โอกาสออก (ชี้ [?]):</b></color> T1 {0:0}% • <color=#1C56A3>T2 {1:0}%</color> • <color=#73299E>T3 {2:0.0}%</color> • <color=#AD4D0A>T4 {3:0.0}%</color>\nปลดล็อกแล้ว: <b>{4}/50</b>  •  ได้ซ้ำคืนเกลือ: 60 / 120 / 260 / 600 G",
-            r0, r1, r2, r3, FishingInventoryState.OwnedRodVfxCount);
+            "<color=#6E563B><b>ODDS [?]:</b></color> T1 {0:0}% • <color=#1C56A3>T2 {1:0}%</color> • <color=#73299E>T3 {2:0}%</color> • <color=#AD4D0A>T4 {3:0.0}%</color> • <color=#1A1A26><b>T5 {4:0.0}%</b></color>\nOwned: <b>{5}/{6}</b>  •  Gold Only (3,000 / 28,000 G)",
+            "<color=#6E563B><b>โอกาส [?]:</b></color> T1 {0:0}% • <color=#1C56A3>T2 {1:0}%</color> • <color=#73299E>T3 {2:0}%</color> • <color=#AD4D0A>T4 {3:0.0}%</color> • <color=#1A1A26><b>T5 ลึกลับ {4:0.0}%</b></color>\nปลดล็อกแล้ว: <b>{5}/{6}</b>  •  ใช้เงิน Gold สุ่มเท่านั้น",
+            r0, r1, r2, r3, r4, FishingInventoryState.OwnedRodVfxCount, totalFx);
 
         _gachaRateTooltipText.text = GameLocalization.Tf(
-            "<b><color=#FFD875>GACHAPON RULES & ODDS</color></b>\n" +
-            "• <b>Tier 1 (Common • 12):</b> {0:0.0}% (Dupe: +60 G)\n" +
-            "• <b>Tier 2 (Rare • 14):</b> {1:0.0}% (Dupe: +120 G)\n" +
-            "• <b>Tier 3 (Epic • 14):</b> {2:0.0}% (Dupe: +260 G)\n" +
-            "• <b>Tier 4 (Mythic • 10):</b> {3:0.0}% (Dupe: +600 G)\n\n" +
-            "<color=#A8E6CF>• Soft Pity: Every 15 rolls = Tier 3+!\n" +
-            "• Mythic Pity: Every 40 rolls = Tier 4!\n" +
-            "• Price: 1,000 G / 1x  or  9,000 G / 10x</color>",
-            "<b><color=#FFD875>กติกาและเรตออกตู้กาชา (ยิ่งแรร์ยิ่งออกยาก)</color></b>\n" +
-            "• <b>ระดับ 1 ทั่วไป (12 แบบ):</b> {0:0.0}% (ซ้ำ +60 G)\n" +
-            "• <b>ระดับ 2 หายาก (14 แบบ):</b> {1:0.0}% (ซ้ำ +120 G)\n" +
-            "• <b>ระดับ 3 มหากาพย์ (14 แบบ):</b> {2:0.0}% (ซ้ำ +260 G)\n" +
-            "• <b>ระดับ 4 มหาตำนาน (10 แบบ):</b> {3:0.0}% (ซ้ำ +600 G)\n\n" +
-            "<color=#A8E6CF>• การันตี: ครบ 15 ครั้งออก T3+ / ครบ 40 ครั้งออก T4!\n" +
-            "• ค่าสุ่ม: 1,000 G ต่อครั้ง หรือ 9,000 G ต่อ 10 ครั้ง</color>",
-            r0, r1, r2, r3);
+            "<b><color=#FFD875>GACHAPON RULES & ODDS (GOLD ONLY)</color></b>\n" +
+            "• <b>Tier 1 (Common • 12):</b> {0:0.0}% (Dupe: +150 G)\n" +
+            "• <b>Tier 2 (Rare • 14):</b> {1:0.0}% (Dupe: +300 G)\n" +
+            "• <b>Tier 3 (Epic • 14):</b> {2:0.0}% (Dupe: +650 G)\n" +
+            "• <b>Tier 4 (Mythic • 10):</b> {3:0.0}% (Dupe: +1,400 G)\n" +
+            "• <b>Tier 5 (MYSTIC • 5 ONLY!):</b> {4:0.0}% (Dupe: +3,500 G)\n\n" +
+            "<color=#A8E6CF>• Pity: 20 rolls = T3+  |  50 rolls = T4/T5!\n" +
+            "• Price: 3,000 G / 1x  or  28,000 G / 10x</color>",
+            "<b><color=#FFD875>กติกาและเรตออกตู้กาชา (ใช้เงิน Gold เท่านั้น)</color></b>\n" +
+            "• <b>ระดับ 1 ทั่วไป (12 แบบ):</b> {0:0.0}% (ซ้ำ +150 G)\n" +
+            "• <b>ระดับ 2 หายาก (14 แบบ):</b> {1:0.0}% (ซ้ำ +300 G)\n" +
+            "• <b>ระดับ 3 มหากาพย์ (14 แบบ):</b> {2:0.0}% (ซ้ำ +650 G)\n" +
+            "• <b>ระดับ 4 มหาตำนาน (10 แบบ):</b> {3:0.0}% (ซ้ำ +1,400 G)\n" +
+            "• <b>ระดับ 5 ลึกลับ (5 ชิ้นเท่านั้น!):</b> {4:0.0}% (ซ้ำ +3,500 G)\n\n" +
+            "<color=#A8E6CF>• การันตี: ครบ 20 ครั้งออก T3+ / ครบ 50 ครั้งออก T4-T5!\n" +
+            "• ค่าสุ่ม: 3,000 G ต่อครั้ง หรือ 28,000 G ต่อ 10 ครั้ง</color>",
+            r0, r1, r2, r3, r4);
     }
 
     // ------------------------------------------------------------------ Sequential Gacha Result Modal (Reference รูป 2)
@@ -3795,19 +3791,19 @@ public sealed class FishingUI : MonoBehaviour
         cRt.pivot = new Vector2(0.5f, 0.5f);
         cRt.anchoredPosition = new Vector2(-10f, -10f);
 
-        int[] filterVals = { -1, 0, 1, 2, 3 };
-        for (int f = 0; f < 5; f++)
+        int[] filterVals = { -1, 0, 1, 2, 3, 4 };
+        for (int f = 0; f < 6; f++)
         {
             int fv = filterVals[f];
-            Button fBtn = CreateGrimoireWoodButton($"FilterBtn_{f}", innerPage.transform, new Vector2(154f, 30f), "...", 11, GrimoireTheme.BrassGoldBright, () =>
+            Button fBtn = CreateGrimoireWoodButton($"FilterBtn_{f}", innerPage.transform, new Vector2(128f, 30f), "...", 10, GrimoireTheme.BrassGoldBright, () =>
             {
                 _gachaPoolFilterTier = fv;
                 GameAudioManager.Play(GameSfxCue.UiClick);
                 RefreshGachaPoolModal();
             });
             _gachaPoolFilterLbls[f] = fBtn.GetComponentInChildren<Text>();
-            ApplyBestFit(_gachaPoolFilterLbls[f], 8, 11);
-            AnchorTopLeft((RectTransform)fBtn.transform, 22f + f * 164f, -44f, 154f, 30f);
+            ApplyBestFit(_gachaPoolFilterLbls[f], 8, 10);
+            AnchorTopLeft((RectTransform)fBtn.transform, 18f + f * 134f, -44f, 128f, 30f);
         }
 
         GameObject view = MakePanel("PoolScrollView", innerPage.transform, Vector2.zero, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero, Color.clear);
@@ -3837,7 +3833,7 @@ public sealed class FishingUI : MonoBehaviour
         Sprite orbSlot = GrimoireTheme.GetSlotRoundGoldSprite();
         Sprite starSp = GrimoireTheme.GetIconLevelStar();
         var all = FishingRodVfxCatalog.AllEffects;
-        for (int i = 0; i < all.Length && i < 50; i++)
+        for (int i = 0; i < all.Length && i < _gachaPoolRows.Length; i++)
         {
             GameObject row = MakeGrimoirePanel($"PoolRow_{i}", content.transform, GrimoireTheme.GetParchmentInsetSprite(), new Color(0.96f, 0.92f, 0.84f, 0.96f));
             row.AddComponent<LayoutElement>().preferredHeight = 52f;
@@ -3902,17 +3898,18 @@ public sealed class FishingUI : MonoBehaviour
 
     private void RefreshGachaPoolModal()
     {
-        _gachaPoolModalTitle.text = GameLocalization.T("ALL 50 ROD VFX REWARDS & DROP RATES", "รายการเอฟเฟคคันเบ็ดทั้งหมด 50 แบบ & โอกาสออก");
+        _gachaPoolModalTitle.text = GameLocalization.Tf("ALL {0} ROD VFX REWARDS & DROP RATES", "รายการเอฟเฟคคันเบ็ดทั้งหมด {0} แบบ & โอกาสออก", FishingRodVfxCatalog.AllEffects.Length);
         string[] fltNames =
         {
-            GameLocalization.T("All (50)", "ทั้งหมด (50)"),
+            GameLocalization.T("All (55)", "ทั้งหมด (55)"),
             GameLocalization.T("T1 Common (12)", "T1 ทั่วไป (12)"),
             GameLocalization.T("T2 Rare (14)", "T2 หายาก (14)"),
             GameLocalization.T("T3 Epic (14)", "T3 มหากาพย์ (14)"),
-            GameLocalization.T("T4 Mythic (10)", "T4 ตำนาน (10)")
+            GameLocalization.T("T4 Mythic (10)", "T4 ตำนาน (10)"),
+            GameLocalization.T("T5 Mystic (5)", "T5 ลึกลับ (5)")
         };
-        int[] filterVals = { -1, 0, 1, 2, 3 };
-        for (int f = 0; f < 5; f++)
+        int[] filterVals = { -1, 0, 1, 2, 3, 4 };
+        for (int f = 0; f < 6; f++)
         {
             _gachaPoolFilterLbls[f].text = fltNames[f];
             _gachaPoolFilterLbls[f].color = _gachaPoolFilterTier == filterVals[f] ? new Color(0.56f, 1f, 0.64f, 1f) : GrimoireTheme.BrassGoldBright;
@@ -3922,7 +3919,7 @@ public sealed class FishingUI : MonoBehaviour
         var all = FishingRodVfxCatalog.AllEffects;
         for (int i = 0; i < all.Length; i++) totalW += Mathf.Max(1, all[i].gachaWeight);
 
-        for (int i = 0; i < all.Length && i < 50; i++)
+        for (int i = 0; i < all.Length && i < _gachaPoolRows.Length; i++)
         {
             var sp = all[i];
             bool show = _gachaPoolFilterTier < 0 || sp.recommendedTier == _gachaPoolFilterTier;
@@ -3933,7 +3930,7 @@ public sealed class FishingUI : MonoBehaviour
             _gachaPoolRowBg[i].color = owned ? new Color(0.98f, 0.95f, 0.84f, 0.98f) : new Color(0.92f, 0.88f, 0.82f, 0.92f);
             _gachaPoolRowOrb[i].color = sp.primaryColor;
 
-            ItemTier mapT = sp.recommendedTier switch { 1 => ItemTier.Rare, 2 => ItemTier.Epic, 3 => ItemTier.Legendary, _ => ItemTier.Normal };
+            ItemTier mapT = sp.recommendedTier switch { 1 => ItemTier.Rare, 2 => ItemTier.Epic, 3 => ItemTier.Legendary, 4 => ItemTier.Mystic, _ => ItemTier.Normal };
             string ownedTag = owned ? GameLocalization.T("  [OWNED ✓]", "  [มีแล้ว ✓]") : "";
             _gachaPoolRowTitle[i].color = GrimoireTheme.GetInkTierColor(mapT);
             _gachaPoolRowTitle[i].text = $"[{FishingRodVfxCatalog.GetTierDisplayName(sp.recommendedTier)}] {GameLocalization.T(sp.nameEn, sp.nameTh)}{ownedTag}";
@@ -4085,7 +4082,7 @@ public sealed class FishingUI : MonoBehaviour
 
         Button filterBtn = CreateGrimoireWoodButton("VfxFilterBtn", rightPage.transform, new Vector2(130f, 30f), "ALL", 11, GrimoireTheme.WaxSealText, () =>
         {
-            _vfxBookFilterMode = (_vfxBookFilterMode + 1) % 6;
+            _vfxBookFilterMode = (_vfxBookFilterMode + 1) % 7;
             GameAudioManager.Play(GameSfxCue.UiClick);
             RefreshVfxBookSpread();
         });
@@ -4120,7 +4117,7 @@ public sealed class FishingUI : MonoBehaviour
 
         Sprite starSp = GrimoireTheme.GetIconLevelStar();
         Sprite lockSp = GrimoireTheme.GetLockSprite(locked: false);
-        for (int i = 0; i < FishingRodVfxCatalog.AllEffects.Length && i < 50; i++)
+        for (int i = 0; i < FishingRodVfxCatalog.AllEffects.Length && i < _vfxSlotGo.Length; i++)
         {
             int idx = i;
             GameObject tileGo = MakeGrimoirePanel($"VfxBookSlot_{i}", gridRoot.transform, GrimoireTheme.GetSlotBronzeSprite(), Color.white);
@@ -4247,9 +4244,9 @@ public sealed class FishingUI : MonoBehaviour
         {
             _vfxMilestoneBarFill.fillAmount = Mathf.Clamp01((float)ownedCount / Mathf.Max(1, targetMs.requiredUnlocked));
             _vfxMilestoneTitleText.text = GameLocalization.Tf(
-                "VFX Milestone ({0}/{1}): +{2:N0}G, +{3}T",
-                "สะสมครบ ({0}/{1}): +{2:N0}G +{3} ตั๋ว",
-                Mathf.Min(ownedCount, targetMs.requiredUnlocked), targetMs.requiredUnlocked, targetMs.rewardGold, targetMs.rewardTickets);
+                "VFX Milestone ({0}/{1}): +{2:N0}G",
+                "สะสมครบ ({0}/{1}): +{2:N0}G",
+                Mathf.Min(ownedCount, targetMs.requiredUnlocked), targetMs.requiredUnlocked, targetMs.rewardGold);
             bool canClaim = claimIdx >= 0;
             _vfxMilestoneBtn.interactable = canClaim;
             _vfxMilestoneBtnText.color = canClaim ? GrimoireTheme.BrassGoldBright : GrimoireTheme.ParchmentMid;
@@ -4258,13 +4255,13 @@ public sealed class FishingUI : MonoBehaviour
         else
         {
             _vfxMilestoneBarFill.fillAmount = 1f;
-            _vfxMilestoneTitleText.text = GameLocalization.T("All 50 VFX Collected!", "ครบทุกเอฟเฟคทั้ง 50 แบบแล้ว!");
+            _vfxMilestoneTitleText.text = GameLocalization.Tf("All {0} VFX Collected!", "ครบทุกเอฟเฟคทั้ง {0} แบบแล้ว!", all.Length);
             _vfxMilestoneBtn.interactable = false;
             _vfxMilestoneBtnText.color = GrimoireTheme.ParchmentMid;
             _vfxMilestoneBtnText.text = GameLocalization.T("Done ✓", "ครบ ✓");
         }
 
-        // Right Page Counter & 50-Slot Grid
+        // Right Page Counter & 55-Slot Grid
         _vfxCounterText.text = $"{ownedCount} / {all.Length}";
         _vfxFilterPrefixText.text = GameLocalization.T("FILTER", "กรองดู");
         _vfxFilterBtnText.text = _vfxBookFilterMode switch
@@ -4274,10 +4271,11 @@ public sealed class FishingUI : MonoBehaviour
             3 => GameLocalization.T("TIER 2", "ระดับ 2"),
             4 => GameLocalization.T("TIER 3", "ระดับ 3"),
             5 => GameLocalization.T("TIER 4", "ระดับ 4"),
-            _ => GameLocalization.T("ALL (50)", "ทั้งหมด")
+            6 => GameLocalization.T("MYSTIC", "ลึกลับ"),
+            _ => GameLocalization.T("ALL (55)", "ทั้งหมด")
         };
 
-        for (int i = 0; i < all.Length && i < 50; i++)
+        for (int i = 0; i < all.Length && i < _vfxSlotGo.Length; i++)
         {
             var sp = all[i];
             bool rowOwned = FishingInventoryState.HasRodVfx(sp.vfxId);
@@ -4288,6 +4286,7 @@ public sealed class FishingUI : MonoBehaviour
                 3 => sp.recommendedTier == 1,
                 4 => sp.recommendedTier == 2,
                 5 => sp.recommendedTier == 3,
+                6 => sp.recommendedTier == 4,
                 _ => true
             };
             _vfxSlotGo[i].SetActive(show);
