@@ -1272,7 +1272,7 @@ public sealed class FishingController : MonoBehaviour
         LastHookWasPerfect = isPerfectHook;
         float wild = HookedFish.wildness;
         float baseTracker = Mathf.Clamp(0.27f * reel.trackerHeightScale - wild * 0.038f, 0.16f, 0.42f);
-        MinigameTrackerSize = _activeFightIsMysticEvent ? Mathf.Clamp(baseTracker * 0.78f, 0.135f, 0.24f) : baseTracker;
+        MinigameTrackerSize = _activeFightIsMysticEvent ? Mathf.Clamp(baseTracker * 0.88f, 0.16f, 0.28f) : baseTracker;
         MinigameTrackerPos = 0.48f;
         MinigameFishPos = 0.50f;
         _fishTargetPos = 0.64f;
@@ -1354,18 +1354,18 @@ public sealed class FishingController : MonoBehaviour
         if (!MinigameFishStunned && Time.time >= _fishNextDecisionAt)
         {
             float decisionDelay = Mathf.Lerp(0.36f, 1.00f, 1f - HookedFish.wildness * 0.45f) + (float)_rng.NextDouble() * 0.42f;
-            if (_activeFightIsMysticEvent) decisionDelay *= 0.68f;
+            if (_activeFightIsMysticEvent) decisionDelay *= 0.84f;
             _fishNextDecisionAt = Time.time + decisionDelay;
             float span = Mathf.Lerp(0.18f, 0.44f, Mathf.Clamp01(HookedFish.wildness * 0.55f));
-            if (_activeFightIsMysticEvent) span = Mathf.Min(0.62f, span * 1.25f);
+            if (_activeFightIsMysticEvent) span = Mathf.Min(0.54f, span * 1.12f);
             float offset = ((float)_rng.NextDouble() * 2f - 1f) * span;
-            _fishTargetPos = Mathf.Clamp(MinigameFishPos + offset, 0.06f, 0.94f);
-            _fishSpeedBoost = (HookedFish.wildness > 0.75f && _rng.NextDouble() < (_activeFightIsMysticEvent ? 0.48 : 0.30)) ? (_activeFightIsMysticEvent ? 1.48f : 1.32f) : 1.0f;
+            _fishTargetPos = Mathf.Clamp(MinigameFishPos + offset, 0.07f, 0.93f);
+            _fishSpeedBoost = (HookedFish.wildness > 0.75f && _rng.NextDouble() < (_activeFightIsMysticEvent ? 0.35 : 0.30)) ? (_activeFightIsMysticEvent ? 1.36f : 1.32f) : 1.0f;
         }
 
         FishingInventoryState.GetActiveVfxBonuses(out _, out float vfxCalm, out _, out _, out _);
         float fishBaseSpeed = (0.28f + HookedFish.wildness * 0.54f) * rod.fishCalmFactor * Mathf.Clamp(1f - vfxCalm, 0.78f, 1f) * _fishSpeedBoost;
-        if (_activeFightIsMysticEvent) fishBaseSpeed *= 1.28f;
+        if (_activeFightIsMysticEvent) fishBaseSpeed *= 1.12f;
         if (MinigameSurgeActive) fishBaseSpeed *= 1.24f;
         if (MinigameFishStunned) fishBaseSpeed *= 0.20f;
         MinigameFishPos = Mathf.MoveTowards(MinigameFishPos, _fishTargetPos, fishBaseSpeed * dt);
@@ -1405,7 +1405,7 @@ public sealed class FishingController : MonoBehaviour
         if (holdingReel)
         {
             float baseTensionGain = (0.19f + HookedFish.wildness * 0.23f) / Mathf.Max(0.85f, reel.maxTensionCapacity);
-            if (_activeFightIsMysticEvent) baseTensionGain *= 1.28f;
+            if (_activeFightIsMysticEvent) baseTensionGain *= 1.12f;
             if (!inZone) baseTensionGain *= 1.22f;
             if (MinigameSurgeActive) baseTensionGain *= 1.40f;
             if (MinigameFishStunned) baseTensionGain *= 0.45f;
@@ -1451,13 +1451,13 @@ public sealed class FishingController : MonoBehaviour
         {
             float stunBonus = MinigameFishStunned ? 1.25f : 1.0f;
             float autoScale = AutoFishingEnabled ? 0.68f : 1.0f;
-            float mysticScale = _activeFightIsMysticEvent ? 0.72f : 1.0f;
+            float mysticScale = _activeFightIsMysticEvent ? 0.86f : 1.0f;
             float gainRate = (0.25f + reel.reelSpeedBonus * 0.17f) * (holdingReel ? 1.15f : 0.78f) * stunBonus * autoScale * mysticScale;
             MinigameCatchProgress += gainRate * dt;
         }
         else
         {
-            float decayRate = 0.105f * (0.65f + HookedFish.wildness * 0.48f) * (_activeFightIsMysticEvent ? 1.32f : 1.0f);
+            float decayRate = 0.105f * (0.65f + HookedFish.wildness * 0.48f) * (_activeFightIsMysticEvent ? 1.12f : 1.0f);
             MinigameCatchProgress -= decayRate * dt;
         }
 

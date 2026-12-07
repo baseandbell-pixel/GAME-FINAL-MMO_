@@ -355,7 +355,7 @@ public static class FishingCatalog
             descTh = "พญามัจฉาระดับลึกลับ ปรากฏตัวเฉพาะในวงอีเว้นบ่อลุงไคทุก 10 นาที! ตกยากสุดขีดและห้ามใช้ออโต้!",
             rarity = FishRarity.Mystic, primaryZone = FishingZoneKind.Lake, appearsInAnyZone = false,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 140.0f, maxWeightKg = 320.0f,
-            basePriceGold = 450, pricePerKgGold = 1.5f, wildness = 2.20f, baseWeightOdds = 0.0f,
+            basePriceGold = 450, pricePerKgGold = 1.5f, wildness = 1.95f, baseWeightOdds = 0.0f,
             prefabAssetPath = "Assets/Fish/Legendary/EmeraldLeviathan/EmeraldLeviathan.prefab",
             badgeColor = new Color(0.16f, 0.14f, 0.22f, 1f)
         }

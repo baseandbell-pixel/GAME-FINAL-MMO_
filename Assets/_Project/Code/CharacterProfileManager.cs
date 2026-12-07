@@ -282,27 +282,31 @@ public static class CharacterProfileManager
             dirty = true;
         }
 
-        // Auto-Migrate เซฟเดิมก่อนอัปเดต (ถ้ามีไฟล์เซฟ Slot 0 อยู่แล้ว แต่ยังไม่มี Profile เลย ให้กู้เข้า Profile 1 เป็น Aurelia โดยไม่ทำเซฟหาย!)
-        if (!manifest.slots[0].isCreated)
+        // Auto-Migrate / Auto-Recover เซฟเดิมครบทั้ง 3 ช่อง (Slot 0, 1, 2) หากไฟล์เซฟมีอยู่บนเครื่องแล้วแต่ _profiles.json หายหรือถูกรีเซ็ต
+        for (int s = 0; s < MaxProfileSlots; s++)
         {
-            string legacyKey = ResolveSaveKeyForSlot(accountKey, 0);
-            PlayerSaveData existing = LoadSavePreviewSafe(legacyKey);
+            if (manifest.slots[s].isCreated) continue;
+
+            string slotSaveKey = ResolveSaveKeyForSlot(accountKey, s);
+            PlayerSaveData existing = LoadSavePreviewSafe(slotSaveKey);
             if (existing != null && existing.hasInitializedOnce)
             {
                 CharacterIdentityId migratedId = Enum.IsDefined(typeof(CharacterIdentityId), (byte)existing.characterIdentityId)
                     ? (CharacterIdentityId)(byte)existing.characterIdentityId
                     : CharacterIdentityId.Aurelia;
 
-                manifest.slots[0].isCreated = true;
-                manifest.slots[0].characterId = (int)migratedId;
-                manifest.slots[0].profileName = !string.IsNullOrWhiteSpace(existing.playerName)
+                manifest.slots[s].isCreated = true;
+                manifest.slots[s].characterId = (int)migratedId;
+                manifest.slots[s].profileName = !string.IsNullOrWhiteSpace(existing.playerName)
                     ? existing.playerName
                     : CharacterRosterCatalog.Get(migratedId).DisplayName;
-                manifest.slots[0].createdUtcTicks = existing.lastSavedUtcTicks > 0 ? existing.lastSavedUtcTicks : DateTime.UtcNow.Ticks;
-                manifest.slots[0].lastPlayedUtcTicks = existing.lastSavedUtcTicks > 0 ? existing.lastSavedUtcTicks : DateTime.UtcNow.Ticks;
-                if (manifest.lastSelectedSlot < 0) manifest.lastSelectedSlot = 0;
+                manifest.slots[s].createdUtcTicks = existing.profileCreatedUtcTicks > 0
+                    ? existing.profileCreatedUtcTicks
+                    : (existing.lastSavedUtcTicks > 0 ? existing.lastSavedUtcTicks : DateTime.UtcNow.Ticks);
+                manifest.slots[s].lastPlayedUtcTicks = existing.lastSavedUtcTicks > 0 ? existing.lastSavedUtcTicks : DateTime.UtcNow.Ticks;
+                if (manifest.lastSelectedSlot < 0) manifest.lastSelectedSlot = s;
                 dirty = true;
-                Debug.Log($"[CharacterProfileManager] Migrated existing legacy save '{legacyKey}' (Lv.{existing.level}) -> Profile Slot 1 ({migratedId}).");
+                Debug.Log($"[CharacterProfileManager] Auto-recovered existing save '{slotSaveKey}' (Lv.{existing.level}) -> Profile Slot {s + 1} ({migratedId}).");
             }
         }
 

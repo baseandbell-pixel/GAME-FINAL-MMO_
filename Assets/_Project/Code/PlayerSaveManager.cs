@@ -217,6 +217,7 @@ public class PlayerSaveManager : MonoBehaviour
         Instance = null;
         s_sessionInstanceId = Guid.NewGuid().ToString("N");
         CloudServerUtcDate = string.Empty;
+        s_legacySaveMigrated = false;
     }
 
     private void NotifySaveState(CloudSaveState state, string statusText)
@@ -337,9 +338,106 @@ public class PlayerSaveManager : MonoBehaviour
         return baseKey;
     }
 
+    private static bool s_legacySaveMigrated;
+
     public static string GetSaveDirectory()
     {
-        return Path.Combine(Application.persistentDataPath, "PlayerSaves");
+        string targetDir = Path.Combine(Application.persistentDataPath, "PlayerSaves");
+        if (!s_legacySaveMigrated)
+        {
+            s_legacySaveMigrated = true;
+            TryMigrateLegacyTogetherWeStrongSaves(targetDir);
+        }
+        return targetDir;
+    }
+
+    /// <summary>
+    /// ย้ายไฟล์เซฟผู้เล่นและโปรไฟล์ตัวละครเดิมจากชื่อเกมเก่า (TogetherWeStrongTeam/TogetherWeStrong)
+    /// มายังชื่อเกมใหม่ (Kingdom of the Titans) อัตโนมัติแบบไม่เขียนทับไฟล์ใหม่ที่มีอยู่แล้ว
+    /// </summary>
+    private static void TryMigrateLegacyTogetherWeStrongSaves(string targetSaveDir)
+    {
+        try
+        {
+            string currentRoot = Application.persistentDataPath;
+            if (string.IsNullOrEmpty(currentRoot)) return;
+            DirectoryInfo productDir = new DirectoryInfo(currentRoot);
+            DirectoryInfo companyDir = productDir.Parent;
+            DirectoryInfo localLowDir = companyDir?.Parent;
+            if (localLowDir == null || !localLowDir.Exists) return;
+
+            string[] legacyProductPaths =
+            {
+                Path.Combine(localLowDir.FullName, "TogetherWeStrongTeam", "TogetherWeStrong"),
+                Path.Combine(localLowDir.FullName, "Kingdom of the Titans Team", "Kingdom of the Titans ")
+            };
+
+            for (int i = 0; i < legacyProductPaths.Length; i++)
+            {
+                string legacyRoot = legacyProductPaths[i];
+                if (string.Equals(legacyRoot.TrimEnd('\\', '/'), currentRoot.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string legacySaves = Path.Combine(legacyRoot, "PlayerSaves");
+                if (!Directory.Exists(legacySaves)) continue;
+
+                Directory.CreateDirectory(targetSaveDir);
+                string[] files = Directory.GetFiles(legacySaves);
+                int copied = 0;
+                for (int f = 0; f < files.Length; f++)
+                {
+                    string src = files[f];
+                    string name = Path.GetFileName(src);
+                    if (string.IsNullOrEmpty(name)) continue;
+                    string dst = Path.Combine(targetSaveDir, name);
+                    if (!File.Exists(dst))
+                    {
+                        File.Copy(src, dst, overwrite: false);
+                        copied++;
+                    }
+                    else if (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                             !name.EndsWith("_profiles.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // กรณีผู้เล่นเผลอเข้าเกมชื่อใหม่แล้วสร้างตัว Lv.1 ทับก่อนแพตช์นี้:
+                        // ถ้าไฟล์เซฟเก่าจาก TogetherWeStrong มี saveRevision หรือเลเวลสูงกว่าอย่างชัดเจน ให้กู้ของเดิมกลับมาทับอัตโนมัติ!
+                        if (ShouldLegacySaveReplaceNewerEmptySave(src, dst))
+                        {
+                            File.Copy(src, dst, overwrite: true);
+                            copied++;
+                        }
+                    }
+                }
+                if (copied > 0)
+                    Debug.Log($"[PlayerSaveManager] Migrated/restored {copied} legacy save/profile file(s) from '{legacySaves}' to '{targetSaveDir}'.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[PlayerSaveManager] Legacy save migration skipped: {ex.Message}");
+        }
+    }
+
+    private static bool ShouldLegacySaveReplaceNewerEmptySave(string legacyPath, string currentPath)
+    {
+        try
+        {
+            string legacyRaw = File.ReadAllText(legacyPath);
+            string currentRaw = File.ReadAllText(currentPath);
+            if (string.IsNullOrWhiteSpace(legacyRaw) || string.IsNullOrWhiteSpace(currentRaw))
+                return !string.IsNullOrWhiteSpace(legacyRaw);
+
+            PlayerSaveData legacy = JsonUtility.FromJson<PlayerSaveData>(legacyRaw);
+            PlayerSaveData current = JsonUtility.FromJson<PlayerSaveData>(currentRaw);
+            if (legacy == null || !legacy.hasInitializedOnce) return false;
+            if (current == null || !current.hasInitializedOnce) return true;
+
+            if (legacy.saveRevision > current.saveRevision) return true;
+            if (legacy.level > current.level && current.level <= 2) return true;
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static string GetSavePath(string playerKey)
