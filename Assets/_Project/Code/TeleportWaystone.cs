@@ -169,9 +169,49 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
 
     private void SyncToMovedVisualPillarIfNeeded()
     {
-        // หากผู้ใช้ย้ายเสา Waypoint 3D ในแมพ (เช่น Waypoint_01_Capital_Plaza) ให้ดึงจุดวาร์ป + ระยะกด [G] ตามไปตรงเสาใหม่ด้วย!
+        // หากผู้ใช้คลิกลากย้ายโมเดลเสา Waypoint 3D ในแมพ (ทั้ง WaystoneModel3D หรือ Waypoint_XX ในฉาก)
+        // ให้ดึงจุดกด [E], วงแสง, ป้ายชื่อ, หมุดแผนที่ และจุดลงวาร์ปตามไปที่ฐานเสาใหม่ด้วยอัตโนมัติ!
+        Transform modelChild = transform.Find("WaystoneModel3D");
+        if (modelChild != null)
+        {
+            Renderer[] rends = modelChild.GetComponentsInChildren<Renderer>(true);
+            Bounds b = new Bounds(modelChild.position, Vector3.zero);
+            bool hasBounds = false;
+            for (int i = 0; i < rends.Length; i++)
+            {
+                if (rends[i] == null) continue;
+                if (!hasBounds) { b = rends[i].bounds; hasBounds = true; }
+                else b.Encapsulate(rends[i].bounds);
+            }
+            Vector3 targetRootPos = hasBounds
+                ? new Vector3(b.center.x, b.min.y, b.center.z)
+                : modelChild.position;
+            Vector3 diff = targetRootPos - transform.position;
+            if (new Vector2(diff.x, diff.z).sqrMagnitude > 0.25f || Mathf.Abs(diff.y) > 0.35f)
+            {
+                Vector3 savedModelWorldPos = modelChild.position;
+                Quaternion savedModelWorldRot = modelChild.rotation;
+                transform.position = targetRootPos;
+                modelChild.SetPositionAndRotation(savedModelWorldPos, savedModelWorldRot);
+            }
+            return;
+        }
+
+        // กรณีเสา V4 ที่โมเดล 3D แยกอยู่ใน MMORPG_Map_V4_Final (floatingCrystal ชี้ไปยัง *_FloatingSpire)
+        if (floatingCrystal != null && !floatingCrystal.IsChildOf(transform))
+        {
+            Vector3 spirePos = floatingCrystal.position;
+            Vector3 diff = spirePos - transform.position;
+            if (new Vector2(diff.x, diff.z).sqrMagnitude > 0.36f)
+            {
+                float groundY = SandboxWorldSpawner.SampleGroundY(spirePos, spirePos.y);
+                transform.position = new Vector3(spirePos.x, groundY, spirePos.z);
+            }
+            return;
+        }
+
         Transform visualChild = transform.childCount > 0 ? transform.GetChild(0) : null;
-        if (visualChild != null && visualChild.name != "WaystoneModel3D")
+        if (visualChild != null)
         {
             Vector3 diff = visualChild.position - transform.position;
             if (new Vector2(diff.x, diff.z).sqrMagnitude > 0.36f)
