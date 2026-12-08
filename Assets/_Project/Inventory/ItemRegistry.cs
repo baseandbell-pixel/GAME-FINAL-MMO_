@@ -528,131 +528,7 @@ public static class ItemRegistry
         // ============================================================
         // 7. MYSTIC TIER ORES & LIGHT / DARK ENDGAME SETS (ระดับลึกลับ — เซตแสง & เซตมืด)
         // ============================================================
-        RegisterOrUpdate("ore_radiant_light", "แร่แสงลึกลับ (Radiant Light Ore)",
-            "แร่ศักดิ์สิทธิ์สีทองสว่างสำหรับหลอมอุปกรณ์ระดับลึกลับ [เซตแสง] ที่ร้านตีบวก (ใช้ 20 ชิ้น + 50,000 G + อุปกรณ์ Mythic แดง)",
-            "ดรอป 5% จากหีบบอสระดับยากขึ้นไป (Heroic / Mythic+) เท่านั้น",
-            ItemType.CraftingMaterial, ItemTier.Mystic, new Color(1.00f, 0.94f, 0.55f),
-            stackable: true, maxStack: 99, fallbackIconFromId: "sovereign_forge_catalyst");
-
-        RegisterOrUpdate("ore_abyssal_dark", "แร่มืดลึกลับ (Abyssal Dark Ore)",
-            "แร่ทมิฬลึกลับสำหรับหลอมอุปกรณ์ระดับลึกลับ [เซตมืด] ที่ร้านตีบวก (ใช้ 20 ชิ้น + 50,000 G + อุปกรณ์ Mythic แดง)",
-            "ดรอป 5% จากหีบบอสระดับยากขึ้นไป (Heroic / Mythic+) เท่านั้น",
-            ItemType.CraftingMaterial, ItemTier.Mystic, new Color(0.54f, 0.22f, 0.92f),
-            stackable: true, maxStack: 99, fallbackIconFromId: "forge_catalyst");
-
-        // ---- เซตแสงลึกลับ (Radiant Light Mystic Set — สมดุล/เกราะแกร่ง/HP สูง) ----
-        RegisterOrUpdate("mystic_light_greatsword", "ดาบใหญ่แสงลึกลับ (Radiant Greatsword)",
-            "อาวุธระดับลึกลับ [เซตแสง] +44 ATK, +24 Max HP, +18 Max STA, +5% Crit (สวม 2/4 ชิ้นรับโบนัสเซตแสงลึกลับ)",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Solar Sovereign Greatsword",
-            ItemType.Weapon, ItemTier.Mystic, new Color(1.00f, 0.94f, 0.62f),
-            stackable: false, maxStack: 1, damageBonus: 44, maxHpBonus: 24, maxStaBonus: 18, critBonus: 0.05f,
-            reqClass: CombatClassType.GreatSword, archetype: WeaponArchetype.GreatSword, fallbackIconFromId: "mythic_solar_greatsword");
-
-        RegisterOrUpdate("mystic_light_aegis", "โล่แสงลึกลับ (Radiant Aegis)",
-            "โล่ระดับลึกลับ [เซตแสง] +76 Max HP, +22 Max STA, +15 DEF, +6 ATK",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Solar Sovereign Aegis",
-            ItemType.Shield, ItemTier.Mystic, new Color(1.00f, 0.92f, 0.58f),
-            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 76, maxStaBonus: 22, defBonus: 15,
-            fallbackIconFromId: "mythic_solar_aegis");
-
-        RegisterOrUpdate("mystic_light_plate", "ชุดเกราะแสงลึกลับ (Radiant Plate)",
-            "เกราะระดับลึกลับ [เซตแสง] +98 Max HP, +20 Max STA, +16 DEF, +6 ATK",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Solar Sovereign Plate",
-            ItemType.Armor, ItemTier.Mystic, new Color(1.00f, 0.95f, 0.65f),
-            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 98, maxStaBonus: 20, defBonus: 16,
-            fallbackIconFromId: "mythic_solar_plate");
-
-        RegisterOrUpdate("mystic_light_greaves", "สนับแข้งแสงลึกลับ (Radiant Greaves)",
-            "กางเกงเกราะระดับลึกลับ [เซตแสง] +68 Max HP, +24 Max STA, +10 DEF, +0.60 Move SPD",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Solar Sovereign Greaves",
-            ItemType.Pants, ItemTier.Mystic, new Color(0.98f, 0.92f, 0.60f),
-            stackable: false, maxStack: 1, maxHpBonus: 68, maxStaBonus: 24, defBonus: 10, speedBonus: 0.60f,
-            fallbackIconFromId: "mythic_solar_greaves");
-
-        RegisterOrUpdate("mystic_light_scepter", "คทาแสงลึกลับ (Radiant Scepter)",
-            "คทาระดับลึกลับ [เซตแสง] +48 ATK, +28 Max STA, +20 Max HP, +5% Crit",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Astral Sovereign Scepter",
-            ItemType.Weapon, ItemTier.Mystic, new Color(1.00f, 0.94f, 0.62f),
-            stackable: false, maxStack: 1, damageBonus: 48, maxHpBonus: 20, maxStaBonus: 28, critBonus: 0.05f,
-            reqClass: CombatClassType.Magic, archetype: WeaponArchetype.MagicStaff, fallbackIconFromId: "mythic_astral_scepter");
-
-        RegisterOrUpdate("mystic_light_codex", "คัมภีร์แสงลึกลับ (Radiant Codex)",
-            "คัมภีร์ระดับลึกลับ [เซตแสง] +62 Max HP, +28 Max STA, +12 DEF, +8 ATK",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Astral Sovereign Codex",
-            ItemType.Shield, ItemTier.Mystic, new Color(1.00f, 0.92f, 0.58f),
-            stackable: false, maxStack: 1, damageBonus: 8, maxHpBonus: 62, maxStaBonus: 28, defBonus: 12,
-            fallbackIconFromId: "mythic_astral_codex");
-
-        RegisterOrUpdate("mystic_light_vestments", "อาภรณ์แสงลึกลับ (Radiant Vestments)",
-            "อาภรณ์ระดับลึกลับ [เซตแสง] +80 Max HP, +30 Max STA, +13 DEF, +6 ATK",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Astral Sovereign Vestments",
-            ItemType.Armor, ItemTier.Mystic, new Color(1.00f, 0.95f, 0.65f),
-            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 80, maxStaBonus: 30, defBonus: 13,
-            fallbackIconFromId: "mythic_astral_vestments");
-
-        RegisterOrUpdate("mystic_light_boots", "รองเท้าแสงลึกลับ (Radiant Boots)",
-            "รองเท้าระดับลึกลับ [เซตแสง] +58 Max HP, +32 Max STA, +9 DEF, +0.68 Move SPD",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Astral Sovereign Boots",
-            ItemType.Pants, ItemTier.Mystic, new Color(0.98f, 0.92f, 0.60f),
-            stackable: false, maxStack: 1, maxHpBonus: 58, maxStaBonus: 32, defBonus: 9, speedBonus: 0.68f,
-            fallbackIconFromId: "mythic_astral_boots");
-
-        // ---- เซตมืดลึกลับ (Abyssal Dark Mystic Set — ดาเมจ/คริ/ความเร็วสุดขีด) ----
-        RegisterOrUpdate("mystic_dark_greatsword", "ดาบใหญ่มืดลึกลับ (Abyssal Greatsword)",
-            "อาวุธระดับลึกลับ [เซตมืด] +52 ATK, +20 Max STA, +10% Crit (สวม 2/4 ชิ้นรับโบนัสเซตมืดลึกลับ)",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Solar Sovereign Greatsword",
-            ItemType.Weapon, ItemTier.Mystic, new Color(0.62f, 0.26f, 0.98f),
-            stackable: false, maxStack: 1, damageBonus: 52, maxStaBonus: 20, critBonus: 0.10f,
-            reqClass: CombatClassType.GreatSword, archetype: WeaponArchetype.GreatSword, fallbackIconFromId: "mythic_solar_greatsword");
-
-        RegisterOrUpdate("mystic_dark_aegis", "โล่มืดลึกลับ (Abyssal Aegis)",
-            "โล่ระดับลึกลับ [เซตมืด] +56 Max HP, +26 Max STA, +11 DEF, +12 ATK, +4% Crit",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Solar Sovereign Aegis",
-            ItemType.Shield, ItemTier.Mystic, new Color(0.56f, 0.22f, 0.95f),
-            stackable: false, maxStack: 1, damageBonus: 12, maxHpBonus: 56, maxStaBonus: 26, defBonus: 11, critBonus: 0.04f,
-            fallbackIconFromId: "mythic_solar_aegis");
-
-        RegisterOrUpdate("mystic_dark_plate", "ชุดเกราะมืดลึกลับ (Abyssal Plate)",
-            "เกราะระดับลึกลับ [เซตมืด] +72 Max HP, +24 Max STA, +12 DEF, +12 ATK, +4% Crit",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Solar Sovereign Plate",
-            ItemType.Armor, ItemTier.Mystic, new Color(0.58f, 0.24f, 0.96f),
-            stackable: false, maxStack: 1, damageBonus: 12, maxHpBonus: 72, maxStaBonus: 24, defBonus: 12, critBonus: 0.04f,
-            fallbackIconFromId: "mythic_solar_plate");
-
-        RegisterOrUpdate("mystic_dark_greaves", "สนับแข้งมืดลึกลับ (Abyssal Greaves)",
-            "กางเกงเกราะระดับลึกลับ [เซตมืด] +50 Max HP, +28 Max STA, +7 DEF, +6 ATK, +0.72 Move SPD",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Solar Sovereign Greaves",
-            ItemType.Pants, ItemTier.Mystic, new Color(0.52f, 0.20f, 0.92f),
-            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 50, maxStaBonus: 28, defBonus: 7, speedBonus: 0.72f,
-            fallbackIconFromId: "mythic_solar_greaves");
-
-        RegisterOrUpdate("mystic_dark_scepter", "คทามืดลึกลับ (Abyssal Scepter)",
-            "คทาระดับลึกลับ [เซตมืด] +58 ATK, +34 Max STA, +10% Crit",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Astral Sovereign Scepter",
-            ItemType.Weapon, ItemTier.Mystic, new Color(0.62f, 0.26f, 0.98f),
-            stackable: false, maxStack: 1, damageBonus: 58, maxStaBonus: 34, critBonus: 0.10f,
-            reqClass: CombatClassType.Magic, archetype: WeaponArchetype.MagicStaff, fallbackIconFromId: "mythic_astral_scepter");
-
-        RegisterOrUpdate("mystic_dark_codex", "คัมภีร์มืดลึกลับ (Abyssal Codex)",
-            "คัมภีร์ระดับลึกลับ [เซตมืด] +44 Max HP, +34 Max STA, +8 DEF, +14 ATK, +4% Crit",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Astral Sovereign Codex",
-            ItemType.Shield, ItemTier.Mystic, new Color(0.56f, 0.22f, 0.95f),
-            stackable: false, maxStack: 1, damageBonus: 14, maxHpBonus: 44, maxStaBonus: 34, defBonus: 8, critBonus: 0.04f,
-            fallbackIconFromId: "mythic_astral_codex");
-
-        RegisterOrUpdate("mystic_dark_vestments", "อาภรณ์มืดลึกลับ (Abyssal Vestments)",
-            "อาภรณ์ระดับลึกลับ [เซตมืด] +60 Max HP, +36 Max STA, +9 DEF, +12 ATK, +4% Crit",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Astral Sovereign Vestments",
-            ItemType.Armor, ItemTier.Mystic, new Color(0.58f, 0.24f, 0.96f),
-            stackable: false, maxStack: 1, damageBonus: 12, maxHpBonus: 60, maxStaBonus: 36, defBonus: 9, critBonus: 0.04f,
-            fallbackIconFromId: "mythic_astral_vestments");
-
-        RegisterOrUpdate("mystic_dark_boots", "รองเท้ามืดลึกลับ (Abyssal Boots)",
-            "รองเท้าระดับลึกลับ [เซตมืด] +42 Max HP, +38 Max STA, +6 DEF, +6 ATK, +0.78 Move SPD",
-            "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Astral Sovereign Boots",
-            ItemType.Pants, ItemTier.Mystic, new Color(0.52f, 0.20f, 0.92f),
-            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 42, maxStaBonus: 38, defBonus: 6, speedBonus: 0.78f,
-            fallbackIconFromId: "mythic_astral_boots");
+        EnsureMysticItemsRegistered();
     }
 
     private static void RegisterOrUpdate(
@@ -849,8 +725,230 @@ public static class ItemRegistry
 
     private static void OnFishingLocalizationChanged()
     {
+        EnsureMysticItemsRegistered();
         EnsureFishingRodItemsRegistered();
         EnsureFishingConsumablesRegistered();
+    }
+
+    public static void EnsureMysticItemsRegistered()
+    {
+        if (_byId == null) return;
+
+        RegisterOrUpdate("ore_radiant_light",
+            GameLocalization.T("Radiant Light Ore", "แร่แสงลึกลับ (Radiant Light Ore)"),
+            GameLocalization.T(
+                "Sacred golden ore used to forge Mystic [Light Set] gear at the Blacksmith (20 Ores + 50,000 G + Mythic gear).",
+                "แร่ศักดิ์สิทธิ์สีทองสว่างสำหรับหลอมอุปกรณ์ระดับลึกลับ [เซตแสง] ที่ร้านตีบวก (ใช้ 20 ชิ้น + 50,000 G + อุปกรณ์ Mythic แดง)"),
+            GameLocalization.T(
+                "5% drop from Heroic / Mythic+ Boss Chests only.",
+                "ดรอป 5% จากหีบบอสระดับยากขึ้นไป (Heroic / Mythic+) เท่านั้น"),
+            ItemType.CraftingMaterial, ItemTier.Mystic, new Color(1.00f, 0.94f, 0.55f),
+            stackable: true, maxStack: 99, fallbackIconFromId: "sovereign_forge_catalyst");
+
+        RegisterOrUpdate("ore_abyssal_dark",
+            GameLocalization.T("Abyssal Dark Ore", "แร่มืดลึกลับ (Abyssal Dark Ore)"),
+            GameLocalization.T(
+                "Abyssal obsidian ore used to forge Mystic [Dark Set] gear at the Blacksmith (20 Ores + 50,000 G + Mythic gear).",
+                "แร่ทมิฬลึกลับสำหรับหลอมอุปกรณ์ระดับลึกลับ [เซตมืด] ที่ร้านตีบวก (ใช้ 20 ชิ้น + 50,000 G + อุปกรณ์ Mythic แดง)"),
+            GameLocalization.T(
+                "5% drop from Heroic / Mythic+ Boss Chests only.",
+                "ดรอป 5% จากหีบบอสระดับยากขึ้นไป (Heroic / Mythic+) เท่านั้น"),
+            ItemType.CraftingMaterial, ItemTier.Mystic, new Color(0.54f, 0.22f, 0.92f),
+            stackable: true, maxStack: 99, fallbackIconFromId: "forge_catalyst");
+
+        // ---- เซตแสงลึกลับ (Radiant Light Mystic Set) ----
+        RegisterOrUpdate("mystic_light_greatsword",
+            GameLocalization.T("Radiant Greatsword", "ดาบใหญ่แสงลึกลับ (Radiant Greatsword)"),
+            GameLocalization.T(
+                "Mystic [Light Set] Weapon: +44 ATK, +24 Max HP, +18 Max STA, +5% Crit (Equip 2/4 pcs for Light Set Bonus).",
+                "อาวุธระดับลึกลับ [เซตแสง] +44 ATK, +24 Max HP, +18 Max STA, +5% Crit (สวม 2/4 ชิ้นรับโบนัสเซตแสงลึกลับ)"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Radiant Light Ore x20 + Solar Sovereign Greatsword",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Solar Sovereign Greatsword"),
+            ItemType.Weapon, ItemTier.Mystic, new Color(1.00f, 0.94f, 0.62f),
+            stackable: false, maxStack: 1, damageBonus: 44, maxHpBonus: 24, maxStaBonus: 18, critBonus: 0.05f,
+            reqClass: CombatClassType.GreatSword, archetype: WeaponArchetype.GreatSword, fallbackIconFromId: "mythic_solar_greatsword");
+
+        RegisterOrUpdate("mystic_light_aegis",
+            GameLocalization.T("Radiant Aegis", "โล่แสงลึกลับ (Radiant Aegis)"),
+            GameLocalization.T(
+                "Mystic [Light Set] Shield: +76 Max HP, +22 Max STA, +15 DEF, +6 ATK.",
+                "โล่ระดับลึกลับ [เซตแสง] +76 Max HP, +22 Max STA, +15 DEF, +6 ATK"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Radiant Light Ore x20 + Solar Sovereign Aegis",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Solar Sovereign Aegis"),
+            ItemType.Shield, ItemTier.Mystic, new Color(1.00f, 0.92f, 0.58f),
+            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 76, maxStaBonus: 22, defBonus: 15,
+            fallbackIconFromId: "mythic_solar_aegis");
+
+        RegisterOrUpdate("mystic_light_plate",
+            GameLocalization.T("Radiant Plate", "ชุดเกราะแสงลึกลับ (Radiant Plate)"),
+            GameLocalization.T(
+                "Mystic [Light Set] Armor: +98 Max HP, +20 Max STA, +16 DEF, +6 ATK.",
+                "เกราะระดับลึกลับ [เซตแสง] +98 Max HP, +20 Max STA, +16 DEF, +6 ATK"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Radiant Light Ore x20 + Solar Sovereign Plate",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Solar Sovereign Plate"),
+            ItemType.Armor, ItemTier.Mystic, new Color(1.00f, 0.95f, 0.65f),
+            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 98, maxStaBonus: 20, defBonus: 16,
+            fallbackIconFromId: "mythic_solar_plate");
+
+        RegisterOrUpdate("mystic_light_greaves",
+            GameLocalization.T("Radiant Greaves", "สนับแข้งแสงลึกลับ (Radiant Greaves)"),
+            GameLocalization.T(
+                "Mystic [Light Set] Greaves: +68 Max HP, +24 Max STA, +10 DEF, +0.60 Move SPD.",
+                "กางเกงเกราะระดับลึกลับ [เซตแสง] +68 Max HP, +24 Max STA, +10 DEF, +0.60 Move SPD"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Radiant Light Ore x20 + Solar Sovereign Greaves",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Solar Sovereign Greaves"),
+            ItemType.Pants, ItemTier.Mystic, new Color(0.98f, 0.92f, 0.60f),
+            stackable: false, maxStack: 1, maxHpBonus: 68, maxStaBonus: 24, defBonus: 10, speedBonus: 0.60f,
+            fallbackIconFromId: "mythic_solar_greaves");
+
+        RegisterOrUpdate("mystic_light_scepter",
+            GameLocalization.T("Radiant Scepter", "คทาแสงลึกลับ (Radiant Scepter)"),
+            GameLocalization.T(
+                "Mystic [Light Set] Staff: +48 ATK, +28 Max STA, +20 Max HP, +5% Crit.",
+                "คทาระดับลึกลับ [เซตแสง] +48 ATK, +28 Max STA, +20 Max HP, +5% Crit"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Radiant Light Ore x20 + Astral Sovereign Scepter",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Astral Sovereign Scepter"),
+            ItemType.Weapon, ItemTier.Mystic, new Color(1.00f, 0.94f, 0.62f),
+            stackable: false, maxStack: 1, damageBonus: 48, maxHpBonus: 20, maxStaBonus: 28, critBonus: 0.05f,
+            reqClass: CombatClassType.Magic, archetype: WeaponArchetype.MagicStaff, fallbackIconFromId: "mythic_astral_scepter");
+
+        RegisterOrUpdate("mystic_light_codex",
+            GameLocalization.T("Radiant Codex", "คัมภีร์แสงลึกลับ (Radiant Codex)"),
+            GameLocalization.T(
+                "Mystic [Light Set] Off-Hand: +62 Max HP, +28 Max STA, +12 DEF, +8 ATK.",
+                "คัมภีร์ระดับลึกลับ [เซตแสง] +62 Max HP, +28 Max STA, +12 DEF, +8 ATK"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Radiant Light Ore x20 + Astral Sovereign Codex",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Astral Sovereign Codex"),
+            ItemType.Shield, ItemTier.Mystic, new Color(1.00f, 0.92f, 0.58f),
+            stackable: false, maxStack: 1, damageBonus: 8, maxHpBonus: 62, maxStaBonus: 28, defBonus: 12,
+            fallbackIconFromId: "mythic_astral_codex");
+
+        RegisterOrUpdate("mystic_light_vestments",
+            GameLocalization.T("Radiant Vestments", "อาภรณ์แสงลึกลับ (Radiant Vestments)"),
+            GameLocalization.T(
+                "Mystic [Light Set] Robe: +80 Max HP, +30 Max STA, +13 DEF, +6 ATK.",
+                "อาภรณ์ระดับลึกลับ [เซตแสง] +80 Max HP, +30 Max STA, +13 DEF, +6 ATK"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Radiant Light Ore x20 + Astral Sovereign Vestments",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Astral Sovereign Vestments"),
+            ItemType.Armor, ItemTier.Mystic, new Color(1.00f, 0.95f, 0.65f),
+            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 80, maxStaBonus: 30, defBonus: 13,
+            fallbackIconFromId: "mythic_astral_vestments");
+
+        RegisterOrUpdate("mystic_light_boots",
+            GameLocalization.T("Radiant Boots", "รองเท้าแสงลึกลับ (Radiant Boots)"),
+            GameLocalization.T(
+                "Mystic [Light Set] Boots: +58 Max HP, +32 Max STA, +9 DEF, +0.68 Move SPD.",
+                "รองเท้าระดับลึกลับ [เซตแสง] +58 Max HP, +32 Max STA, +9 DEF, +0.68 Move SPD"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Radiant Light Ore x20 + Astral Sovereign Boots",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่แสง x20 + Astral Sovereign Boots"),
+            ItemType.Pants, ItemTier.Mystic, new Color(0.98f, 0.92f, 0.60f),
+            stackable: false, maxStack: 1, maxHpBonus: 58, maxStaBonus: 32, defBonus: 9, speedBonus: 0.68f,
+            fallbackIconFromId: "mythic_astral_boots");
+
+        // ---- เซตมืดลึกลับ (Abyssal Dark Mystic Set) ----
+        RegisterOrUpdate("mystic_dark_greatsword",
+            GameLocalization.T("Abyssal Greatsword", "ดาบใหญ่มืดลึกลับ (Abyssal Greatsword)"),
+            GameLocalization.T(
+                "Mystic [Dark Set] Weapon: +52 ATK, +20 Max STA, +10% Crit (Equip 2/4 pcs for Dark Set Bonus).",
+                "อาวุธระดับลึกลับ [เซตมืด] +52 ATK, +20 Max STA, +10% Crit (สวม 2/4 ชิ้นรับโบนัสเซตมืดลึกลับ)"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Abyssal Dark Ore x20 + Solar Sovereign Greatsword",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Solar Sovereign Greatsword"),
+            ItemType.Weapon, ItemTier.Mystic, new Color(0.62f, 0.26f, 0.98f),
+            stackable: false, maxStack: 1, damageBonus: 52, maxStaBonus: 20, critBonus: 0.10f,
+            reqClass: CombatClassType.GreatSword, archetype: WeaponArchetype.GreatSword, fallbackIconFromId: "mythic_solar_greatsword");
+
+        RegisterOrUpdate("mystic_dark_aegis",
+            GameLocalization.T("Abyssal Aegis", "โล่มืดลึกลับ (Abyssal Aegis)"),
+            GameLocalization.T(
+                "Mystic [Dark Set] Shield: +56 Max HP, +26 Max STA, +11 DEF, +12 ATK, +4% Crit.",
+                "โล่ระดับลึกลับ [เซตมืด] +56 Max HP, +26 Max STA, +11 DEF, +12 ATK, +4% Crit"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Abyssal Dark Ore x20 + Solar Sovereign Aegis",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Solar Sovereign Aegis"),
+            ItemType.Shield, ItemTier.Mystic, new Color(0.56f, 0.22f, 0.95f),
+            stackable: false, maxStack: 1, damageBonus: 12, maxHpBonus: 56, maxStaBonus: 26, defBonus: 11, critBonus: 0.04f,
+            fallbackIconFromId: "mythic_solar_aegis");
+
+        RegisterOrUpdate("mystic_dark_plate",
+            GameLocalization.T("Abyssal Plate", "ชุดเกราะมืดลึกลับ (Abyssal Plate)"),
+            GameLocalization.T(
+                "Mystic [Dark Set] Armor: +72 Max HP, +24 Max STA, +12 DEF, +12 ATK, +4% Crit.",
+                "เกราะระดับลึกลับ [เซตมืด] +72 Max HP, +24 Max STA, +12 DEF, +12 ATK, +4% Crit"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Abyssal Dark Ore x20 + Solar Sovereign Plate",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Solar Sovereign Plate"),
+            ItemType.Armor, ItemTier.Mystic, new Color(0.58f, 0.24f, 0.96f),
+            stackable: false, maxStack: 1, damageBonus: 12, maxHpBonus: 72, maxStaBonus: 24, defBonus: 12, critBonus: 0.04f,
+            fallbackIconFromId: "mythic_solar_plate");
+
+        RegisterOrUpdate("mystic_dark_greaves",
+            GameLocalization.T("Abyssal Greaves", "สนับแข้งมืดลึกลับ (Abyssal Greaves)"),
+            GameLocalization.T(
+                "Mystic [Dark Set] Greaves: +50 Max HP, +28 Max STA, +7 DEF, +6 ATK, +0.72 Move SPD.",
+                "กางเกงเกราะระดับลึกลับ [เซตมืด] +50 Max HP, +28 Max STA, +7 DEF, +6 ATK, +0.72 Move SPD"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Abyssal Dark Ore x20 + Solar Sovereign Greaves",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Solar Sovereign Greaves"),
+            ItemType.Pants, ItemTier.Mystic, new Color(0.52f, 0.20f, 0.92f),
+            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 50, maxStaBonus: 28, defBonus: 7, speedBonus: 0.72f,
+            fallbackIconFromId: "mythic_solar_greaves");
+
+        RegisterOrUpdate("mystic_dark_scepter",
+            GameLocalization.T("Abyssal Scepter", "คทามืดลึกลับ (Abyssal Scepter)"),
+            GameLocalization.T(
+                "Mystic [Dark Set] Staff: +58 ATK, +34 Max STA, +10% Crit.",
+                "คทาระดับลึกลับ [เซตมืด] +58 ATK, +34 Max STA, +10% Crit"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Abyssal Dark Ore x20 + Astral Sovereign Scepter",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Astral Sovereign Scepter"),
+            ItemType.Weapon, ItemTier.Mystic, new Color(0.62f, 0.26f, 0.98f),
+            stackable: false, maxStack: 1, damageBonus: 58, maxStaBonus: 34, critBonus: 0.10f,
+            reqClass: CombatClassType.Magic, archetype: WeaponArchetype.MagicStaff, fallbackIconFromId: "mythic_astral_scepter");
+
+        RegisterOrUpdate("mystic_dark_codex",
+            GameLocalization.T("Abyssal Codex", "คัมภีร์มืดลึกลับ (Abyssal Codex)"),
+            GameLocalization.T(
+                "Mystic [Dark Set] Off-Hand: +44 Max HP, +34 Max STA, +8 DEF, +14 ATK, +4% Crit.",
+                "คัมภีร์ระดับลึกลับ [เซตมืด] +44 Max HP, +34 Max STA, +8 DEF, +14 ATK, +4% Crit"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Abyssal Dark Ore x20 + Astral Sovereign Codex",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Astral Sovereign Codex"),
+            ItemType.Shield, ItemTier.Mystic, new Color(0.56f, 0.22f, 0.95f),
+            stackable: false, maxStack: 1, damageBonus: 14, maxHpBonus: 44, maxStaBonus: 34, defBonus: 8, critBonus: 0.04f,
+            fallbackIconFromId: "mythic_astral_codex");
+
+        RegisterOrUpdate("mystic_dark_vestments",
+            GameLocalization.T("Abyssal Vestments", "อาภรณ์มืดลึกลับ (Abyssal Vestments)"),
+            GameLocalization.T(
+                "Mystic [Dark Set] Robe: +60 Max HP, +36 Max STA, +9 DEF, +12 ATK, +4% Crit.",
+                "อาภรณ์ระดับลึกลับ [เซตมืด] +60 Max HP, +36 Max STA, +9 DEF, +12 ATK, +4% Crit"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Abyssal Dark Ore x20 + Astral Sovereign Vestments",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Astral Sovereign Vestments"),
+            ItemType.Armor, ItemTier.Mystic, new Color(0.58f, 0.24f, 0.96f),
+            stackable: false, maxStack: 1, damageBonus: 12, maxHpBonus: 60, maxStaBonus: 36, defBonus: 9, critBonus: 0.04f,
+            fallbackIconFromId: "mythic_astral_vestments");
+
+        RegisterOrUpdate("mystic_dark_boots",
+            GameLocalization.T("Abyssal Boots", "รองเท้ามืดลึกลับ (Abyssal Boots)"),
+            GameLocalization.T(
+                "Mystic [Dark Set] Boots: +42 Max HP, +38 Max STA, +6 DEF, +6 ATK, +0.78 Move SPD.",
+                "รองเท้าระดับลึกลับ [เซตมืด] +42 Max HP, +38 Max STA, +6 DEF, +6 ATK, +0.78 Move SPD"),
+            GameLocalization.T(
+                "Blacksmith [Mystic Forge]: 50,000 G + Abyssal Dark Ore x20 + Astral Sovereign Boots",
+                "หลอมที่ร้านตีบวก [หลอมระดับลึกลับ]: 50,000 G + แร่มืด x20 + Astral Sovereign Boots"),
+            ItemType.Pants, ItemTier.Mystic, new Color(0.52f, 0.20f, 0.92f),
+            stackable: false, maxStack: 1, damageBonus: 6, maxHpBonus: 42, maxStaBonus: 38, defBonus: 6, speedBonus: 0.78f,
+            fallbackIconFromId: "mythic_astral_boots");
     }
 
     public static Sprite GetOrCreateFishMealIcon(Color accent)

@@ -658,7 +658,7 @@ public partial class InventoryManager : MonoBehaviour
                         "{0} infused: +{1} ATK ({2:0}s) & +{3} STA!",
                         "ปลุกพลัง {0}: โจมตี +{1} ({2:0} วิ) และฟื้น +{3} STA!",
                         item.displayName, atkBonus, buffDur, staRestore),
-                    ItemData.GetTierColor(item.tier), 3.0f);
+                    ItemData.GetItemTierColor(item), 3.0f);
             }
             _nextCatalystUseAt = Time.unscaledTime + ComputeEffectivePotionCooldown(inBossFight, false, false, false, isCatalyst: true);
             if (isSov)

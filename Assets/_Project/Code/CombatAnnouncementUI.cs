@@ -326,7 +326,7 @@ public sealed class CombatAnnouncementUI : MonoBehaviour
                     : GameLocalization.Tf("Completed: {0}", "สำเร็จภารกิจ: {0}", questTitle));
             string expPart = rewardExp > 0 ? $"   •   +{rewardExp:N0} EXP" : string.Empty;
             _fanfareSubText.text = $"{itemPart}{expPart}";
-            _fanfareSubText.color = rewardItem != null ? ItemData.GetTierColor(rewardItem.tier) : GrimoireTheme.BrassGoldBright;
+            _fanfareSubText.color = rewardItem != null ? ItemData.GetItemTierColor(rewardItem) : GrimoireTheme.BrassGoldBright;
         }
 
         GameAudioManager.Play(GameSfxCue.LevelUp);

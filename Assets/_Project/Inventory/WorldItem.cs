@@ -33,7 +33,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     public Color GetPromptAccentColor(PlayerCombat player)
     {
         var data = Data;
-        return data != null ? ItemData.GetTierColor(data.tier) : Color.white;
+        return data != null ? ItemData.GetItemTierColor(data) : Color.white;
     }
     // รายการไอเทมบนพื้นทั้งหมดที่กำลังทำงานอยู่ในฉาก
     public static readonly List<WorldItem> All = new List<WorldItem>();
@@ -255,7 +255,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
                 r.enabled = visible;
             }
         }
-        EnsureRarityGroundRing(data != null ? ItemData.GetTierColor(data.tier) : c, visible);
+        EnsureRarityGroundRing(data != null ? ItemData.GetItemTierColor(data) : c, visible);
     }
 
     private Renderer _rarityRingRenderer;
@@ -534,7 +534,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
         int remainder = inv.AddItem(data, Quantity, enhancementLvl);
         string enhTag = enhancementLvl > 0 ? $" +{enhancementLvl}" : "";
         Debug.Log($"[WorldItem] Local player collected personal/world drop: {Quantity - remainder}x {data.displayName}{enhTag}.");
-        PlayerStatusHud.Instance?.ShowToast($"Picked up {data.displayName}{enhTag} x{Quantity - remainder}", ItemData.GetTierColor(data.tier), 2.2f);
+        PlayerStatusHud.Instance?.ShowToast($"Picked up {data.displayName}{enhTag} x{Quantity - remainder}", ItemData.GetItemTierColor(data), 2.2f);
 
         if (remainder > 0)
         {

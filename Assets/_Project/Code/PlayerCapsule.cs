@@ -377,6 +377,7 @@ public class PlayerCapsule : NetworkBehaviour
 
     public override void Despawned(NetworkRunner runner, bool hasState)
     {
+        isOwner = false;
         if (Local == this) Local = null;
         DestroyDetachedLabel();
     }
@@ -716,7 +717,7 @@ public class PlayerCapsule : NetworkBehaviour
         {
             Vector3 v = rb.linearVelocity;
             rb.linearVelocity = new Vector3(_dashVelocity.x, v.y, _dashVelocity.z);
-            if (Object.HasStateAuthority) NetworkGrounded = _localGrounded;
+            if (Object != null && Object.IsValid && Object.HasStateAuthority) NetworkGrounded = _localGrounded;
             return;
         }
 
@@ -1006,6 +1007,7 @@ public class PlayerCapsule : NetworkBehaviour
 
     private void ApplyLook(bool force)
     {
+        if (Object == null || !Object.IsValid) return;
         if (force || _appliedAvatar != AvatarIndex)
         {
             _appliedAvatar = AvatarIndex;

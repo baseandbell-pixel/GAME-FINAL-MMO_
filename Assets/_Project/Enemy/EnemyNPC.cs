@@ -670,12 +670,14 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     /// </summary>
     protected float _bossDifficultyHpMult = 1f;
     protected float _bossDifficultyDmgMult = 1f;
+    protected float _bossDifficultyDefMult = 1f;
     protected float _bossCoopHpSoftenFactor = 1f;
 
-    public void SetBossDifficultyMultipliers(float hpMult, float dmgMult, float coopSoftenFactor = -1f)
+    public void SetBossDifficultyMultipliers(float hpMult, float dmgMult, float coopSoftenFactor = -1f, float defMult = 1f)
     {
         _bossDifficultyHpMult = Mathf.Max(0.5f, hpMult);
         _bossDifficultyDmgMult = Mathf.Max(0.5f, dmgMult);
+        _bossDifficultyDefMult = Mathf.Max(0.5f, defMult);
         if (coopSoftenFactor > 0f) _bossCoopHpSoftenFactor = Mathf.Clamp01(coopSoftenFactor);
     }
 
@@ -715,7 +717,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             ? Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(coopCount) * _bossDifficultyDmgMult))
             : Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier));
         Defense = IsBoss
-            ? Mathf.Max(0, Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(coopCount)) + _speciesDefenseBonus)
+            ? Mathf.Max(0, Mathf.RoundToInt((Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(coopCount)) + _speciesDefenseBonus) * _bossDifficultyDefMult))
             : Mathf.Max(0, _baseDefense + _speciesDefenseBonus);
 
         if (Object != null && Object.IsValid && Object.HasStateAuthority)
@@ -746,7 +748,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         int coopCount = Mathf.Max(1, CoopPeakPlayerCount);
         MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * ComputeEffectiveCoopBossHpMult(coopCount) * _bossDifficultyHpMult));
         AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(coopCount) * _bossDifficultyDmgMult));
-        Defense = Mathf.Max(0, Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(coopCount)) + _speciesDefenseBonus);
+        Defense = Mathf.Max(0, Mathf.RoundToInt((Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(coopCount)) + _speciesDefenseBonus) * _bossDifficultyDefMult));
     }
 
     /// <summary>
@@ -1092,7 +1094,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * ComputeEffectiveCoopBossHpMult(newMultiplier) * _bossDifficultyHpMult));
         NetworkMaxHealth = MaxHealth;
         AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(newMultiplier) * _bossDifficultyDmgMult));
-        Defense = Mathf.Max(0, Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(newMultiplier)) + _speciesDefenseBonus);
+        Defense = Mathf.Max(0, Mathf.RoundToInt((Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(newMultiplier)) + _speciesDefenseBonus) * _bossDifficultyDefMult));
         CurrentHealth = Mathf.Clamp(Mathf.RoundToInt(MaxHealth * hpFraction), 1, MaxHealth);
 
         Debug.Log($"[EnemyNPC] BOSS ON-HIT CO-OP SCALING UP -> {newMultiplier}x (UniqueAttackers={uniqueAttackerCount}): HP={CurrentHealth}/{MaxHealth} ({hpFraction * 100f:0}%), ATK={AttackDamage}, DEF={Defense}.");
@@ -1120,7 +1122,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         MaxHealth = Mathf.Max(20, Mathf.RoundToInt(_baseMaxHealth * _speciesHealthMultiplier * _bossDifficultyHpMult));
         NetworkMaxHealth = MaxHealth;
         AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * _bossDifficultyDmgMult));
-        Defense = Mathf.Max(0, _baseDefense + _speciesDefenseBonus);
+        Defense = Mathf.Max(0, Mathf.RoundToInt((_baseDefense + _speciesDefenseBonus) * _bossDifficultyDefMult));
         CurrentHealth = MaxHealth;
         _uniqueDamageDealers.Clear();
         _simulatedAliveParticipants.Clear();

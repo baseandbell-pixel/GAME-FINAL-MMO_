@@ -44,6 +44,8 @@ public class SafeZone : MonoBehaviour
         }
 
         var go = new GameObject("ComfortSafeZone");
+        // ปิดชั่วคราวก่อน AddComponent เพื่อไม่ให้ Awake() สร้างสิ่งปลูกสร้าง Procedural ด้วยค่า Default 12m ก่อนตั้งค่าจริง
+        go.SetActive(false);
         // คงค่าความสูง Y จริงของพื้นที่เมือง/ลานปลอดภัย (ไม่บังคับกดลง 0 เพื่อรองรับแผนที่ภูมิประเทศสูงต่ำ)
         go.transform.position = position;
         var zone = go.AddComponent<SafeZone>();
@@ -51,7 +53,7 @@ public class SafeZone : MonoBehaviour
         if (reconnectOffset.HasValue)
             zone.reconnectLocalOffset = reconnectOffset.Value;
         zone.createProceduralVisuals = showProceduralVisuals;
-        zone.BuildVisuals();
+        go.SetActive(true);
         Debug.Log($"[SafeZone] Created Comfort Zone (Safe Haven) at {go.transform.position}, radius={zoneRadius}m, visuals={showProceduralVisuals}.");
         return zone;
     }

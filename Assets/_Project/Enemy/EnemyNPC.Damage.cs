@@ -669,12 +669,14 @@ public partial class EnemyNPC
         // คำนวณเพดานดาเมจสูงสุดตามจังหวะ comboStep จริง + NetworkAttackBuffBonus ที่ซิงก์ข้ามเครื่องแล้ว (กันโกงส่ง Max Crit ทุกรอบ!)
         int attackerCeilingAtk = attacker.TotalAttackDamage;
         bool parryCritActive = attacker.IsParryCounterReady;
+        bool targetStaggered = State == NpcState.Staggered;
+        bool stealthEligible = !IsBoss && !IsAlerted;
         float stepCeilingMult = comboStep <= 1
-            ? (parryCritActive ? 2.35f : 2.25f) // รองรับ Light 1 + Heavy 1 (1.95x-2.15x) / Stealth / Parry Counter
+            ? (stealthEligible ? 2.55f : (parryCritActive ? 2.35f : 2.25f)) // รองรับ Light 1 + Heavy 1 (1.95x-2.15x) / Stealth (2.50x) / Parry Counter
             : (comboStep == 2
                 ? (parryCritActive ? 2.20f : 1.75f)
                 : (IsBoss ? 2.30f : 2.65f));
-        bool legitCrit = isCrit && (comboStep >= 3 || parryCritActive);
+        bool legitCrit = isCrit && (comboStep >= 3 || parryCritActive || targetStaggered || stealthEligible);
         int authoritativeMaxDamage = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(1, attackerCeilingAtk) * stepCeilingMult) + 5, 1, maxDamagePerHit);
 
         int raw = Mathf.Clamp(damage, 1, authoritativeMaxDamage);

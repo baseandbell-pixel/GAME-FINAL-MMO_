@@ -246,6 +246,24 @@ public sealed class FishingEnvironment : MonoBehaviour
             _mysticRingGo.SetActive(false);
     }
 
+    /// <summary>ล้างสถานะล็อกรอบอีเวนต์ตกปลาลึกลับเมื่อลบสล็อตตัวละคร ไม่ให้รั่วไปยังตัวละครใหม่ในสล็อตเดิม</summary>
+    public static void ClearMysticConsumedForSaveKey(string saveKey)
+    {
+        if (string.IsNullOrWhiteSpace(saveKey)) return;
+        string prefKey = $"KOT_MysticEventConsumed_{saveKey}";
+        if (PlayerPrefs.HasKey(prefKey))
+        {
+            PlayerPrefs.DeleteKey(prefKey);
+            PlayerPrefs.Save();
+        }
+        if (Instance != null && string.Equals(Instance._loadedConsumedMysticKey, saveKey, StringComparison.Ordinal))
+        {
+            Instance._loadedConsumedMysticKey = null;
+            Instance._consumedMysticCycleIndex = -1L;
+            Instance.IsMysticEventConsumedThisCycle = false;
+        }
+    }
+
     public bool IsPointInMysticEvent(Vector3 worldPos)
     {
         if (!HasActiveMysticEvent || IsMysticEventConsumedThisCycle || !_hasMysticAnchorPos) return false;
@@ -265,7 +283,12 @@ public sealed class FishingEnvironment : MonoBehaviour
 
         EnsureMysticConsumedLoaded();
 
-        if (!_hasMysticAnchorPos && Time.time >= _nextMysticAnchorRetryAt)
+        // หากมีตัวกำหนดจุดอีเวนต์ในฉาก (MysticFishingEventAnchor) ให้ใช้ตำแหน่งและรัศมีจาก Scene โดยตรง (ขยับได้ทั้งใน Edit Mode และ Play Mode)
+        if (MysticFishingEventAnchor.Active != null)
+        {
+            ApplySceneMysticAnchor(MysticFishingEventAnchor.Active);
+        }
+        else if (!_hasMysticAnchorPos && Time.time >= _nextMysticAnchorRetryAt)
         {
             _nextMysticAnchorRetryAt = Time.time + 2.0f;
             ResolveUncleKaiPondEventPos();
@@ -324,8 +347,28 @@ public sealed class FishingEnvironment : MonoBehaviour
         }
     }
 
+    private void ApplySceneMysticAnchor(MysticFishingEventAnchor anchor)
+    {
+        if (anchor == null) return;
+        Vector3 pos = anchor.transform.position;
+        if (IsPointOverWaterRaw(pos, out float waterY, out _))
+            pos.y = waterY;
+        MysticEventPos = pos;
+        MysticEventRadius = Mathf.Clamp(anchor.eventRadius, 2.0f, 12.0f);
+        _hasMysticAnchorPos = true;
+    }
+
     private void ResolveUncleKaiPondEventPos()
     {
+        MysticFishingEventAnchor sceneAnchor = MysticFishingEventAnchor.Active != null
+            ? MysticFishingEventAnchor.Active
+            : FindAnyObjectByType<MysticFishingEventAnchor>();
+        if (sceneAnchor != null)
+        {
+            ApplySceneMysticAnchor(sceneAnchor);
+            return;
+        }
+
         AnglerNpcInteractable kai = AnglerNpcInteractable.All.Count > 0 ? AnglerNpcInteractable.All[0] : FindAnyObjectByType<AnglerNpcInteractable>();
         if (kai == null) return;
 
@@ -709,6 +752,12 @@ public sealed class FishingEnvironment : MonoBehaviour
 
     private void AddWaterRenderer(Renderer r, FishingZoneKind kind)
     {
+        if (r == null || r.gameObject == null) return;
+        for (int i = 0; i < _waters.Count; i++)
+        {
+            if (_waters[i].go == r.gameObject) return;
+        }
+
         var col = r.GetComponent<Collider>();
         if (col == null)
         {
@@ -982,5 +1031,68 @@ public sealed class FishingEnvironment : MonoBehaviour
         dryPos.y = SandboxWorldSpawner.SampleGroundY(dryPos, preferredAnchor.y);
         lookAtWaterPos = dryPos + Vector3.right * 6f;
         return false;
+    }
+}
+
+/// <summary>
+/// จุดวางอีเวนต์ตกปลาลึกลับของลุงไคที่สามารถลากย้ายและปรับรัศมีได้ใน Scene View
+/// </summary>
+[ExecuteAlways]
+public sealed class MysticFishingEventAnchor : MonoBehaviour
+{
+    public static MysticFishingEventAnchor Active { get; private set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticState()
+    {
+        Active = null;
+    }
+
+    [Tooltip("รัศมีวงอีเวนต์ตกปลาลึกลับ (เมตร)")]
+    [Range(2.0f, 12.0f)]
+    public float eventRadius = 4.2f;
+
+    private void OnEnable()
+    {
+        Active = this;
+    }
+
+    private void OnDisable()
+    {
+        if (Active == this)
+            Active = null;
+    }
+
+    private void OnDrawGizmos()
+    {
+        float r = Mathf.Clamp(eventRadius, 2.0f, 12.0f);
+        Vector3 c = transform.position;
+
+        // วาดวงแหวนสีทอง-ม่วงแสดงขอบเขตอีเวนต์ตกปลาลึกลับใน Scene View
+        const int segs = 48;
+        Gizmos.color = new Color(0.95f, 0.72f, 0.25f, 0.95f);
+        Vector3 prev = c + new Vector3(r, 0.08f, 0f);
+        for (int i = 1; i <= segs; i++)
+        {
+            float ang = (i / (float)segs) * Mathf.PI * 2f;
+            Vector3 next = c + new Vector3(Mathf.Cos(ang) * r, 0.08f, Mathf.Sin(ang) * r);
+            Gizmos.DrawLine(prev, next);
+            prev = next;
+        }
+
+        Gizmos.color = new Color(0.75f, 0.42f, 1.0f, 0.85f);
+        float innerR = r * 0.65f;
+        prev = c + new Vector3(innerR, 0.08f, 0f);
+        for (int i = 1; i <= segs; i++)
+        {
+            float ang = (i / (float)segs) * Mathf.PI * 2f;
+            Vector3 next = c + new Vector3(Mathf.Cos(ang) * innerR, 0.08f, Mathf.Sin(ang) * innerR);
+            Gizmos.DrawLine(prev, next);
+            prev = next;
+        }
+
+        Gizmos.color = new Color(1.0f, 0.82f, 0.30f, 0.95f);
+        Gizmos.DrawSphere(c + Vector3.up * 0.25f, 0.35f);
+        Gizmos.DrawLine(c, c + Vector3.up * 2.2f);
     }
 }

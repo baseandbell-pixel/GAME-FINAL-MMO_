@@ -43,6 +43,13 @@ public class GameSceneController : MonoBehaviour
 
     void Update()
     {
+        var activeLobbyRunner = LobbyNetwork.Instance != null ? LobbyNetwork.Instance.Runner : null;
+        if (_runner != null && (!_runner.IsRunning || (activeLobbyRunner != null && activeLobbyRunner != _runner)))
+        {
+            _runner = null;
+            if (PlayerCombat.Local == null) _spawnRequested = false;
+        }
+
         if (_runner == null)
         {
             _runner = LobbyNetwork.Instance != null ? LobbyNetwork.Instance.Runner : null;

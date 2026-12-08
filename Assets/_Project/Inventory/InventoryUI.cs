@@ -1151,7 +1151,7 @@ public class InventoryUI : MonoBehaviour
         var kb = Keyboard.current;
         if (kb == null) return;
 
-        if (kb.iKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)
+        if ((kb.iKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame) && !GrimoireConfirmModalUI.IsAnyOpen)
         {
             if (!_open && (localDead || FishingController.IsActivelyFishing || GameplayInput.IsBlocked)) return;
 
@@ -1657,7 +1657,7 @@ public class InventoryUI : MonoBehaviour
         _draggingFromIndex = realIndex;
         HideTooltip();
 
-        Color tierCol = ItemData.GetTierColor(slot.item.tier);
+        Color tierCol = ItemData.GetItemTierColor(slot.item);
         _dragGhostBorder.color = tierCol;
         _dragGhostIcon.sprite = HudIcons.GetForItem(slot.item);
         _dragGhostIcon.color = HudIcons.GetIconTintColor(slot.item);
@@ -1737,7 +1737,7 @@ public class InventoryUI : MonoBehaviour
 
         var item = slot.item;
         int enh = slot.enhancementLevel;
-        _tooltipTitle.color = ItemData.GetTierColor(item.tier);
+        _tooltipTitle.color = ItemData.GetItemTierColor(item);
         string enhSuffix = enh > 0 ? $" +{enh}" : "";
         _tooltipTitle.text = $"{item.displayName}{enhSuffix}\n[{GameLocalization.TierName(item.tier)} {FormatItemCategory(item)}]";
 
@@ -1936,8 +1936,8 @@ public class InventoryUI : MonoBehaviour
             if (!eqRef.IsEmpty && equipped != null)
             {
                 int enh = eqRef.enhancementLevel;
-                Color tierCol = ItemData.GetTierColor(equipped.tier);
-                Color inkTier = GrimoireTheme.GetInkTierColor(equipped.tier);
+                Color tierCol = ItemData.GetItemTierColor(equipped);
+                Color inkTier = GrimoireTheme.GetInkTierColor(equipped);
 
                 GrimoireTheme.ApplySliced(w.border, GrimoireTheme.GetParchmentInsetSprite(), Color.Lerp(Color.white, tierCol, 0.10f));
                 if (w.iconRarityOverlay != null)
@@ -2119,7 +2119,7 @@ public class InventoryUI : MonoBehaviour
             }
 
             bool classRestricted = s.item.IsEquippable && !_inv.CanLocalPlayerEquip(s.item, out _);
-            Color tierColor = classRestricted ? new Color(0.46f, 0.46f, 0.50f, 0.90f) : ItemData.GetTierColor(s.item.tier);
+            Color tierColor = classRestricted ? new Color(0.46f, 0.46f, 0.50f, 0.90f) : ItemData.GetItemTierColor(s.item);
             _slotBorders[cell].color = selected ? GrimoireTheme.BrassGoldBright : tierColor;
             // พื้นช่องโทนเข้มนุ่มเพื่อให้ไอคอนสี Tier สว่างคมชัด (หากต่างคลาสจะขึ้นเป็นล็อกสีเทา #6)
             _slotBgs[cell].color = classRestricted
@@ -2179,8 +2179,8 @@ public class InventoryUI : MonoBehaviour
         var item = sel.item;
         int enh = sel.enhancementLevel;
         bool classRestricted = item.IsEquippable && !_inv.CanLocalPlayerEquip(item, out string classReason);
-        Color inkTier = classRestricted ? new Color(0.42f, 0.42f, 0.45f, 1f) : GrimoireTheme.GetInkTierColor(item.tier);
-        _detailRarityBar.color = classRestricted ? new Color(0.48f, 0.48f, 0.52f, 1f) : ItemData.GetTierColor(item.tier);
+        Color inkTier = classRestricted ? new Color(0.42f, 0.42f, 0.45f, 1f) : GrimoireTheme.GetInkTierColor(item);
+        _detailRarityBar.color = classRestricted ? new Color(0.48f, 0.48f, 0.52f, 1f) : ItemData.GetItemTierColor(item);
         _detailTitleText.color = inkTier;
         string enhSuffix = enh > 0 ? $" +{enh}" : "";
         string lockSuffix = sel.isLocked ? GameLocalization.T(" [LOCKED]", " [ล็อก]") : "";
@@ -2257,8 +2257,8 @@ public class InventoryUI : MonoBehaviour
             var item = filtered[i];
             if (item.itemId == _selectedCompItemId) selectedItem = item;
             bool isSelected = item.itemId == _selectedCompItemId;
-            Color tc = ItemData.GetTierColor(item.tier);
-            Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
+            Color tc = ItemData.GetItemTierColor(item);
+            Color inkTier = GrimoireTheme.GetInkTierColor(item);
 
             var rowBorder = MakeImage(_compListContent, "CompEntry_" + item.itemId, isSelected ? GrimoireTheme.BrassGoldBright : GrimoireTheme.BrassGoldDark);
             GrimoireTheme.ApplySliced(rowBorder, GrimoireTheme.GetSlotGoldSprite(), isSelected ? GrimoireTheme.BrassGoldBright : GrimoireTheme.BrassGoldDark);
@@ -2266,7 +2266,7 @@ public class InventoryUI : MonoBehaviour
             le.preferredHeight = 60f;
             le.minHeight = 60f;
 
-            var rowBg = MakeImage(rowBorder.transform, "Bg", GrimoireTheme.GetSlotTierTint(item.tier, isSelected));
+            var rowBg = MakeImage(rowBorder.transform, "Bg", GrimoireTheme.GetSlotTierTint(item, isSelected));
             FillWithPadding(rowBg.rectTransform, 4f);
             var btn = rowBg.gameObject.AddComponent<Button>();
             btn.targetGraphic = rowBg;
@@ -2328,8 +2328,8 @@ public class InventoryUI : MonoBehaviour
             return;
         }
 
-        Color tc = ItemData.GetTierColor(item.tier);
-        Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
+        Color tc = ItemData.GetItemTierColor(item);
+        Color inkTier = GrimoireTheme.GetInkTierColor(item);
         _compDetailBorder.color = tc;
         _compDetailIcon.gameObject.SetActive(true);
         _compDetailIcon.sprite = HudIcons.GetForItem(item);

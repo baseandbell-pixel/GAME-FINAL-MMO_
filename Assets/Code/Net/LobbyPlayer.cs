@@ -88,7 +88,7 @@ public class LobbyPlayer : NetworkBehaviour
 
     public void ToggleReady()
     {
-        if (!Object.HasStateAuthority) return;
+        if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
         if (!HasCharacterCreated)
         {
             IsReady = false;
@@ -101,7 +101,7 @@ public class LobbyPlayer : NetworkBehaviour
 
     public void SendLobbyChat(string message)
     {
-        if (!Object.HasStateAuthority || string.IsNullOrWhiteSpace(message)) return;
+        if (Object == null || !Object.IsValid || !Object.HasStateAuthority || string.IsNullOrWhiteSpace(message)) return;
         if (Time.unscaledTime < _nextLobbyChatAllowedAt) return;
         _nextLobbyChatAllowedAt = Time.unscaledTime + 0.75f;
         string clean = message.Trim().Replace("<", "[").Replace(">", "]");
@@ -113,6 +113,7 @@ public class LobbyPlayer : NetworkBehaviour
 
     public void RequestKickFromHost(LobbyPlayer target)
     {
+        if (Object == null || !Object.IsValid) return;
         if (target == null || target == this || target.Object == null || !target.Object.IsValid) return;
         var net = LobbyNetwork.Instance;
         if (net == null || !net.IsFirstPlayer) return;

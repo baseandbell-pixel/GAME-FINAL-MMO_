@@ -623,6 +623,160 @@ public static class WorldMapV4MigrationTool
         log.AppendLine($"[Waypoints] Successfully wired {wiredCount}/14 built-in V4 Waypoints.");
     }
 
+    /// <summary>
+    /// ตรวจซ่อมและซิงก์เสาวาร์ป V4 ทั้ง 14 ต้นในฉากปัจจุบัน (เช่น Waypoint_10_BanditCamp_West -> waystone_bandit_west):
+    ///   - หากเสาใดหายไป จะสร้างและผูกให้ครบอัตโนมัติ
+    ///   - หากเสาใดถูกปิด (Inactive) จะเปิดให้ใช้งานได้
+    ///   - หากโมเดล 3D Waypoint_XX_* ถูกขยับในฉาก จะย้าย BeaconRing / WorldLabel / Map Icon ตามไปตรงฐานทันที
+    /// </summary>
+    internal static int SyncAndRepairAllV4WaystonesInActiveScene(bool verboseLog)
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || Application.isPlaying) return 0;
+        GameObject mapRoot = GameObject.Find("MMORPG_Map_V4_Final");
+        if (mapRoot == null) return 0;
+
+        GameObject wsRoot = GameObject.Find("TeleportWaystones");
+        if (wsRoot == null)
+        {
+            wsRoot = new GameObject("TeleportWaystones");
+            Undo.RegisterCreatedObjectUndo(wsRoot, "Create TeleportWaystones Container");
+        }
+
+        TeleportWaystone[] allExisting = UnityEngine.Object.FindObjectsByType<TeleportWaystone>(FindObjectsInactive.Include);
+        var byId = new Dictionary<string, TeleportWaystone>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < allExisting.Length; i++)
+        {
+            if (allExisting[i] != null && !string.IsNullOrWhiteSpace(allExisting[i].WaystoneId))
+                byId[allExisting[i].WaystoneId] = allExisting[i];
+        }
+
+        int fixedCount = 0;
+        for (int i = 0; i < V4Waypoints.Length; i++)
+        {
+            WaypointMapping map = V4Waypoints[i];
+            Transform fbxNode = FindChildRecursive(mapRoot.transform, map.FbxNodeName);
+            if (fbxNode == null) continue;
+
+            Transform baseTr = FindChildContains(fbxNode, "_Base") ?? fbxNode;
+            Transform spireTr = FindChildContains(fbxNode, "_FloatingSpire");
+            Transform spawnTr = FindChildContains(fbxNode, "_SpawnPoint");
+            Renderer spireRend = spireTr != null ? (spireTr.GetComponent<Renderer>() ?? spireTr.GetComponentInChildren<Renderer>(true)) : null;
+
+            Vector3 anchorPos = baseTr.position;
+            Renderer baseRend = baseTr.GetComponentInChildren<Renderer>(true);
+            if (baseRend != null)
+                anchorPos = new Vector3(baseRend.bounds.center.x, baseRend.bounds.min.y, baseRend.bounds.center.z);
+
+            if (!byId.TryGetValue(map.WaystoneId, out TeleportWaystone ws) || ws == null)
+            {
+                GameObject wsGo = new GameObject($"Waystone_{map.WaystoneId}");
+                Undo.RegisterCreatedObjectUndo(wsGo, $"Repair Waystone {map.WaystoneId}");
+                wsGo.transform.SetParent(wsRoot.transform, false);
+                wsGo.transform.position = anchorPos;
+                wsGo.transform.rotation = fbxNode.rotation;
+
+                GameObject ringGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                ringGo.name = "BeaconRing";
+                UnityEngine.Object.DestroyImmediate(ringGo.GetComponent<Collider>());
+                ringGo.transform.SetParent(wsGo.transform, false);
+                ringGo.transform.localPosition = new Vector3(0f, 0.08f, 0f);
+                ringGo.transform.localScale = new Vector3(2.8f, 0.04f, 2.8f);
+                Renderer ringRend = ringGo.GetComponent<Renderer>();
+                if (ringRend != null)
+                {
+                    ringRend.shadowCastingMode = ShadowCastingMode.Off;
+                    ringRend.receiveShadows = false;
+                }
+
+                GameObject lightGo = new GameObject("WaystoneLight");
+                lightGo.transform.SetParent(wsGo.transform, false);
+                lightGo.transform.localPosition = new Vector3(0f, 2.8f, 0f);
+                Light ptLight = lightGo.AddComponent<Light>();
+                ptLight.type = LightType.Point;
+                ptLight.shadows = LightShadows.None;
+                ptLight.range = 8f;
+                ptLight.intensity = 1.6f;
+
+                GameObject labelGo = new GameObject("WorldLabel");
+                labelGo.transform.SetParent(wsGo.transform, false);
+                labelGo.transform.localPosition = new Vector3(0f, 4.6f, 0f);
+                TextMeshPro tmp = labelGo.AddComponent<TextMeshPro>();
+                tmp.fontSize = 4.2f;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.rectTransform.sizeDelta = new Vector2(12f, 2.5f);
+                GameLocalization.EnsureTmpThaiSupport(tmp);
+
+                ws = wsGo.AddComponent<TeleportWaystone>();
+                SerializedObject wsSo = new SerializedObject(ws);
+                wsSo.FindProperty("waystoneId").stringValue = map.WaystoneId;
+                wsSo.FindProperty("displayName").stringValue = map.DisplayName;
+                wsSo.FindProperty("regionSubtitle").stringValue = map.Subtitle;
+                wsSo.FindProperty("interactRadius").floatValue = 4.5f;
+                wsSo.FindProperty("customArrivalPoint").objectReferenceValue = spawnTr;
+                wsSo.FindProperty("floatingCrystal").objectReferenceValue = spireTr;
+                wsSo.FindProperty("crystalRenderer").objectReferenceValue = spireRend;
+                wsSo.FindProperty("ringRenderer").objectReferenceValue = ringRend;
+                wsSo.FindProperty("waystoneLight").objectReferenceValue = ptLight;
+                wsSo.FindProperty("worldLabel").objectReferenceValue = tmp;
+                wsSo.FindProperty("preserveMeshMaterials").boolValue = true;
+                wsSo.ApplyModifiedPropertiesWithoutUndo();
+                ws.RefreshVisualState();
+                EditorUtility.SetDirty(wsGo);
+                fixedCount++;
+                Debug.Log($"[V4WaystoneRepair] Created missing TeleportWaystone '{map.WaystoneId}' on '{map.FbxNodeName}' at {anchorPos:F1}.");
+                continue;
+            }
+
+            bool dirty = false;
+            if (!ws.gameObject.activeSelf)
+            {
+                ws.gameObject.SetActive(true);
+                dirty = true;
+            }
+            if ((ws.transform.position - anchorPos).sqrMagnitude > 0.25f)
+            {
+                Undo.RecordObject(ws.transform, $"Sync Waystone {map.WaystoneId}");
+                ws.transform.position = anchorPos;
+                dirty = true;
+            }
+
+            SerializedObject existingSo = new SerializedObject(ws);
+            var spireProp = existingSo.FindProperty("floatingCrystal");
+            var spireRendProp = existingSo.FindProperty("crystalRenderer");
+            var spawnProp = existingSo.FindProperty("customArrivalPoint");
+            if (spireTr != null && spireProp.objectReferenceValue != spireTr)
+            {
+                spireProp.objectReferenceValue = spireTr;
+                dirty = true;
+            }
+            if (spireRend != null && spireRendProp.objectReferenceValue != spireRend)
+            {
+                spireRendProp.objectReferenceValue = spireRend;
+                dirty = true;
+            }
+            if (spawnTr != null && spawnProp.objectReferenceValue != spawnTr)
+            {
+                spawnProp.objectReferenceValue = spawnTr;
+                dirty = true;
+            }
+            if (dirty)
+            {
+                existingSo.ApplyModifiedPropertiesWithoutUndo();
+                ws.RefreshVisualState();
+                EditorUtility.SetDirty(ws.gameObject);
+                fixedCount++;
+                Debug.Log($"[V4WaystoneRepair] Synced/repaired '{map.WaystoneId}' ({map.DisplayName}) to '{map.FbxNodeName}' at {anchorPos:F1}.");
+            }
+        }
+
+        if (fixedCount > 0)
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+        else if (verboseLog)
+            Debug.Log("[V4WaystoneRepair] All 14 V4 Waypoints are active, wired, and synced.");
+
+        return fixedCount;
+    }
+
     // ------------------------------------------------------------------ Stage 3B: Re-Align Bosses, Bandit Camps, Wild Field Zones & Entities
 
     private struct LobbyAlignmentAnchors
@@ -2131,12 +2285,71 @@ public static class AnglerKaiWaystoneScenePlacer
         if (!string.Equals(active.name, "MMORPG_WorldMap", StringComparison.OrdinalIgnoreCase)) return;
 
         PlaceOrSelectUncleKaiWaystone(selectAfterPlace: false);
+        PlaceOrSelectMysticEventAnchor(selectAfterPlace: false);
+        WorldMapV4MigrationTool.SyncAndRepairAllV4WaystonesInActiveScene(verboseLog: false);
+    }
+
+    [MenuItem("Tools/Kingdom of the Titans/Repair & Sync All 14 V4 Waystones")]
+    public static void RepairAllV4WaystonesMenu()
+    {
+        int count = WorldMapV4MigrationTool.SyncAndRepairAllV4WaystonesInActiveScene(verboseLog: true);
+        Debug.Log($"[V4WaystoneRepair] Completed repair/sync pass (updated {count} waystone(s)).");
     }
 
     [MenuItem("Tools/Kingdom of the Titans/Place Uncle Kai Waystone in Scene")]
     public static void PlaceUncleKaiWaystoneMenu()
     {
         PlaceOrSelectUncleKaiWaystone(selectAfterPlace: true);
+    }
+
+    [MenuItem("Tools/Kingdom of the Titans/Place or Select Mystic Fishing Event Anchor")]
+    public static void PlaceMysticEventAnchorMenu()
+    {
+        PlaceOrSelectMysticEventAnchor(selectAfterPlace: true);
+    }
+
+    private static void PlaceOrSelectMysticEventAnchor(bool selectAfterPlace)
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || Application.isPlaying) return;
+
+        var existing = UnityEngine.Object.FindAnyObjectByType<MysticFishingEventAnchor>(FindObjectsInactive.Include);
+        if (existing != null)
+        {
+            if (selectAfterPlace)
+            {
+                Selection.activeGameObject = existing.gameObject;
+                SceneView.lastActiveSceneView?.FrameSelected();
+            }
+            return;
+        }
+
+        var angler = UnityEngine.Object.FindAnyObjectByType<AnglerNpcInteractable>();
+        if (angler == null) return;
+
+        Vector3 anglerPos = angler.transform.position;
+        Vector3 fwd = angler.transform.forward;
+        fwd.y = 0f;
+        if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+        fwd.Normalize();
+
+        Vector3 anchorPos = anglerPos + fwd * 12.0f;
+        anchorPos.y = anglerPos.y - 0.8f;
+
+        GameObject go = new GameObject("MysticFishingEventAnchor");
+        Undo.RegisterCreatedObjectUndo(go, "Place Mystic Fishing Event Anchor");
+        go.transform.position = anchorPos;
+        var anchor = go.AddComponent<MysticFishingEventAnchor>();
+        anchor.eventRadius = 4.2f;
+
+        EditorUtility.SetDirty(go);
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+        Debug.Log($"[AnglerKaiWaystoneScenePlacer] Placed movable MysticFishingEventAnchor at {anchorPos:F1}.");
+
+        if (selectAfterPlace)
+        {
+            Selection.activeGameObject = go;
+            SceneView.lastActiveSceneView?.FrameSelected();
+        }
     }
 
     private static void PlaceOrSelectUncleKaiWaystone(bool selectAfterPlace)

@@ -38,6 +38,9 @@ public partial class BlacksmithPanelUI
     private readonly Button[] _mysticFilterBtns = new Button[3];
     private readonly Image[] _mysticFilterBgs = new Image[3];
     private readonly Text[] _mysticFilterTxts = new Text[3];
+    private Text _mysticListTitleText;
+    private Text _mysticReqHeadText;
+    private Text _mysticOreHintText;
     private Text _mysticOreSummaryText;
 
     private Image _mysticPreviewFrame;
@@ -156,14 +159,19 @@ public partial class BlacksmithPanelUI
         leftInner.raycastTarget = false;
         FillWithPadding(leftInner.rectTransform, 10f);
 
-        var leftTitle = MakeLabel(leftInner.transform, "ListTitle",
-            "✦ รายการหลอมระดับลึกลับ (เซตแสง / เซตมืด)", 14, FontStyle.Bold,
+        _mysticListTitleText = MakeLabel(leftInner.transform, "ListTitle",
+            GameLocalization.T("✦ Mystic Forge Recipes (Light / Dark Sets)", "✦ รายการหลอมระดับลึกลับ (เซตแสง / เซตมืด)"), 14, FontStyle.Bold,
             TextAnchor.MiddleLeft, MysticCyan, 12f, 8f, 426f, 26f);
-        ApplyBestFit(leftTitle, 10, 14);
-        UITheme.AddOutline(leftTitle.gameObject);
+        ApplyBestFit(_mysticListTitleText, 10, 14);
+        UITheme.AddOutline(_mysticListTitleText.gameObject);
 
         // แถบปุ่มกรอง 3 ปุ่ม: ทั้งหมด | เซตแสง | เซตมืด
-        string[] filterLabels = { "ทั้งหมด (16)", "เซตแสง (8)", "เซตมืด (8)" };
+        string[] filterLabels =
+        {
+            GameLocalization.T("All (16)", "ทั้งหมด (16)"),
+            GameLocalization.T("Light Set (8)", "เซตแสง (8)"),
+            GameLocalization.T("Dark Set (8)", "เซตมืด (8)")
+        };
         Color[] filterCols = { GrimoireTheme.ParchmentLight, LightGold, DarkViolet };
         for (int f = 0; f < 3; f++)
         {
@@ -252,10 +260,12 @@ public partial class BlacksmithPanelUI
         ApplyBestFit(_mysticPreviewSetBonus, 8, 11);
 
         // หัวข้อวัตถุดิบที่ต้องใช้ (3 ช่องเรียงแนวนอนสมดุล)
-        var reqHead = MakeLabel(rightInner.transform, "ReqHead",
-            "วัตถุดิบที่ต้องใช้ในการหลอมขึ้นระดับลึกลับ (สืบทอดระดับตีบวก +N ให้อัตโนมัติ)", 13, FontStyle.Bold,
+        _mysticReqHeadText = MakeLabel(rightInner.transform, "ReqHead",
+            GameLocalization.T(
+                "Required Materials for Mystic Ascension (Enhancement +N transfers automatically)",
+                "วัตถุดิบที่ต้องใช้ในการหลอมขึ้นระดับลึกลับ (สืบทอดระดับตีบวก +N ให้อัตโนมัติ)"), 13, FontStyle.Bold,
             TextAnchor.MiddleLeft, GrimoireTheme.BrassGoldBright, 16f, 232f, 726f, 26f);
-        ApplyBestFit(reqHead, 9, 13);
+        ApplyBestFit(_mysticReqHeadText, 9, 13);
 
         for (int r = 0; r < 3; r++)
         {
@@ -294,10 +304,12 @@ public partial class BlacksmithPanelUI
         }
 
         // คำอธิบายแหล่งหาแร่
-        var oreHint = MakeLabel(rightInner.transform, "OreSourceHint",
-            "• แร่แสง / แร่มืด ดรอป 5% จากหีบบอสระดับยากขึ้นไป (Heroic / Mythic+)  •  อุปกรณ์ Mythic แดงต้นทางต้องอยู่ในกระเป๋า (ถอดสวมใส่ก่อนหลอม)",
+        _mysticOreHintText = MakeLabel(rightInner.transform, "OreSourceHint",
+            GameLocalization.T(
+                "• Light / Dark Ore: 5% drop from Heroic / Mythic+ Boss Chests  •  Source Mythic gear must be in bag (unequip first)",
+                "• แร่แสง / แร่มืด ดรอป 5% จากหีบบอสระดับยากขึ้นไป (Heroic / Mythic+)  •  อุปกรณ์ Mythic แดงต้นทางต้องอยู่ในกระเป๋า (ถอดสวมใส่ก่อนหลอม)"),
             11, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.ParchmentMid, 16f, 446f, 726f, 26f);
-        ApplyBestFit(oreHint, 8, 11);
+        ApplyBestFit(_mysticOreHintText, 8, 11);
 
         // ปุ่มหลอมหลักขนาดใหญ่ (Wood + Gold Frame)
         var btnFrame = MakeImage(rightInner.transform, "CraftBtnGoldFrame", Color.white);
@@ -346,6 +358,23 @@ public partial class BlacksmithPanelUI
             _tabMysticTxt.text = GameLocalization.T("✦ Mystic Forge", "✦ หลอมระดับลึกลับ");
 
         if (_activePageTab != BlacksmithPageTab.MysticForge) return;
+
+        if (_mysticListTitleText != null)
+            _mysticListTitleText.text = GameLocalization.T("✦ Mystic Forge Recipes (Light / Dark Sets)", "✦ รายการหลอมระดับลึกลับ (เซตแสง / เซตมืด)");
+        if (_mysticFilterTxts[0] != null)
+            _mysticFilterTxts[0].text = GameLocalization.T("All (16)", "ทั้งหมด (16)");
+        if (_mysticFilterTxts[1] != null)
+            _mysticFilterTxts[1].text = GameLocalization.T("Light Set (8)", "เซตแสง (8)");
+        if (_mysticFilterTxts[2] != null)
+            _mysticFilterTxts[2].text = GameLocalization.T("Dark Set (8)", "เซตมืด (8)");
+        if (_mysticReqHeadText != null)
+            _mysticReqHeadText.text = GameLocalization.T(
+                "Required Materials for Mystic Ascension (Enhancement +N transfers automatically)",
+                "วัตถุดิบที่ต้องใช้ในการหลอมขึ้นระดับลึกลับ (สืบทอดระดับตีบวก +N ให้อัตโนมัติ)");
+        if (_mysticOreHintText != null)
+            _mysticOreHintText.text = GameLocalization.T(
+                "• Light / Dark Ore: 5% drop from Heroic / Mythic+ Boss Chests  •  Source Mythic gear must be in bag (unequip first)",
+                "• แร่แสง / แร่มืด ดรอป 5% จากหีบบอสระดับยากขึ้นไป (Heroic / Mythic+)  •  อุปกรณ์ Mythic แดงต้นทางต้องอยู่ในกระเป๋า (ถอดสวมใส่ก่อนหลอม)");
 
         int lightOres = _inv.CountAvailableItemById("ore_radiant_light");
         int darkOres = _inv.CountAvailableItemById("ore_abyssal_dark");
@@ -403,15 +432,21 @@ public partial class BlacksmithPanelUI
                 RefreshMysticForgeUI();
             });
 
-            var iconBox = MakeImage(rowBg.transform, "IconBg", new Color(0.10f, 0.08f, 0.08f, 0.92f));
+            Color mysticFrameCol = rec.isDarkMysticSet ? new Color(0.10f, 0.10f, 0.13f, 1f) : ItemData.MysticLightOrange;
+            var iconFrame = MakeImage(rowBg.transform, "IconFrame", mysticFrameCol);
+            GrimoireTheme.ApplySliced(iconFrame, GrimoireTheme.GetSlotGoldSprite(), mysticFrameCol);
+            iconFrame.raycastTarget = false;
+            Place(iconFrame.rectTransform, 10f, 9f, 48f, 48f);
+
+            var iconBox = MakeImage(iconFrame.transform, "IconBg", new Color(0.10f, 0.08f, 0.08f, 0.92f));
             iconBox.raycastTarget = false;
-            Place(iconBox.rectTransform, 10f, 9f, 48f, 48f);
+            FillWithPadding(iconBox.rectTransform, 3f);
 
             var iconImg = MakeImage(iconBox.transform, "Icon", Color.white);
             iconImg.sprite = outItem != null ? HudIcons.GetForItem(outItem) : HudIcons.GetSprite("sword");
             iconImg.preserveAspect = true;
             iconImg.raycastTarget = false;
-            FillWithPadding(iconImg.rectTransform, 4f);
+            FillWithPadding(iconImg.rectTransform, 3f);
 
             string titleStr = GameLocalization.T(rec.displayNameEn, rec.displayNameTh);
             var rTitle = MakeLabel(rowBg.transform, "Title", titleStr, 13, FontStyle.Bold,
@@ -443,7 +478,7 @@ public partial class BlacksmithPanelUI
         bool ready = CanCraftMysticRecipeNow(sel, playerGold, out int haveMythic, out int haveOre, out bool goldOk);
 
         if (_mysticPreviewFrame != null)
-            _mysticPreviewFrame.color = new Color(0.10f, 0.10f, 0.13f, 1f);
+            _mysticPreviewFrame.color = sel.isDarkMysticSet ? new Color(0.10f, 0.10f, 0.13f, 1f) : ItemData.MysticLightOrange;
         if (_mysticPreviewIcon != null)
             _mysticPreviewIcon.sprite = resItem != null ? HudIcons.GetForItem(resItem) : HudIcons.GetSprite("sword");
         if (_mysticPreviewTitle != null)
@@ -486,7 +521,7 @@ public partial class BlacksmithPanelUI
 
         // ช่องที่ 2: แร่แสง / แร่มืด 20 ชิ้น
         ItemData oreItem = sel.ingredients != null && sel.ingredients.Length > 1 ? ItemRegistry.Get(sel.ingredients[1].itemId) : null;
-        if (_mysticReqFrames[1] != null) _mysticReqFrames[1].color = new Color(0.10f, 0.10f, 0.13f, 1f);
+        if (_mysticReqFrames[1] != null) _mysticReqFrames[1].color = sel.isDarkMysticSet ? new Color(0.10f, 0.10f, 0.13f, 1f) : ItemData.MysticLightOrange;
         if (_mysticReqIcons[1] != null) _mysticReqIcons[1].sprite = oreItem != null ? HudIcons.GetForItem(oreItem) : GrimoireTheme.GetRpgIcon("Icon_Ingot");
         if (_mysticReqTitles[1] != null) _mysticReqTitles[1].text = sel.isDarkMysticSet
             ? GameLocalization.T("Abyssal Dark Ore", "แร่มืดลึกลับ")

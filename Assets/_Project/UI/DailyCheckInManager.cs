@@ -154,7 +154,7 @@ public static class DailyCheckInManager
         {
             return serverDate.Date;
         }
-        return DateTime.Today;
+        return DateTime.UtcNow.Date;
     }
 
     public static string GetCurrentDateString() => GetCurrentDate().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -763,7 +763,7 @@ public sealed class DailyCheckInUI : MonoBehaviour
             _hudToggleGo.SetActive(showHudBtn);
 
         var kb = Keyboard.current;
-        if (kb != null && kb.uKey.wasPressedThisFrame)
+        if (kb != null && kb.uKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen)
         {
             if (IsOpen)
             {

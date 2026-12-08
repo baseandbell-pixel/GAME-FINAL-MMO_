@@ -381,7 +381,7 @@ public class LobbyPanelUI : MonoBehaviour
     {
         foreach (var p in LobbyPlayer.All)
         {
-            if (p != null && p.Object != null && p.Object.InputAuthority == player)
+            if (p != null && p.Object != null && p.Object.IsValid && p.Object.InputAuthority == player)
                 return p.Nick.Value;
         }
         return $"Player {player.PlayerId}";
@@ -455,8 +455,9 @@ public class LobbyPanelUI : MonoBehaviour
         bool charSelectOpen = CharacterSelectPopupUI.Instance != null && CharacterSelectPopupUI.Instance.IsOpen;
         bool confirmOpen = GrimoireConfirmModalUI.IsAnyOpen;
 
+        bool localNetValid = LobbyPlayer.Local != null && LobbyPlayer.Local.Object != null && LobbyPlayer.Local.Object.IsValid;
         if (!_mandatoryPopupTriggeredThisRoom && !charSelectOpen &&
-            LobbyPlayer.Local != null && !LobbyPlayer.Local.HasCharacterCreated &&
+            localNetValid && !LobbyPlayer.Local.HasCharacterCreated &&
             !CharacterProfileManager.HasAnyCreatedProfile() &&
             _hudOverlayRoot != null && _hudOverlayRoot.activeInHierarchy)
         {
@@ -1160,7 +1161,8 @@ public class LobbyPanelUI : MonoBehaviour
             }
         }
 
-        bool localHasHero = LobbyPlayer.Local != null && LobbyPlayer.Local.HasCharacterCreated;
+        bool localValid = LobbyPlayer.Local != null && LobbyPlayer.Local.Object != null && LobbyPlayer.Local.Object.IsValid;
+        bool localHasHero = localValid && LobbyPlayer.Local.HasCharacterCreated;
         bool localReady = localHasHero && LobbyPlayer.Local.IsReady;
         _cachedLocalReady = localReady;
 

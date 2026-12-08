@@ -315,6 +315,20 @@ public static class GrimoireTheme
         };
     }
 
+    public static Color GetInkTierColor(ItemData item)
+    {
+        if (ItemData.IsMysticLightItem(item))
+            return new Color(0.78f, 0.34f, 0.04f, 1.0f);
+        return item != null ? GetInkTierColor(item.tier) : InkPrimary;
+    }
+
+    public static Color GetSlotTierTint(ItemData item, bool selected)
+    {
+        if (ItemData.IsMysticLightItem(item))
+            return selected ? new Color(0.96f, 0.78f, 0.56f, 1f) : new Color(0.95f, 0.85f, 0.72f, 1f);
+        return item != null ? GetSlotTierTint(item.tier, selected) : (selected ? ParchmentSlotSelected : ParchmentSlotFilled);
+    }
+
     /// <summary>
     /// สีพื้นหลังช่องไอเทมแบบพาร์ชเมนต์ผสมสีระดับความหายากอย่างนุ่มนวล (ระดับลึกลับ = กรอบ/พื้นดำเข้ม)
     /// </summary>

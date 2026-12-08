@@ -1276,7 +1276,8 @@ public class QuestSystemManager : MonoBehaviour
 
     private void LoadLocalQuestProgressForActiveProfile()
     {
-        // รีเซ็ตสถานะทุกเควสต์ที่ลงทะเบียนไว้เป็น NotStarted ก่อนโหลดของ Profile นี้
+        // รีเซ็ตสถานะทุกเควสต์ที่ลงทะเบียนไว้เป็น NotStarted ก่อนโหลดของ Profile นี้ (ล้างคีย์เก่าออกก่อนกันข้อมูลข้ามตัวละคร)
+        _progressById.Clear();
         foreach (var kv in _questConfigById)
         {
             _progressById[kv.Key] = new QuestProgress

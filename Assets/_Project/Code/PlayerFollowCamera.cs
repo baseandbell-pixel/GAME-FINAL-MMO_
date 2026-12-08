@@ -404,7 +404,11 @@ public class PlayerFollowCamera : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (target == null) return;
+        if (target == null)
+        {
+            ReleaseCursor();
+            return;
+        }
 
         // ล้างค่าเยื้องจากแรงสั่นเฟรมก่อนออกก่อนคำนวณตำแหน่งกล้องใหม่ (ป้องกันกล้องไหล)
         if (_lastAppliedShakeOffset != Vector3.zero)

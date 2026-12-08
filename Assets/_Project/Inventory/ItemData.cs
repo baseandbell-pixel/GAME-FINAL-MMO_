@@ -222,8 +222,27 @@ public class ItemData : ScriptableObject
         };
     }
 
+    /// <summary>สีกรอบของไอเทมระดับลึกลับชนิดแสง (เซตแสงลึกลับ &amp; แร่แสงลึกลับ) = สีส้มสด</summary>
+    public static readonly Color MysticLightOrange = new Color(1.00f, 0.54f, 0.12f, 1f);
+
+    /// <summary>ตรวจว่าเป็นไอเทมระดับลึกลับชนิดแสง (mystic_light_* หรือ ore_radiant_light) หรือไม่</summary>
+    public static bool IsMysticLightItem(ItemData item)
+    {
+        if (item == null || item.tier != ItemTier.Mystic || string.IsNullOrEmpty(item.itemId)) return false;
+        return item.itemId.StartsWith("mystic_light_", System.StringComparison.OrdinalIgnoreCase)
+            || string.Equals(item.itemId, "ore_radiant_light", System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>คืนค่าสีประจำระดับความหายากของไอเทมชิ้นนั้น (เซตแสงลึกลับ/แร่แสงลึกลับ = สีส้ม, เซตมืดลึกลับ/แร่มืดลึกลับ = สีดำทมิฬ)</summary>
+    public static Color GetItemTierColor(ItemData item)
+    {
+        if (item == null) return Color.white;
+        if (IsMysticLightItem(item)) return MysticLightOrange;
+        return GetTierColor(item.tier);
+    }
+
     /// <summary>
-    /// คืนค่าสีประจำระดับความหายาก (Normal=เทาเงิน, Rare=ฟ้า, Epic=ม่วง, Legendary=ทอง, Mythic=แดงกุหลาบ, Mystic=ฟ้าคริสตัลลึกลับ)
+    /// คืนค่าสีประจำระดับความหายาก (Normal=เทาเงิน, Rare=ฟ้า, Epic=ม่วง, Legendary=ทอง, Mythic=แดงกุหลาบ, Mystic=ดำทมิฬ/ส้มสำหรับแสง)
     /// </summary>
     public static Color GetTierColor(ItemTier tier)
     {
@@ -234,7 +253,7 @@ public class ItemData : ScriptableObject
             ItemTier.Epic => new Color(0.75f, 0.32f, 0.98f, 1f),
             ItemTier.Legendary => new Color(1.0f, 0.76f, 0.12f, 1f),
             ItemTier.Mythic => new Color(1.0f, 0.30f, 0.48f, 1f),
-            ItemTier.Mystic => new Color(0.11f, 0.11f, 0.14f, 1f), // ระดับลึกลับ = สีดำทมิฬ (Obsidian Black)
+            ItemTier.Mystic => new Color(0.11f, 0.11f, 0.14f, 1f), // ระดับลึกลับ (มืด) = สีดำทมิฬ (Obsidian Black)
             _ => Color.white
         };
     }

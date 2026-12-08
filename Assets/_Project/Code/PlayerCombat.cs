@@ -627,6 +627,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             2 => 200f + enh * 10f,
             3 => 270f + enh * 14f,
             4 => 360f + enh * 18f, // T5 Mythic Shield
+            >= 5 => 430f + enh * 22f, // T6 Mystic Shield
             _ => isMage ? 60f : 80f
         };
     }
@@ -640,6 +641,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             2 => 0.84f,
             3 => 0.90f,
             4 => 0.94f, // T5 Mythic Shield
+            >= 5 => 0.96f, // T6 Mystic Shield
             _ => 0.65f
         };
     }
@@ -660,6 +662,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         1 => 22f,
         2 => 27f,
         3 => 34f,
+        4 => 42f,
+        >= 5 => 50f,
         _ => 14f
     };
 
@@ -671,6 +675,8 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         1 => GameLocalization.T("T2 RARE SHIELD", "โล่ระดับ 2 (หายาก)"),
         2 => GameLocalization.T("T3 EPIC SHIELD", "โล่ระดับ 3 (มหากาพย์)"),
         3 => GameLocalization.T("T4 LEGENDARY SHIELD", "โล่ระดับ 4 (ตำนาน)"),
+        4 => GameLocalization.T("T5 MYTHIC SHIELD", "โล่ระดับ 5 (เทพตำนาน)"),
+        >= 5 => GameLocalization.T("T6 MYSTIC SHIELD", "โล่ระดับ 6 (ลึกลับ)"),
         _ => IsMageCaster
             ? GameLocalization.T("ARCANE WARD (NO SHIELD)", "ม่านเวทพื้นฐาน (ไม่ใส่โล่)")
             : GameLocalization.T("WEAPON GUARD (NO SHIELD)", "การ์ดดาบ (ไม่ใส่โล่)")

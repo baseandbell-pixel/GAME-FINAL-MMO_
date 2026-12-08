@@ -589,7 +589,7 @@ public class PlayerStatusHud : MonoBehaviour
     public void ShowLootFeed(ItemData item, int quantity, int enhancementLevel = 0)
     {
         if (item == null || quantity <= 0) return;
-        Color tierCol = ItemData.GetTierColor(item.tier);
+        Color tierCol = ItemData.GetItemTierColor(item);
         string enhTag = enhancementLevel > 0 ? $" +{enhancementLevel}" : string.Empty;
         string tierTag = item.tier != ItemTier.Normal ? $"  [{ItemData.GetTierDisplayName(item.tier)}]" : string.Empty;
         string text = $"+{quantity}x  {item.displayName}{enhTag}{tierTag}";

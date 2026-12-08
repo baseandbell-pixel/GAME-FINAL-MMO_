@@ -618,6 +618,7 @@ public partial class PlayerCombat
         if (!Application.isFocused || GameplayInput.IsBlocked || IsAnyTextFieldFocused()) return false;
         if (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen) return false;
         if (MapManager.Instance != null && MapManager.Instance.IsWorldMapOpen) return false;
+        if (CoopChatUI.Instance != null && CoopChatUI.Instance.IsQuickPingOpen) return false;
 
         if (GameUserSettings.WasPressedThisFrame(GameKeyAction.DrawWeapon)) return true;
         var kb = Keyboard.current;
@@ -651,8 +652,11 @@ public partial class PlayerCombat
     {
         if (Time.unscaledTime - _lastSheathedPromptTime < 1.4f) return;
         _lastSheathedPromptTime = Time.unscaledTime;
-        PlayerStatusHud.Instance?.ShowToast(DrawWeaponPromptMessage, new Color(1f, 0.84f, 0.25f), 2.2f);
-        Debug.Log($"[PlayerCombat] Combat action blocked while sheathed: {DrawWeaponPromptMessage}");
+        string msg = GameLocalization.T(
+            "Press [1] to Draw GreatSword before attacking!",
+            "กด [1] ชักดาบก่อนโจมตี!");
+        PlayerStatusHud.Instance?.ShowToast(msg, new Color(1f, 0.84f, 0.25f), 2.2f);
+        Debug.Log($"[PlayerCombat] Combat action blocked while sheathed: {msg}");
     }
 
     public void NotifySafeZoneWeaponsDisabled()
@@ -1128,7 +1132,6 @@ public partial class PlayerCombat
     {
         // ห้ามแดช/กลิ้งหลบแคนเซิลกลางช่วงฟันโดนหรือร่ายสกิล — แต่ยอมให้ Dodge-Cancel ช่วงปลาย Recovery (0.28s สุดท้าย) เพื่อให้คอมแบตคมขึ้น!
         if (!_isSpawned || !IsLocallyControlled || IsDead || IsSkillCasting || (IsAttackLocked && !IsInDodgeCancelRecoveryWindow)) return false;
-        if (IsInDodgeCancelRecoveryWindow) _attackActionLockUntil = -100f;
         bool freeSafeDodge = IsInSafeZoneNow;
         if (!freeSafeDodge && (IsExhausted || (!GmInfiniteStamina && CurrentStamina + 0.01f < EffectiveDodgeStaminaCost)))
         {
@@ -1136,6 +1139,7 @@ public partial class PlayerCombat
             return false;
         }
         if (Time.time < _nextLocalDodgeTime) return false;
+        if (IsInDodgeCancelRecoveryWindow) _attackActionLockUntil = -100f;
 
         _nextLocalDodgeTime = Time.time + dodgeCooldown;
         SetBlockingInput(false);

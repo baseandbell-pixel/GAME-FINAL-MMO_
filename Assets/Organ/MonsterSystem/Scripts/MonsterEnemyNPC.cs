@@ -625,13 +625,13 @@ public partial class MonsterEnemyNPC : EnemyNPC
         // ปรับสมดุลบอสให้ท้าทายขึ้นทุกระดับ (Normal / Heroic / Mythic+) ป้องกันผู้เล่นจับทางแล้ววิ่งยิง/ตีตายง่ายเกินไป
         GetBossDifficultyMultipliers(bossTier, out float heroicHpMult, out float heroicDmgMult, out float tierPoiseMult);
         float softenFactor = (IsBoss && (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite)) ? 0.45f : 1.0f;
-        SetBossDifficultyMultipliers(heroicHpMult, heroicDmgMult, softenFactor);
 
         MythicAffixKind mythicAffix = (IsBoss && bossTier >= 2)
             ? GetMythicAffix(IsSpawned ? ZoneSignature : 0, bossTier)
             : MythicAffixKind.None;
         float affixAtkMult = mythicAffix == MythicAffixKind.Molten ? 1.12f : 1.0f;
         float affixDefMult = mythicAffix == MythicAffixKind.Ironclad ? 1.18f : 1.0f;
+        SetBossDifficultyMultipliers(heroicHpMult, heroicDmgMult * affixAtkMult, softenFactor, affixDefMult);
 
         MaxHealth = Mathf.Max(20, Mathf.RoundToInt(baseHp * hpMult * coopHp * championHpMult * heroicHpMult));
         AttackDamage = Mathf.Max(2, Mathf.RoundToInt(baseAtk * dmgMult * coopAtk * championDmgMult * heroicDmgMult * affixAtkMult));

@@ -192,7 +192,7 @@ public class MapManager : MonoBehaviour
         var kb = Keyboard.current;
         if (kb != null)
         {
-            if (kb.mKey.wasPressedThisFrame)
+            if (kb.mKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen)
             {
                 bool typingInInput = CoopChatUI.Instance != null && CoopChatUI.Instance.IsTyping;
                 if (!typingInInput && UnityEngine.EventSystems.EventSystem.current != null &&
@@ -848,7 +848,7 @@ public class MapManager : MonoBehaviour
             bool unlocked = ws.IsUnlocked;
             into.Add(new MapMarker
             {
-                position = ws.transform.position,
+                position = ws.InteractionWorldPosition,
                 kind = unlocked ? MarkerKind.WaystoneUnlocked : MarkerKind.WaystoneLocked,
                 label = unlocked ? $"{ws.DisplayName} [Warp]" : $"{ws.DisplayName} (Locked)"
             });

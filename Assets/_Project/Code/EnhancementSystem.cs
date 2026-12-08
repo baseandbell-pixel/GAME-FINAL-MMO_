@@ -95,6 +95,7 @@ public static class EnhancementSystem
             ItemTier.Epic => 1,
             ItemTier.Legendary => 2,
             ItemTier.Mythic => 3,
+            ItemTier.Mystic => 16,
             _ => 0
         };
     }
@@ -382,6 +383,7 @@ public static class EnhancementSystem
         if (candidate.isLocked) return false;
         bool isCatalyst = CraftingCatalog.IsForgeCatalyst(candidate.item);
         if (!candidate.item.IsEquippable && !isCatalyst) return false;
+        if (!isCatalyst && candidate.item.tier >= ItemTier.Mythic) return false;
         // ห้ามใช้ไอเทมชิ้นเดียวกับตัวเป้าหมายมาเป็นวัตถุดิบให้ตัวเอง
         if (!string.IsNullOrEmpty(targetInstanceId) && candidate.instanceId == targetInstanceId) return false;
         return true;

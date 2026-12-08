@@ -1174,7 +1174,12 @@ public sealed class GameAudioManager : MonoBehaviour
 
     public static void StopBgm()
     {
-        if (Instance != null && Instance._bgmSource != null && Instance._bgmSource.isPlaying)
+        if (Instance == null) return;
+        Instance._pendingBgmClip = null;
+        Instance._fadingOutBgm = false;
+        Instance._bgmFadeSpeed = 0f;
+        Instance._bgmFadeMultiplier = 1f;
+        if (Instance._bgmSource != null && Instance._bgmSource.isPlaying)
             Instance._bgmSource.Stop();
     }
 

@@ -817,11 +817,13 @@ public partial class BlacksmithPanelUI : MonoBehaviour
         _tooltipRect.gameObject.SetActive(false);
     }
 
-    private static Color GetDarkUiTierColor(ItemTier tier)
+    private static Color GetDarkUiTierColor(ItemData item)
     {
-        return tier == ItemTier.Mystic
+        if (item == null) return Color.white;
+        if (ItemData.IsMysticLightItem(item)) return ItemData.MysticLightOrange;
+        return item.tier == ItemTier.Mystic
             ? new Color(0.86f, 0.58f, 1.00f, 1f)
-            : ItemData.GetTierColor(tier);
+            : ItemData.GetTierColor(item.tier);
     }
 
     private void ShowForgeTooltip(InventorySlot slot, Vector2 screenPos)
@@ -829,7 +831,7 @@ public partial class BlacksmithPanelUI : MonoBehaviour
         if (_tooltipRect == null || slot == null || slot.IsEmpty || slot.item == null) return;
         var item = slot.item;
         string enh = slot.enhancementLevel > 0 ? $" +{slot.enhancementLevel}" : "";
-        _tooltipTitle.color = GetDarkUiTierColor(item.tier);
+        _tooltipTitle.color = GetDarkUiTierColor(item);
         _tooltipTitle.text = $"{item.displayName}{enh}\n[{GameLocalization.TierName(item.tier)}]";
         _tooltipBody.text = item.GetFormattedStatsSummary(slot.enhancementLevel);
 
@@ -1447,7 +1449,7 @@ public partial class BlacksmithPanelUI : MonoBehaviour
                     string enh = eq.enhancementLevel > 0 ? $" +{eq.enhancementLevel}" : "";
                     string prefix = isSelectedTarget ? "▶ " : "";
                     _eqQuickTexts[i].text = $"{prefix}{eqShort[i]}\n{(item != null ? ShortName(item.displayName, 14) : "")}{enh}";
-                    _eqQuickTexts[i].color = isSelectedTarget ? GrimoireTheme.BrassGoldBright : (item != null ? GetDarkUiTierColor(item.tier) : GrimoireTheme.WaxSealText);
+                    _eqQuickTexts[i].color = isSelectedTarget ? GrimoireTheme.BrassGoldBright : (item != null ? GetDarkUiTierColor(item) : GrimoireTheme.WaxSealText);
                 }
                 else
                 {
@@ -1489,7 +1491,7 @@ public partial class BlacksmithPanelUI : MonoBehaviour
         {
             ItemData item = target.item;
             int curLvl = target.enhancementLevel;
-            Color tierCol = GetDarkUiTierColor(item.tier);
+            Color tierCol = GetDarkUiTierColor(item);
             UITheme.ApplySlicedStyle(_targetBorder, tierCol);
             _targetIcon.sprite = HudIcons.GetForItem(item);
             _targetIcon.color = HudIcons.GetIconTintColor(item);
@@ -1588,7 +1590,7 @@ public partial class BlacksmithPanelUI : MonoBehaviour
                 if (fs != null && !fs.IsEmpty && fs.item != null && hasTarget)
                 {
                     float contrib = EnhancementSystem.GetFodderBarContribution(target.item, fs);
-                    Color c = ItemData.GetTierColor(fs.item.tier);
+                    Color c = ItemData.GetItemTierColor(fs.item);
                     UITheme.ApplySlicedStyle(_fodderBorders[f], c);
 
                     if (_fodderIcons[f] != null)
@@ -1696,8 +1698,8 @@ public partial class BlacksmithPanelUI : MonoBehaviour
             bool isTarget = i == _targetSlotIndex;
             int attachedCount = CountAttachedOccurrences(i);
             bool isAttached = attachedCount > 0;
-            Color tierCol = ItemData.GetTierColor(s.item.tier);
-            Color inkTier = GrimoireTheme.GetInkTierColor(s.item.tier);
+            Color tierCol = ItemData.GetItemTierColor(s.item);
+            Color inkTier = GrimoireTheme.GetInkTierColor(s.item);
 
             Sprite marketRowSp = GrimoireTheme.GetMarketRowSprite(isTarget);
             bool hasMarketRow = marketRowSp != null;
@@ -1809,13 +1811,14 @@ public partial class BlacksmithPanelUI : MonoBehaviour
                 MakeWoodButton(rowBg.transform, "SetTarget", "Target", 194f, 16f, 46f, 32f, () => SelectTargetSlot(capturedIdx), out Text tTxt);
                 tTxt.fontSize = 10;
 
+                bool protectedEndgameTier = s.item.tier >= ItemTier.Mythic;
                 string addLbl = isAttached ? "Remove" : "+Bar";
                 var addBtn = MakeWoodButton(rowBg.transform, "ToggleFodder", addLbl, 242f, 16f, 46f, 32f, () => ToggleFodderSlot(capturedIdx), out Text aTxt);
                 aTxt.fontSize = 10;
                 aTxt.color = isAttached ? ForgeAmber : GrimoireTheme.BrassGoldBright;
-                addBtn.interactable = canAttachFodder || isAttached;
+                addBtn.interactable = !protectedEndgameTier && (canAttachFodder || isAttached);
 
-                if (!isAttached)
+                if (!isAttached && !protectedEndgameTier)
                 {
                     var salvBtn = MakeWoodButton(rowBg.transform, "SalvageBtn", GameLocalization.T("Salv", "ย่อย"), 290f, 16f, 44f, 32f, () => OnSalvageBagSlot(capturedIdx), out Text sTxt);
                     sTxt.fontSize = 10;

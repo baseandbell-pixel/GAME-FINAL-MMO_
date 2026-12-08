@@ -166,6 +166,7 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     private void Awake()
     {
         AutoBindVisualReferences();
+        SyncTransformToDetachedModelIfNeeded();
     }
 
     private void OnEnable()
@@ -174,7 +175,39 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         InteractionManager.Register(this);
         WaystoneStateChanged += RefreshVisualState;
         AutoBindVisualReferences();
+        SyncTransformToDetachedModelIfNeeded();
         RefreshVisualState();
+    }
+
+    /// <summary>
+    /// หากแท่นวาร์ปนี้เชื่อมกับโมเดล 3D Waypoint ที่อยู่นอกลูกของตัวเอง (เช่น Waypoint_01..14 ใน MMORPG_Map_V4_Final)
+    /// ให้ซิงก์ตำแหน่งฐาน (BeaconRing / WorldLabel / Map Icon / ระยะกด E) ตามโมเดล 3D จริงเสมอแม้ถูกย้ายตำแหน่งในฉาก
+    /// </summary>
+    private void SyncTransformToDetachedModelIfNeeded()
+    {
+        if (floatingCrystal == null || floatingCrystal.IsChildOf(transform)) return;
+        Transform modelRoot = floatingCrystal.parent;
+        if (modelRoot == null) return;
+
+        Transform baseTr = null;
+        for (int i = 0; i < modelRoot.childCount; i++)
+        {
+            Transform ch = modelRoot.GetChild(i);
+            if (ch != null && ch.name.IndexOf("_Base", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                baseTr = ch;
+                break;
+            }
+        }
+        if (baseTr == null) baseTr = modelRoot;
+
+        Vector3 targetPos = baseTr.position;
+        Renderer baseRend = baseTr.GetComponentInChildren<Renderer>(false);
+        if (baseRend != null && baseRend.enabled && baseRend.gameObject.activeInHierarchy && baseRend.bounds.size.sqrMagnitude > 0.0001f)
+            targetPos = new Vector3(baseRend.bounds.center.x, baseRend.bounds.min.y, baseRend.bounds.center.z);
+
+        if ((transform.position - targetPos).sqrMagnitude > 0.25f)
+            transform.position = targetPos;
     }
 
     private void Start()
@@ -486,7 +519,7 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         {
             var w = All[i];
             if (w == null || !w.isActiveAndEnabled) continue;
-            Vector3 diff = w.transform.position - worldPos;
+            Vector3 diff = w.InteractionWorldPosition - worldPos;
             diff.y = 0f;
             float d = diff.magnitude;
             if (d <= bestDist)

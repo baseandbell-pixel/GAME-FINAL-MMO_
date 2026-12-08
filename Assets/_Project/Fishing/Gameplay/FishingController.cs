@@ -539,7 +539,10 @@ public sealed class FishingController : MonoBehaviour
             if (State == FishingState.CatchResult)
                 DismissCatchPopup();
             else if (IsActivelyFishing)
+            {
+                AutoFishingEnabled = false;
                 ReturnToIdle();
+            }
             // ซ่อนโมเดลเบ็ดชั่วคราวตอนเปิดสมุดกระเป๋า [I] เพื่อไม่ให้ติดไปในหน้าพรีวิวตัวละคร 3D
             if (State != FishingState.StanceOff)
                 SetRodVisible(false);
@@ -871,7 +874,10 @@ public sealed class FishingController : MonoBehaviour
             if (State == FishingState.CatchResult)
                 DismissCatchPopup();
             else if (IsActivelyFishing)
+            {
+                AutoFishingEnabled = false;
                 ReturnToIdle();
+            }
             else
                 ExitFishingMode();
         }
@@ -958,6 +964,16 @@ public sealed class FishingController : MonoBehaviour
                 CastChargeNormalized = 0.72f;
                 LastCastWasGolden = false;
                 UpdateAimTargetSample(CastChargeNormalized);
+                if (!AimTargetIsWater)
+                {
+                    CastChargeNormalized = 0.45f;
+                    UpdateAimTargetSample(CastChargeNormalized);
+                }
+                if (!AimTargetIsWater)
+                {
+                    AutoFishingEnabled = false;
+                    return;
+                }
                 PlayRodAnimation("ReelOut");
                 LaunchBobberCast();
                 return;
@@ -987,6 +1003,7 @@ public sealed class FishingController : MonoBehaviour
         var mouse = Mouse.current;
         if (mouse != null && mouse.rightButton.wasPressedThisFrame)
         {
+            AutoFishingEnabled = false;
             ShowToast(GameLocalization.T("Cast cancelled.", "ยกเลิกการเหวี่ยงเบ็ด"), new Color(0.84f, 0.88f, 0.94f, 1f), 1.5f);
             ReturnToIdle();
             return;
@@ -1118,6 +1135,7 @@ public sealed class FishingController : MonoBehaviour
                     "ทุ่นตกบนบก! ต้องเหวี่ยงเบ็ดให้ลงน้ำ"),
                 new Color(1f, 0.56f, 0.32f, 1f),
                 2.6f);
+            AutoFishingEnabled = false;
             ReturnToIdle();
         }
     }
@@ -1129,6 +1147,7 @@ public sealed class FishingController : MonoBehaviour
         // Allow manual early cancel with click after short grace
         if (Time.time > _flightStartTime + _flightDuration + 0.35f && CanPollActionKeys() && WasPrimaryActionPressed())
         {
+            AutoFishingEnabled = false;
             ShowToast(GameLocalization.T("Reeled line back in.", "เก็บสายเบ็ดกลับ"), new Color(0.82f, 0.88f, 0.94f, 1f), 1.6f);
             ReturnToIdle();
             return;

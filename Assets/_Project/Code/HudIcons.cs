@@ -97,7 +97,7 @@ public static class HudIcons
             return new Color(1.00f, 0.72f, 0.26f, 1f);
         if (item.icon != null || ResolvePaintedItemSprite(item) != null)
             return Color.white;
-        return ItemData.GetTierColor(item.tier);
+        return ItemData.GetItemTierColor(item);
     }
 
     private static Sprite ResolvePaintedItemSprite(ItemData item)

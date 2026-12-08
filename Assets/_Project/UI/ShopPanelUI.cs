@@ -699,8 +699,8 @@ public class ShopPanelUI : MonoBehaviour
             var row = MakeRowContainer(_buyListContent, $"BuyRow_{e.itemId}", 84f);
             _buyRows.Add(row);
 
-            Color tierCol = ItemData.GetTierColor(item.tier);
-            Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
+            Color tierCol = ItemData.GetItemTierColor(item);
+            Color inkTier = GrimoireTheme.GetInkTierColor(item);
             BuildItemIconBox(row.transform, item, tierCol, 12f, 14f, 56f);
 
             string title = $"{item.displayName}   [{GameLocalization.TierName(item.tier)}]";
@@ -786,8 +786,8 @@ public class ShopPanelUI : MonoBehaviour
             var row = MakeRowContainer(_sellListContent, $"SellRow_{i}", 84f);
             _sellRows.Add(row);
 
-            Color tierCol = ItemData.GetTierColor(item.tier);
-            Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
+            Color tierCol = ItemData.GetItemTierColor(item);
+            Color inkTier = GrimoireTheme.GetInkTierColor(item);
             BuildItemIconBox(row.transform, item, tierCol, 12f, 14f, 56f);
 
             string enhTag = enhLvl > 0 ? $"  +{enhLvl}" : "";
@@ -884,8 +884,8 @@ public class ShopPanelUI : MonoBehaviour
             var row = MakeRowContainer(_buybackListContent, $"BuybackRow_{i}", 84f);
             _buybackRows.Add(row);
 
-            Color tierCol = ItemData.GetTierColor(item.tier);
-            Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
+            Color tierCol = ItemData.GetItemTierColor(item);
+            Color inkTier = GrimoireTheme.GetInkTierColor(item);
             BuildItemIconBox(row.transform, item, tierCol, 12f, 14f, 56f);
 
             string enhTag = entry.enhancementLevel > 0 ? $"  +{entry.enhancementLevel}" : "";
@@ -934,8 +934,8 @@ public class ShopPanelUI : MonoBehaviour
             var row = MakeRowContainer(_craftListContent, $"CraftRow_{i}", 108f);
             _craftRows.Add(row);
 
-            Color tierCol = ItemData.GetTierColor(resultItem.tier);
-            Color inkTier = GrimoireTheme.GetInkTierColor(resultItem.tier);
+            Color tierCol = ItemData.GetItemTierColor(resultItem);
+            Color inkTier = GrimoireTheme.GetInkTierColor(resultItem);
             BuildItemIconBox(row.transform, resultItem, tierCol, 12f, 26f, 56f);
 
             string title = GameLocalization.T(r.displayNameEn, r.displayNameTh);

@@ -588,6 +588,7 @@ public static class CharacterProfileManager
             string legacyQuestPath = Path.Combine(Application.persistentDataPath, $"LocalQuestProgress_p{slotIndex + 1}.json");
             if (File.Exists(legacyQuestPath)) File.Delete(legacyQuestPath);
             DailyCheckInManager.ClearPrefsForSaveKey(saveKey);
+            FishingEnvironment.ClearMysticConsumedForSaveKey(saveKey);
         }
         catch (Exception ex)
         {

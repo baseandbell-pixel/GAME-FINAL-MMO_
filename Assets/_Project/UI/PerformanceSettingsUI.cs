@@ -233,6 +233,13 @@ public sealed class PerformanceSettingsUI : MonoBehaviour
         {
             if (kb.f8Key.wasPressedThisFrame)
             {
+                bool blockedByOther = GrimoireConfirmModalUI.IsAnyOpen
+                    || FishingController.IsActivelyFishing
+                    || (CoopChatUI.Instance != null && CoopChatUI.Instance.IsTyping);
+                bool grimoireOrSelfOpen = IsOpen || (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen) || LobbyOptionsPanelUI.IsInGameOverlayOpen;
+                if (blockedByOther || (!grimoireOrSelfOpen && GameplayInput.IsBlocked))
+                    return;
+
                 // คืนค่าให้ [F8] ในเกมเปิด/ปิดหน้าตั้งค่า Graphics ภายในสมุด Grimoire 2 หน้า (ตามที่ baseandbell ฝากไว้)
                 if (LobbyOptionsPanelUI.IsInGameOverlayOpen)
                     LobbyOptionsPanelUI.CloseFullScreenInGameIfOpen();

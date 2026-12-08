@@ -665,7 +665,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 if (attempt > 0)
                 {
                     await Task.Delay(650);
-                    if (Runner == null || !Runner.IsShutdown)
+                    if (Runner != null)
                         await DestroyRunnerSafelyAsync(Runner);
                     EnsureRunnerExists();
                     sceneMgr = Runner.GetComponent<INetworkSceneManager>() ?? Runner.gameObject.AddComponent<NetworkSceneManagerDefault>();
@@ -688,7 +688,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         // 2) หากห้องเดิมปิดไปแล้ว จะไม่แอบสร้างห้องเดี่ยวอัตโนมัติ (ยกเว้นผู้เล่นกดเลือก Host New Room เองอย่างชัดเจน)
         if (!joined && allowCreateFallbackRoom)
         {
-            if (Runner != null && !Runner.IsShutdown)
+            if (Runner != null)
                 await DestroyRunnerSafelyAsync(Runner);
             EnsureRunnerExists();
             sceneMgr = Runner.GetComponent<INetworkSceneManager>();
@@ -763,8 +763,9 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public void OnDisconnectedFromServer(NetworkRunner runner, NetDisconnectReason reason)
     {
         GrimoireLoadingScreenUI.Hide(0f);
+        bool wasInGame = CurrentState == State.InGame || IsInGameplayScene();
         SetState(State.Failed, $"Disconnected: {reason}");
-        if (!_isLeaving && (CurrentState == State.InGame || IsInGameplayScene()))
+        if (!_isLeaving && wasInGame)
         {
             if (PlayerSaveManager.Instance != null) PlayerSaveManager.Instance.SaveNow("DisconnectedFromServer");
             UnexpectedGameDisconnect?.Invoke($"Lost connection to server ({reason}).");

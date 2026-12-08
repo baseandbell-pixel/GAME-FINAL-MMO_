@@ -449,7 +449,7 @@ public class HotbarUI : MonoBehaviour
         else
         {
             _weaponSlotBorder.color = equippedSword != null
-                ? Color.Lerp(ItemData.GetTierColor(equippedSword.tier), new Color(0.32f, 0.28f, 0.20f, 0.9f), 0.55f)
+                ? Color.Lerp(ItemData.GetItemTierColor(equippedSword), new Color(0.32f, 0.28f, 0.20f, 0.9f), 0.55f)
                 : new Color(0.32f, 0.28f, 0.20f, 0.85f);
             _weaponSlotBg.color = UITheme.ObsidianSlotEmpty;
             _weaponSlotIcon.color = equippedSword != null
@@ -506,6 +506,7 @@ public class HotbarUI : MonoBehaviour
     {
         if (_inv == null || !Application.isFocused) return;
         if (GameplayInput.IsBlocked || IsAnyTextFieldFocused()) return;
+        if (CoopChatUI.Instance != null && CoopChatUI.Instance.IsQuickPingOpen) return;
         if (MapManager.Instance != null && MapManager.Instance.IsWorldMapOpen) return;
         if (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen) return;
         // ป้องกันการกดปุ่ม 2-7 ใช้ไอเทมระหว่างเหวี่ยงเบ็ด รอปลาตอด หรือกำลังเย่อปลากลางมินิเกม
@@ -597,7 +598,7 @@ public class HotbarUI : MonoBehaviour
             }
             else
             {
-                Color tierColor = ItemData.GetTierColor(slot.item.tier);
+                Color tierColor = ItemData.GetItemTierColor(slot.item);
                 UITheme.ApplySlicedStyle(_slotBorders[i], tierColor);
                 _slotBgs[i].color = Color.Lerp(UITheme.ObsidianSlot, tierColor, 0.16f);
                 _slotIcons[i].gameObject.SetActive(true);
@@ -625,7 +626,7 @@ public class HotbarUI : MonoBehaviour
         _draggingHotbarIndex = hotbarIndex;
         _droppedOnValidHotbar = false;
 
-        Color tc = ItemData.GetTierColor(slot.item.tier);
+        Color tc = ItemData.GetItemTierColor(slot.item);
         _dragGhostBorder.color = tc;
         _dragGhostIcon.sprite = HudIcons.GetForItem(slot.item);
         _dragGhostIcon.color = HudIcons.GetIconTintColor(slot.item);
@@ -708,7 +709,7 @@ public class HotbarUI : MonoBehaviour
         string enh = slot.enhancementLevel > 0 ? $" +{slot.enhancementLevel}" : "";
         string qty = slot.quantity > 1 ? $"  x{slot.quantity}" : "";
         _tooltipTitle.text = $"{item.displayName}{enh}{qty}";
-        _tooltipTitle.color = ItemData.GetTierColor(item.tier);
+        _tooltipTitle.color = ItemData.GetItemTierColor(item);
 
         string stats = item.GetFormattedStatsSummary(slot.enhancementLevel);
         string hint = GameLocalization.Tf(

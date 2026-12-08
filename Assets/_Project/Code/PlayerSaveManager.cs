@@ -617,7 +617,8 @@ public class PlayerSaveManager : MonoBehaviour
         {
             var db = FirebaseFirestore.DefaultInstance;
             // ปิด offline persistence (LevelDB) เพื่อไม่ให้เกมแครชเมื่อเปิดทดสอบ 2 จอพร้อมกันบนเครื่องเดียว (เหมือน GoogleAPI และ QuestNPC)
-            db.Settings.PersistenceEnabled = false;
+            // หาก Firestore ถูกเริ่มใช้งานไปแล้ว (เช่น จากการลบสล็อตใน Lobby) Settings จะถูกล็อก ให้ข้าม error นี้และยังคืน instance เดิมได้ตามปกติ
+            try { db.Settings.PersistenceEnabled = false; } catch (InvalidOperationException) { }
             _cachedFirestoreDb = db;
             return _cachedFirestoreDb;
         }
@@ -1162,6 +1163,7 @@ public class PlayerSaveManager : MonoBehaviour
         {
             var db = FirebaseFirestore.DefaultInstance;
             if (db == null) return;
+            try { db.Settings.PersistenceEnabled = false; } catch (InvalidOperationException) { }
             string docName = CharacterProfileManager.ResolveFirestoreDocNameForSlot(slotIndex);
             await db.Collection("players").Document(firebaseUid).Collection("profile").Document(docName).DeleteAsync();
             Debug.Log($"[PlayerSaveManager] Deleted cloud save doc 'players/{firebaseUid}/profile/{docName}' for deleted profile slot {slotIndex + 1}.");

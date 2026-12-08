@@ -175,6 +175,9 @@ public sealed class CoopChatUI : MonoBehaviour
             {
                 SetTyping(false);
                 SetQuickPingOpen(false);
+                _messages.Clear();
+                _lastActivityTime = -100f;
+                if (_feedText != null) _feedText.text = string.Empty;
             }
         }
         if (!inGameplay) return;

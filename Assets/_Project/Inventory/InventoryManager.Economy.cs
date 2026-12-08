@@ -374,8 +374,8 @@ public partial class InventoryManager
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Select a spare equipment piece to salvage.", "เลือกอุปกรณ์สำรองที่ต้องการย่อย") };
         if (IsSlotEquipped(slotIndex))
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Unequip the item before salvaging.", "ถอดอุปกรณ์ออกก่อนย่อย") };
-        if (s.item.tier == ItemTier.Mythic)
-            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Red Mythic gear can only be sold or used in Mystic Forge.", "ของระดับ Mythic แดงใช้ขายหรือหลอมระดับลึกลับเท่านั้น (ห้ามย่อย)") };
+        if (s.item.tier >= ItemTier.Mythic)
+            return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Mythic & Mystic gear cannot be salvaged.", "อุปกรณ์ระดับ Mythic / ลึกลับ ไม่สามารถย่อยได้") };
         if (s.isLocked)
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Unlock the item before salvaging.", "ปลดล็อกไอเทมก่อนย่อย") };
 
@@ -438,24 +438,30 @@ public partial class InventoryManager
             }
         }
 
-        if (!CanAdd(resultItem, recipe.resultQuantity))
+        bool mysticWillFreeSlot = recipe.isMysticForge && recipe.resultQuantity == 1 && recipe.ingredients != null && recipe.ingredients.Length > 0;
+        if (!mysticWillFreeSlot && !CanAdd(resultItem, recipe.resultQuantity))
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Bag is full! Free a slot before crafting.", "กระเป๋าเต็ม! กรุณาเคลียร์ช่องว่างก่อนคราฟต์") };
 
         if (recipe.goldCost > 0 && !_combat.TrySpendGold(recipe.goldCost))
             return new ShopTransactionResult { succeeded = false, message = GameLocalization.T("Failed to spend Gold.", "ไม่สามารถหักเงินได้") };
 
-        // สำหรับการหลอมระดับลึกลับ (Mystic Forge): สืบทอดระดับตีบวก (+N) จากอุปกรณ์ Mythic แดงต้นทางให้ด้วย!
+        // สำหรับการหลอมระดับลึกลับ (Mystic Forge): เลือกช่องไอเทมต้นทางที่ไม่ได้ล็อกและไม่ได้สวมใส่ที่มีระดับตีบวกสูงสุด แล้วหักช่องนั้นโดยตรง (กันบัคดูด +N จากชิ้นที่ล็อกหรือชิ้นอื่น)
         int inheritedEnhance = 0;
-        if (recipe.isMysticForge && recipe.ingredients != null && recipe.ingredients.Length > 0)
+        int mysticSourceSlotIndex = -1;
+        if (recipe.isMysticForge && recipe.ingredients != null && recipe.ingredients.Length > 0 && recipe.ingredients[0].quantity == 1)
         {
             string srcId = recipe.ingredients[0].itemId;
             for (int s = 0; s < _slots.Count; s++)
             {
                 var sl = _slots[s];
-                if (sl != null && !sl.IsEmpty && sl.item != null && !IsSlotEquipped(s) &&
+                if (sl != null && !sl.IsEmpty && !sl.isLocked && sl.item != null && !IsSlotEquipped(s) &&
                     string.Equals(sl.item.itemId, srcId, System.StringComparison.OrdinalIgnoreCase))
                 {
-                    inheritedEnhance = Mathf.Max(inheritedEnhance, sl.enhancementLevel);
+                    if (mysticSourceSlotIndex < 0 || sl.enhancementLevel > inheritedEnhance)
+                    {
+                        mysticSourceSlotIndex = s;
+                        inheritedEnhance = sl.enhancementLevel;
+                    }
                 }
             }
         }
@@ -463,7 +469,19 @@ public partial class InventoryManager
         if (recipe.ingredients != null)
         {
             for (int i = 0; i < recipe.ingredients.Length; i++)
+            {
+                if (i == 0 && mysticSourceSlotIndex >= 0 && mysticSourceSlotIndex < _slots.Count)
+                {
+                    var srcSlot = _slots[mysticSourceSlotIndex];
+                    if (srcSlot != null && !srcSlot.IsEmpty)
+                    {
+                        srcSlot.quantity -= 1;
+                        if (srcSlot.quantity <= 0) srcSlot.Clear();
+                        continue;
+                    }
+                }
                 ConsumeAvailableItemsById(recipe.ingredients[i].itemId, recipe.ingredients[i].quantity);
+            }
         }
 
         int leftover = AddItem(resultItem, recipe.resultQuantity, inheritedEnhance);
@@ -503,8 +521,8 @@ public partial class InventoryManager
             for (int f = 0; f < fodderSlotIndices.Count; f++)
             {
                 var fs = GetSlot(fodderSlotIndices[f]);
-                if (fs != null && !fs.IsEmpty && fs.item != null && fs.item.tier == ItemTier.Mythic)
-                    return new EnhanceResult { attempted = false, message = GameLocalization.T("Red Mythic gear can only be sold or used in Mystic Forge (not enhancement fodder).", "ของระดับ Mythic แดงใช้ขายหรือหลอมระดับลึกลับเท่านั้น (ห้ามใช้เป็นวัตถุดิบตีบวก)") };
+                if (fs != null && !fs.IsEmpty && fs.item != null && fs.item.tier >= ItemTier.Mythic)
+                    return new EnhanceResult { attempted = false, message = GameLocalization.T("Mythic & Mystic gear cannot be used as enhancement fodder.", "อุปกรณ์ระดับ Mythic / ลึกลับ ห้ามใช้เป็นวัตถุดิบตีบวก") };
             }
         }
         if (targetSlot.enhancementLevel >= EnhancementSystem.MaxEnhancementLevel)

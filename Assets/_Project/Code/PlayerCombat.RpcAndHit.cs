@@ -374,6 +374,13 @@ public partial class PlayerCombat
             if (diff.magnitude > splashRadius) continue;
 
             Vector3 dir = diff.sqrMagnitude > 0.001f ? diff.normalized : transform.forward;
+            if (other is TrainingDummyNPC localTd && localTd.IsLocalFallback)
+            {
+                localTd.ApplyLocalFallbackHit(splashDmg, false, pt, dir);
+                continue;
+            }
+            if (!other.HasValidNetState) continue;
+
             if (GmOneHitKill)
                 other.RPC_GmInstantKill();
             else

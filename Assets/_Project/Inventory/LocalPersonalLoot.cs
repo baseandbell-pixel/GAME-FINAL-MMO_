@@ -27,7 +27,7 @@ public sealed class LocalPersonalLoot : MonoBehaviour, IWorldInteractable
 
     public Color GetPromptAccentColor(PlayerCombat player)
     {
-        return Data != null ? ItemData.GetTierColor(Data.tier) : Color.white;
+        return Data != null ? ItemData.GetItemTierColor(Data) : Color.white;
     }
     // รายการไอเทมส่วนตัวแบบ Client-Local ทั้งหมดที่อยู่บนพื้นเครื่องนี้
     public static readonly List<LocalPersonalLoot> All = new List<LocalPersonalLoot>();
@@ -147,7 +147,7 @@ public sealed class LocalPersonalLoot : MonoBehaviour, IWorldInteractable
     /// </summary>
     private void BuildVisual(ItemData item)
     {
-        Color tierColor = ItemData.GetTierColor(item.tier);
+        Color tierColor = ItemData.GetItemTierColor(item);
         Color itemColor = item.worldColor != Color.white ? item.worldColor : tierColor;
 
         // 1. กล่องไอเทมหลักที่ลอยหมุน
@@ -250,7 +250,7 @@ public sealed class LocalPersonalLoot : MonoBehaviour, IWorldInteractable
 
         string enhTag = EnhancementLevel > 0 ? $" +{EnhancementLevel}" : "";
         Debug.Log($"[LocalPersonalLoot] Collected {collected}x {Data.displayName}{enhTag} (Private Client-Local Drop).");
-        PlayerStatusHud.Instance?.ShowToast($"Picked up {Data.displayName}{enhTag} x{collected}", ItemData.GetTierColor(Data.tier), 2.2f);
+        PlayerStatusHud.Instance?.ShowToast($"Picked up {Data.displayName}{enhTag} x{collected}", ItemData.GetItemTierColor(Data), 2.2f);
 
         if (remainder > 0)
         {
