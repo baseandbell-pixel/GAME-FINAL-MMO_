@@ -126,9 +126,11 @@ public class ItchPublishWindow : EditorWindow
         else
         {
             if (GUILayout.Button("Login itch.io (Browser OAuth)", GUILayout.Height(26)))
-                RunButlerLogin();
-            if (GUILayout.Button("Verify Login / Help", GUILayout.Height(26)))
-                _ = RunButlerCommandAsync("-V", "Checking Butler version");
+                RunButlerLogin(forceRelogin: false);
+            if (GUILayout.Button("Re-Login (Reset Creds)", GUILayout.Height(26), GUILayout.Width(150)))
+                RunButlerLogin(forceRelogin: true);
+            if (GUILayout.Button("Check Login", GUILayout.Height(26), GUILayout.Width(96)))
+                VerifyButlerLoginStatus();
         }
         GUI.enabled = true;
         EditorGUILayout.EndHorizontal();
@@ -145,9 +147,12 @@ public class ItchPublishWindow : EditorWindow
         _projectSlug = EditorGUILayout.TextField("Project URL Slug", _projectSlug);
         _channel = EditorGUILayout.TextField("Channel", _channel);
 
-        string targetPreview = string.IsNullOrWhiteSpace(_itchUser) || string.IsNullOrWhiteSpace(_projectSlug)
-            ? "(กรอก Username และ Project Slug จาก URL หน้าเกมบน itch.io เช่น myname/together-we-strong)"
-            : $"Target: {_itchUser.Trim()}/{_projectSlug.Trim()}:{_channel.Trim()}";
+        string cleanUser = NormalizeItchUser(_itchUser);
+        string cleanSlug = NormalizeProjectSlug(_projectSlug);
+        string cleanChannel = string.IsNullOrWhiteSpace(_channel) ? "win-64" : _channel.Trim();
+        string targetPreview = string.IsNullOrWhiteSpace(cleanUser) || string.IsNullOrWhiteSpace(cleanSlug)
+            ? "(กรอก Username และ Project Slug จาก URL หน้าเกมบน itch.io เช่น the-bless / kingdom-of-the-titans)"
+            : $"Target: {cleanUser}/{cleanSlug}:{cleanChannel}";
         EditorGUILayout.LabelField(targetPreview, EditorStyles.miniLabel);
 
         EditorGUILayout.Space(4);
@@ -352,7 +357,16 @@ public class ItchPublishWindow : EditorWindow
             return;
         }
 
-        string target = $"{_itchUser.Trim()}/{_projectSlug.Trim()}:{_channel.Trim()}";
+        string cleanUser = NormalizeItchUser(_itchUser);
+        string cleanSlug = NormalizeProjectSlug(_projectSlug);
+        string cleanChannel = string.IsNullOrWhiteSpace(_channel) ? "win-64" : _channel.Trim();
+        if (string.IsNullOrWhiteSpace(cleanUser) || string.IsNullOrWhiteSpace(cleanSlug))
+        {
+            AppendLog("[ERROR] กรุณากรอก itch.io Username (เช่น the-bless) และ Project URL Slug (เช่น kingdom-of-the-titans) ให้ถูกต้อง");
+            return;
+        }
+
+        string target = $"{cleanUser}/{cleanSlug}:{cleanChannel}";
         string args = $"push \"{absBuildDir}\" {target} --userversion \"{_version.Trim()}\"";
         int exitCode = await RunButlerCommandAsync(args, $"Pushing v{_version} to {target}");
         if (exitCode == 0)
@@ -368,23 +382,98 @@ public class ItchPublishWindow : EditorWindow
         Repaint();
     }
 
-    private void RunButlerLogin()
+    private void RunButlerLogin(bool forceRelogin)
     {
         if (string.IsNullOrEmpty(_butlerPath) || !File.Exists(_butlerPath)) return;
-        AppendLog("[BUTLER] Opening terminal/browser for itch.io OAuth login...");
+        AppendLog(forceRelogin
+            ? "[BUTLER] Clearing saved credentials & opening terminal for fresh itch.io OAuth login..."
+            : "[BUTLER] Opening terminal/browser for itch.io OAuth login...");
         try
         {
+            // เปิดผ่าน cmd.exe /k เพื่อให้หน้าต่างค้างอยู่และเห็นลิงก์ OAuth / ข้อความยืนยันชัดเจน (ไม่ปิดวูบหายไปทันที)
+            string cmdChain = forceRelogin
+                ? $"\"\"{_butlerPath}\" logout --assume-yes & \"{_butlerPath}\" login\""
+                : $"\"\"{_butlerPath}\" login\"";
             Process.Start(new ProcessStartInfo
             {
-                FileName = _butlerPath,
-                Arguments = "login",
+                FileName = "cmd.exe",
+                Arguments = "/k " + cmdChain,
+                WorkingDirectory = Path.GetDirectoryName(_butlerPath) ?? Directory.GetCurrentDirectory(),
                 UseShellExecute = true
             });
+            _statusLine = "Waiting for itch.io login in terminal/browser...";
+            Repaint();
         }
         catch (Exception ex)
         {
             AppendLog("[ERROR] Failed launching butler login: " + ex.Message);
         }
+    }
+
+    private void VerifyButlerLoginStatus()
+    {
+        string credsPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".config", "itch", "butler_creds");
+        if (File.Exists(credsPath) && new FileInfo(credsPath).Length > 0)
+        {
+            AppendLog($"[BUTLER] Logged in! Credentials found at: {credsPath}");
+            _statusLine = "Logged in to itch.io ✓";
+        }
+        else
+        {
+            AppendLog($"[BUTLER] Not logged in yet (no credentials at {credsPath}). Click 'Login itch.io (Browser OAuth)'.");
+            _statusLine = "Not Logged In";
+        }
+        Repaint();
+    }
+
+    private static string NormalizeItchUser(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        string s = raw.Trim();
+        if (s.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) s = s.Substring(8);
+        else if (s.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) s = s.Substring(7);
+        int slash = s.IndexOf('/');
+        if (slash >= 0) s = s.Substring(0, slash);
+        const string suffix = ".itch.io";
+        if (s.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            s = s.Substring(0, s.Length - suffix.Length);
+        return s.Trim().Trim('/').ToLowerInvariant();
+    }
+
+    private static string NormalizeProjectSlug(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        string s = raw.Trim();
+        if (s.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Uri.TryCreate(s, UriKind.Absolute, out var uri))
+                s = uri.AbsolutePath.Trim('/');
+        }
+        int lastSlash = s.LastIndexOf('/');
+        if (lastSlash >= 0) s = s.Substring(lastSlash + 1);
+        s = s.Trim().ToLowerInvariant();
+        var sb = new StringBuilder(s.Length);
+        bool prevDash = false;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (char.IsLetterOrDigit(c))
+            {
+                sb.Append(c);
+                prevDash = false;
+            }
+            else if (c == '-' || c == '_' || char.IsWhiteSpace(c))
+            {
+                if (!prevDash && sb.Length > 0)
+                {
+                    sb.Append('-');
+                    prevDash = true;
+                }
+            }
+        }
+        return sb.ToString().Trim('-');
     }
 
     private async Task InstallButlerAsync()
