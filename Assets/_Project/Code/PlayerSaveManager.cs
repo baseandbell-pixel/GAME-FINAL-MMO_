@@ -528,6 +528,7 @@ public class PlayerSaveManager : MonoBehaviour
             LastLoadWasReturningPlayer = false;
             // ล้าง Static Waystones และ Bestiary ที่อาจค้างมาจาก Profile อื่นในเซสชันเดียวกัน (กันข้อมูลรั่วข้าม Profile!)
             TeleportWaystone.ResetUnlockedForTesting();
+            DailyCheckInManager.ResetForFreshCharacter();
             BossBestiaryTracker.ResetSessionCacheForNewProfile();
             FishingInventoryState.ResetToDefaults(notify: false);
             // แจกชุดเริ่มต้นสำหรับผู้เล่นใหม่ (ดาบ Iron GreatSword สวมใส่ในช่อง WEAPON + ยาเลือด Healing Potion x3 ผูกปุ่มลัดช่อง [2])

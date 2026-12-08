@@ -396,16 +396,16 @@ public partial class QuestDialogAndTrackerUI
 
             // ชื่อภารกิจ (ตัดแท็กซ้ำเช่น [Side]/[DAILY] ออกเพื่อความสะอาดอ่านง่าย)
             string cleanTitle = StripPrefixTag(cfg.questTitle);
-            MakeBoardInkText(rowGo.transform, "Title", cleanTitle, 13, FontStyle.Bold, TextAnchor.MiddleLeft,
+            MakeBoardInkText(rowGo.transform, "Title", cleanTitle, 15, FontStyle.Bold, TextAnchor.MiddleLeft,
                 selected ? GrimoireTheme.InkCrimson : (unlocked ? GrimoireTheme.InkPrimary : GrimoireTheme.InkMuted),
-                70f, 7f, 206f, 24f);
+                70f, 6f, 206f, 26f);
 
             // ป้ายสถานะมุมขวาบน (ยึดขอบขวาของแถวเพื่อให้มีระยะหายใจ 12px ไม่ตกขอบเด็ดขาด)
             string statusLabel = FormatBoardStatusBadge(prog.status, unlocked, dailyDoneToday, out Color statusCol);
-            var badgeTxt = MakeText(rowGo.transform, "Badge", statusLabel, 11, FontStyle.Bold, TextAnchor.MiddleRight, statusCol);
+            var badgeTxt = MakeText(rowGo.transform, "Badge", statusLabel, 13, FontStyle.Bold, TextAnchor.MiddleRight, statusCol);
             RemoveShadowForInk(badgeTxt.gameObject);
             GameLocalization.EnsureThaiVerticalSafe(badgeTxt);
-            PlaceTopRight(badgeTxt.rectTransform, 12f, 7f, 108f, 24f);
+            PlaceTopRight(badgeTxt.rectTransform, 12f, 6f, 108f, 26f);
 
             // บรรทัดล่าง: เป้าหมาย/ความคืบหน้า + รางวัล EXP/Gold ย่อ
             string subLeft;
@@ -422,14 +422,14 @@ public partial class QuestDialogAndTrackerUI
             else
                 subLeft = $"Lv.{Mathf.Max(1, cfg.recommendedLevel)}+  •  {cfg.GetTargetDisplayName()} x{cfg.requiredKillCount}";
 
-            MakeBoardInkText(rowGo.transform, "SubLeft", subLeft, 11, FontStyle.Normal, TextAnchor.MiddleLeft,
-                GrimoireTheme.InkSecondary, 12f, 40f, 224f, 24f);
+            MakeBoardInkText(rowGo.transform, "SubLeft", subLeft, 13, FontStyle.Bold, TextAnchor.MiddleLeft,
+                GrimoireTheme.InkPrimary, 12f, 40f, 224f, 26f);
 
             string rewPreview = FormatCompactReward(cfg);
-            var rewTxt = MakeText(rowGo.transform, "SubRight", rewPreview, 11, FontStyle.Bold, TextAnchor.MiddleRight, GrimoireTheme.InkGoldAccent);
+            var rewTxt = MakeText(rowGo.transform, "SubRight", rewPreview, 13, FontStyle.Bold, TextAnchor.MiddleRight, GrimoireTheme.InkGoldAccent);
             RemoveShadowForInk(rewTxt.gameObject);
             GameLocalization.EnsureThaiVerticalSafe(rewTxt);
-            PlaceTopRight(rewTxt.rectTransform, 12f, 40f, 146f, 24f);
+            PlaceTopRight(rewTxt.rectTransform, 12f, 40f, 146f, 26f);
         }
     }
 
@@ -482,21 +482,20 @@ public partial class QuestDialogAndTrackerUI
         if (_boardDetailMetaText != null)
             _boardDetailMetaText.text = $"Lv.{Mathf.Max(1, cfg.recommendedLevel)}+{zonePart}{dailyHint}";
 
-        // บทสนทนา NPC ตามสถานะปัจจุบัน
-        string[] lines = prog.status switch
-        {
-            QuestStatus.ReadyToTurnIn => cfg.readyToTurnInDialogLines,
-            QuestStatus.InProgress => cfg.inProgressDialogLines,
-            QuestStatus.Completed => cfg.completedDialogLines,
-            _ => cfg.offerDialogLines
-        };
+        // บทสนทนา NPC ตามสถานะปัจจุบัน (แยก EN/TH 100% ไม่มีภาษาไทยหลุดเมื่อตั้งเป็นอังกฤษ!)
+        string[] lines = cfg.GetLocalizedDialogLines(prog.status);
         string dialogLine = (lines != null && lines.Length > 0)
             ? string.Join("\n", lines)
             : (prog.status == QuestStatus.ReadyToTurnIn
                 ? GameLocalization.T("Excellent work! Claim your reward below.", "ยอดเยี่ยมมาก! กดรับของรางวัลได้เลย")
                 : GameLocalization.Tf("Help defeat {0} ({1} total) in this frontier.", "ช่วยข้ากำจัด {0} จำนวน {1} ตัวที!", cfg.GetTargetDisplayName(), cfg.requiredKillCount));
         if (_boardDetailDialogText != null)
+        {
+            _boardDetailDialogText.fontSize = 15;
+            _boardDetailDialogText.fontStyle = FontStyle.Normal;
+            _boardDetailDialogText.color = GrimoireTheme.InkPrimary;
             _boardDetailDialogText.text = $"\"{dialogLine}\"";
+        }
 
         // เป้าหมาย + หลอดความคืบหน้า
         if (_boardDetailObjectiveText != null)

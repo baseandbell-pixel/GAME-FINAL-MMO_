@@ -87,6 +87,75 @@ public class NpcQuestConfig
         "ขอบคุณที่ช่วยเหลือหมู่บ้านของเราอีกครั้งนะนักรบ!"
     };
 
+    [HideInInspector] public string[] offerDialogLinesEn;
+    [HideInInspector] public string[] inProgressDialogLinesEn;
+    [HideInInspector] public string[] readyToTurnInDialogLinesEn;
+    [HideInInspector] public string[] completedDialogLinesEn;
+
+    private static bool ContainsThaiCharacters(string[] lines)
+    {
+        if (lines == null) return false;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string s = lines[i];
+            if (string.IsNullOrEmpty(s)) continue;
+            for (int c = 0; c < s.Length; c++)
+            {
+                if (s[c] >= '\u0E00' && s[c] <= '\u0E7F')
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// คืนข้อความบทสนทนาของเควสต์ตรงตามภาษาที่เลือก (ป้องกันภาษาไทยหลุดเมื่อตั้งเป็นภาษาอังกฤษ 100%)
+    /// </summary>
+    public string[] GetLocalizedDialogLines(QuestStatus status)
+    {
+        if (GameLocalization.IsThai)
+        {
+            return status switch
+            {
+                QuestStatus.ReadyToTurnIn => readyToTurnInDialogLines,
+                QuestStatus.InProgress => inProgressDialogLines,
+                QuestStatus.Completed => completedDialogLines,
+                _ => offerDialogLines
+            };
+        }
+
+        string[] enLines = status switch
+        {
+            QuestStatus.ReadyToTurnIn => readyToTurnInDialogLinesEn,
+            QuestStatus.InProgress => inProgressDialogLinesEn,
+            QuestStatus.Completed => completedDialogLinesEn,
+            _ => offerDialogLinesEn
+        };
+        if (enLines != null && enLines.Length > 0)
+            return enLines;
+
+        string[] raw = status switch
+        {
+            QuestStatus.ReadyToTurnIn => readyToTurnInDialogLines,
+            QuestStatus.InProgress => inProgressDialogLines,
+            QuestStatus.Completed => completedDialogLines,
+            _ => offerDialogLines
+        };
+        if (raw != null && raw.Length > 0 && !ContainsThaiCharacters(raw))
+            return raw;
+
+        // Auto-generate clean English dialog if scene-placed quest only authored Thai text
+        string targetName = GetTargetDisplayName();
+        string zonePart = !string.IsNullOrWhiteSpace(targetZoneHint) ? $" in {targetZoneHint}" : string.Empty;
+        return status switch
+        {
+            QuestStatus.ReadyToTurnIn => new[] { "Excellent work, adventurer! Claim your quest reward below." },
+            QuestStatus.InProgress => new[] { $"You still need to defeat {requiredKillCount} {targetName}{zonePart}. Come back when finished!" },
+            QuestStatus.Completed => new[] { "Thank you for protecting the realm, brave adventurer!" },
+            _ => new[] { $"Defeat {requiredKillCount} {targetName}{zonePart}, then return here to claim your reward." }
+        };
+    }
+
     public static bool MatchesBossDifficultyRequirement(int requiredTier, bool isBoss, int actualBossTier)
     {
         if (requiredTier <= 0) return true;
@@ -328,7 +397,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 320,
                 rewardGold = 180,
                 offerDialogLines = new[] { "นักปรุงยาในเมืองกำลังขาดเจลสไลม์อย่างหนัก ช่วยไปจัดการ Slime เพิ่มอีก 6 ตัวให้ข้าหน่อยได้ไหม?" },
-                readyToTurnInDialogLines = new[] { "ยอดเยี่ยม! เอายาเลือดและทองนี่ไปใช้ระหว่างเดินทางได้เลย" }
+                readyToTurnInDialogLines = new[] { "ยอดเยี่ยม! เอายาเลือดและทองนี่ไปใช้ระหว่างเดินทางได้เลย" },
+                offerDialogLinesEn = new[] { "The town alchemist is running low on slime gel. Could you defeat 6 more Slimes for us?" },
+                readyToTurnInDialogLinesEn = new[] { "Splendid work! Take these Healing Potions and Gold for your travels." }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -344,7 +415,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 620,
                 rewardGold = 320,
                 offerDialogLines = new[] { "พวก Goblin เริ่มดักปล้นกองคาราวานรอบเมืองแล้ว ช่วยไปกวาดล้างพวกมัน 8 ตัวที!" },
-                readyToTurnInDialogLines = new[] { "เส้นทางค้าขายปลอดภัยขึ้นเยอะ นี่คือรางวัลของเจ้า!" }
+                readyToTurnInDialogLines = new[] { "เส้นทางค้าขายปลอดภัยขึ้นเยอะ นี่คือรางวัลของเจ้า!" },
+                offerDialogLinesEn = new[] { "Goblin raiders have started ambushing supply caravans outside town. Please clear out 8 Goblins!" },
+                readyToTurnInDialogLinesEn = new[] { "The trade road is much safer now. Here is your reward!" }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -360,7 +433,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 980,
                 rewardGold = 480,
                 offerDialogLines = new[] { "เต่าเกราะริมน้ำเริ่มบุกขึ้นฝั่ง ช่วยจัดการพวกมัน 8 ตัว ข้าจะมอบ Purify Elixir ไว้ใช้รับมือคำสาปบอสให้!" },
-                readyToTurnInDialogLines = new[] { "พก Purify Elixir นี้ไว้บนช่องด่วนเวลาไปสู้บอสโลก มันจะช่วยชีวิตเจ้าได้!" }
+                readyToTurnInDialogLines = new[] { "พก Purify Elixir นี้ไว้บนช่องด่วนเวลาไปสู้บอสโลก มันจะช่วยชีวิตเจ้าได้!" },
+                offerDialogLinesEn = new[] { "Armored river turtles are encroaching on the shore. Defeat 8 Turtles and I will reward you with Purify Elixirs for boss curses!" },
+                readyToTurnInDialogLinesEn = new[] { "Keep these Purify Elixirs on your hotbar during World Boss fights — they can save your life!" }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -376,7 +451,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 1250,
                 rewardGold = 540,
                 offerDialogLines = new[] { "เหล่า Turtle และ Goblin กำลังบุกรวมตัวหน้าป้อมริมแม่น้ำ ก่อนข้ามไปแดนชายแดน ช่วยกวาดล้างพวกมัน 10 ตัวที!" },
-                readyToTurnInDialogLines = new[] { "เส้นทางสู่แนวหน้าเปิดกว้างแล้ว พร้อมไปพบ Frontier Warden ได้เลย!" }
+                readyToTurnInDialogLines = new[] { "เส้นทางสู่แนวหน้าเปิดกว้างแล้ว พร้อมไปพบ Frontier Warden ได้เลย!" },
+                offerDialogLinesEn = new[] { "Turtles and Goblins are gathering outside the river outpost. Clear 10 of them to secure the road to the frontier!" },
+                readyToTurnInDialogLinesEn = new[] { "The road to the frontier is open. You are ready to report to the Frontier Warden!" }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -394,7 +471,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 1200,
                 rewardGold = 450,
                 offerDialogLines = new[] { "[ภารกิจรายวัน] ออกลาดตระเวนกำจัดมอนสเตอร์ใดก็ได้ 10 ตัว เพื่อรับหิน Forge Catalyst (+10% ตีบวก) และ EXP จำนวนมาก!" },
-                readyToTurnInDialogLines = new[] { "ภารกิจรายวันสำเร็จ! กลับมาพบข้าได้ใหม่ในวันพรุ่งนี้ (รีเซ็ต 00:00 UTC)" }
+                readyToTurnInDialogLines = new[] { "ภารกิจรายวันสำเร็จ! กลับมาพบข้าได้ใหม่ในวันพรุ่งนี้ (รีเซ็ต 00:00 UTC)" },
+                offerDialogLinesEn = new[] { "[Daily Bounty] Patrol the fields and defeat any 10 monsters to earn a Forge Catalyst (+10% Enhance Rate) and bonus EXP!" },
+                readyToTurnInDialogLinesEn = new[] { "Daily Bounty complete! Come back tomorrow for a fresh patrol (resets at 00:00 UTC)." }
             });
         }
 
@@ -414,7 +493,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 1450,
                 rewardGold = 620,
                 offerDialogLines = new[] { "กองลาดตระเวน Orc เริ่มบุกใกล้ป้อมชายแดน ช่วยออกไปกวาดล้างพวกมัน 8 ตัวเพื่อเปิดทางสู่ซากปรักหักพัง!" },
-                readyToTurnInDialogLines = new[] { "ฝีมือเฉียบขาดมาก! รับเสบียงและทองรางวัลไปเตรียมตัวต่อได้เลย" }
+                readyToTurnInDialogLines = new[] { "ฝีมือเฉียบขาดมาก! รับเสบียงและทองรางวัลไปเตรียมตัวต่อได้เลย" },
+                offerDialogLinesEn = new[] { "Orc patrols are closing in on the frontier post. Defeat 8 Orcs to clear the path to the ancient ruins!" },
+                readyToTurnInDialogLinesEn = new[] { "Sharp work! Take these supplies and Gold to prepare for what lies ahead." }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -430,7 +511,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 1950,
                 rewardGold = 820,
                 offerDialogLines = new[] { "โทรลล์และโกเลมยักษ์ในซากโบราณกำลังคลุ้มคลั่ง ช่วยจัดการพวกมัน 6 ตัวก่อนที่ขุนศึก Ogre จะตื่น!" },
-                readyToTurnInDialogLines = new[] { "เยี่ยมมาก! เอาหิน Forge Catalyst นี้ไปตีบวกอาวุธรับมือขุนศึก Ogre ได้เลย" }
+                readyToTurnInDialogLines = new[] { "เยี่ยมมาก! เอาหิน Forge Catalyst นี้ไปตีบวกอาวุธรับมือขุนศึก Ogre ได้เลย" },
+                offerDialogLinesEn = new[] { "Trolls and giant Golems in the ancient ruins are rampaging. Defeat 6 of them before the Ogre Warlord awakens!" },
+                readyToTurnInDialogLinesEn = new[] { "Well done! Use these Forge Catalysts to upgrade your gear for the Ogre Warlord." }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -446,7 +529,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 2600,
                 rewardGold = 900,
                 offerDialogLines = new[] { "กองทัพแนวหน้าของ Orc กำลังรวมพลที่แนวชายแดน จัดการพวกมัน 10 ตัวเพื่อรับ Forge Catalyst และ EXP!" },
-                readyToTurnInDialogLines = new[] { "ฝีมือไม่ธรรมดาเลย เอา Forge Catalyst ไปช่วยตีบวกอุปกรณ์ได้เลย!" }
+                readyToTurnInDialogLines = new[] { "ฝีมือไม่ธรรมดาเลย เอา Forge Catalyst ไปช่วยตีบวกอุปกรณ์ได้เลย!" },
+                offerDialogLinesEn = new[] { "The Orc vanguard is massing along the frontier. Defeat 10 Orcs to earn Forge Catalysts and EXP!" },
+                readyToTurnInDialogLinesEn = new[] { "Impressive combat skill! Put these Forge Catalysts to good use at the Blacksmith." }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -462,7 +547,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 3100,
                 rewardGold = 1120,
                 offerDialogLines = new[] { "โกเลมเฝ้าซากศิลาเริ่มเคลื่อนพลใกล้ถนนสายใต้ ช่วยออกไปทำลายพวกมัน 8 ตัวเพื่อเปิดทางสู่ปราสาทเหมันต์!" },
-                readyToTurnInDialogLines = new[] { "แกร่งมาก! เอาหิน Forge Catalyst เหล่านี้ไปเสริมพลังอาวุธขั้นสูงได้เลย" }
+                readyToTurnInDialogLines = new[] { "แกร่งมาก! เอาหิน Forge Catalyst เหล่านี้ไปเสริมพลังอาวุธขั้นสูงได้เลย" },
+                offerDialogLinesEn = new[] { "Stone Golems guarding the ruins have marched toward the south road. Destroy 8 Golems to open the way to Frost Sanctum!" },
+                readyToTurnInDialogLinesEn = new[] { "Formidable strength! Use these Forge Catalysts to empower your high-tier weapons." }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -478,7 +565,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 3600,
                 rewardGold = 1350,
                 offerDialogLines = new[] { "พวก Troll และ Golem กำลังขยายอาณาเขตอย่างหนัก ปราบพวกมันรวม 8 ตัวเพื่อรับ Sovereign Catalyst (+15% ตีบวก)!" },
-                readyToTurnInDialogLines = new[] { "ยอดนักรบแห่งชายแดน! รับ Sovereign Catalyst และทองก้อนโตนี้ไปได้เลย!" }
+                readyToTurnInDialogLines = new[] { "ยอดนักรบแห่งชายแดน! รับ Sovereign Catalyst และทองก้อนโตนี้ไปได้เลย!" },
+                offerDialogLinesEn = new[] { "Trolls and Golems are aggressively expanding across the highlands. Defeat 8 of them to earn a Sovereign Catalyst (+15% Enhance Rate)!" },
+                readyToTurnInDialogLinesEn = new[] { "Champion of the frontier! Claim this Sovereign Catalyst and bounty of Gold!" }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -494,7 +583,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 4400,
                 rewardGold = 1650,
                 offerDialogLines = new[] { "เหล่ายักษ์ศิลาและโทรลล์กำลังปิดทางขึ้น Frost Sanctum ช่วยกำจัดพวกมันรวม 10 ตัวเพื่อรับ Sovereign Catalyst เพิ่ม 2 ชิ้น!" },
-                readyToTurnInDialogLines = new[] { "ทางสู่ Frost Sanctum ปลอดภัยแล้ว เจ้าพร้อมเผชิญหน้าบอสระดับสูง!" }
+                readyToTurnInDialogLines = new[] { "ทางสู่ Frost Sanctum ปลอดภัยแล้ว เจ้าพร้อมเผชิญหน้าบอสระดับสูง!" },
+                offerDialogLinesEn = new[] { "Highland Giants and Trolls are blocking the ascent to Frost Sanctum. Defeat 10 of them for 2 Sovereign Catalysts!" },
+                readyToTurnInDialogLinesEn = new[] { "The path to Frost Sanctum is clear. You are ready to face the high-tier bosses!" }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -510,7 +601,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 6500,
                 rewardGold = 2400,
                 offerDialogLines = new[] { "บททดสอบสูงสุดแห่งแนวหน้า! ออกล่าสังหาร World Boss ตัวใดก็ได้ 2 ตน (ชวนเพื่อนในปาร์ตี้ช่วยกันปราบได้เลย) เพื่อคว้ารางวัลระดับตำนาน!" },
-                readyToTurnInDialogLines = new[] { "ตำนานที่แท้จริง! ทั้งชายแดนแห่งนี้จะจารึกนามของเจ้าไว้ตลอดไป!" }
+                readyToTurnInDialogLines = new[] { "ตำนานที่แท้จริง! ทั้งชายแดนแห่งนี้จะจารึกนามของเจ้าไว้ตลอดไป!" },
+                offerDialogLinesEn = new[] { "The ultimate frontier trial! Hunt down any 2 World Bosses (Co-op party allies welcome) to earn legendary rewards!" },
+                readyToTurnInDialogLinesEn = new[] { "A true legend! Your name will be remembered across the entire frontier!" }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -528,7 +621,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 2400,
                 rewardGold = 880,
                 offerDialogLines = new[] { "[ภารกิจรายวัน] กวาดล้างมอนสเตอร์ระดับสูง (Orc / Troll / Golem) รวม 10 ตัว เพื่อปั้นเลเวลสู่ Lv.30!" },
-                readyToTurnInDialogLines = new[] { "ยอดเยี่ยมมาก! กลับมาล่าค่าหัวรายวันรอบใหม่ได้พรุ่งนี้นะ" }
+                readyToTurnInDialogLines = new[] { "ยอดเยี่ยมมาก! กลับมาล่าค่าหัวรายวันรอบใหม่ได้พรุ่งนี้นะ" },
+                offerDialogLinesEn = new[] { "[Daily Bounty] Eliminate 10 high-tier frontier monsters (Orc / Troll / Golem) for heavy EXP and a Forge Catalyst!" },
+                readyToTurnInDialogLinesEn = new[] { "Outstanding! Return tomorrow for another daily frontier hunt." }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -546,7 +641,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 4800,
                 rewardGold = 1800,
                 offerDialogLines = new[] { "[ล่าค่าหัวบอสรายวัน] ปราบเวิลด์บอสตัวใดก็ได้ 1 ตัว (รองรับทั้ง Normal / Heroic / Mythic+) รับ EXP มหาศาล + Sovereign Catalyst!" },
-                readyToTurnInDialogLines = new[] { "ตำนานแห่งชายแดน! รับรางวัลล่าบอสรายวันไปเลย (รีเซ็ตพรุ่งนี้ 00:00 UTC)" }
+                readyToTurnInDialogLines = new[] { "ตำนานแห่งชายแดน! รับรางวัลล่าบอสรายวันไปเลย (รีเซ็ตพรุ่งนี้ 00:00 UTC)" },
+                offerDialogLinesEn = new[] { "[Daily Boss Bounty] Defeat any 1 World Boss (Normal / Heroic / Mythic+) for massive EXP and a Sovereign Catalyst!" },
+                readyToTurnInDialogLinesEn = new[] { "Frontier legend! Claim your daily World Boss bounty (resets tomorrow at 00:00 UTC)." }
             });
             AddIfMissing(new NpcQuestConfig
             {
@@ -556,7 +653,7 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 recommendedLevel = 50,
                 minAcceptLevel = 50,
                 minBossDifficultyTier = 2,
-                targetZoneHint = "Mythic+ World Boss Altar (Lv.65-80)",
+                targetZoneHint = "Mythic+ World Boss Altar (Lv.75-99)",
                 isRepeatable = true,
                 isDailyBounty = true,
                 targetMonsterNameContains = "Boss,Ogre,Minotaur,Unknown,PurpleEater,DragonFly,LordOfDeath,Demon",
@@ -566,7 +663,9 @@ public class QuestNPC : MonoBehaviour, IWorldInteractable
                 rewardExp = 12000,
                 rewardGold = 3500,
                 offerDialogLines = new[] { "[ล่าไททันรายวัน — Endgame Lv.50+] โค่นเวิลด์บอสครบ 2 ตัว รับ EXP 12,000 + 3,500 G + Sovereign Catalyst x2 สำหรับหลอมเซ็ต Mythic และตีบวก +15!" },
-                readyToTurnInDialogLines = new[] { "ยอดนักรบแห่งยุค! รับ Sovereign Catalyst x2 และรางวัล Endgame ไปได้เลย!" }
+                readyToTurnInDialogLines = new[] { "ยอดนักรบแห่งยุค! รับ Sovereign Catalyst x2 และรางวัล Endgame ไปได้เลย!" },
+                offerDialogLinesEn = new[] { "[Daily Titan Hunt — Endgame Lv.50+] Slay 2 Mythic+ World Bosses for 12,000 EXP, 3,500 G, and Sovereign Catalyst x2!" },
+                readyToTurnInDialogLinesEn = new[] { "Hero of the realm! Claim your 2 Sovereign Catalysts and Endgame bounty!" }
             });
         }
     }
@@ -1940,31 +2039,20 @@ public partial class QuestDialogAndTrackerUI : MonoBehaviour
         _dialogStageStatus = prog.status;
         _lineIndex = 0;
 
-        switch (_dialogStageStatus)
+        string[] localizedLines = quest.GetLocalizedDialogLines(_dialogStageStatus);
+        if (localizedLines != null && localizedLines.Length > 0)
         {
-            case QuestStatus.NotStarted:
-                _currentLines = (quest.offerDialogLines != null && quest.offerDialogLines.Length > 0)
-                    ? quest.offerDialogLines
-                    : new[] { $"ช่วยข้ากำจัด {quest.GetTargetDisplayName()} จำนวน {quest.requiredKillCount} ตัวที!" };
-                break;
-
-            case QuestStatus.InProgress:
-                _currentLines = (quest.inProgressDialogLines != null && quest.inProgressDialogLines.Length > 0)
-                    ? quest.inProgressDialogLines
-                    : new[] { $"ความคืบหน้า: {prog.currentKills}/{quest.requiredKillCount} ตัว รีบไปจัดการให้ครบนะ!" };
-                break;
-
-            case QuestStatus.ReadyToTurnIn:
-                _currentLines = (quest.readyToTurnInDialogLines != null && quest.readyToTurnInDialogLines.Length > 0)
-                    ? quest.readyToTurnInDialogLines
-                    : new[] { "ยอดเยี่ยมมาก! นี่คือรางวัลของเจ้า" };
-                break;
-
-            default:
-                _currentLines = (quest.completedDialogLines != null && quest.completedDialogLines.Length > 0)
-                    ? quest.completedDialogLines
-                    : new[] { "ขอบคุณที่ช่วยเหลือ!" };
-                break;
+            _currentLines = localizedLines;
+        }
+        else
+        {
+            _currentLines = _dialogStageStatus switch
+            {
+                QuestStatus.NotStarted => new[] { GameLocalization.Tf("Help defeat {0} ({1} total)!", "ช่วยข้ากำจัด {0} จำนวน {1} ตัวที!", quest.GetTargetDisplayName(), quest.requiredKillCount) },
+                QuestStatus.InProgress => new[] { GameLocalization.Tf("Progress: {0}/{1}. Keep going!", "ความคืบหน้า: {0}/{1} ตัว รีบไปจัดการให้ครบนะ!", prog.currentKills, quest.requiredKillCount) },
+                QuestStatus.ReadyToTurnIn => new[] { GameLocalization.T("Excellent work! Here is your reward.", "ยอดเยี่ยมมาก! นี่คือรางวัลของเจ้า") },
+                _ => new[] { GameLocalization.T("Thank you for your help!", "ขอบคุณที่ช่วยเหลือ!") }
+            };
         }
 
         if (_errorNoticeText) _errorNoticeText.text = "";

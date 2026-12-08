@@ -260,43 +260,48 @@ public static class DailyCheckInManager
         data.dailyCheckInCycles = s_completedCycles;
     }
 
+    public static void ResetForFreshCharacter()
+    {
+        s_loadedKey = PlayerSaveManager.ResolveActivePlayerKey();
+        s_cycleStartDate = GetCurrentDate();
+        s_claimedMask = 0;
+        s_lastClaimDateStr = string.Empty;
+        s_lastAutoPopupDateStr = string.Empty;
+        s_completedCycles = 0;
+        s_newbieGiftClaimed = false;
+        SavePrefs();
+        StateChanged?.Invoke();
+    }
+
     public static void RestoreSaveData(PlayerSaveData data)
     {
         if (data == null) return;
-        EnsureLoaded();
-        bool changed = false;
-        if (data.newbieGiftClaimed && !s_newbieGiftClaimed)
-        {
-            s_newbieGiftClaimed = true;
-            changed = true;
-        }
+        // ใช้ข้อมูลจากไฟล์เซฟตัวละคร (JSON / Cloud Save) เป็นแหล่งข้อมูลหลักเสมอ
+        // ป้องกัน PlayerPrefs ค้างจากบัญชีอื่น/โหมด Guest/บิลด์เก่าทำให้ขึ้นว่า "รับแล้ว" ทั้งที่ผู้เล่นยังไม่เคยกดรับ!
+        s_loadedKey = PlayerSaveManager.ResolveActivePlayerKey();
+        if (string.IsNullOrEmpty(s_loadedKey)) s_loadedKey = "LocalSandboxPlayer";
+
+        DateTime today = GetCurrentDate();
+        s_newbieGiftClaimed = data.newbieGiftClaimed;
+        s_completedCycles = Mathf.Max(0, data.dailyCheckInCycles);
+
         if (!string.IsNullOrEmpty(data.dailyCheckInStartDate) &&
             DateTime.TryParseExact(data.dailyCheckInStartDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime savedStart))
         {
-            if (savedStart.Date == s_cycleStartDate.Date)
-            {
-                int merged = (s_claimedMask | data.dailyCheckInMask) & FullCycleMask;
-                if (merged != s_claimedMask) { s_claimedMask = merged; changed = true; }
-            }
-            else if (savedStart.Date > s_cycleStartDate.Date)
-            {
-                s_cycleStartDate = savedStart.Date;
-                s_claimedMask = data.dailyCheckInMask & FullCycleMask;
-                s_lastClaimDateStr = data.dailyCheckInLastClaimDate ?? string.Empty;
-                changed = true;
-            }
+            s_cycleStartDate = savedStart.Date;
+            s_claimedMask = data.dailyCheckInMask & FullCycleMask;
+            s_lastClaimDateStr = data.dailyCheckInLastClaimDate ?? string.Empty;
         }
-        if (data.dailyCheckInCycles > s_completedCycles)
+        else
         {
-            s_completedCycles = data.dailyCheckInCycles;
-            changed = true;
+            s_cycleStartDate = today;
+            s_claimedMask = 0;
+            s_lastClaimDateStr = string.Empty;
         }
-        if (changed)
-        {
-            EvaluateAutoReset(GetCurrentDate());
-            SavePrefs();
-            StateChanged?.Invoke();
-        }
+
+        EvaluateAutoReset(today);
+        SavePrefs();
+        StateChanged?.Invoke();
     }
 
     public static int CurrentCycleDay
@@ -998,11 +1003,11 @@ public sealed class DailyCheckInUI : MonoBehaviour
         _headerTitleText.resizeTextMinSize = 16;
         _headerTitleText.resizeTextMaxSize = 22;
 
-        _headerSubtitleText = MakeText("Subtitle", headerGo.transform, font, 13, FontStyle.Normal, GrimoireTheme.ParchmentLight, TextAnchor.MiddleLeft);
-        AnchorTopLeft(_headerSubtitleText.rectTransform, 24f, -46f, 690f, 26f);
+        _headerSubtitleText = MakeText("Subtitle", headerGo.transform, font, 15, FontStyle.Bold, GrimoireTheme.ParchmentLight, TextAnchor.MiddleLeft);
+        AnchorTopLeft(_headerSubtitleText.rectTransform, 24f, -46f, 690f, 28f);
         _headerSubtitleText.resizeTextForBestFit = true;
-        _headerSubtitleText.resizeTextMinSize = 11;
-        _headerSubtitleText.resizeTextMaxSize = 13;
+        _headerSubtitleText.resizeTextMinSize = 12;
+        _headerSubtitleText.resizeTextMaxSize = 15;
 
         // ป้ายแสดงเงิน Gold มุมขวาของ Header (ธีมกรอบทองกลมกลืนกับไม้ Grimoire)
         GameObject goldPill = new GameObject("GoldPill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -1098,15 +1103,15 @@ public sealed class DailyCheckInUI : MonoBehaviour
         GrimoireTheme.ApplySliced(footImg, GrimoireTheme.GetWoodPlaqueSprite(), new Color(0.88f, 0.84f, 0.78f, 0.92f));
         footImg.raycastTarget = false;
 
-        _footerHintText = MakeText("FooterText", footerGo.transform, font, 12, FontStyle.Normal, GrimoireTheme.ParchmentLight, TextAnchor.MiddleCenter);
+        _footerHintText = MakeText("FooterText", footerGo.transform, font, 14, FontStyle.Bold, GrimoireTheme.ParchmentLight, TextAnchor.MiddleCenter);
         RectTransform fhRt = _footerHintText.rectTransform;
         fhRt.anchorMin = Vector2.zero;
         fhRt.anchorMax = Vector2.one;
         fhRt.offsetMin = new Vector2(14f, 2f);
         fhRt.offsetMax = new Vector2(-14f, -2f);
         _footerHintText.resizeTextForBestFit = true;
-        _footerHintText.resizeTextMinSize = 10;
-        _footerHintText.resizeTextMaxSize = 12;
+        _footerHintText.resizeTextMinSize = 11;
+        _footerHintText.resizeTextMaxSize = 14;
 
         _modalRootGo.SetActive(false);
     }
@@ -1164,11 +1169,11 @@ public sealed class DailyCheckInUI : MonoBehaviour
         GrimoireTheme.ApplySliced(bImg, GrimoireTheme.GetSlotGoldSprite(), new Color(0.97f, 0.92f, 0.80f, 0.96f));
         bImg.raycastTarget = false;
 
-        _newbieBannerTitle = MakeText("BannerTitle", bannerGo.transform, font, 19, FontStyle.Bold, GrimoireTheme.InkCrimson, TextAnchor.MiddleCenter);
-        AnchorTopLeft(_newbieBannerTitle.rectTransform, 18f, -8f, contentW - 36f, 30f);
+        _newbieBannerTitle = MakeText("BannerTitle", bannerGo.transform, font, 21, FontStyle.Bold, GrimoireTheme.BrassGoldBright, TextAnchor.MiddleCenter);
+        AnchorTopLeft(_newbieBannerTitle.rectTransform, 18f, -8f, contentW - 36f, 32f);
 
-        _newbieBannerDesc = MakeText("BannerDesc", bannerGo.transform, font, 14, FontStyle.Normal, GrimoireTheme.InkPrimary, TextAnchor.MiddleCenter);
-        AnchorTopLeft(_newbieBannerDesc.rectTransform, 18f, -40f, contentW - 36f, 26f);
+        _newbieBannerDesc = MakeText("BannerDesc", bannerGo.transform, font, 15, FontStyle.Bold, GrimoireTheme.ParchmentLight, TextAnchor.MiddleCenter);
+        AnchorTopLeft(_newbieBannerDesc.rectTransform, 18f, -40f, contentW - 36f, 28f);
 
         // การ์ดของขวัญ 3 ช่อง (3,000 G / ยาฟื้นพลัง x10 / ยาสเตมิน่า x10)
         const float gap = 22f;
@@ -1211,21 +1216,21 @@ public sealed class DailyCheckInUI : MonoBehaviour
             icImg.raycastTarget = false;
             _newbieRewardIcons[i] = icImg;
 
-            _newbieRewardTitles[i] = MakeText("Title", cBg.transform, font, 18, FontStyle.Bold, GrimoireTheme.InkPrimary, TextAnchor.MiddleCenter);
+            _newbieRewardTitles[i] = MakeText("Title", cBg.transform, font, 20, FontStyle.Bold, GrimoireTheme.InkPrimary, TextAnchor.MiddleCenter);
             RectTransform tRt = _newbieRewardTitles[i].rectTransform;
             tRt.anchorMin = new Vector2(0f, 1f);
             tRt.anchorMax = new Vector2(1f, 1f);
             tRt.pivot = new Vector2(0.5f, 1f);
-            tRt.anchoredPosition = new Vector2(0f, -124f);
-            tRt.sizeDelta = new Vector2(-16f, 32f);
+            tRt.anchoredPosition = new Vector2(0f, -122f);
+            tRt.sizeDelta = new Vector2(-16f, 34f);
 
-            _newbieRewardSubtitles[i] = MakeText("Sub", cBg.transform, font, 14, FontStyle.Normal, GrimoireTheme.InkSecondary, TextAnchor.MiddleCenter);
+            _newbieRewardSubtitles[i] = MakeText("Sub", cBg.transform, font, 15, FontStyle.Bold, GrimoireTheme.InkPrimary, TextAnchor.MiddleCenter);
             RectTransform sRt = _newbieRewardSubtitles[i].rectTransform;
             sRt.anchorMin = new Vector2(0f, 1f);
             sRt.anchorMax = new Vector2(1f, 1f);
             sRt.pivot = new Vector2(0.5f, 1f);
-            sRt.anchoredPosition = new Vector2(0f, -158f);
-            sRt.sizeDelta = new Vector2(-16f, 40f);
+            sRt.anchoredPosition = new Vector2(0f, -156f);
+            sRt.sizeDelta = new Vector2(-16f, 44f);
         }
 
         // ปุ่มกดรับของขวัญผู้เล่นใหม่ขนาดใหญ่ด้านล่าง
@@ -1299,7 +1304,7 @@ public sealed class DailyCheckInUI : MonoBehaviour
         GrimoireTheme.ApplySliced(dhImg, isGrand ? GrimoireTheme.GetRibbonRedSprite() : GrimoireTheme.GetWoodPlaqueSprite(), Color.white);
         dhImg.raycastTarget = false;
 
-        _cardDayText[index] = MakeText("DayLabel", dayHeaderGo.transform, font, isGrand ? 13 : 13, FontStyle.Bold,
+        _cardDayText[index] = MakeText("DayLabel", dayHeaderGo.transform, font, 15, FontStyle.Bold,
             isGrand ? GrimoireTheme.BrassGoldBright : GrimoireTheme.ParchmentLight, TextAnchor.MiddleCenter);
         RectTransform dlRt = _cardDayText[index].rectTransform;
         dlRt.anchorMin = Vector2.zero;
@@ -1307,8 +1312,8 @@ public sealed class DailyCheckInUI : MonoBehaviour
         dlRt.offsetMin = new Vector2(6f, 2f);
         dlRt.offsetMax = new Vector2(-6f, -2f);
         _cardDayText[index].resizeTextForBestFit = true;
-        _cardDayText[index].resizeTextMinSize = 10;
-        _cardDayText[index].resizeTextMaxSize = 13;
+        _cardDayText[index].resizeTextMinSize = 11;
+        _cardDayText[index].resizeTextMaxSize = 15;
 
         // 2) ช่องไอเทมหลักตรงกลางบน (84x84 / 96x96) + ป้ายจำนวนมุมขวาล่าง
         float iconBoxSize = isGrand ? 96f : 84f;
@@ -1348,31 +1353,31 @@ public sealed class DailyCheckInUI : MonoBehaviour
         StretchFull(_cardQtyBadgeText[index].rectTransform, Vector2.zero);
 
         // 3) แถบเงินรางวัล (+X,XXX G) แยกบรรทัดชัดเจน
-        float goldTopY = isGrand ? -156f : -144f;
-        _cardGoldText[index] = MakeText("GoldAmount", bgGo.transform, font, isGrand ? 16 : 14, FontStyle.Bold,
-            isGrand ? GrimoireTheme.BrassGoldBright : new Color(0.56f, 0.30f, 0.03f, 1f), TextAnchor.MiddleCenter);
+        float goldTopY = isGrand ? -154f : -142f;
+        _cardGoldText[index] = MakeText("GoldAmount", bgGo.transform, font, isGrand ? 18 : 16, FontStyle.Bold,
+            isGrand ? GrimoireTheme.BrassGoldBright : new Color(0.52f, 0.26f, 0.02f, 1f), TextAnchor.MiddleCenter);
         RectTransform gdRt = _cardGoldText[index].rectTransform;
         gdRt.anchorMin = new Vector2(0f, 1f);
         gdRt.anchorMax = new Vector2(1f, 1f);
         gdRt.pivot = new Vector2(0.5f, 1f);
         gdRt.anchoredPosition = new Vector2(0f, goldTopY);
-        gdRt.sizeDelta = new Vector2(-12f, 26f);
+        gdRt.sizeDelta = new Vector2(-12f, 28f);
         _cardGoldText[index].resizeTextForBestFit = true;
-        _cardGoldText[index].resizeTextMinSize = 11;
-        _cardGoldText[index].resizeTextMaxSize = isGrand ? 16 : 14;
+        _cardGoldText[index].resizeTextMinSize = 12;
+        _cardGoldText[index].resizeTextMaxSize = isGrand ? 18 : 16;
 
-        // 4) รายละเอียดไอเทมรางวัล (พื้นที่ว่างสบายตา ไม่ซ้อนทับไอคอนหรือปุ่มด้านล่าง)
-        _cardRewardText[index] = MakeText("RewardItems", bgGo.transform, font, isGrand ? 13 : 12, FontStyle.Bold,
+        // 4) รายละเอียดไอเทมรางวัล (ใหญ่ คมชัด อ่านง่าย ไม่ซ้อนทับไอคอนหรือปุ่มด้านล่าง)
+        _cardRewardText[index] = MakeText("RewardItems", bgGo.transform, font, isGrand ? 15 : 14, FontStyle.Bold,
             isGrand ? GrimoireTheme.ParchmentLight : GrimoireTheme.InkPrimary, TextAnchor.UpperCenter);
         RectTransform rwRt = _cardRewardText[index].rectTransform;
         rwRt.anchorMin = new Vector2(0f, 0f);
         rwRt.anchorMax = new Vector2(1f, 1f);
-        rwRt.offsetMin = new Vector2(8f, 74f);
-        rwRt.offsetMax = new Vector2(-8f, goldTopY - 30f);
+        rwRt.offsetMin = new Vector2(6f, 70f);
+        rwRt.offsetMax = new Vector2(-6f, goldTopY - 30f);
         _cardRewardText[index].lineSpacing = 1.15f;
         _cardRewardText[index].resizeTextForBestFit = true;
-        _cardRewardText[index].resizeTextMinSize = 10;
-        _cardRewardText[index].resizeTextMaxSize = isGrand ? 13 : 12;
+        _cardRewardText[index].resizeTextMinSize = 11;
+        _cardRewardText[index].resizeTextMaxSize = isGrand ? 15 : 14;
 
         // แผ่นฟิล์มจางๆ เฉพาะวันที่รับไปแล้ว (วางใต้ปุ่มเพื่อไม่ทับข้อความและไม่ดูรก)
         GameObject dimGo = new GameObject("ClaimedDim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -1403,15 +1408,15 @@ public sealed class DailyCheckInUI : MonoBehaviour
         btn.onClick.AddListener(() => OnClickDayCard(capturedDay));
         _cardActionBtn[index] = btn;
 
-        _cardActionBtnText[index] = MakeText("BtnLabel", btnGo.transform, font, 12, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+        _cardActionBtnText[index] = MakeText("BtnLabel", btnGo.transform, font, 14, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
         RectTransform btRt = _cardActionBtnText[index].rectTransform;
         btRt.anchorMin = Vector2.zero;
         btRt.anchorMax = Vector2.one;
         btRt.offsetMin = new Vector2(6f, 3f);
         btRt.offsetMax = new Vector2(-6f, -3f);
         _cardActionBtnText[index].resizeTextForBestFit = true;
-        _cardActionBtnText[index].resizeTextMinSize = 10;
-        _cardActionBtnText[index].resizeTextMaxSize = 13;
+        _cardActionBtnText[index].resizeTextMinSize = 11;
+        _cardActionBtnText[index].resizeTextMaxSize = 14;
     }
 
     private void OnClickDayCard(int dayIndex)

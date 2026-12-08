@@ -60,7 +60,9 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     public InteractionChannel Channel => InteractionChannel.PickupOrChest;
     public int PriorityBias => 2; // ต่ำกว่าของตก (0) และหีบสมบัติ (1) เพื่อไม่ให้หินวาร์ปแย่งปุ่มเก็บของ
     public float InteractionRange => interactRadius;
-    public Vector3 InteractionWorldPosition => transform.position;
+    public Vector3 InteractionWorldPosition => floatingCrystal != null
+        ? new Vector3(floatingCrystal.position.x, transform.position.y, floatingCrystal.position.z)
+        : transform.position;
 
     public bool CanInteractNow(PlayerCombat player)
     {
@@ -164,63 +166,6 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     private void Awake()
     {
         AutoBindVisualReferences();
-        SyncToMovedVisualPillarIfNeeded();
-    }
-
-    private void SyncToMovedVisualPillarIfNeeded()
-    {
-        // หากผู้ใช้คลิกลากย้ายโมเดลเสา Waypoint 3D ในแมพ (ทั้ง WaystoneModel3D หรือ Waypoint_XX ในฉาก)
-        // ให้ดึงจุดกด [E], วงแสง, ป้ายชื่อ, หมุดแผนที่ และจุดลงวาร์ปตามไปที่ฐานเสาใหม่ด้วยอัตโนมัติ!
-        Transform modelChild = transform.Find("WaystoneModel3D");
-        if (modelChild != null)
-        {
-            Renderer[] rends = modelChild.GetComponentsInChildren<Renderer>(true);
-            Bounds b = new Bounds(modelChild.position, Vector3.zero);
-            bool hasBounds = false;
-            for (int i = 0; i < rends.Length; i++)
-            {
-                if (rends[i] == null) continue;
-                if (!hasBounds) { b = rends[i].bounds; hasBounds = true; }
-                else b.Encapsulate(rends[i].bounds);
-            }
-            Vector3 targetRootPos = hasBounds
-                ? new Vector3(b.center.x, b.min.y, b.center.z)
-                : modelChild.position;
-            Vector3 diff = targetRootPos - transform.position;
-            if (new Vector2(diff.x, diff.z).sqrMagnitude > 0.25f || Mathf.Abs(diff.y) > 0.35f)
-            {
-                Vector3 savedModelWorldPos = modelChild.position;
-                Quaternion savedModelWorldRot = modelChild.rotation;
-                transform.position = targetRootPos;
-                modelChild.SetPositionAndRotation(savedModelWorldPos, savedModelWorldRot);
-            }
-            return;
-        }
-
-        // กรณีเสา V4 ที่โมเดล 3D แยกอยู่ใน MMORPG_Map_V4_Final (floatingCrystal ชี้ไปยัง *_FloatingSpire)
-        if (floatingCrystal != null && !floatingCrystal.IsChildOf(transform))
-        {
-            Vector3 spirePos = floatingCrystal.position;
-            Vector3 diff = spirePos - transform.position;
-            if (new Vector2(diff.x, diff.z).sqrMagnitude > 0.36f)
-            {
-                float groundY = SandboxWorldSpawner.SampleGroundY(spirePos, spirePos.y);
-                transform.position = new Vector3(spirePos.x, groundY, spirePos.z);
-            }
-            return;
-        }
-
-        Transform visualChild = transform.childCount > 0 ? transform.GetChild(0) : null;
-        if (visualChild != null)
-        {
-            Vector3 diff = visualChild.position - transform.position;
-            if (new Vector2(diff.x, diff.z).sqrMagnitude > 0.36f)
-            {
-                Vector3 movedPos = visualChild.position;
-                transform.position = movedPos;
-                visualChild.position = movedPos;
-            }
-        }
     }
 
     private void OnEnable()
@@ -303,11 +248,74 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
 
     public Vector3 GetSafeArrivalPosition()
     {
-        Vector3 candidate = customArrivalPoint != null
+        Vector3 baseCenter = InteractionWorldPosition;
+        Vector3 primary = customArrivalPoint != null
             ? customArrivalPoint.position
-            : transform.position + transform.TransformDirection(arrivalLocalOffset);
-        float groundY = SandboxWorldSpawner.SampleGroundY(candidate, Mathf.Max(transform.position.y, candidate.y));
-        return new Vector3(candidate.x, groundY + 0.12f, candidate.z);
+            : baseCenter + transform.TransformDirection(arrivalLocalOffset);
+
+        // ทดลองจุดลงหลักและวงรอบๆ เสาวาร์ป เพื่อไม่ให้วาร์ปไปซ้อนทับผู้เล่นคนอื่นใน Co-op หรือติดขอบฐานหิน/แท่นบอส!
+        Vector3[] candidates =
+        {
+            primary,
+            baseCenter + transform.forward * 3.2f,
+            baseCenter + transform.right * 3.2f,
+            baseCenter - transform.right * 3.2f,
+            baseCenter - transform.forward * 3.2f,
+            baseCenter + (transform.forward + transform.right).normalized * 3.6f,
+            baseCenter + (transform.forward - transform.right).normalized * 3.6f,
+            baseCenter + (-transform.forward + transform.right).normalized * 3.6f,
+            baseCenter + (-transform.forward - transform.right).normalized * 3.6f,
+            baseCenter + transform.forward * 4.5f
+        };
+
+        PlayerCombat local = PlayerCombat.Local;
+        float refY = Mathf.Max(transform.position.y, primary.y);
+
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            Vector3 c = candidates[i];
+            float gy = SandboxWorldSpawner.SampleGroundY(c, refY + 2.5f);
+            Vector3 pos = new Vector3(c.x, gy + 0.14f, c.z);
+
+            // ข้ามจุดที่มีผู้เล่นคนอื่นยืนอยู่แล้ว (ป้องกันวาร์ปซ้อนตัวกันแล้วค้างลอยกลางอากาศ!)
+            bool occupiedByPlayer = false;
+            for (int p = 0; p < PlayerCombat.All.Count; p++)
+            {
+                var other = PlayerCombat.All[p];
+                if (other == null || other == local || !other.IsSpawned) continue;
+                Vector3 dp = other.transform.position - pos;
+                dp.y = 0f;
+                if (dp.sqrMagnitude < 1.5f * 1.5f)
+                {
+                    occupiedByPlayer = true;
+                    break;
+                }
+            }
+            if (occupiedByPlayer) continue;
+
+            // ข้ามจุดที่ทับกับฐานเสาวาร์ป แท่นบอส หรือหิน/กำแพง
+            Collider[] hits = Physics.OverlapCapsule(
+                pos + Vector3.up * 0.45f,
+                pos + Vector3.up * 1.55f,
+                0.42f,
+                ~0,
+                QueryTriggerInteraction.Ignore);
+            bool blocked = false;
+            for (int h = 0; h < hits.Length; h++)
+            {
+                Collider col = hits[h];
+                if (col == null || col is TerrainCollider) continue;
+                if (local != null && col.transform.IsChildOf(local.transform)) continue;
+                if (MonsterEnemyNPC.IsWalkableGroundMeshName(col.name)) continue;
+                blocked = true;
+                break;
+            }
+            if (!blocked)
+                return pos;
+        }
+
+        float fallbackY = SandboxWorldSpawner.SampleGroundY(primary, refY + 2.5f);
+        return new Vector3(primary.x, fallbackY + 0.18f, primary.z);
     }
 
     public void ConfigureIdentity(string id, string name, string subtitle)
@@ -549,11 +557,17 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         }
 
         s_lastFastTravelTime = Time.unscaledTime;
+
+        // ออกจากโหมดตกปลาและปิดหน้าต่าง UI แผนที่/Fast Travel ทั้งหมดก่อนวาร์ป เพื่อไม่ให้ค้าง MovementLocked หรือ Blocker!
+        if (FishingController.IsActivelyFishing && FishingController.LocalInstance != null)
+            FishingController.LocalInstance.ExitFishingMode();
+
         Vector3 arrivalPos = destination.GetSafeArrivalPosition();
         player.TeleportTo(arrivalPos);
 
-        // ปิดหน้าต่างแผนที่และหน้าต่าง Fast Travel อัตโนมัติหลังวาร์ป
         MapManager.Instance?.SetWorldMapOpen(false);
+        if (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen)
+            InventoryUI.Instance.SetOpen(false);
         WaystoneFastTravelUI.Instance?.Close();
 
         message = $"Fast Traveled to {destination.DisplayName}";

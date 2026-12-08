@@ -353,15 +353,26 @@ public class PlayerCapsule : NetworkBehaviour
         }
 
         _ccHorizontalVel = Vector3.zero;
-        _ccVerticalVel = 0f;
+        _ccVerticalVel = -2.0f;
         _dashUntil = -1f;
+        _lastJumpTime = -10f;
+        MovementLocked = false;
         transform.position = targetPosition;
         Physics.SyncTransforms();
 
         if (_networkTransform != null && Object != null && Object.IsValid && Object.HasStateAuthority)
             _networkTransform.Teleport(targetPosition, transform.rotation);
 
-        if (ccWasEnabled) _cc.enabled = true;
+        if (ccWasEnabled)
+        {
+            _cc.enabled = true;
+            // กดลงพื้นเบาๆ ทันทีหลังวาร์ปให้ CharacterController จับพื้น (isGrounded = true) ไม่ค้างท่าตกลอยกลางอากาศ!
+            _cc.Move(Vector3.down * 0.22f);
+            if (rb != null) rb.position = transform.position;
+            _localGrounded = _cc.isGrounded || CheckGrounded();
+            if (Object != null && Object.IsValid && Object.HasStateAuthority)
+                NetworkGrounded = _localGrounded;
+        }
     }
 
     public override void Despawned(NetworkRunner runner, bool hasState)
