@@ -67,11 +67,41 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         return isActiveAndEnabled && player != null && player.IsSpawned && !player.IsDead;
     }
 
+    /// <summary>
+    /// ค่าปลดล็อกแท่นวาร์ปตามระยะทางจากเมืองหลัก: ใกล้ (<=150m) = 1,000 G, กลาง (<=330m) = 3,000 G, ไกล (>330m) = 5,000 G
+    /// </summary>
+    public int GetUnlockGoldCost()
+    {
+        Vector3 hubPos = SafeZone.Instance != null ? SafeZone.Instance.Center : Vector3.zero;
+        for (int i = 0; i < All.Count; i++)
+        {
+            var w = All[i];
+            if (w == null) continue;
+            string idLow = w.waystoneId != null ? w.waystoneId.ToLowerInvariant() : string.Empty;
+            if (idLow.Contains("capital") || idLow.Contains("city") || idLow.Contains("plaza"))
+            {
+                hubPos = w.transform.position;
+                break;
+            }
+        }
+
+        Vector3 diff = transform.position - hubPos;
+        diff.y = 0f;
+        float dist = diff.magnitude;
+        if (dist <= 150f) return 1000;
+        if (dist <= 330f) return 3000;
+        return 5000;
+    }
+
     public string GetPromptLabel(PlayerCombat player)
     {
-        return IsUnlocked
-            ? $"Fast Travel  •  {DisplayName}"
-            : $"Attune Waystone  •  {DisplayName}";
+        if (IsUnlocked)
+            return GameLocalization.Tf("Fast Travel  •  {0}", "วาร์ปเดินทาง  •  {0}", DisplayName);
+        int cost = GetUnlockGoldCost();
+        return GameLocalization.Tf(
+            "Unlock Waystone  •  {0}  ({1:N0} G)",
+            "ปลดล็อกจุดวาร์ป  •  {0}  ({1:N0} G)",
+            DisplayName, cost);
     }
 
     public Color GetPromptAccentColor(PlayerCombat player)
@@ -87,14 +117,33 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
 
         if (!IsUnlocked)
         {
+            int cost = GetUnlockGoldCost();
+            if (player.NetworkGold < cost)
+            {
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.Tf(
+                        "Not enough Gold! Need {0:N0} G to unlock {1}.",
+                        "เงินไม่พอ! ต้องใช้ {0:N0} G เพื่อปลดล็อกจุดวาร์ป {1}",
+                        cost, DisplayName),
+                    new Color(1f, 0.36f, 0.30f),
+                    3.0f);
+                return;
+            }
+
+            if (!player.TrySpendGold(cost))
+                return;
+
             UnlockWaystone(waystoneId, saveImmediately: true);
             PlayerStatusHud.Instance?.ShowToast(
-                $"Waystone Attuned: {DisplayName}! (Fast Travel unlocked via [M] Map or [E])",
+                GameLocalization.Tf(
+                    "Waystone Unlocked: {0}! (-{1:N0} G • Fast Travel via [M] Map or [E])",
+                    "ปลดล็อกจุดวาร์ป {0} แล้ว! (-{1:N0} G • วาร์ปได้จากแผนที่ [M] หรือกด [E])",
+                    DisplayName, cost),
                 new Color(0.32f, 0.98f, 0.76f),
                 3.4f);
             FloatingDamagePopup.SpawnWarning(
                 transform.position + Vector3.up * 3.1f,
-                "WAYSTONE ATTUNED!",
+                $"WAYSTONE UNLOCKED! (-{cost:N0} G)",
                 new Color(0.30f, 0.98f, 0.78f, 1f));
         }
         else
@@ -122,7 +171,7 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     {
         // หากผู้ใช้ย้ายเสา Waypoint 3D ในแมพ (เช่น Waypoint_01_Capital_Plaza) ให้ดึงจุดวาร์ป + ระยะกด [G] ตามไปตรงเสาใหม่ด้วย!
         Transform visualChild = transform.childCount > 0 ? transform.GetChild(0) : null;
-        if (visualChild != null)
+        if (visualChild != null && visualChild.name != "WaystoneModel3D")
         {
             Vector3 diff = visualChild.position - transform.position;
             if (new Vector2(diff.x, diff.z).sqrMagnitude > 0.36f)
@@ -140,6 +189,12 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         InteractionManager.Register(this);
         WaystoneStateChanged += RefreshVisualState;
         AutoBindVisualReferences();
+        RefreshVisualState();
+    }
+
+    private void Start()
+    {
+        // รีเฟรชราคาปลดล็อกอีกครั้งหลัง Waystone ทั้งฉากและ SafeZone ลงทะเบียนครบแล้ว (ป้องกันคำนวณระยะจาก Vector3.zero)
         RefreshVisualState();
     }
 
@@ -315,9 +370,10 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         if (worldLabel != null)
         {
             string sub = string.IsNullOrWhiteSpace(regionSubtitle) ? "" : $"\n<size=62%><color=#C8D6E5>{regionSubtitle}</color></size>";
+            int cost = GetUnlockGoldCost();
             worldLabel.text = unlocked
                 ? $"<color=#42F5C8>[WAYSTONE] {DisplayName}</color>{sub}\n<size=58%>[E] Fast Travel</size>"
-                : $"<color=#FFD166>[UNATTUNED] Ancient Waystone</color>{sub}\n<size=58%>[E] Attune to Unlock</size>";
+                : $"<color=#FFD166>[LOCKED] {DisplayName}</color>{sub}\n<size=58%>[E] Unlock ({cost:N0} G)</size>";
         }
     }
 
@@ -522,6 +578,209 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     {
         s_unlockedIds.Clear();
         WaystoneStateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Ensures a runtime TeleportWaystone exists at the requested dry-land position (idempotent by ID and proximity).
+    /// Automatically integrates with World Map [M], Minimap, Fast Travel UI, and Save/Cloud Sync.
+    /// </summary>
+    public static TeleportWaystone EnsureRuntimeWaystone(
+        string id,
+        string displayName,
+        string subtitle,
+        Vector3 worldPos,
+        Quaternion rotation,
+        float dedupeRadius = 18f)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        TeleportWaystone existing = FindById(id);
+        if (existing != null) return existing;
+
+        TeleportWaystone nearby = FindNearestToWorldPoint(worldPos, dedupeRadius);
+        if (nearby != null) return nearby;
+
+        float groundY = SandboxWorldSpawner.SampleGroundY(worldPos, worldPos.y + 2.0f);
+        Vector3 snappedPos = new Vector3(worldPos.x, groundY, worldPos.z);
+
+        GameObject container = GameObject.Find("TeleportWaystones");
+        if (container == null)
+            container = new GameObject("TeleportWaystones");
+
+        GameObject wsGo = new GameObject($"Waystone_{id}");
+        wsGo.transform.SetParent(container.transform, false);
+        wsGo.transform.SetPositionAndRotation(snappedPos, rotation);
+
+        // คัดลอกโมเดล Waypoint 3D แท้จากเสาในแผนที่ (ฐานกลมสีขาวทอง + คริสตัลฟ้าลอยกลางอากาศ) แทนการสร้างแท่งสี่เหลี่ยม/ทรงกระบอก!
+        Transform clonedSpire = null;
+        Renderer clonedSpireRend = null;
+        bool usedReal3DModel = false;
+
+        GameObject templateFbxRoot = FindSceneWaypoint3DTemplate();
+        if (templateFbxRoot != null)
+        {
+            GameObject modelClone = Instantiate(templateFbxRoot, wsGo.transform, false);
+            modelClone.name = "WaystoneModel3D";
+            modelClone.transform.localPosition = Vector3.zero;
+            modelClone.transform.localRotation = Quaternion.identity;
+
+            // ลบสคริปต์/ป้าย/คอลไลเดอร์/วงแสงซ้ำหากติดมากับเทมเพลต คงเฉพาะโมเดล 3D และ Material แท้
+            foreach (var dupWs in modelClone.GetComponentsInChildren<TeleportWaystone>(true))
+                DestroyImmediate(dupWs);
+            foreach (var dupTmp in modelClone.GetComponentsInChildren<TextMeshPro>(true))
+                Destroy(dupTmp.gameObject);
+            foreach (var dupLight in modelClone.GetComponentsInChildren<Light>(true))
+                Destroy(dupLight.gameObject);
+            foreach (var dupCol in modelClone.GetComponentsInChildren<Collider>(true))
+                Destroy(dupCol);
+            Transform dupRing = modelClone.transform.Find("BeaconRing");
+            if (dupRing != null) Destroy(dupRing.gameObject);
+            Transform dupSpawn = modelClone.transform.Find("SpawnPoint");
+            if (dupSpawn != null) Destroy(dupSpawn.gameObject);
+
+            // จัดฐานโมเดลให้วางแนบพื้นพอดี (min.y == snappedPos.y)
+            Renderer[] rends = modelClone.GetComponentsInChildren<Renderer>(true);
+            Bounds b = new Bounds(snappedPos, Vector3.zero);
+            bool hasBounds = false;
+            for (int r = 0; r < rends.Length; r++)
+            {
+                if (rends[r] == null) continue;
+                if (!hasBounds) { b = rends[r].bounds; hasBounds = true; }
+                else b.Encapsulate(rends[r].bounds);
+            }
+            if (hasBounds)
+            {
+                Vector3 centerShift = new Vector3(snappedPos.x - b.center.x, snappedPos.y - b.min.y, snappedPos.z - b.center.z);
+                modelClone.transform.position += centerShift;
+            }
+
+            // หาชิ้นส่วน FloatingSpire ที่ลอยหมุนได้
+            Transform[] children = modelClone.GetComponentsInChildren<Transform>(true);
+            for (int c = 0; c < children.Length; c++)
+            {
+                if (children[c] != null && children[c].name.IndexOf("FloatingSpire", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    clonedSpire = children[c];
+                    clonedSpireRend = clonedSpire.GetComponent<Renderer>() ?? clonedSpire.GetComponentInChildren<Renderer>(true);
+                    break;
+                }
+            }
+            usedReal3DModel = hasBounds;
+        }
+
+        if (!usedReal3DModel)
+        {
+            // Fallback กรณีฉากทดสอบเปล่าที่ไม่มีโมเดล Waypoint 3D
+            Material stoneMat = null;
+            Material litTemplate = UrpMaterialHelper.GetLitMaterial();
+            if (litTemplate != null)
+            {
+                stoneMat = new Material(litTemplate) { name = $"Mat_WaystoneStone_{id}" };
+                Color stoneCol = new Color(0.36f, 0.38f, 0.42f, 1f);
+                stoneMat.color = stoneCol;
+                if (stoneMat.HasProperty("_BaseColor")) stoneMat.SetColor("_BaseColor", stoneCol);
+            }
+            GameObject plinth = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            plinth.name = "StonePlinth";
+            Destroy(plinth.GetComponent<Collider>());
+            plinth.transform.SetParent(wsGo.transform, false);
+            plinth.transform.localPosition = new Vector3(0f, 0.22f, 0f);
+            plinth.transform.localScale = new Vector3(1.65f, 0.22f, 1.65f);
+            var plinthRend = plinth.GetComponent<Renderer>();
+            if (plinthRend != null && stoneMat != null) plinthRend.sharedMaterial = stoneMat;
+
+            GameObject crystal = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            crystal.name = "Crystal";
+            Destroy(crystal.GetComponent<Collider>());
+            crystal.transform.SetParent(wsGo.transform, false);
+            crystal.transform.localPosition = new Vector3(0f, 2.45f, 0f);
+            crystal.transform.localRotation = Quaternion.Euler(35f, 45f, 35f);
+            crystal.transform.localScale = new Vector3(0.54f, 0.92f, 0.54f);
+            clonedSpire = crystal.transform;
+            clonedSpireRend = crystal.GetComponent<Renderer>();
+        }
+
+        // Solid collider on root so players don't walk through the pedestal
+        CapsuleCollider col = wsGo.AddComponent<CapsuleCollider>();
+        col.center = new Vector3(0f, 1.25f, 0f);
+        col.radius = 0.72f;
+        col.height = 2.5f;
+
+        // Glowing beacon ring on the ground
+        GameObject ringGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        ringGo.name = "BeaconRing";
+        Destroy(ringGo.GetComponent<Collider>());
+        ringGo.transform.SetParent(wsGo.transform, false);
+        ringGo.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+        ringGo.transform.localScale = new Vector3(2.8f, 0.04f, 2.8f);
+        Renderer ringRend = ringGo.GetComponent<Renderer>();
+        if (ringRend != null)
+        {
+            ringRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            ringRend.receiveShadows = false;
+        }
+
+        // Point light
+        GameObject lightGo = new GameObject("WaystoneLight");
+        lightGo.transform.SetParent(wsGo.transform, false);
+        lightGo.transform.localPosition = new Vector3(0f, 2.9f, 0f);
+        Light ptLight = lightGo.AddComponent<Light>();
+        ptLight.type = LightType.Point;
+        ptLight.shadows = LightShadows.None;
+        ptLight.range = 8f;
+        ptLight.intensity = 1.6f;
+
+        // Overhead world label
+        GameObject labelGo = new GameObject("WorldLabel");
+        labelGo.transform.SetParent(wsGo.transform, false);
+        labelGo.transform.localPosition = new Vector3(0f, 4.6f, 0f);
+        TextMeshPro tmp = labelGo.AddComponent<TextMeshPro>();
+        tmp.fontSize = 4.2f;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.rectTransform.sizeDelta = new Vector2(12f, 2.5f);
+        GameLocalization.EnsureTmpThaiSupport(tmp);
+
+        // Safe arrival point in front of the waystone
+        GameObject spawnGo = new GameObject("SpawnPoint");
+        spawnGo.transform.SetParent(wsGo.transform, false);
+        Vector3 arrivalWorld = snappedPos + (rotation * Vector3.forward) * 2.8f;
+        arrivalWorld.y = SandboxWorldSpawner.SampleGroundY(arrivalWorld, snappedPos.y + 1.5f) + 0.1f;
+        spawnGo.transform.position = arrivalWorld;
+
+        TeleportWaystone ws = wsGo.AddComponent<TeleportWaystone>();
+        ws.interactRadius = 4.5f;
+        ws.ConfigureIdentity(id, displayName, subtitle);
+        ws.ConfigureCustomVisuals(clonedSpire, clonedSpireRend, spawnGo.transform, ptLight, tmp, ringRend, keepOriginalMaterials: usedReal3DModel);
+        Debug.Log($"[TeleportWaystone] Spawned runtime Waystone '{id}' ({displayName}) at {snappedPos:F1} (real3DModel={usedReal3DModel}).");
+        return ws;
+    }
+
+    private static GameObject FindSceneWaypoint3DTemplate()
+    {
+        for (int i = 0; i < All.Count; i++)
+        {
+            var w = All[i];
+            if (w == null || w.floatingCrystal == null) continue;
+            if (w.floatingCrystal.name.IndexOf("FloatingSpire", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                w.floatingCrystal.parent != null &&
+                w.floatingCrystal.parent != w.transform)
+            {
+                return w.floatingCrystal.parent.gameObject;
+            }
+        }
+        // Fallback กรณีถูกเรียกก่อนที่ Waystone ในฉากจะรัน OnEnable() ครบ
+        var sceneWaystones = FindObjectsByType<TeleportWaystone>(FindObjectsInactive.Include);
+        for (int i = 0; i < sceneWaystones.Length; i++)
+        {
+            var w = sceneWaystones[i];
+            if (w == null || w.floatingCrystal == null) continue;
+            if (w.floatingCrystal.name.IndexOf("FloatingSpire", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                w.floatingCrystal.parent != null &&
+                w.floatingCrystal.parent != w.transform)
+            {
+                return w.floatingCrystal.parent.gameObject;
+            }
+        }
+        return null;
     }
 
     private static float PlanarDistSq(Vector3 a, Vector3 b)

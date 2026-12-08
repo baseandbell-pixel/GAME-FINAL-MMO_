@@ -31,6 +31,8 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
     private Text _worldPlaqueStatus;
     private Image _worldPlaqueStatusDot;
     private float _nextZoneLookupAt;
+    private float _nextFarDistCheckAt;
+    private bool _isFarCulled;
 
     // ---- Shared Native Grimoire Modal UI (singleton overlay opened by whichever Pedestal player interacts with) ----
     private static BossSummonPedestal s_activeModalPedestal;
@@ -306,6 +308,24 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
             ResolveZone();
         }
 
+        // Distance cull idle crystal spin & billboard plaque when player is > 40m away (4 Hz poll)
+        if (s_activeModalPedestal != this)
+        {
+            if (_isFarCulled && Time.unscaledTime < _nextFarDistCheckAt)
+                return;
+
+            float distSqrFocus = MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position);
+            if (distSqrFocus > 40f * 40f)
+            {
+                _isFarCulled = true;
+                _nextFarDistCheckAt = Time.unscaledTime + 0.30f;
+                if (_worldPlaqueCanvas != null && _worldPlaqueCanvas.gameObject.activeSelf)
+                    _worldPlaqueCanvas.gameObject.SetActive(false);
+                return;
+            }
+            _isFarCulled = false;
+        }
+
         // Smooth crystal & halo animation
         bool heroic = _cachedZone != null && _cachedZone.HeroicModeEnabled;
         if (_crystalOuter != null)
@@ -371,7 +391,7 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
                 }
                 else if (_cachedZone.MythicModeEnabled)
                 {
-                    _worldPlaqueStatus.text = GameLocalization.T("MYTHIC+ Lv.80 (+120% Gold • 2x Drops)", "โหมด MYTHIC+ Lv.80 (ทอง+120% • ดรอป x2)");
+                    _worldPlaqueStatus.text = GameLocalization.T("MYTHIC+ Lv.99 (+120% Gold • 2x Drops)", "โหมด MYTHIC+ Lv.99 (ทอง+120% • ดรอป x2)");
                     _worldPlaqueStatus.color = new Color(0.88f, 0.44f, 1.0f, 1f);
                 }
                 else if (heroic)
@@ -442,7 +462,7 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         bool heroic = diffTier >= 1;
         bool mythic = diffTier >= 2;
         PlayerCombat local = PlayerCombat.Local;
-        int gold = local != null ? local.NetworkGold : 0;
+        int gold = local != null && local.IsSpawned ? local.NetworkGold : 0;
         string display = string.IsNullOrWhiteSpace(bossDisplayName) ? _cachedZone.ResolvedDisplayName : bossDisplayName;
 
         if (s_headerBannerImg != null)
@@ -458,7 +478,7 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
             if (alive)
             {
                 s_statusBadgeText.text = mythic
-                    ? GameLocalization.T("STATUS: READY IN ARENA  •  MYTHIC+ (Lv.65-80) ACTIVE!", "สถานะ: บอสพร้อมสู้ในลาน  •  เปิดโหมด MYTHIC+ (Lv.65-80) อยู่!")
+                    ? GameLocalization.T("STATUS: READY IN ARENA  •  MYTHIC+ (Lv.75-99) ACTIVE!", "สถานะ: บอสพร้อมสู้ในลาน  •  เปิดโหมด MYTHIC+ (Lv.75-99) อยู่!")
                     : (heroic
                         ? GameLocalization.T("STATUS: READY IN ARENA  •  HEROIC MODE ACTIVE", "สถานะ: บอสพร้อมสู้ในลาน  •  เปิดโหมด HEROIC อยู่")
                         : GameLocalization.T("STATUS: READY IN ARENA  •  NORMAL MODE", "สถานะ: บอสพร้อมสู้ในลาน  •  โหมดปกติ"));
@@ -493,11 +513,11 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         if (s_heroicBtnLabel != null)
         {
             Button heroicBtn = s_heroicBtnLabel.GetComponentInParent<Button>();
-            if (heroicBtn != null) heroicBtn.interactable = true;
+            if (heroicBtn != null) heroicBtn.interactable = isHostOrSolo;
             s_heroicBtnLabel.text = diffTier switch
             {
                 0 => GameLocalization.T("Activate HEROIC (+50% Loot)", "เปิดโหมด HEROIC (+50% รางวัล)"),
-                1 => GameLocalization.T("Escalate to MYTHIC+ Lv.80 (2x Loot)", "อัปเป็น MYTHIC+ Lv.80 (ทอง+120%/ดรอปx2)"),
+                1 => GameLocalization.T("Escalate to MYTHIC+ Lv.99 (2x Loot)", "อัปเป็น MYTHIC+ Lv.99 (ทอง+120%/ดรอปx2)"),
                 _ => GameLocalization.T("Return to NORMAL Mode", "สลับกลับโหมดปกติ (Normal)")
             };
         }
@@ -524,14 +544,19 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
     {
         GameAudioManager.Play(GameSfxCue.UiClick);
         PlayerCombat local = PlayerCombat.Local;
-        if (local == null || _cachedZone == null) return;
+        if (local == null || !local.IsSpawned || _cachedZone == null) return;
+        if (!IsLocalAllowedToControlAltar(local))
+        {
+            ShowModalFeedback(GameLocalization.T("Only the Host can change difficulty.", "เฉพาะหัวห้องเท่านั้นที่เปลี่ยนความยากได้"), UITheme.CrimsonDanger);
+            return;
+        }
 
         // ห้ามเปลี่ยนโหมดระหว่างที่บอสกำลังต่อสู้อยู่ (ป้องกันประกาศหลอกแต่บอสไม่เปลี่ยน)
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             if (EnemyNPC.All[i] is MonsterEnemyNPC m && m.IsSpawned && m.IsAlive && m.IsBoss &&
                 m.ZoneSignature == _cachedZone.ZoneSignature &&
-                (m.State == NpcState.Chasing || m.State == NpcState.Attacking))
+                (m.State == NpcState.Chasing || m.State == NpcState.Attacking || m.State == NpcState.Staggered || m.State == NpcState.Returning || m.CurrentHealth < m.MaxHealth))
             {
                 ShowModalFeedback(
                     GameLocalization.T("Cannot change difficulty while Boss is in combat!", "ไม่สามารถเปลี่ยนความยากขณะบอสกำลังต่อสู้ได้!"),
@@ -549,8 +574,8 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         BossVfxFactory.SpawnImpactBurst(transform.position + Vector3.up * 1.7f, 2.2f, vfxCol, Color.white, 24);
         string msg = nextTier switch
         {
-            2 => GameLocalization.T("MYTHIC+ ENDGAME (Lv.65-80) ACTIVATED! (x3.05 HP, +120% Gold, 2x Drops)", "เปิดโหมด MYTHIC+ (Lv.65-80) แล้ว! (เลือด x3.05, ทอง +120%, ดรอป x2)"),
-            1 => GameLocalization.T("HEROIC MODE ACTIVATED! (x1.95 HP, +50% Gold & Drops)", "เปิดโหมด HEROIC แล้ว! (เลือด x1.95, รางวัล +50%)"),
+            2 => GameLocalization.T("MYTHIC+ ENDGAME (Lv.75-99) ACTIVATED! (x3.85 HP, +120% Gold, 2x Drops)", "เปิดโหมด MYTHIC+ (Lv.75-99) แล้ว! (เลือด x3.85, ทอง +120%, ดรอป x2)"),
+            1 => GameLocalization.T("HEROIC MODE ACTIVATED! (x2.15 HP, +50% Gold & Drops)", "เปิดโหมด HEROIC แล้ว! (เลือด x2.15, รางวัล +50%)"),
             _ => GameLocalization.T("Normal Mode Restored.", "กลับสู่โหมดปกติเรียบร้อย")
         };
         ShowModalFeedback(msg, vfxCol);
@@ -566,7 +591,7 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         if (Time.unscaledTime < _nextInstantSummonClickAt) return;
         GameAudioManager.Play(GameSfxCue.UiClick);
         PlayerCombat local = PlayerCombat.Local;
-        if (local == null || _cachedZone == null) return;
+        if (local == null || !local.IsSpawned || _cachedZone == null) return;
         if (!MonsterSpawnZone.CanTriggerInstantBossRespawn(_cachedZone.GetNetworkLivingCount(), _cachedZone.GetRespawnRemainingSeconds()))
         {
             ShowModalFeedback(
@@ -772,13 +797,13 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         s_heroicCardBg = CreateModeInfoCard(cardGo.transform, font, new Vector2(0f, -196f), 242f,
             GrimoireTheme.GetRpgIcon("Icon_Crown") ?? GrimoireTheme.GetPinBoss(),
             GameLocalization.T("HEROIC MODE", "โหมดฮีโรอิค (HEROIC)"),
-            GameLocalization.T("• Boss HP: 1.55x | ATK: 1.25x\n• Boss Poise: 1.25x\n• +50% Gold & Drop Rate!", "• เลือดบอส: ×1.55 | ตีแรง: ×1.25\n• ค่าทรงตัว: ×1.25\n• +50% Gold & โอกาสดรอปตำนาน!"),
+            GameLocalization.T("• Boss HP: 2.15x | ATK: 1.55x\n• Boss Poise: 1.50x\n• +50% Gold & Drop Rate!", "• เลือดบอส: ×2.15 | ตีแรง: ×1.55\n• ค่าทรงตัว: ×1.50\n• +50% Gold & โอกาสดรอปตำนาน!"),
             new Color(0.68f, 0.18f, 0.08f, 1f), out s_heroicCardTitle, out s_heroicCardBody);
 
         s_mythicCardBg = CreateModeInfoCard(cardGo.transform, font, new Vector2(254f, -196f), 242f,
             GrimoireTheme.GetRpgIcon("Icon_Crown") ?? GrimoireTheme.GetPinBoss(),
-            GameLocalization.T("MYTHIC+ (Lv.65-80)", "มายา+ (Lv.65-80)"),
-            GameLocalization.T("• Boss HP: 2.45x | ATK: 1.45x\n• +120% Gold & 2x Drops\n• Drops MYTHIC Set Gear!", "• เลือดบอส: ×2.45 | ตีแรง: ×1.45\n• +120% Gold & ดรอป x2\n• มีโอกาสดรอปเซ็ต MYTHIC!"),
+            GameLocalization.T("MYTHIC+ (Lv.75-99)", "มายา+ (Lv.75-99)"),
+            GameLocalization.T("• Boss HP: 3.85x | ATK: 2.05x\n• +120% Gold & 2x Drops\n• Drops MYTHIC Set Gear!", "• เลือดบอส: ×3.85 | ตีแรง: ×2.05\n• +120% Gold & ดรอป x2\n• มีโอกาสดรอปเซ็ต MYTHIC!"),
             new Color(0.48f, 0.10f, 0.64f, 1f), out s_mythicCardTitle, out s_mythicCardBody);
 
         if (!s_langSubscribed)
@@ -833,9 +858,9 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         if (s_normalCardTitle != null) s_normalCardTitle.text = "   " + GameLocalization.T("NORMAL MODE", "โหมดปกติ (Normal)");
         if (s_normalCardBody != null) s_normalCardBody.text = GameLocalization.T("• Boss HP: 1.0x\n• Boss ATK: 1.0x\n• Standard Boss Loot & Gold", "• พลังชีวิตบอส: 1.0x\n• พลังโจมตีบอส: 1.0x\n• เงินและของดรอปมาตรฐาน");
         if (s_heroicCardTitle != null) s_heroicCardTitle.text = "   " + GameLocalization.T("HEROIC MODE", "โหมดฮีโรอิค (HEROIC)");
-        if (s_heroicCardBody != null) s_heroicCardBody.text = GameLocalization.T("• Boss HP: 1.55x | ATK: 1.25x\n• Boss Poise: 1.25x\n• +50% Gold & Drop Rate!", "• เลือดบอส: ×1.55 | ตีแรง: ×1.25\n• ค่าทรงตัว: ×1.25\n• +50% Gold & โอกาสดรอปตำนาน!");
-        if (s_mythicCardTitle != null) s_mythicCardTitle.text = "   " + GameLocalization.T("MYTHIC+ (Lv.65-80)", "มายา+ (Lv.65-80)");
-        if (s_mythicCardBody != null) s_mythicCardBody.text = GameLocalization.T("• Boss HP: 2.45x | ATK: 1.45x\n• +120% Gold & 2x Drops\n• Drops MYTHIC Set Gear!", "• เลือดบอส: ×2.45 | ตีแรง: ×1.45\n• +120% Gold & ดรอป x2\n• มีโอกาสดรอปเซ็ต MYTHIC!");
+        if (s_heroicCardBody != null) s_heroicCardBody.text = GameLocalization.T("• Boss HP: 2.15x | ATK: 1.55x\n• Boss Poise: 1.50x\n• +50% Gold & Drop Rate!", "• เลือดบอส: ×2.15 | ตีแรง: ×1.55\n• ค่าทรงตัว: ×1.50\n• +50% Gold & โอกาสดรอปตำนาน!");
+        if (s_mythicCardTitle != null) s_mythicCardTitle.text = "   " + GameLocalization.T("MYTHIC+ (Lv.75-99)", "มายา+ (Lv.75-99)");
+        if (s_mythicCardBody != null) s_mythicCardBody.text = GameLocalization.T("• Boss HP: 3.85x | ATK: 2.05x\n• +120% Gold & 2x Drops\n• Drops MYTHIC Set Gear!", "• เลือดบอส: ×3.85 | ตีแรง: ×2.05\n• +120% Gold & ดรอป x2\n• มีโอกาสดรอปเซ็ต MYTHIC!");
     }
 
     private static Image CreateModeInfoCard(

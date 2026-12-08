@@ -142,6 +142,7 @@ public class MMOMageIceSpikesSkillVFX : MonoBehaviour
         }
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -164,6 +165,7 @@ public class MMOMageIceSpikesSkillVFX : MonoBehaviour
         GUILayout.Label($"ทดสอบ: กดปุ่ม [{testSkillKey}] หรือเล่นท่า 'SkillQ' / 'CastQ'");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & LIVE-GAME CONFIG

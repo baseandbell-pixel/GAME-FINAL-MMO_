@@ -93,7 +93,7 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
         }
 
         var kb = Keyboard.current;
-        if (kb != null && kb.escapeKey.wasPressedThisFrame)
+        if (kb != null && kb.escapeKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen && !GameplayInput.WasEscapeConsumedThisFrame)
         {
             GameplayInput.MarkEscapeConsumed();
             Close();

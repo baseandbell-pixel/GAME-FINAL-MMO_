@@ -261,6 +261,7 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
         npc.displayNameTh = nameTh;
         npc._homeRotation = go.transform.rotation;
         npc.BuildVisualsAndProps();
+        npc.EnsureWaystoneNearAngler();
         Debug.Log($"[AnglerNpc] Spawned {nameEn} ({objName}) on waterfront at {spawnPos:F1} facing {lookAtWater:F1}");
         return npc;
     }
@@ -289,6 +290,83 @@ public sealed class AnglerNpcInteractable : MonoBehaviour, IWorldInteractable
         {
             BuildVisualsAndProps();
         }
+
+        EnsureWaystoneNearAngler();
+    }
+
+    /// <summary>
+    /// Ensures a Teleport Waystone is placed on dry land near Uncle Kai's Pier so players can Fast Travel directly to fish.
+    /// </summary>
+    private void EnsureWaystoneNearAngler()
+    {
+        if (TeleportWaystone.FindById("waystone_angler_kai") != null) return;
+
+        Vector3 origin = transform.position;
+        Vector3 fwd = transform.forward;
+        fwd.y = 0f;
+        if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+        fwd.Normalize();
+        Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+
+        // Try beach / dry-land spots around Uncle Kai (sides and behind first so we never block the pier or sit in water)
+        Vector3[] offsets =
+        {
+            right * 6.0f - fwd * 2.5f,
+            -right * 6.0f - fwd * 2.5f,
+            -fwd * 6.5f,
+            -fwd * 7.0f + right * 4.5f,
+            -fwd * 7.0f - right * 4.5f,
+            right * 8.5f,
+            -right * 8.5f,
+            new Vector3(6.5f, 0f, 6.5f),
+            new Vector3(-6.5f, 0f, 6.5f),
+            new Vector3(6.5f, 0f, -6.5f),
+            new Vector3(-6.5f, 0f, -6.5f)
+        };
+
+        FishingEnvironment env = FishingEnvironment.EnsureExists();
+        Vector3 chosenPos = origin - fwd * 5.5f;
+        bool foundDrySpot = false;
+        for (int i = 0; i < offsets.Length; i++)
+        {
+            Vector3 cand = origin + offsets[i];
+            if (env != null && env.IsPointOverWater(cand, out _, out _)) continue;
+            float gy = SandboxWorldSpawner.SampleGroundY(cand, origin.y + 3.0f);
+            if (Mathf.Abs(gy - origin.y) > 3.2f) continue;
+
+            // Avoid placing inside a house wall/tree trunk
+            Vector3 checkCenter = new Vector3(cand.x, gy + 1.4f, cand.z);
+            Collider[] hits = Physics.OverlapSphere(checkCenter, 0.9f, ~0, QueryTriggerInteraction.Ignore);
+            bool blocked = false;
+            for (int h = 0; h < hits.Length; h++)
+            {
+                Collider c = hits[h];
+                if (c == null || c is TerrainCollider) continue;
+                if (MonsterEnemyNPC.IsWalkableGroundMeshName(c.name)) continue;
+                blocked = true;
+                break;
+            }
+            if (blocked) continue;
+
+            chosenPos = new Vector3(cand.x, gy, cand.z);
+            foundDrySpot = true;
+            break;
+        }
+
+        if (!foundDrySpot)
+            chosenPos.y = SandboxWorldSpawner.SampleGroundY(chosenPos, origin.y + 2.0f);
+
+        Vector3 toKai = origin - chosenPos;
+        toKai.y = 0f;
+        Quaternion rot = toKai.sqrMagnitude > 0.01f ? Quaternion.LookRotation(toKai.normalized, Vector3.up) : Quaternion.identity;
+
+        TeleportWaystone.EnsureRuntimeWaystone(
+            "waystone_angler_kai",
+            "Angler Kai's Pier",
+            "Fishing Pier & Mystic Event",
+            chosenPos,
+            rot,
+            dedupeRadius: 16f);
     }
 
     private void BindAnimator(GameObject root)

@@ -229,8 +229,8 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
             "• คลิกซ้ายค้างและลาก : เลื่อนดูแผนที่รอบโลก\n• ลูกกลิ้งเมาส์ : ซูมเข้า / ซูมออก\n• คลิกเพชรสีฟ้า : วาร์ปไปยังแท่นเทเลพอร์ต\n• คลิกซ้ายบนพื้น : ปักหมุดนำทางและลูกศรชี้ทิศ\n• คลิกขวาบนแผนที่ : ลบหมุดนำทางปัจจุบัน"));
         SetChildText("LegendHeader", GameLocalization.T("ATLAS LEGEND", "คำอธิบายสัญลักษณ์"));
         SetChildText("LegendBox/LegendBody", GameLocalization.T(
-            "• White Arrow : You (Local Player)\n• Cyan Circle : Party / Other Players\n• Emerald Shield : Comfort Safe Zone\n• Cyan Diamond : Unlocked Waystone (Click Warp)\n• Slate Diamond : Locked Waystone (Pin Guide)\n• Gold-Jade Chest : Town Merchant Shop\n• Amber Sword : Master Blacksmith Forge\n• Gold ! / ? Pin : Quest NPC / Turn-In\n• Orange Flame : Monster Camps\n• Crimson Crown : World Boss Arena\n• Gold Chest / Diamond : Rewards & Loot\n• Mint Beacon : Your Active Waypoint",
-            "• ลูกศรขาว : ตำแหน่งของคุณ\n• วงกลมฟ้า : เพื่อนร่วมปาร์ตี้ / ผู้เล่นอื่น\n• โล่มรกต : เขตปลอดภัย (Safe Zone)\n• เพชรสีฟ้า : แท่นวาร์ปที่ปลดล็อก (คลิกวาร์ปได้)\n• เพชรสีเทา : แท่นวาร์ปที่ยังไม่ปลดล็อก\n• หีบทอง-หยก : ร้านค้าเขตปลอดภัย\n• ดาบอำพัน : ช่างตีเหล็ก (ตีบวก)\n• เครื่องหมาย ! / ? : NPC รับและส่งภารกิจ\n• เปลวไฟส้ม : แคมป์มอนสเตอร์\n• มงกุฎแดง : ลานบอสโลก\n• หีบทอง / เพชร : รางวัลและไอเทมดรอป\n• หมุดเขียวมิ้นต์ : หมุดนำทางที่คุณปักไว้"));
+            "• White Arrow : You (Local Player)\n• Cyan Circle : Party / Other Players\n• Emerald Shield : Comfort Safe Zone\n• Cyan Diamond : Unlocked Waystone (Click Warp)\n• Slate Diamond : Locked Waystone (Pin Guide)\n• Gold-Jade Chest : Town Merchant Shop\n• Amber Sword : Master Blacksmith Forge\n• Gold ! / ? Pin : Quest NPC / Turn-In\n• Violet-Gold Pulse : Mystic Fishing Event\n• Orange Flame : Monster Camps\n• Crimson Crown : World Boss Arena\n• Mint Beacon : Your Active Waypoint",
+            "• ลูกศรขาว : ตำแหน่งของคุณ\n• วงกลมฟ้า : เพื่อนร่วมปาร์ตี้ / ผู้เล่นอื่น\n• โล่มรกต : เขตปลอดภัย (Safe Zone)\n• เพชรสีฟ้า : แท่นวาร์ปที่ปลดล็อก (คลิกวาร์ปได้)\n• เพชรสีเทา : แท่นวาร์ปที่ยังไม่ปลดล็อก\n• หีบทอง-หยก : ร้านค้าเขตปลอดภัย\n• ดาบอำพัน : ช่างตีเหล็ก (ตีบวก)\n• เครื่องหมาย ! / ? : NPC รับและส่งภารกิจ\n• เพชรม่วง-ทองกะพริบ : อีเวนต์ตกปลาลึกลับลุงไค\n• เปลวไฟส้ม : แคมป์มอนสเตอร์\n• มงกุฎแดง : ลานบอสโลก\n• หมุดเขียวมิ้นต์ : หมุดนำทางที่คุณปักไว้"));
     }
 
     private void SetChildText(string path, string value)
@@ -347,9 +347,13 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
         _lastDragScreenPos = eventData.position;
         if (screenDelta.sqrMagnitude > 2f) _dragMovedEnough = true;
 
-        float halfSize = Mathf.Max(1f, Mathf.Min(_mapViewRect.rect.width, _mapViewRect.rect.height) * 0.5f);
-        float scale = halfSize / Mathf.Max(1f, map.CurrentRadius);
-        Vector2 worldDelta = new Vector2(-screenDelta.x / scale, -screenDelta.y / scale);
+        float canvasScale = (_mapView != null && _mapView.canvas != null && _mapView.canvas.scaleFactor > 0.01f) ? _mapView.canvas.scaleFactor : 1f;
+        Vector2 localDelta = screenDelta / canvasScale;
+        float halfW = Mathf.Max(1f, _mapViewRect.rect.width * 0.5f);
+        float halfH = Mathf.Max(1f, _mapViewRect.rect.height * 0.5f);
+        float scaleX = halfW / Mathf.Max(1f, map.CurrentRadius);
+        float scaleY = halfH / Mathf.Max(1f, map.CurrentRadius);
+        Vector2 worldDelta = new Vector2(-localDelta.x / scaleX, -localDelta.y / scaleY);
         map.PanWorldMap(worldDelta);
     }
 
@@ -382,15 +386,16 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
                 float halfW = Mathf.Max(1f, _mapViewRect.rect.width * 0.5f);
                 float halfH = Mathf.Max(1f, _mapViewRect.rect.height * 0.5f);
                 float radius = Mathf.Max(1f, map.CurrentRadius);
-                float scale = Mathf.Min(halfW, halfH) / radius;
+                float scaleX = halfW / radius;
+                float scaleY = halfH / radius;
 
-                // แปลงตำแหน่งคลิกจริงตามสเกลที่วาดหมุด เพื่อให้ตรงตำแหน่งแม้กรอบแผนที่เป็นสี่เหลี่ยมผืนผ้า
+                // แปลงตำแหน่งคลิกจริงแยกแกน X/Y ให้ตรงกับพื้นผิว RawImage (686x504) 100%
                 Vector3 clickedWorld = new Vector3(
-                    map.Focus.x + (localPt.x / scale),
+                    map.Focus.x + (localPt.x / scaleX),
                     0f,
-                    map.Focus.z + (localPt.y / scale));
+                    map.Focus.z + (localPt.y / scaleY));
 
-                float hitRadius = Mathf.Max(32f, radius * 0.055f);
+                float hitRadius = Mathf.Clamp(22f / Mathf.Min(scaleX, scaleY), 3.0f, 36f);
                 TeleportWaystone hitWaystone = TeleportWaystone.FindNearestToWorldPoint(clickedWorld, hitRadius);
                 if (hitWaystone != null)
                 {
@@ -423,20 +428,21 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
         float halfW = _mapViewRect.rect.width * 0.5f;
         float halfH = _mapViewRect.rect.height * 0.5f;
         float radius = Mathf.Max(1f, map.CurrentRadius);
-        float scale = Mathf.Min(halfW, halfH) / radius;
+        float scaleX = halfW / radius;
+        float scaleY = halfH / radius;
         Vector3 focus = map.Focus;
         float limitX = halfW - 14f;
         float limitY = halfH - 14f;
 
         _placedLabelRects.Clear();
-        UpdateZoneOverlays(focus, scale);
+        UpdateZoneOverlays(focus, scaleX, scaleY);
 
         int used = 0;
         for (int i = 0; i < _markers.Count; i++)
         {
             var m = _markers[i];
-            float x = (m.position.x - focus.x) * scale;
-            float y = (m.position.z - focus.z) * scale;
+            float x = (m.position.x - focus.x) * scaleX;
+            float y = (m.position.z - focus.z) * scaleY;
 
             bool outside = Mathf.Abs(x) > limitX || Mathf.Abs(y) > limitY;
             if (outside)
@@ -464,7 +470,7 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
                         lrt.anchoredPosition = nudgedPos;
                         _placedLabelRects.Add(nudgedRect);
                     }
-                    else if (m.kind != MarkerKind.LocalPlayer && m.kind != MarkerKind.Boss && m.kind != MarkerKind.Waypoint)
+                    else if (m.kind != MarkerKind.LocalPlayer && m.kind != MarkerKind.Boss && m.kind != MarkerKind.Waypoint && m.kind != MarkerKind.MysticFishingEvent)
                     {
                         widget.label.gameObject.SetActive(false);
                     }
@@ -486,13 +492,13 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
         }
     }
 
-    private void UpdateZoneOverlays(Vector3 focus, float scale)
+    private void UpdateZoneOverlays(Vector3 focus, float scaleX, float scaleY)
     {
         if (_zoneOverlayContainer == null) return;
         int idx = 0;
 
         if (SafeZone.Instance != null)
-            PlaceZoneOverlay(idx++, SafeZone.Instance.Center, SafeZone.Instance.Radius + 2f, focus, scale, new Color(0.14f, 0.90f, 0.64f, 0.18f));
+            PlaceZoneOverlay(idx++, SafeZone.Instance.Center, SafeZone.Instance.Radius + 2f, focus, scaleX, scaleY, new Color(0.14f, 0.90f, 0.64f, 0.18f));
 
         if (SandboxWorldSpawner.Instance != null)
         {
@@ -503,10 +509,10 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
                 Color col = c.MaxLevel <= 10
                     ? new Color(0.98f, 0.64f, 0.18f, 0.15f)
                     : new Color(0.95f, 0.30f, 0.22f, 0.16f);
-                PlaceZoneOverlay(idx++, c.Center, Mathf.Max(14f, c.CampAreaRadius), focus, scale, col);
+                PlaceZoneOverlay(idx++, c.Center, Mathf.Max(14f, c.CampAreaRadius), focus, scaleX, scaleY, col);
             }
 
-            PlaceZoneOverlay(idx++, SandboxWorldSpawner.Instance.BossArenaCenter, SandboxWorldSpawner.Instance.BossArenaProximityRadius, focus, scale, new Color(0.92f, 0.14f, 0.18f, 0.20f));
+            PlaceZoneOverlay(idx++, SandboxWorldSpawner.Instance.BossArenaCenter, SandboxWorldSpawner.Instance.BossArenaProximityRadius, focus, scaleX, scaleY, new Color(0.92f, 0.14f, 0.18f, 0.20f));
         }
 
         for (int i = 0; i < MonsterSpawnZone.All.Count; i++)
@@ -518,7 +524,13 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
                 : (z.ZoneMaxLevel <= 10
                     ? new Color(0.98f, 0.64f, 0.18f, 0.15f)
                     : new Color(0.95f, 0.30f, 0.22f, 0.16f));
-            PlaceZoneOverlay(idx++, z.transform.position, Mathf.Max(11f, z.TerritoryRadius), focus, scale, col);
+            PlaceZoneOverlay(idx++, z.transform.position, Mathf.Max(11f, z.TerritoryRadius), focus, scaleX, scaleY, col);
+        }
+
+        if (FishingEnvironment.Instance != null && FishingEnvironment.Instance.HasActiveMysticEvent)
+        {
+            float pulseAlpha = 0.22f + 0.14f * Mathf.Sin(Time.unscaledTime * 5.2f);
+            PlaceZoneOverlay(idx++, FishingEnvironment.Instance.MysticEventPos, 18f, focus, scaleX, scaleY, new Color(0.76f, 0.36f, 1.00f, pulseAlpha));
         }
 
         for (int i = idx; i < _zoneOverlayPool.Count; i++)
@@ -527,7 +539,7 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
         }
     }
 
-    private void PlaceZoneOverlay(int index, Vector3 worldPos, float worldRadius, Vector3 focus, float scale, Color color)
+    private void PlaceZoneOverlay(int index, Vector3 worldPos, float worldRadius, Vector3 focus, float scaleX, float scaleY, Color color)
     {
         while (_zoneOverlayPool.Count <= index)
         {
@@ -541,11 +553,12 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
 
         var overlay = _zoneOverlayPool[index];
         overlay.color = color;
-        float x = (worldPos.x - focus.x) * scale;
-        float y = (worldPos.z - focus.z) * scale;
-        float diam = Mathf.Max(20f, worldRadius * 2f * scale);
+        float x = (worldPos.x - focus.x) * scaleX;
+        float y = (worldPos.z - focus.z) * scaleY;
+        float diamX = Mathf.Max(20f, worldRadius * 2f * scaleX);
+        float diamY = Mathf.Max(20f, worldRadius * 2f * scaleY);
         overlay.rectTransform.anchoredPosition = new Vector2(x, y);
-        overlay.rectTransform.sizeDelta = new Vector2(diam, diam);
+        overlay.rectTransform.sizeDelta = new Vector2(diamX, diamY);
         if (!overlay.gameObject.activeSelf) overlay.gameObject.SetActive(true);
     }
 
@@ -700,6 +713,18 @@ public sealed class GrimoireWorldMapView : MonoBehaviour
                 w.label.color = new Color(0.42f, 0.95f, 1.00f, 1f);
                 lrt.anchoredPosition = new Vector2(0f, -17f);
                 break;
+
+            case MarkerKind.MysticFishingEvent:
+            {
+                float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 6.5f);
+                w.icon.sprite = HudIcons.GetSprite("diamond");
+                w.icon.color = Color.Lerp(new Color(0.76f, 0.34f, 1.00f, 1f), new Color(1.00f, 0.86f, 0.28f, 1f), pulse);
+                float sz = 25f * (0.94f + pulse * 0.18f);
+                irt.sizeDelta = new Vector2(sz, sz);
+                w.label.color = new Color(0.96f, 0.82f, 1.00f, 1f);
+                lrt.anchoredPosition = new Vector2(0f, 24f);
+                break;
+            }
 
             case MarkerKind.NpcQuestAvailable:
             {

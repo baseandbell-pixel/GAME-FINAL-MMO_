@@ -351,7 +351,7 @@ public sealed class CombatHud : MonoBehaviour
     private void Start()
     {
         _localHud = this;
-        if (_combat != null) _lastHealth = _combat.NetworkHealth;
+        if (_combat != null && _combat.IsSpawned) _lastHealth = _combat.NetworkHealth;
         Debug.Log("[CombatHud] Local uGUI tactical crosshair, pooled damage popups, and combo HUD enabled.");
     }
 

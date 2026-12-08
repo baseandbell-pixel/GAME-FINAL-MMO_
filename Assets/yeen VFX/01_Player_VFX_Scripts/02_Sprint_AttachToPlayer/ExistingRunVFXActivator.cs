@@ -788,6 +788,7 @@ public class ExistingRunVFXActivator : MonoBehaviour
     // ================================================================================================
     // กฎเหล็กข้อที่ 4: หน้าจอ Debug HUD เล็กๆ มุมซ้ายบน (OnGUI)
     // ================================================================================================
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD || !Application.isPlaying)
@@ -835,6 +836,7 @@ public class ExistingRunVFXActivator : MonoBehaviour
 
         GUI.Label(new Rect(24f, 20f, 400f, 114f), hudContent, labelStyle);
     }
+#endif
 
     private static Transform FindDeepChildByName(Transform parent, string targetName)
     {

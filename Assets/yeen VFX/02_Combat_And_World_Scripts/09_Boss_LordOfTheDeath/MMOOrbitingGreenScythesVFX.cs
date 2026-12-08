@@ -199,6 +199,7 @@ public class MMOOrbitingGreenScythesVFX : MonoBehaviour
         UpdatePivotMotionAndScale();
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -225,6 +226,7 @@ public class MMOOrbitingGreenScythesVFX : MonoBehaviour
         GUILayout.Label($"ทดสอบ: กดปุ่ม [{testHoldKey}] ค้างไว้ หรือเล่นท่า '{castingStateName}'");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & ANIMATION EVENTS

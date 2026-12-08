@@ -313,6 +313,8 @@ public partial class PlayerCombat
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     public void RPC_BroadcastBossZoneDifficultyTier(int zoneSignature, byte tier, NetworkString<_32> bossName, RpcInfo info = default)
     {
+        if (Runner != null && info.Source != PlayerRef.None && Runner.GetMasterClient() != PlayerRef.None && info.Source != Runner.GetMasterClient())
+            return;
         int clampedTier = Mathf.Clamp(tier, 0, 2);
         MonsterSpawnZone.ApplyNetworkedDifficultyTier(zoneSignature, clampedTier);
         string nameStr = bossName.ToString();

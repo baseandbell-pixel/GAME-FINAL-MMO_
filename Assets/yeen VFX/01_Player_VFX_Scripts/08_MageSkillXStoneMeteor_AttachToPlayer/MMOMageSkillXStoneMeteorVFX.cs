@@ -142,6 +142,7 @@ public class MMOMageSkillXStoneMeteorVFX : MonoBehaviour
         }
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -165,6 +166,7 @@ public class MMOMageSkillXStoneMeteorVFX : MonoBehaviour
         GUILayout.Label($"ทดสอบ: กดปุ่ม [{testSkillKey}] หรือเล่นท่า 'SkillX' / 'CastX'");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & LIVE-GAME CONFIG

@@ -16,6 +16,7 @@ public class CharacterProfileSlotData
     public int characterId = (int)CharacterIdentityId.Aurelia;
     public long createdUtcTicks;
     public long lastPlayedUtcTicks;
+    public long deletedUtcTicks;
 
     public CharacterIdentityId CharacterIdentity =>
         Enum.IsDefined(typeof(CharacterIdentityId), (byte)characterId)
@@ -65,6 +66,7 @@ public static class CharacterProfileManager
     public static int ActiveProfileSlot { get; private set; } = -1;
     public static CharacterIdentityId ActiveCharacterId { get; private set; } = CharacterIdentityId.Aurelia;
     public static long ActiveProfileCreatedUtcTicks { get; private set; }
+    public static long ActiveProfileDeletedUtcTicks { get; private set; }
     public static bool HasSelectedProfileForSession { get; private set; }
     public static bool IsLockedInWorld { get; private set; }
     public static int PendingLobbyProfileSlot { get; private set; } = -1;
@@ -79,6 +81,7 @@ public static class CharacterProfileManager
         ActiveProfileSlot = -1;
         ActiveCharacterId = CharacterIdentityId.Aurelia;
         ActiveProfileCreatedUtcTicks = 0L;
+        ActiveProfileDeletedUtcTicks = 0L;
         HasSelectedProfileForSession = false;
         IsLockedInWorld = false;
         PendingLobbyProfileSlot = -1;
@@ -194,8 +197,50 @@ public static class CharacterProfileManager
         ActiveProfileSlot = -1;
         ActiveCharacterId = CharacterIdentityId.Aurelia;
         ActiveProfileCreatedUtcTicks = 0L;
+        ActiveProfileDeletedUtcTicks = 0L;
         HasSelectedProfileForSession = false;
         IsLockedInWorld = false;
+    }
+
+    /// <summary>
+    /// อัปเดตข้อมูลเมตาของช่องโปรไฟล์ให้ตรงกับไฟล์เซฟจริงที่กู้คืนมาจากเครื่องหรือ Firestore Cloud
+    /// ป้องกันไม่ให้ _profiles.json ที่เพิ่งสร้างใหม่ไปปฏิเสธหรือรีเซ็ตเซฟที่ผู้เล่นฟาร์มไว้แล้ว
+    /// </summary>
+    public static void AdoptRecoveredSaveMetadata(int slotIndex, PlayerSaveData data, string baseAccountKey = null)
+    {
+        if (data == null || slotIndex < 0 || slotIndex >= MaxProfileSlots) return;
+
+        string accountKey = string.IsNullOrEmpty(baseAccountKey)
+            ? PlayerSaveManager.ResolveBaseAccountKey()
+            : baseAccountKey;
+        var manifest = LoadOrCreateManifest(accountKey);
+        var slot = manifest.slots[slotIndex];
+
+        CharacterIdentityId recoveredId = Enum.IsDefined(typeof(CharacterIdentityId), (byte)data.characterIdentityId)
+            ? (CharacterIdentityId)(byte)data.characterIdentityId
+            : slot.CharacterIdentity;
+
+        slot.isCreated = true;
+        slot.characterId = (int)recoveredId;
+        if (!string.IsNullOrWhiteSpace(data.playerName) &&
+            (string.IsNullOrWhiteSpace(slot.profileName) || slot.profileName == "Adventurer"))
+        {
+            slot.profileName = data.playerName;
+        }
+        if (data.profileCreatedUtcTicks > 0L)
+            slot.createdUtcTicks = data.profileCreatedUtcTicks;
+        slot.deletedUtcTicks = 0L;
+        slot.lastPlayedUtcTicks = DateTime.UtcNow.Ticks;
+        manifest.lastSelectedSlot = slotIndex;
+        SaveManifest(manifest, accountKey);
+
+        if (ActiveProfileSlot == slotIndex)
+        {
+            ActiveCharacterId = recoveredId;
+            if (slot.createdUtcTicks > 0L)
+                ActiveProfileCreatedUtcTicks = slot.createdUtcTicks;
+            ActiveProfileDeletedUtcTicks = 0L;
+        }
     }
 
     public static void ClearPendingLobbyProfileSlot()
@@ -411,19 +456,36 @@ public static class CharacterProfileManager
         string cleanName = string.IsNullOrWhiteSpace(customName) ? $"{roster.DisplayName} #{slotIndex + 1}" : customName.Trim();
         if (cleanName.Length > 18) cleanName = cleanName.Substring(0, 18);
 
-        // ล้างไฟล์เซฟของช่องนี้ให้สะอาดเอี่ยม เพื่อรับประกันว่า Profile ใหม่เริ่มตั้งแต่ Lv.1 / 0 Gold / กระเป๋าเปล่า 100%
-        DeleteSlotSaveFiles(accountKey, slotIndex);
+        // ป้องกันการเผลอลบไฟล์เซฟเก่าที่ผู้เล่นฟาร์มไว้แล้วหากช่องนี้ไม่ได้ถูกกดลบโดยตั้งใจ (deletedUtcTicks == 0)
+        string existingKey = ResolveSaveKeyForSlot(accountKey, slotIndex);
+        PlayerSaveData existingProgressed = slot.deletedUtcTicks == 0L ? LoadSavePreviewSafe(existingKey) : null;
+        bool preserveExistingSave = existingProgressed != null &&
+                                    existingProgressed.hasInitializedOnce &&
+                                    (existingProgressed.level > 1 || existingProgressed.saveRevision > 1 || existingProgressed.gold > 0);
+        if (!preserveExistingSave)
+        {
+            // ล้างไฟล์เซฟของช่องนี้ให้สะอาดเอี่ยมเฉพาะกรณีสร้างใหม่จริงหลังลบหรือยังไม่มีเซฟเดิม
+            DeleteSlotSaveFiles(accountKey, slotIndex);
+        }
 
         long nowTicks = DateTime.UtcNow.Ticks;
         slot.isCreated = true;
-        slot.characterId = (int)characterId;
-        slot.profileName = cleanName;
-        slot.createdUtcTicks = nowTicks;
+        slot.characterId = preserveExistingSave && Enum.IsDefined(typeof(CharacterIdentityId), (byte)existingProgressed.characterIdentityId)
+            ? existingProgressed.characterIdentityId
+            : (int)characterId;
+        slot.profileName = preserveExistingSave && !string.IsNullOrWhiteSpace(existingProgressed.playerName)
+            ? existingProgressed.playerName
+            : cleanName;
+        slot.createdUtcTicks = preserveExistingSave && existingProgressed.profileCreatedUtcTicks > 0L
+            ? existingProgressed.profileCreatedUtcTicks
+            : nowTicks;
         slot.lastPlayedUtcTicks = nowTicks;
         manifest.lastSelectedSlot = slotIndex;
 
         SaveManifest(manifest, accountKey);
-        Debug.Log($"[CharacterProfileManager] Created NEW Profile Slot {slotIndex + 1}: '{cleanName}' locked to {characterId} (Fresh Lv.1 start).");
+        Debug.Log(preserveExistingSave
+            ? $"[CharacterProfileManager] Preserved existing progressed save '{existingKey}' (Lv.{existingProgressed.level}) in Profile Slot {slotIndex + 1}."
+            : $"[CharacterProfileManager] Created NEW Profile Slot {slotIndex + 1}: '{cleanName}' locked to {characterId} (Fresh Lv.1 start).");
         return true;
     }
 
@@ -465,6 +527,7 @@ public static class CharacterProfileManager
         ActiveProfileSlot = slotIndex;
         ActiveCharacterId = slot.CharacterIdentity;
         ActiveProfileCreatedUtcTicks = slot.createdUtcTicks;
+        ActiveProfileDeletedUtcTicks = slot.deletedUtcTicks;
         HasSelectedProfileForSession = true;
         IsLockedInWorld = true;
 
@@ -503,6 +566,7 @@ public static class CharacterProfileManager
         slot.characterId = (int)CharacterIdentityId.Aurelia;
         slot.createdUtcTicks = 0;
         slot.lastPlayedUtcTicks = 0;
+        slot.deletedUtcTicks = DateTime.UtcNow.Ticks;
         if (manifest.lastSelectedSlot == slotIndex) manifest.lastSelectedSlot = -1;
 
         SaveManifest(manifest, accountKey);
@@ -523,6 +587,7 @@ public static class CharacterProfileManager
             if (File.Exists(scopedQuestPath)) File.Delete(scopedQuestPath);
             string legacyQuestPath = Path.Combine(Application.persistentDataPath, $"LocalQuestProgress_p{slotIndex + 1}.json");
             if (File.Exists(legacyQuestPath)) File.Delete(legacyQuestPath);
+            DailyCheckInManager.ClearPrefsForSaveKey(saveKey);
         }
         catch (Exception ex)
         {

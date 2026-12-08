@@ -243,6 +243,7 @@ public class MMOToxicPoisonBreathVFX : MonoBehaviour
         }
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -268,6 +269,7 @@ public class MMOToxicPoisonBreathVFX : MonoBehaviour
         GUILayout.Label($"ทดสอบ: กด [{testBreathHoldKey}] ค้างเพื่อพ่นพิษ | กด [Q]/[E] หันหัวซ้าย-ขวา (Yaw: {_testSweepYawDeg:0}°)");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & ANIMATION EVENTS

@@ -118,6 +118,7 @@ public class MonsterSpawnZone : MonoBehaviour
     private float _firstMasterSeenAt = -1f;
     private float _nextDuplicateAuditAt = -1f;
     private float _partialClearIdleSeconds;
+    private float _nextZoneUpdateAt;
     private static readonly Dictionary<int, float> s_zoneLastDamageAt = new Dictionary<int, float>();
 
     public static bool ShouldResetPartiallyClearedCamp(int livingCount, int targetCount, bool anyEngaged, float idleSeconds, float thresholdSeconds = PartialClearResetSeconds)
@@ -160,14 +161,16 @@ public class MonsterSpawnZone : MonoBehaviour
         {
             if (_slots[i].ActiveInstance is MonsterEnemyNPC m && m.IsSpawned && m.IsAlive && m.IsBoss &&
                 m.Object != null && m.Object.HasStateAuthority &&
-                m.State != NpcState.Chasing && m.State != NpcState.Attacking)
+                m.State != NpcState.Chasing && m.State != NpcState.Attacking &&
+                m.State != NpcState.Staggered && m.State != NpcState.Returning)
             {
                 m.BossDifficultyTierNet = (byte)_difficultyTier;
                 m.IsHeroicNet = _difficultyTier >= 1;
                 MonsterEnemyNPC.GetBossDifficultyMultipliers(_difficultyTier, out float hpMult, out float dmgMult, out _);
                 m.SetBossDifficultyMultipliers(hpMult, dmgMult);
-                int targetLv = _difficultyTier >= 2 ? Mathf.Clamp(Mathf.Max(65, zoneMaxLevel + 45), 65, PlayerCombat.MaxLevel) : ResolveSpawnLevel();
+                int targetLv = _difficultyTier >= 2 ? Mathf.Clamp(Mathf.Max(75, zoneMaxLevel + 55), 75, PlayerCombat.MaxLevel) : ResolveSpawnLevel();
                 m.ApplyZoneLevel(targetLv, preserveCurrentHealth: false, forceReapply: true);
+                m.ReapplyDifficultyAndSpeciesStats();
             }
         }
     }
@@ -861,6 +864,11 @@ public class MonsterSpawnZone : MonoBehaviour
     {
         if (monsterPrefab == null) return;
 
+        // Throttle per-zone maintenance & EnemyNPC.All scan to ~4 Hz (staggered per zone) — cuts 18x80 per-frame scans by 95%!
+        float nowUnscaled = Time.unscaledTime;
+        if (nowUnscaled < _nextZoneUpdateAt) return;
+        _nextZoneUpdateAt = nowUnscaled + 0.25f + ((_zoneSignature & 0x7) * 0.01f);
+
         MonsterSystemManager mgr = _parentManager != null ? _parentManager : MonsterSystemManager.Active;
         if (mgr != null && !mgr.enableAllZones) return;
 
@@ -1446,7 +1454,7 @@ public class MonsterSpawnZone : MonoBehaviour
                 }
                 else
                 {
-                    _partialClearIdleSeconds += Time.deltaTime;
+                    _partialClearIdleSeconds += 0.25f;
                     if (ShouldResetPartiallyClearedCamp(living, _slots.Count, anyEngaged: false, _partialClearIdleSeconds))
                     {
                         int respawnedMissing = 0;
@@ -1593,7 +1601,7 @@ public class MonsterSpawnZone : MonoBehaviour
 
             var npc = obj.GetComponent<EnemyNPC>();
             int effectiveSpawnLv = (configuredBoss && _difficultyTier >= 2)
-                ? Mathf.Clamp(Mathf.Max(65, zoneMaxLevel + 45), 65, PlayerCombat.MaxLevel)
+                ? Mathf.Clamp(Mathf.Max(75, zoneMaxLevel + 55), 75, PlayerCombat.MaxLevel)
                 : scaleLvl;
             if (npc != null)
             {

@@ -260,6 +260,7 @@ public class MMODragonCrystalWindBreathVFX : MonoBehaviour
         ResetCameraShakeOffset();
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -280,6 +281,7 @@ public class MMODragonCrystalWindBreathVFX : MonoBehaviour
         GUILayout.Label($"ปุ่มทดสอบ: กด [{fireOrbsKey}] = ยิงลูกแก้ววิญญาณม่วง 3 ลูก | [{sweepHeadLeftKey}/{sweepHeadRightKey}] = หันหัว");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & ANIMATION EVENTS

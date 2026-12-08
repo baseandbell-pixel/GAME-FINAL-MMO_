@@ -147,7 +147,7 @@ public class BossArenaBarrier : MonoBehaviour
 
     private void BuildBarrierRing()
     {
-        _radius = Mathf.Clamp(_zone != null ? _zone.TerritoryRadius + 2.5f : 28.5f, 18f, 44f);
+        _radius = Mathf.Clamp(_zone != null ? _zone.TerritoryRadius + 2.5f : 28.5f, 18f, 80f);
         _ringRoot = new GameObject("BossArenaFogBarrier");
         _ringRoot.transform.SetParent(transform, false);
         _ringRoot.transform.localPosition = Vector3.zero;

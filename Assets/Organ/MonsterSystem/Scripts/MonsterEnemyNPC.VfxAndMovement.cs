@@ -52,10 +52,40 @@ public partial class MonsterEnemyNPC
         return mat;
     }
 
+    private readonly List<GameObject> _trackedTransientVfx = new List<GameObject>(8);
+
+    /// <summary>
+    /// Tracks every world-space transient boss VFX GameObject AND schedules an unconditional
+    /// Destroy(go, maxLifetimeSeconds) fail-safe at creation time so StopCoroutine / boss death /
+    /// stagger / despawn / OnDisable can NEVER leave frozen pillars, rings, or waves in the arena.
+    /// </summary>
+    private void RegisterTransientBossVfx(GameObject go, float maxLifetimeSeconds)
+    {
+        if (go == null) return;
+        Destroy(go, Mathf.Max(0.25f, maxLifetimeSeconds));
+        for (int i = _trackedTransientVfx.Count - 1; i >= 0; i--)
+        {
+            if (_trackedTransientVfx[i] == null)
+                _trackedTransientVfx.RemoveAt(i);
+        }
+        _trackedTransientVfx.Add(go);
+    }
+
+    private void ClearAllTrackedTransientBossVfx()
+    {
+        for (int i = _trackedTransientVfx.Count - 1; i >= 0; i--)
+        {
+            if (_trackedTransientVfx[i] != null)
+                Destroy(_trackedTransientVfx[i]);
+        }
+        _trackedTransientVfx.Clear();
+    }
+
     private void ClearActiveSlamTelegraph()
     {
         if (_activeSlamTelegraphGo != null)
         {
+            _trackedTransientVfx.Remove(_activeSlamTelegraphGo);
             Destroy(_activeSlamTelegraphGo);
             _activeSlamTelegraphGo = null;
         }
@@ -69,6 +99,7 @@ public partial class MonsterEnemyNPC
         GameObject root = new GameObject("BossSlamTelegraphVFX");
         root.transform.position = new Vector3(groundCenter.x, groundCenter.y + 0.06f, groundCenter.z);
         _activeSlamTelegraphGo = root;
+        RegisterTransientBossVfx(root, Mathf.Max(0.1f, duration) + 0.35f);
 
         GameObject outerDisc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         outerDisc.name = "OuterBoundary";
@@ -120,6 +151,8 @@ public partial class MonsterEnemyNPC
         EnsureSharedVfxMaterials();
         GameObject wave = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         wave.name = "BossSlamShockwaveVFX";
+        const float waveDur = 0.28f;
+        RegisterTransientBossVfx(wave, waveDur + 0.30f);
         var wc = wave.GetComponent<Collider>();
         if (wc != null) Destroy(wc);
         wave.transform.position = new Vector3(groundCenter.x, groundCenter.y + 0.12f, groundCenter.z);
@@ -130,9 +163,9 @@ public partial class MonsterEnemyNPC
             wr.receiveShadows = false;
             if (s_slamInnerFillMat != null) wr.sharedMaterial = s_slamInnerFillMat;
         }
+        BossVfxFactory.NotifyLegacyBossVfxCreated(wave);
 
         float start = Time.time;
-        const float waveDur = 0.28f;
         while (Time.time - start < waveDur && wave != null)
         {
             float t = (Time.time - start) / waveDur;

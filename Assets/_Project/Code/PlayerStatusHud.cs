@@ -729,7 +729,8 @@ public class PlayerStatusHud : MonoBehaviour
             _goldText.text = $"{curGold:N0} G";
         }
 
-        if (_playerNameText != null && _capsule != null)
+        bool capsuleValid = _capsule != null && _capsule.Object != null && _capsule.Object.IsValid;
+        if (_playerNameText != null && capsuleValid)
         {
             string nick = _capsule.Nick.Value;
             string resolvedNick = string.IsNullOrEmpty(nick) ? "Player" : nick;
@@ -741,7 +742,7 @@ public class PlayerStatusHud : MonoBehaviour
         }
 
         // ซิงก์รูปโปรไฟล์ Avatar จาก Lobby/PlayerCapsule และปรับสีกรอบให้ตรงกับสีประจำตัว
-        if (_avatarSilhouette != null && _capsule != null)
+        if (_avatarSilhouette != null && capsuleValid)
         {
             int avatarIdx = Mathf.Clamp(_capsule.AvatarIndex, 0, LobbyNetwork.AvatarCount - 1);
             if (_displayedAvatarIndex != avatarIdx || _avatarSilhouette.sprite == null)

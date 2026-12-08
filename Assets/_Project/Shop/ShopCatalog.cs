@@ -348,6 +348,8 @@ public static class ShopCatalog
                     ItemTier.Rare => 18,
                     ItemTier.Epic => 45,
                     ItemTier.Legendary => 100,
+                    ItemTier.Mythic => 260,
+                    ItemTier.Mystic => 500,
                     _ => 10
                 }
                 : item.tier switch
@@ -355,6 +357,8 @@ public static class ShopCatalog
                     ItemTier.Rare => 180,
                     ItemTier.Epic => 450,
                     ItemTier.Legendary => 1000,
+                    ItemTier.Mythic => 2400,
+                    ItemTier.Mystic => 4500,
                     _ => 50
                 };
         }

@@ -183,7 +183,16 @@ public class GrassGPUInstancer : MonoBehaviour
         Vector3 camPosA = hasPrimary ? primaryCam.transform.position : Vector3.zero;
         Vector3 camPosB = hasSecondary ? secondaryCam.transform.position : Vector3.zero;
 
-        if (hasPrimary) GeometryUtility.CalculateFrustumPlanes(primaryCam, frustumPlanesA);
+        Plane[] primaryPlanes = null;
+        if (hasPrimary)
+        {
+            primaryPlanes = Application.isPlaying ? MultiplayerPerformanceManager.CachedMainCameraFrustumPlanes : null;
+            if (primaryPlanes == null)
+            {
+                GeometryUtility.CalculateFrustumPlanes(primaryCam, frustumPlanesA);
+                primaryPlanes = frustumPlanesA;
+            }
+        }
         if (hasSecondary) GeometryUtility.CalculateFrustumPlanes(secondaryCam, frustumPlanesB);
 
         float effectiveDrawDist = maxDrawDistance;
@@ -248,7 +257,7 @@ public class GrassGPUInstancer : MonoBehaviour
                     if (hasPrimary)
                     {
                         distSqrA = chunk.bounds.SqrDistance(camPosA);
-                        if (distSqrA <= maxDistSqr && GeometryUtility.TestPlanesAABB(frustumPlanesA, chunk.bounds))
+                        if (distSqrA <= maxDistSqr && GeometryUtility.TestPlanesAABB(primaryPlanes, chunk.bounds))
                             visible = true;
                     }
                     if (!visible && hasSecondary &&

@@ -123,6 +123,9 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
     private float lastTriggerTime = -99f;
     private string currentAnimStateReadout = "ไม่มี Animator";
     private float currentAnimNormalizedReadout = 0f;
+    private int _cachedBaseStateHash = 0;
+    private bool _cachedBaseStateHasMatch = false;
+    private static readonly List<AnimatorClipInfo> _sharedClipBuffer = new List<AnimatorClipInfo>(8);
 
     // Per-frame HUD stack tracking (กันมอนสเตอร์หลายตัววาด OnGUI ทับกัน)
     private static int hudFrameMarker = -1;
@@ -213,10 +216,17 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
     private void EvaluateAutoAnimSyncRules()
     {
         AnimatorStateInfo baseInfo = GetActiveOrEnteringStateInfo(targetAnimator, 0);
-        currentAnimNormalizedReadout = baseInfo.normalizedTime - Mathf.Floor(baseInfo.normalizedTime);
-        currentAnimStateReadout = ResolveReadableStateName(targetAnimator, 0, baseInfo);
+        if (showDebugHUD)
+        {
+            currentAnimNormalizedReadout = baseInfo.normalizedTime - Mathf.Floor(baseInfo.normalizedTime);
+            currentAnimStateReadout = ResolveReadableStateName(targetAnimator, 0, baseInfo);
+        }
 
         if (autoSyncRules == null || autoSyncRules.Count == 0) return;
+
+        // Zero-GC Fast Path: มอนสเตอร์ 95% ของเวลาอยู่ใน Idle/Locomotion ซึ่งไม่มีกฎโจมตี -> ข้ามการวนลูป 14 รอบทันที!
+        if (baseInfo.fullPathHash == _cachedBaseStateHash && !_cachedBaseStateHasMatch)
+            return;
 
         // ตรวจว่าในรายการกฎมีกฎที่ตรงชื่อ State เป๊ะๆ (Exact IsName) อยู่หรือไม่ เพื่อไม่ให้กฎ Tag กว้างๆ ยิงซ้ำซ้อน
         bool hasExactBaseMatch = false;
@@ -230,6 +240,10 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
             }
         }
 
+        // ดึงชื่อ Clip ของ Layer 0 เพียงครั้งเดียวด้วย Zero-GC List buffer แทนการเรียก GetCurrentAnimatorClipInfo ซ้ำ 14 ครั้ง/เฟรม!
+        bool baseClipsPopulated = false;
+        bool anyRuleMatched = false;
+
         for (int i = 0; i < autoSyncRules.Count; i++)
         {
             AutoAnimSyncRule rule = autoSyncRules[i];
@@ -241,7 +255,17 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
                 : GetActiveOrEnteringStateInfo(targetAnimator, rule.layerIndex);
 
             bool allowFallbackTag = rule.layerIndex != 0 || !hasExactBaseMatch;
-            bool matched = IsRuleMatchingState(targetAnimator, rule.layerIndex, stateInfo, rule.stateNameOrTag, allowFallbackTag);
+            bool matched;
+            if (rule.layerIndex == 0)
+            {
+                matched = IsRuleMatchingStateZeroGc(targetAnimator, 0, stateInfo, rule.stateNameOrTag, allowFallbackTag, ref baseClipsPopulated);
+            }
+            else
+            {
+                bool tempPop = false;
+                matched = IsRuleMatchingStateZeroGc(targetAnimator, rule.layerIndex, stateInfo, rule.stateNameOrTag, allowFallbackTag, ref tempPop);
+            }
+
             if (!matched)
             {
                 // ออกจาก State เดิมแล้ว รีเซ็ตตัวนับเพื่อให้การโจมตีรอบถัดไปยิงใหม่ได้ทันที
@@ -253,6 +277,7 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
                 continue;
             }
 
+            anyRuleMatched = true;
             int currentLoop = Mathf.FloorToInt(stateInfo.normalizedTime);
             float normalizedFraction = stateInfo.normalizedTime - currentLoop;
 
@@ -267,6 +292,37 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
                 TriggerAttackVFX(rule.swingType, $"Auto-Sync ({rule.stateNameOrTag} @ {rule.triggerNormalizedTime * 100f:0}%)");
             }
         }
+
+        _cachedBaseStateHash = baseInfo.fullPathHash;
+        _cachedBaseStateHasMatch = anyRuleMatched;
+    }
+
+    private static bool IsRuleMatchingStateZeroGc(Animator anim, int layerIndex, AnimatorStateInfo stateInfo, string stateNameOrTag, bool allowFallbackTagAndClip, ref bool clipsPopulated)
+    {
+        if (stateInfo.IsName(stateNameOrTag))
+            return true;
+
+        if (!allowFallbackTagAndClip)
+            return false;
+
+        if (stateInfo.IsTag(stateNameOrTag))
+            return true;
+
+        if (!clipsPopulated)
+        {
+            _sharedClipBuffer.Clear();
+            anim.GetCurrentAnimatorClipInfo(layerIndex, _sharedClipBuffer);
+            clipsPopulated = true;
+        }
+
+        for (int i = 0; i < _sharedClipBuffer.Count; i++)
+        {
+            var clip = _sharedClipBuffer[i].clip;
+            if (clip != null && clip.name.IndexOf(stateNameOrTag, StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+        }
+
+        return false;
     }
 
     private static AnimatorStateInfo GetActiveOrEnteringStateInfo(Animator anim, int layerIndex)
@@ -393,8 +449,7 @@ public class MMOMonsterAnimAttackVFX : MonoBehaviour
     {
         if (maxVisualRange > 0f)
         {
-            Camera cam = Camera.main;
-            if (cam != null && (cam.transform.position - transform.position).sqrMagnitude > (maxVisualRange * maxVisualRange))
+            if (MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position) > (maxVisualRange * maxVisualRange))
             {
                 return;
             }

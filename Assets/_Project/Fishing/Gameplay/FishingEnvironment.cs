@@ -54,12 +54,14 @@ public sealed class FishingEnvironment : MonoBehaviour
     private Texture2D _hotspotTex;
     private readonly List<GameObject> _createdWaterProbeObjects = new List<GameObject>(4);
 
-    // ---- วงอีเว้นปลาระดับลึกลับ (เฉพาะบ่อ/แม่น้ำโซนลุงไคเท่านั้น! เกิดทุก 10 นาที อยู่ 5 นาที แล้วนับต่ออีก 10 นาที) ----
-    private const long MysticEventCooldownSeconds = 600L; // 10 นาที
-    private const long MysticEventDurationSeconds = 300L; // 5 นาที
-    private const long MysticEventCycleSeconds = MysticEventCooldownSeconds + MysticEventDurationSeconds; // 900 วิ
+    // ---- วงอีเว้นปลาระดับลึกลับ (เฉพาะบ่อ/แม่น้ำโซนลุงไคเท่านั้น! นับตามเวลาเซิร์ฟจริงร่วมกันทุกห้อง ทุก 15 นาทีที่ :00/:15/:30/:45 อยู่ 5 นาที ตกได้ 1 ครั้งแล้ววงหายทันที!) ----
+    private const long MysticEventDurationSeconds = 300L; // 5 นาทีแรกของทุกรอบ 15 นาที (:00-:05, :15-:20, :30-:35, :45-:50)
+    private const long MysticEventCooldownSeconds = 600L; // พัก 10 นาที (:05-:15, :20-:30, :35-:45, :50-:00)
+    private const long MysticEventCycleSeconds = MysticEventDurationSeconds + MysticEventCooldownSeconds; // 900 วิ (15 นาที)
 
     public bool HasActiveMysticEvent { get; private set; }
+    public bool IsMysticEventWindowOpen { get; private set; }
+    public bool IsMysticEventConsumedThisCycle { get; private set; }
     public Vector3 MysticEventPos { get; private set; }
     public float MysticEventRadius { get; private set; } = 4.2f;
     public long MysticEventCycleIndex { get; private set; } = -1L;
@@ -68,6 +70,8 @@ public sealed class FishingEnvironment : MonoBehaviour
 
     private bool _hasMysticAnchorPos;
     private bool _wasMysticEventActive;
+    private long _consumedMysticCycleIndex = -1L;
+    private string _loadedConsumedMysticKey = string.Empty;
     private float _nextMysticAnchorRetryAt;
     private GameObject _mysticRingGo;
     private Material _mysticRingMat;
@@ -131,13 +135,28 @@ public sealed class FishingEnvironment : MonoBehaviour
     private float _rescanCooldown;
     private int _rescanAttempts;
 
+    private static int ComputeDeterministicStringHash(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return 0;
+        unchecked
+        {
+            uint hash = 2166136261u;
+            for (int i = 0; i < s.Length; i++)
+            {
+                hash ^= s[i];
+                hash *= 16777619u;
+            }
+            return (int)(hash & 0x7FFFFFFFu);
+        }
+    }
+
     private long GetSyncedClockSeconds(out long weatherSeconds)
     {
         var combat = PlayerCombat.Local;
         if (combat != null && combat.Runner != null && combat.Runner.IsRunning && !combat.Runner.IsSinglePlayer)
         {
             string sessionName = combat.Runner.SessionInfo.IsValid ? combat.Runner.SessionInfo.Name : "CoopRoom";
-            int sessionSeed = Math.Abs(sessionName.GetHashCode()) % 10000;
+            int sessionSeed = ComputeDeterministicStringHash(sessionName) % 10000;
             long simSec = Math.Max(0L, (long)Math.Floor(combat.Runner.SimulationTime));
             long synced = simSec + sessionSeed * 60L;
             weatherSeconds = synced;
@@ -185,28 +204,66 @@ public sealed class FishingEnvironment : MonoBehaviour
 
         // สภาพอากาศละอองฝน (~33% ของรอบเวลาทุก 3 นาที) ปราศจากพายุหิมะบังตา แต่เพิ่มปลาฝน/ปลากลางคืนให้ออกจริง
         long wSlot = weatherSec / WeatherCycleSeconds;
-        int wHash = Math.Abs(ComputeHotspotSeed(wSlot ^ 0x5A17)) % 9;
+        int wHash = (ComputeHotspotSeed(wSlot ^ 0x5A17) & 0x7FFFFFFF) % 9;
         CurrentWeather = wHash < 3 ? FishingWeatherKind.Rain : FishingWeatherKind.Clear;
 
         UpdateHotspotVisualAndLifecycle(weatherSec);
-        UpdateMysticEventRingAndLifecycle(weatherSec);
+        // วงอีเว้นลุงไคใช้เวลาเซิร์ฟจริงร่วมกันทุกคนทุกห้อง (ไม่นับแยกต่อห้องหรือต่อผู้เล่น!)
+        UpdateMysticEventRingAndLifecycle(PlayerSaveManager.GetRealServerUtcUnixSeconds());
+    }
+
+    private void EnsureMysticConsumedLoaded()
+    {
+        string key = PlayerSaveManager.ResolveActivePlayerKey();
+        if (string.IsNullOrEmpty(key)) key = "LocalSandboxPlayer";
+        if (string.Equals(_loadedConsumedMysticKey, key, StringComparison.Ordinal)) return;
+        _loadedConsumedMysticKey = key;
+        string saved = PlayerPrefs.GetString($"KOT_MysticEventConsumed_{key}", string.Empty);
+        _consumedMysticCycleIndex = long.TryParse(saved, out long parsed) ? parsed : -1L;
+    }
+
+    /// <summary>เรียกทันทีเมื่อผู้เล่นตกปลาจากวงอีเวนต์ลุงไคสำเร็จ -> ล็อกรอบนี้และซ่อนวงทันทีจนกว่าจะถึงรอบเวลาเซิร์ฟจริงถัดไป!</summary>
+    public void NotifyMysticEventCatchCompleted()
+    {
+        EnsureMysticConsumedLoaded();
+        if (MysticEventCycleIndex < 0L) return;
+        _consumedMysticCycleIndex = MysticEventCycleIndex;
+        IsMysticEventConsumedThisCycle = true;
+        HasActiveMysticEvent = false;
+        _wasMysticEventActive = false;
+
+        long nowOffset = PlayerSaveManager.GetRealServerUtcUnixSeconds() % MysticEventCycleSeconds;
+        MysticEventRemainingSeconds = 0;
+        MysticEventNextInSeconds = (int)(MysticEventCycleSeconds - nowOffset);
+
+        if (!string.IsNullOrEmpty(_loadedConsumedMysticKey))
+        {
+            PlayerPrefs.SetString($"KOT_MysticEventConsumed_{_loadedConsumedMysticKey}", _consumedMysticCycleIndex.ToString());
+            PlayerPrefs.Save();
+        }
+
+        if (_mysticRingGo != null && _mysticRingGo.activeSelf)
+            _mysticRingGo.SetActive(false);
     }
 
     public bool IsPointInMysticEvent(Vector3 worldPos)
     {
-        if (!HasActiveMysticEvent || !_hasMysticAnchorPos) return false;
+        if (!HasActiveMysticEvent || IsMysticEventConsumedThisCycle || !_hasMysticAnchorPos) return false;
         float dx = worldPos.x - MysticEventPos.x;
         float dz = worldPos.z - MysticEventPos.z;
         return (dx * dx + dz * dz) <= (MysticEventRadius * MysticEventRadius);
     }
 
-    private void UpdateMysticEventRingAndLifecycle(long clockSec)
+    private void UpdateMysticEventRingAndLifecycle(long realServerUtcSec)
     {
         if (_waters.Count == 0)
         {
             HasActiveMysticEvent = false;
+            IsMysticEventWindowOpen = false;
             return;
         }
+
+        EnsureMysticConsumedLoaded();
 
         if (!_hasMysticAnchorPos && Time.time >= _nextMysticAnchorRetryAt)
         {
@@ -214,31 +271,36 @@ public sealed class FishingEnvironment : MonoBehaviour
             ResolveUncleKaiPondEventPos();
         }
 
-        long cycleIdx = clockSec / MysticEventCycleSeconds;
-        long offset = clockSec % MysticEventCycleSeconds;
-        bool activeNow = _hasMysticAnchorPos && offset >= MysticEventCooldownSeconds;
+        // รอบเวลาเซิร์ฟจริงทุก 15 นาที: นาที 0..5 เปิดอีเวนต์, นาที 5..15 นับถอยหลังรอบถัดไป (ตรงกันทุกเครื่องทุกห้อง 100%)
+        long cycleIdx = realServerUtcSec / MysticEventCycleSeconds;
+        long offset = realServerUtcSec % MysticEventCycleSeconds;
+        bool windowOpen = _hasMysticAnchorPos && offset < MysticEventDurationSeconds;
+        bool consumed = _consumedMysticCycleIndex == cycleIdx;
+        bool activeNow = windowOpen && !consumed;
 
         MysticEventCycleIndex = cycleIdx;
+        IsMysticEventWindowOpen = windowOpen;
+        IsMysticEventConsumedThisCycle = consumed;
         HasActiveMysticEvent = activeNow;
+
         if (activeNow)
         {
-            MysticEventRemainingSeconds = (int)(MysticEventCycleSeconds - offset);
+            MysticEventRemainingSeconds = (int)(MysticEventDurationSeconds - offset);
             MysticEventNextInSeconds = 0;
         }
         else
         {
             MysticEventRemainingSeconds = 0;
-            MysticEventNextInSeconds = (int)(MysticEventCooldownSeconds - offset);
+            MysticEventNextInSeconds = (int)(MysticEventCycleSeconds - offset);
         }
 
         if (activeNow && !_wasMysticEventActive)
         {
-            FishingController.LocalInstance?.ShowToast(
-                GameLocalization.T(
-                    "✦ MYSTIC FISHING EVENT spawned at Uncle Kai's pond! (5 min — Manual only!)",
-                    "✦ วงอีเว้นปลาระดับลึกลับเกิดแล้วที่บ่อลุงไค! (อยู่ 5 นาที — ต้องตกด้วยมือเท่านั้น!)"),
-                new Color(0.88f, 0.72f, 1.00f, 1f),
-                5.0f);
+            string msg = GameLocalization.T(
+                "MYSTIC FISHING EVENT is LIVE at Uncle Kai's pond! (1 catch per cycle, 5 min — check World Map [M]!)",
+                "อีเวนต์ตกปลาลึกลับเปิดแล้วที่บ่อลุงไค! (ตกได้ 1 ครั้ง/รอบ, อยู่ 5 นาที — ดูตำแหน่งได้ในแผนที่ [M]!)");
+            FishingController.LocalInstance?.ShowToast(msg, new Color(0.88f, 0.72f, 1.00f, 1f), 5.5f);
+            PlayerStatusHud.Instance?.ShowToast(msg, new Color(0.90f, 0.74f, 1.00f, 1f), 5.5f);
         }
         _wasMysticEventActive = activeNow;
 

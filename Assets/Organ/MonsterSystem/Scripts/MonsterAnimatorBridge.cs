@@ -132,6 +132,10 @@ public class MonsterAnimatorBridge : MonoBehaviour
     private Coroutine _flashRoutine;
     private MaterialPropertyBlock _flashMpb;
     private bool _parametersValid;
+    private EnemyNPC _ownerEnemy;
+    private bool _isBossCached;
+    private bool _bossFlagResolved;
+    private bool _animatorDistancePaused;
 
     public void SetExpectedGroundPivotHeight(float pivotH)
     {
@@ -313,13 +317,89 @@ public class MonsterAnimatorBridge : MonoBehaviour
     {
         if (animator == null) return;
         animator.applyRootMotion = false;
+        // คงสถานะ Animator เมื่อถูกพักชั่วคราวระยะไกล (กันมอนตายตอนไกลตื่นมายืนนิ่งแทนเล่นท่าตาย!)
+        animator.keepAnimatorStateOnDisable = true;
+        // CullUpdateTransforms: มอนสเตอร์ที่อยู่นอกจอกล้องไม่ต้องคำนวณกระดูก Skeletal Animation ทุกเฟรม (ลด CPU มากโดยไม่เสียภาพแม้แต่นิดเดียว!)
+        animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
         if (animator.gameObject.GetComponent<MonsterAnimationEventReceiver>() == null)
             animator.gameObject.AddComponent<MonsterAnimationEventReceiver>();
+        if (_ownerEnemy == null) _ownerEnemy = GetComponent<EnemyNPC>();
+        ResolveBossFlagSafe();
         _parametersValid = animator.runtimeAnimatorController != null && animator.isActiveAndEnabled;
+    }
+
+    private void ResolveBossFlagSafe()
+    {
+        if (_bossFlagResolved || _ownerEnemy == null) return;
+        if (_ownerEnemy.IsSpawned && _ownerEnemy.Object != null && _ownerEnemy.Object.IsValid)
+        {
+            _isBossCached = (bool)_ownerEnemy.IsBoss;
+            _bossFlagResolved = true;
+        }
     }
 
     private void LateUpdate()
     {
+        ResolveBossFlagSafe();
+
+        // Visual-Only Hit-Stop release (ต้องทำงานก่อน distance cull เพื่อไม่ให้มอนค้าง speed=0 ถาวรเมื่อวิ่งออกห่าง!)
+        if (_hitStopUntil > 0f && Time.unscaledTime >= _hitStopUntil)
+        {
+            _hitStopUntil = 0f;
+            if (animator != null)
+                animator.speed = _isDead ? 1f : _baseSpeedScale;
+        }
+
+        // Distance LOD Culling สำหรับมอนสเตอร์ที่อยู่ไกลข้ามแมป: ลดภาระ Animator + Hips Pinning + Foot Anti-Sink
+        float distSqr = MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position);
+        float cullRigSqr = _isBossCached ? (95f * 95f) : (52f * 52f);
+        if (!_isBossCached && _bossFlagResolved && !_isDead && !_isCombat)
+        {
+            if (!_animatorDistancePaused && distSqr > (72f * 72f))
+            {
+                _animatorDistancePaused = true;
+                if (animator != null && animator.enabled) animator.enabled = false;
+                _speedInjectedThisFrame = false;
+                _lastWorldPos = transform.position;
+                return;
+            }
+            else if (_animatorDistancePaused)
+            {
+                if (distSqr <= (66f * 66f))
+                {
+                    _animatorDistancePaused = false;
+                    if (animator != null && !animator.enabled)
+                    {
+                        animator.enabled = true;
+                        ResyncAnimatorParameters();
+                    }
+                }
+                else
+                {
+                    _speedInjectedThisFrame = false;
+                    _lastWorldPos = transform.position;
+                    return;
+                }
+            }
+        }
+        else if (_animatorDistancePaused)
+        {
+            _animatorDistancePaused = false;
+            if (animator != null && !animator.enabled)
+            {
+                animator.enabled = true;
+                ResyncAnimatorParameters();
+            }
+        }
+
+        if (distSqr > cullRigSqr && !_isDead)
+        {
+            _speedInjectedThisFrame = false;
+            _lastWorldPos = transform.position;
+            _hasLastWorldPos = true;
+            return;
+        }
+
         if (!_speedInjectedThisFrame)
             UpdateSpeedFromTransform(Time.deltaTime);
 
@@ -643,8 +723,22 @@ public class MonsterAnimatorBridge : MonoBehaviour
         }
     }
 
+    private void ResyncAnimatorParameters()
+    {
+        if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null) return;
+        animator.speed = _hitStopUntil > 0f ? 0f : (_isDead ? 1f : _baseSpeedScale);
+        animator.SetFloat(HashSpeed, _smoothedSpeed);
+        animator.SetBool(HashIsCombat, _isCombat);
+        animator.SetBool(HashIsGuarding, _isGuarding);
+        animator.SetBool(HashIsCasting, _isCasting);
+        animator.SetBool(HashIsStunned, _isStunned);
+        animator.SetBool(HashIsDead, _isDead);
+    }
+
     public void ResetForPoolSpawn()
     {
+        _animatorDistancePaused = false;
+        if (animator != null && !animator.enabled) animator.enabled = true;
         _isDead = false;
         _isCombat = false;
         _isGuarding = false;

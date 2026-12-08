@@ -231,6 +231,7 @@ public class MMOUnknownTrioClawBloodVFX : MonoBehaviour
         }
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -256,6 +257,7 @@ public class MMOUnknownTrioClawBloodVFX : MonoBehaviour
         GUILayout.Label($"ทดสอบ: กดปุ่ม [{testSwingKey}] ตวัดกรงเล็บพลังงาน 3 นิ้ว (ไม่มีรอยเลือด)");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & ANIMATION EVENTS

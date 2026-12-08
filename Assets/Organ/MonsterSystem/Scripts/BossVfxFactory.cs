@@ -478,6 +478,7 @@ public static class BossVfxFactory
 
         float dist = Mathf.Max(0.5f, Vector3.Distance(startPos, targetPos));
         float dur = Mathf.Clamp(dist / Mathf.Max(4f, speed), 0.18f, 1.45f);
+        UnityEngine.Object.Destroy(orb, dur + 0.55f);
         float t = 0f;
         Vector3 prevPos = startPos;
         Vector3 impactPos = targetPos;
@@ -515,6 +516,7 @@ public static class BossVfxFactory
     {
         if (caster == null || ally == null) yield break;
         var go = new GameObject("Vfx_ShamanHealBeam");
+        UnityEngine.Object.Destroy(go, Mathf.Max(0.5f, duration) + 0.55f);
         var lr = go.AddComponent<LineRenderer>();
         lr.positionCount = 2;
         lr.startWidth = 0.18f;
@@ -661,6 +663,7 @@ public static class BossVfxFactory
         if (rmr != null) UrpMaterialHelper.ApplyTransparentColor(rmr, new Color(color.r, color.g, color.b, 0.38f), disableShadows: true);
 
         SpawnLoopingStatusAura(root.transform, Color.Lerp(color, Color.white, 0.35f), color, "GimmickAura");
+        UnityEngine.Object.Destroy(root, 15.0f);
         return root;
     }
 

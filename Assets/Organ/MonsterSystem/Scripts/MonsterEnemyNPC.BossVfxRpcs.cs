@@ -73,7 +73,7 @@ public partial class MonsterEnemyNPC
 
     private IEnumerator BossSkyDiveAnimationRoutine(Vector3 dropCenter, float radius, float hoverDuration, Color accent)
     {
-        StartCoroutine(BossColoredDiscTelegraphVfxRoutine(dropCenter, radius, hoverDuration, accent));
+        StartCoroutine(BossColoredDiscTelegraphVfxRoutine(dropCenter, radius, hoverDuration, accent, clearRoutineHandle: false));
         Transform vis = animatorBridge != null ? animatorBridge.VisualRoot : null;
         if (vis == null) yield break;
 

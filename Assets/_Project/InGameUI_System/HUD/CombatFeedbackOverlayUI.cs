@@ -202,7 +202,7 @@ public sealed class CombatFeedbackOverlayUI : MonoBehaviour
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             var e = EnemyNPC.All[i];
-            if (e == null || e.CurrentHealth <= 0 || !e.isActiveAndEnabled) continue;
+            if (e == null || !e.HasValidNetState || !e.isActiveAndEnabled || e.CurrentHealth <= 0) continue;
             float sqr = (e.transform.position - playerPos).sqrMagnitude;
             if (sqr < bestSqr)
             {

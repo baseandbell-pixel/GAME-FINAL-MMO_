@@ -325,11 +325,12 @@ public sealed class FishingUI : MonoBehaviour
     private Text _pediaSortBtnText;
     private ScrollRect _pediaGridScroll;
     private int _selectedFishCatalogIdx;
-    private readonly FishSpeciesDef[] _sortedFish = new FishSpeciesDef[20];
-    private readonly Image[] _pediaSlotBg = new Image[20];
-    private readonly Image[] _pediaSlotRarityFrame = new Image[20];
-    private readonly RawImage[] _pediaSlotThumb = new RawImage[20];
-    private readonly Image[] _pediaSlotCornerStar = new Image[20];
+    private const int PediaSlotCapacity = 21;
+    private readonly FishSpeciesDef[] _sortedFish = new FishSpeciesDef[PediaSlotCapacity];
+    private readonly Image[] _pediaSlotBg = new Image[PediaSlotCapacity];
+    private readonly Image[] _pediaSlotRarityFrame = new Image[PediaSlotCapacity];
+    private readonly RawImage[] _pediaSlotThumb = new RawImage[PediaSlotCapacity];
+    private readonly Image[] _pediaSlotCornerStar = new Image[PediaSlotCapacity];
 
     // Bait Shop 2-Page Spread (Tab 2)
     private GameObject _baitShopSpreadGo;
@@ -516,7 +517,7 @@ public sealed class FishingUI : MonoBehaviour
             }
             else if (_rebindingSlot > 0 && kb != null)
             {
-                if (kb.escapeKey.wasPressedThisFrame)
+                if (kb.escapeKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen && !GameplayInput.WasEscapeConsumedThisFrame)
                 {
                     GameplayInput.MarkEscapeConsumed();
                     _rebindingSlot = 0;
@@ -536,7 +537,7 @@ public sealed class FishingUI : MonoBehaviour
                     }
                 }
             }
-            else if (kb != null && kb.escapeKey.wasPressedThisFrame)
+            else if (kb != null && kb.escapeKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen && !GameplayInput.WasEscapeConsumedThisFrame)
             {
                 GameplayInput.MarkEscapeConsumed();
                 if (_gachaResultModalGo != null && _gachaResultModalGo.activeSelf)
@@ -807,7 +808,7 @@ public sealed class FishingUI : MonoBehaviour
     {
         FishRarity rar = s.Species.rarity;
         Color rarCol = FishingCatalog.GetRarityColor(rar);
-        bool isLegendary = rar == FishRarity.Legendary;
+        bool isLegendary = rar >= FishRarity.Legendary;
 
         if (_catchRibbonBg != null)
         {
@@ -825,6 +826,7 @@ public sealed class FishingUI : MonoBehaviour
         {
             _catchInnerPageImg.color = rar switch
             {
+                FishRarity.Mystic => new Color(0.95f, 0.90f, 1.00f, 1f),
                 FishRarity.Legendary => new Color(1f, 0.96f, 0.80f, 1f),
                 FishRarity.Epic => new Color(0.97f, 0.93f, 1f, 1f),
                 FishRarity.Rare => new Color(0.92f, 0.96f, 1f, 1f),
@@ -844,6 +846,7 @@ public sealed class FishingUI : MonoBehaviour
         {
             Sprite medalSp = rar >= FishRarity.Rare ? GrimoireTheme.GetMedalSprite(rar switch
             {
+                FishRarity.Mystic => ItemTier.Legendary,
                 FishRarity.Legendary => ItemTier.Legendary,
                 FishRarity.Epic => ItemTier.Epic,
                 _ => ItemTier.Rare
@@ -858,6 +861,7 @@ public sealed class FishingUI : MonoBehaviour
             FishRarity.Rare => 2,
             FishRarity.Epic => 3,
             FishRarity.Legendary => 5,
+            FishRarity.Mystic => 5,
             _ => 0
         };
         for (int i = 0; i < 5; i++)
@@ -904,7 +908,7 @@ public sealed class FishingUI : MonoBehaviour
     private void RefreshModalContentsIfDirty()
     {
         PlayerCombat local = PlayerCombat.Local;
-        int gold = local != null ? local.NetworkGold : 0;
+        int gold = local != null && local.IsSpawned ? local.NetworkGold : 0;
         FishingEnvironment env = FishingEnvironment.Instance;
         FishingTimeOfDay tod = env != null ? env.CurrentTimeOfDay : FishingTimeOfDay.Day;
         FishingWeatherKind weather = env != null ? env.CurrentWeather : FishingWeatherKind.Clear;
@@ -995,7 +999,7 @@ public sealed class FishingUI : MonoBehaviour
     {
         HidePackConfirmModal();
         PlayerCombat local = PlayerCombat.Local;
-        int gold = local != null ? local.NetworkGold : 0;
+        int gold = local != null && local.IsSpawned ? local.NetworkGold : 0;
         float savedScrollPos = _journalRightScroll != null ? _journalRightScroll.verticalNormalizedPosition : 1f;
 
         _sidebarHeaderText.text = GameLocalization.T("ANGLER\nKAI", "สมุดบันทึก\nลุงไค");
@@ -1454,7 +1458,7 @@ public sealed class FishingUI : MonoBehaviour
 
     private void BuildRodsAndReelsSpread()
     {
-        CreatePageRibbonHeader(_journalLeftRoot, GrimoireTheme.GetBannerWideRedSprite(), Color.white, GameLocalization.T("FISHING RODS", "คันเบ็ดตกปลา 4 ระดับ"));
+        CreatePageRibbonHeader(_journalLeftRoot, GrimoireTheme.GetBannerWideRedSprite(), Color.white, GameLocalization.T("FISHING RODS (6 TIERS)", "คันเบ็ดตกปลา 6 ระดับ"));
 
         FishingRodSpec[] rods = FishingCatalog.Rods;
         for (int i = 0; i < rods.Length; i++)
@@ -1465,8 +1469,8 @@ public sealed class FishingUI : MonoBehaviour
             bool equipped = FishingInventoryState.HasRod && FishingInventoryState.EquippedRodTier == tier;
             bool isFreeStarter = tier == 0 && !FishingInventoryState.HasRod;
 
-            FishRarity mapRar = tier switch { 1 => FishRarity.Rare, 2 => FishRarity.Epic, 3 => FishRarity.Legendary, _ => FishRarity.Common };
-            ItemTier itemTier = tier switch { 1 => ItemTier.Rare, 2 => ItemTier.Epic, 3 => ItemTier.Legendary, _ => ItemTier.Normal };
+            FishRarity mapRar = tier switch { 1 => FishRarity.Rare, 2 => FishRarity.Epic, 3 => FishRarity.Legendary, 4 => FishRarity.Legendary, 5 => FishRarity.Mystic, _ => FishRarity.Common };
+            ItemTier itemTier = tier switch { 1 => ItemTier.Rare, 2 => ItemTier.Epic, 3 => ItemTier.Legendary, 4 => ItemTier.Mythic, 5 => ItemTier.Mystic, _ => ItemTier.Normal };
             Sprite rodIcon = ItemRegistry.Get(r.rodId)?.icon ?? ItemRegistry.GetOrCreateFishingRodIcon(itemTier);
             string stats = GameLocalization.Tf(
                 "Range {0:0}m • Luck +{1:0}% • Calm -{2:0}%",
@@ -1479,31 +1483,31 @@ public sealed class FishingUI : MonoBehaviour
 
             Color btnTxtCol = equipped ? GrimoireTheme.ParchmentMid : (isFreeStarter ? new Color(0.65f, 1f, 0.68f, 1f) : GrimoireTheme.BrassGoldBright);
 
-            GameObject card = CreateGrimoireCard(_journalLeftRoot, 96f, new Color(0.96f, 0.92f, 0.84f, 0.96f), raritySlot: mapRar, iconSprite: rodIcon);
-            Text tt = MakeText("Title", card.transform, Vector2.zero, Vector2.zero, 14, FontStyle.Bold, GrimoireTheme.InkPrimary, TextAnchor.MiddleLeft);
-            AnchorTopLeft(tt.rectTransform, 64f, -7f, 184f, 22f);
-            ApplyBestFit(tt, 10, 14);
+            GameObject card = CreateGrimoireCard(_journalLeftRoot, 74f, new Color(0.96f, 0.92f, 0.84f, 0.96f), raritySlot: mapRar, iconSprite: rodIcon);
+            Text tt = MakeText("Title", card.transform, Vector2.zero, Vector2.zero, 13, FontStyle.Bold, GrimoireTheme.InkPrimary, TextAnchor.MiddleLeft);
+            AnchorTopLeft(tt.rectTransform, 64f, -4f, 184f, 20f);
+            ApplyBestFit(tt, 9, 13);
             tt.text = GameLocalization.T(r.nameEn, r.nameTh);
 
-            Text ts = MakeText("Stats", card.transform, Vector2.zero, Vector2.zero, 11, FontStyle.Bold, GrimoireTheme.InkGoldAccent, TextAnchor.MiddleLeft);
-            AnchorTopLeft(ts.rectTransform, 64f, -30f, 184f, 20f);
-            ApplyBestFit(ts, 9, 11);
+            Text ts = MakeText("Stats", card.transform, Vector2.zero, Vector2.zero, 10, FontStyle.Bold, GrimoireTheme.InkGoldAccent, TextAnchor.MiddleLeft);
+            AnchorTopLeft(ts.rectTransform, 64f, -24f, 184f, 18f);
+            ApplyBestFit(ts, 8, 10);
             ts.text = stats;
 
-            Text td = MakeText("Desc", card.transform, Vector2.zero, Vector2.zero, 10, FontStyle.Normal, GrimoireTheme.InkSecondary, TextAnchor.UpperLeft);
-            AnchorTopLeft(td.rectTransform, 64f, -52f, 184f, 36f);
-            td.lineSpacing = 0.92f;
-            ApplyBestFit(td, 8, 10);
+            Text td = MakeText("Desc", card.transform, Vector2.zero, Vector2.zero, 9, FontStyle.Normal, GrimoireTheme.InkSecondary, TextAnchor.UpperLeft);
+            AnchorTopLeft(td.rectTransform, 64f, -43f, 184f, 26f);
+            td.lineSpacing = 0.90f;
+            ApplyBestFit(td, 8, 9);
             td.text = GameLocalization.T(r.descEn, r.descTh);
 
-            Sprite medalSp = GrimoireTheme.GetMedalSprite(tier);
+            Sprite medalSp = GrimoireTheme.GetMedalSprite(Mathf.Min(tier, 3));
             if (medalSp != null)
             {
                 GameObject medalGo = MakeSimpleSprite("TierMedal", card.transform, medalSp, Color.white);
-                AnchorTopLeft((RectTransform)medalGo.transform, 250f, -22f, 24f, 52f);
+                AnchorTopLeft((RectTransform)medalGo.transform, 250f, -13f, 22f, 46f);
             }
 
-            Button actionBtn = CreateGrimoireWoodButton("Act", card.transform, new Vector2(96f, 36f), btnLbl, 12, btnTxtCol, () =>
+            Button actionBtn = CreateGrimoireWoodButton("Act", card.transform, new Vector2(96f, 34f), btnLbl, 11, btnTxtCol, () =>
             {
                 bool ok;
                 string msg;
@@ -1525,7 +1529,7 @@ public sealed class FishingUI : MonoBehaviour
                 _forceModalRefresh = true;
             });
             actionBtn.interactable = !equipped;
-            AnchorTopLeft((RectTransform)actionBtn.transform, 278f, -30f, 96f, 36f);
+            AnchorTopLeft((RectTransform)actionBtn.transform, 278f, -20f, 96f, 34f);
         }
 
         // ---- RIGHT PAGE: Spinning Reels & Guide ----
@@ -1729,7 +1733,7 @@ public sealed class FishingUI : MonoBehaviour
     private void BuildSortedFishList()
     {
         FishSpeciesDef[] src = FishingCatalog.AllFish;
-        int n = Mathf.Min(20, src.Length);
+        int n = Mathf.Min(PediaSlotCapacity, src.Length);
         for (int i = 0; i < n; i++) _sortedFish[i] = src[i];
 
         if (_pediaSortMode == PediaSortMode.CaughtFirst)
@@ -1910,7 +1914,7 @@ public sealed class FishingUI : MonoBehaviour
         FishSpeciesDef sel = all[Mathf.Clamp(_selectedFishCatalogIdx, 0, all.Length - 1)];
         FishpediaPreviewStudio studio = FishpediaPreviewStudio.EnsureExists();
 
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < PediaSlotCapacity; i++)
         {
             FishSpeciesDef def = _sortedFish[i];
             if (def == null) continue;
@@ -2078,7 +2082,7 @@ public sealed class FishingUI : MonoBehaviour
     {
         GameObject hudCanvasGo = new GameObject("FishingHudCanvas");
         hudCanvasGo.transform.SetParent(transform, false);
-        _hudCanvas = UITheme.ConfigureCanvas(hudCanvasGo, UISortOrder.InventoryModal - 3, addRaycaster: false);
+        _hudCanvas = UITheme.ConfigureCanvas(hudCanvasGo, UISortOrder.InventoryModal - 3, addRaycaster: true);
 
         GameObject canvasGo = new GameObject("FishingUICanvas");
         canvasGo.transform.SetParent(transform, false);
@@ -2998,7 +3002,7 @@ public sealed class FishingUI : MonoBehaviour
         gCsf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
         Sprite starSp = GrimoireTheme.GetIconLevelStar();
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < PediaSlotCapacity; i++)
         {
             int idx = i;
             GameObject tileGo = MakeGrimoirePanel($"PediaSlot_{i}", gridRoot.transform, GrimoireTheme.GetSlotBronzeSprite(), Color.white);

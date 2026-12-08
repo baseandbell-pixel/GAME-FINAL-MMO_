@@ -351,8 +351,8 @@ public static class FishingCatalog
         new FishSpeciesDef
         {
             fishId = "fish_mystic_leviathan", nameEn = "Abyssal Mystic Sovereign", nameTh = "จ้าวมัจฉาลึกลับแห่งห้วงมิติ",
-            descEn = "An ancient Mystic Leviathan that surfaces ONLY inside Uncle Kai's 10-minute Event Ring. Cannot be auto-fished!",
-            descTh = "พญามัจฉาระดับลึกลับ ปรากฏตัวเฉพาะในวงอีเว้นบ่อลุงไคทุก 10 นาที! ตกยากสุดขีดและห้ามใช้ออโต้!",
+            descEn = "An ancient Mystic Leviathan that surfaces ONLY inside Uncle Kai's Event Ring (5 min active every 15 min). Cannot be auto-fished!",
+            descTh = "พญามัจฉาระดับลึกลับ ปรากฏตัวเฉพาะในวงอีเว้นบ่อลุงไค (เปิด 5 นาที ทุก 15 นาที)! ตกยากและห้ามใช้ออโต้!",
             rarity = FishRarity.Mystic, primaryZone = FishingZoneKind.Lake, appearsInAnyZone = false,
             envPreference = FishEnvironmentPreference.Any, minWeightKg = 140.0f, maxWeightKg = 320.0f,
             basePriceGold = 450, pricePerKgGold = 1.5f, wildness = 1.95f, baseWeightOdds = 0.0f,
@@ -581,6 +581,7 @@ public static class FishingCatalog
         int weightBonus = Mathf.RoundToInt(Mathf.Min(32f, weightKg * 1.1f));
         healHp = tier switch
         {
+            (int)FishRarity.Mystic => 225 + weightBonus,
             (int)FishRarity.Legendary => 165 + weightBonus,
             (int)FishRarity.Epic => 120 + weightBonus,
             (int)FishRarity.Rare => 85 + weightBonus,
@@ -589,6 +590,7 @@ public static class FishingCatalog
         };
         restoreSta = tier switch
         {
+            (int)FishRarity.Mystic => 135f,
             (int)FishRarity.Legendary => 105f,
             (int)FishRarity.Epic => 82f,
             (int)FishRarity.Rare => 62f,
@@ -599,6 +601,7 @@ public static class FishingCatalog
         {
             attackBuffBonus = tier switch
             {
+                (int)FishRarity.Mystic => 22,
                 (int)FishRarity.Legendary => 16,
                 (int)FishRarity.Epic => 12,
                 (int)FishRarity.Rare => 8,
@@ -606,6 +609,7 @@ public static class FishingCatalog
             };
             buffDurationSec = tier switch
             {
+                (int)FishRarity.Mystic => 240f,
                 (int)FishRarity.Legendary => 180f,
                 (int)FishRarity.Epic => 150f,
                 (int)FishRarity.Rare => 120f,
@@ -624,6 +628,9 @@ public static class FishingCatalog
     {
         switch (rarity)
         {
+            case FishRarity.Mystic:
+                healHp = 240; restoreSta = 135f; attackBuffBonus = 22; buffDurationSec = 240f;
+                break;
             case FishRarity.Legendary:
                 healHp = 190; restoreSta = 110f; attackBuffBonus = 16; buffDurationSec = 180f;
                 break;

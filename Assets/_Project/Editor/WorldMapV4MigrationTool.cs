@@ -2107,4 +2107,218 @@ public static class WorldMapV4MigrationTool
         return new Vector3(xz.x, found ? bestY : fallbackY, xz.z);
     }
 }
+
+/// <summary>
+/// วางโมเดลเสาวาร์ป 3D แท้ (Waystone_waystone_angler_kai) หน้าร้านลุงไคใน Scene View อัตโนมัติเมื่อเปิดฉาก MMORPG_WorldMap
+/// เพื่อให้เลือกและลากขยับจัดวางตำแหน่งได้อิสระใน Edit Mode เหมือนเสาวาร์ปจุดอื่นทั้งหมด
+/// </summary>
+[InitializeOnLoad]
+public static class AnglerKaiWaystoneScenePlacer
+{
+    private const string TargetWaystoneId = "waystone_angler_kai";
+
+    static AnglerKaiWaystoneScenePlacer()
+    {
+        EditorApplication.delayCall += TryAutoPlaceInActiveScene;
+        EditorSceneManager.sceneOpened += (_, _) => EditorApplication.delayCall += TryAutoPlaceInActiveScene;
+    }
+
+    private static void TryAutoPlaceInActiveScene()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || Application.isPlaying) return;
+        Scene active = SceneManager.GetActiveScene();
+        if (!active.IsValid() || !active.isLoaded) return;
+        if (!string.Equals(active.name, "MMORPG_WorldMap", StringComparison.OrdinalIgnoreCase)) return;
+
+        PlaceOrSelectUncleKaiWaystone(selectAfterPlace: false);
+    }
+
+    [MenuItem("Tools/Kingdom of the Titans/Place Uncle Kai Waystone in Scene")]
+    public static void PlaceUncleKaiWaystoneMenu()
+    {
+        PlaceOrSelectUncleKaiWaystone(selectAfterPlace: true);
+    }
+
+    private static void PlaceOrSelectUncleKaiWaystone(bool selectAfterPlace)
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || Application.isPlaying) return;
+
+        // หากมีเสาวาร์ปลุงไคอยู่ในฉากแล้ว ให้ข้าม (ไม่สร้างซ้ำ และเคารพตำแหน่งที่ผู้ใช้ขยับไว้)
+        var existingAll = UnityEngine.Object.FindObjectsByType<TeleportWaystone>(FindObjectsInactive.Include);
+        for (int i = 0; i < existingAll.Length; i++)
+        {
+            var w = existingAll[i];
+            if (w != null && string.Equals(w.WaystoneId, TargetWaystoneId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (selectAfterPlace)
+                {
+                    Selection.activeGameObject = w.gameObject;
+                    SceneView.lastActiveSceneView?.FrameSelected();
+                }
+                return;
+            }
+        }
+
+        // หา NPC ลุงไคในฉากเพื่อวางเสาวาร์ปบนหาดทรายข้างร้าน
+        var angler = UnityEngine.Object.FindAnyObjectByType<AnglerNpcInteractable>();
+        if (angler == null) return;
+
+        // หาโมเดล Waypoint 3D แท้จากฉาก (Waypoint_01_Capital_Plaza หรือเสาแรกที่มี FloatingSpire)
+        Transform templateFbxNode = null;
+        GameObject mapRoot = GameObject.Find("MMORPG_Map_V4_Final");
+        if (mapRoot != null)
+        {
+            Transform[] allT = mapRoot.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < allT.Length; i++)
+            {
+                if (allT[i] != null && string.Equals(allT[i].name, "Waypoint_01_Capital_Plaza", StringComparison.OrdinalIgnoreCase))
+                {
+                    templateFbxNode = allT[i];
+                    break;
+                }
+            }
+            if (templateFbxNode == null)
+            {
+                for (int i = 0; i < allT.Length; i++)
+                {
+                    if (allT[i] != null && allT[i].name.IndexOf("FloatingSpire", StringComparison.OrdinalIgnoreCase) >= 0 && allT[i].parent != null)
+                    {
+                        templateFbxNode = allT[i].parent;
+                        break;
+                    }
+                }
+            }
+        }
+        if (templateFbxNode == null) return;
+
+        // หาจุดหาดทรายด้านหน้าร้านลุงไค (หันหน้าเข้าหาร้าน)
+        Vector3 anglerPos = angler.transform.position;
+        Vector3 fwd = angler.transform.forward;
+        fwd.y = 0f;
+        if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+        fwd.Normalize();
+        Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+
+        Vector3 targetPos = anglerPos + right * 6.5f - fwd * 3.0f;
+        if (Physics.Raycast(new Vector3(targetPos.x, anglerPos.y + 30f, targetPos.z), Vector3.down, out RaycastHit hit, 80f, ~0, QueryTriggerInteraction.Ignore))
+            targetPos.y = hit.point.y;
+        else
+            targetPos.y = anglerPos.y;
+
+        GameObject wsRoot = GameObject.Find("TeleportWaystones");
+        if (wsRoot == null)
+        {
+            wsRoot = new GameObject("TeleportWaystones");
+            Undo.RegisterCreatedObjectUndo(wsRoot, "Create TeleportWaystones Container");
+        }
+
+        GameObject wsGo = new GameObject($"Waystone_{TargetWaystoneId}");
+        Undo.RegisterCreatedObjectUndo(wsGo, "Place Uncle Kai Waystone");
+        wsGo.transform.SetParent(wsRoot.transform, false);
+        wsGo.transform.position = targetPos;
+        Vector3 toKai = anglerPos - targetPos;
+        toKai.y = 0f;
+        if (toKai.sqrMagnitude > 0.01f)
+            wsGo.transform.rotation = Quaternion.LookRotation(toKai.normalized, Vector3.up);
+
+        // โคลนโมเดล 3D แท้มาเป็นลูกของ wsGo เพื่อให้ลากขยับทั้งฐาน+คริสตัลไปพร้อมกันได้ทันทีใน Scene View!
+        GameObject modelClone = UnityEngine.Object.Instantiate(templateFbxNode.gameObject, wsGo.transform, false);
+        modelClone.name = "WaystoneModel3D";
+        modelClone.transform.localPosition = Vector3.zero;
+        modelClone.transform.localRotation = Quaternion.identity;
+
+        Renderer[] rends = modelClone.GetComponentsInChildren<Renderer>(true);
+        Bounds b = new Bounds(targetPos, Vector3.zero);
+        bool hasBounds = false;
+        for (int r = 0; r < rends.Length; r++)
+        {
+            if (rends[r] == null) continue;
+            if (!hasBounds) { b = rends[r].bounds; hasBounds = true; }
+            else b.Encapsulate(rends[r].bounds);
+        }
+        if (hasBounds)
+        {
+            modelClone.transform.position += new Vector3(targetPos.x - b.center.x, targetPos.y - b.min.y, targetPos.z - b.center.z);
+        }
+
+        Transform spireTr = null;
+        Transform spawnTr = null;
+        Transform[] cloneChildren = modelClone.GetComponentsInChildren<Transform>(true);
+        for (int c = 0; c < cloneChildren.Length; c++)
+        {
+            if (cloneChildren[c] == null) continue;
+            if (spireTr == null && cloneChildren[c].name.IndexOf("FloatingSpire", StringComparison.OrdinalIgnoreCase) >= 0)
+                spireTr = cloneChildren[c];
+            if (spawnTr == null && cloneChildren[c].name.IndexOf("SpawnPoint", StringComparison.OrdinalIgnoreCase) >= 0)
+                spawnTr = cloneChildren[c];
+        }
+        if (spawnTr == null)
+        {
+            GameObject spGo = new GameObject("SpawnPoint");
+            spGo.transform.SetParent(wsGo.transform, false);
+            spGo.transform.localPosition = new Vector3(0f, 0.1f, 2.8f);
+            spawnTr = spGo.transform;
+        }
+
+        // BeaconRing + PointLight + WorldLabel เหมือนเสา V4 ทั้ง 14 เสา
+        GameObject ringGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        ringGo.name = "BeaconRing";
+        UnityEngine.Object.DestroyImmediate(ringGo.GetComponent<Collider>());
+        ringGo.transform.SetParent(wsGo.transform, false);
+        ringGo.transform.localPosition = new Vector3(0f, 0.08f, 0f);
+        ringGo.transform.localScale = new Vector3(2.8f, 0.04f, 2.8f);
+        Renderer ringRend = ringGo.GetComponent<Renderer>();
+        if (ringRend != null)
+        {
+            ringRend.shadowCastingMode = ShadowCastingMode.Off;
+            ringRend.receiveShadows = false;
+        }
+
+        GameObject lightGo = new GameObject("WaystoneLight");
+        lightGo.transform.SetParent(wsGo.transform, false);
+        lightGo.transform.localPosition = new Vector3(0f, 2.8f, 0f);
+        Light ptLight = lightGo.AddComponent<Light>();
+        ptLight.type = LightType.Point;
+        ptLight.shadows = LightShadows.None;
+        ptLight.range = 8f;
+        ptLight.intensity = 1.6f;
+
+        GameObject labelGo = new GameObject("WorldLabel");
+        labelGo.transform.SetParent(wsGo.transform, false);
+        labelGo.transform.localPosition = new Vector3(0f, 4.6f, 0f);
+        TextMeshPro tmp = labelGo.AddComponent<TextMeshPro>();
+        tmp.fontSize = 4.2f;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.rectTransform.sizeDelta = new Vector2(12f, 2.5f);
+        GameLocalization.EnsureTmpThaiSupport(tmp);
+
+        TeleportWaystone ws = wsGo.AddComponent<TeleportWaystone>();
+        Renderer spireRend = spireTr != null ? (spireTr.GetComponent<Renderer>() ?? spireTr.GetComponentInChildren<Renderer>(true)) : null;
+
+        SerializedObject wsSo = new SerializedObject(ws);
+        wsSo.FindProperty("waystoneId").stringValue = TargetWaystoneId;
+        wsSo.FindProperty("displayName").stringValue = "Angler Kai's Pier";
+        wsSo.FindProperty("regionSubtitle").stringValue = "Fishing Pier & Mystic Event";
+        wsSo.FindProperty("interactRadius").floatValue = 4.5f;
+        wsSo.FindProperty("customArrivalPoint").objectReferenceValue = spawnTr;
+        wsSo.FindProperty("floatingCrystal").objectReferenceValue = spireTr;
+        wsSo.FindProperty("crystalRenderer").objectReferenceValue = spireRend;
+        wsSo.FindProperty("ringRenderer").objectReferenceValue = ringRend;
+        wsSo.FindProperty("waystoneLight").objectReferenceValue = ptLight;
+        wsSo.FindProperty("worldLabel").objectReferenceValue = tmp;
+        wsSo.FindProperty("preserveMeshMaterials").boolValue = true;
+        wsSo.ApplyModifiedPropertiesWithoutUndo();
+
+        ws.RefreshVisualState();
+        EditorUtility.SetDirty(wsGo);
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+        Debug.Log($"[AnglerKaiWaystoneScenePlacer] Placed movable 3D Waystone '{TargetWaystoneId}' at {targetPos:F1} under TeleportWaystones.");
+
+        if (selectAfterPlace)
+        {
+            Selection.activeGameObject = wsGo;
+            SceneView.lastActiveSceneView?.FrameSelected();
+        }
+    }
+}
 #endif

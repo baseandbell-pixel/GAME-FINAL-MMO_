@@ -349,7 +349,7 @@ public partial class BlacksmithPanelUI
 
         int lightOres = _inv.CountAvailableItemById("ore_radiant_light");
         int darkOres = _inv.CountAvailableItemById("ore_abyssal_dark");
-        int playerGold = PlayerCombat.Local != null ? PlayerCombat.Local.NetworkGold : 0;
+        int playerGold = PlayerCombat.Local != null && PlayerCombat.Local.IsSpawned ? PlayerCombat.Local.NetworkGold : 0;
 
         if (_mysticOreSummaryText != null)
         {
@@ -377,7 +377,6 @@ public partial class BlacksmithPanelUI
         _mysticRowPool.Clear();
 
         float rowH = 66f;
-        float gap = 6f;
         for (int i = 0; i < recipes.Count; i++)
         {
             int idx = i;
@@ -390,7 +389,11 @@ public partial class BlacksmithPanelUI
             GrimoireTheme.ApplySliced(rowBg,
                 selected ? GrimoireTheme.GetSlotGoldSprite() : GrimoireTheme.GetParchmentInsetSprite(),
                 selected ? new Color(1.00f, 0.96f, 0.86f, 1f) : new Color(0.92f, 0.88f, 0.80f, 0.94f));
-            Place(rowBg.rectTransform, 4f, 4f + i * (rowH + gap), 400f, rowH);
+            var rowLe = rowBg.gameObject.AddComponent<LayoutElement>();
+            rowLe.minHeight = rowH;
+            rowLe.preferredHeight = rowH;
+            rowLe.flexibleWidth = 1f;
+            rowBg.rectTransform.sizeDelta = new Vector2(400f, rowH);
 
             var btn = rowBg.gameObject.AddComponent<Button>();
             btn.onClick.AddListener(() =>
@@ -433,7 +436,6 @@ public partial class BlacksmithPanelUI
 
             _mysticRowPool.Add(rowBg.gameObject);
         }
-        _mysticListContent.sizeDelta = new Vector2(_mysticListContent.sizeDelta.x, Mathf.Max(462f, recipes.Count * (rowH + gap) + 12f));
 
         // อัปเดตฝั่งขวา (พรีวิว + 3 ช่องวัตถุดิบ + ปุ่มหลอม)
         CraftingRecipe sel = recipes[_selectedMysticIndex];

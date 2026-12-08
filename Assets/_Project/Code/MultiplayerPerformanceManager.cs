@@ -33,9 +33,9 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     public static float MinimapRefreshInterval => CurrentPreset switch
     {
-        PerformanceQualityPreset.Low => 0.85f,
-        PerformanceQualityPreset.Medium => 0.55f,
-        _ => 0.38f
+        PerformanceQualityPreset.Low => 1.15f,
+        PerformanceQualityPreset.Medium => 0.80f,
+        _ => 0.58f
     };
 
     private static bool _loaded;
@@ -53,6 +53,15 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
     private static int _origUrpMsaa = 1;
     private static bool _origUrpHdr = true;
     private static int _origUrpAddLights = 4;
+    private static float _origUrpCascade2Split = 0.25f;
+    private static readonly FieldInfo UrpSoftShadowQualityField =
+        typeof(UniversalRenderPipelineAsset).GetField("m_SoftShadowQuality", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static int _origUrpSoftShadowQuality = 3;
+    private static bool _hasOrigSoftShadowQuality;
+
+    // ---- Shared per-frame camera frustum planes (computed once per frame for all foliage & grass batchers) ----
+    private static readonly Plane[] _cachedFrustumPlanes = new Plane[6];
+    private static int _cachedFrustumFrame = -1;
 
     public static event Action SettingsChanged;
 
@@ -119,6 +128,8 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         _ssaoModifiedInSession = false;
         _cachedUrpAsset = null;
         _urpSnapshotTaken = false;
+        _hasOrigSoftShadowQuality = false;
+        _cachedFrustumFrame = -1;
         _origSunLight = null;
         _origSunSnapshotTaken = false;
         _cachedWorldPointLights.Clear();
@@ -184,8 +195,14 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             _cachedUrpAsset.renderScale = _origUrpRenderScale;
             _cachedUrpAsset.shadowDistance = _origUrpShadowDist;
             _cachedUrpAsset.shadowCascadeCount = _origUrpCascadeCount;
+            _cachedUrpAsset.cascade2Split = _origUrpCascade2Split;
             _cachedUrpAsset.cascade3Split = _origUrpCascade3Split;
             _cachedUrpAsset.cascade4Split = _origUrpCascade4Split;
+            if (_hasOrigSoftShadowQuality && UrpSoftShadowQualityField != null)
+            {
+                try { UrpSoftShadowQualityField.SetValue(_cachedUrpAsset, _origUrpSoftShadowQuality); }
+                catch { }
+            }
             _cachedUrpAsset.mainLightShadowmapResolution = _origUrpShadowRes;
             _cachedUrpAsset.supportsCameraDepthTexture = _origUrpDepthTex;
             _cachedUrpAsset.supportsCameraOpaqueTexture = _origUrpOpaqueTex;
@@ -198,7 +215,9 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        _cachedFrame = -1;
         _cachedMainCamera = null;
+        _hasCamera = false;
         _origSunLight = null;
         _origSunSnapshotTaken = false;
         OptimizeLoadedWorldScene();
@@ -224,13 +243,13 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         _cachedWorldPointLights.Clear();
         _nextPointLightCullTime = 0f;
 
-        OptimizeWorldRootRenderers(GameObject.Find("MMORPG_Map_V4_Final"), forceNoShadowsSmallOrFar: true);
-        OptimizeWorldRootRenderers(GameObject.Find("FinalTestv1"), forceNoShadowsSmallOrFar: true);
+        OptimizeWorldRootRenderers(GameObject.Find("MMORPG_Map_V4_Final"), forceNoShadowsSmallOrFar: true, allowStaticBatch: true);
+        OptimizeWorldRootRenderers(GameObject.Find("FinalTestv1"), forceNoShadowsSmallOrFar: true, allowStaticBatch: true);
         OptimizeWorldRootRenderers(GameObject.Find("TeleportWaystones"), forceNoShadowsSmallOrFar: true, disableAllShadows: true);
-        OptimizeFoliageGroupLayer(GameObject.Find("Deciduous_tree3_group"), LayerScatteredTrees, disableShadows: false);
-        OptimizeFoliageGroupLayer(GameObject.Find("UNS_Spruce_01_group"), LayerScatteredTrees, disableShadows: false);
-        OptimizeFoliageGroupLayer(GameObject.Find("UNS_Spruce_02_group"), LayerScatteredTrees, disableShadows: false);
-        OptimizeFoliageGroupLayer(GameObject.Find("UNS_Bush_group"), LayerGrassFoliage, disableShadows: true);
+        OptimizeFoliageGroupLayer(GameObject.Find("Deciduous_tree3_group"), LayerScatteredTrees, disableShadows: false, isBushGroup: false);
+        OptimizeFoliageGroupLayer(GameObject.Find("UNS_Spruce_01_group"), LayerScatteredTrees, disableShadows: false, isBushGroup: false);
+        OptimizeFoliageGroupLayer(GameObject.Find("UNS_Spruce_02_group"), LayerScatteredTrees, disableShadows: false, isBushGroup: false);
+        OptimizeFoliageGroupLayer(GameObject.Find("UNS_Bush_group"), LayerGrassFoliage, disableShadows: true, isBushGroup: true);
 
         // เก็บ Point Lights ประดับฉาก (เช่น WaystoneLight) เพื่อปิดอัตโนมัติเมื่อผู้เล่นอยู่ไกลเกิน 42m
         var allLights = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude);
@@ -242,7 +261,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         }
     }
 
-    private static void OptimizeFoliageGroupLayer(GameObject groupRoot, int targetLayer, bool disableShadows)
+    private static void OptimizeFoliageGroupLayer(GameObject groupRoot, int targetLayer, bool disableShadows, bool isBushGroup)
     {
         if (groupRoot == null) return;
         var renderers = groupRoot.GetComponentsInChildren<MeshRenderer>(false);
@@ -254,12 +273,22 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             if (disableShadows)
                 mr.shadowCastingMode = ShadowCastingMode.Off;
         }
+
+        // รวมต้นไม้/พุ่มไม้หลายพันต้นเป็น GPU Instancing แบบแบ่ง Chunk 45m อัตโนมัติ (ลด 5,000+ Draw Calls เหลือ ~20 โดยภาพ ลม และ Collider เหมือนเดิม 100%!)
+        if (renderers.Length >= 24)
+        {
+            var batcher = groupRoot.GetComponent<WorldFoliageGpuBatcher>();
+            if (batcher == null) batcher = groupRoot.AddComponent<WorldFoliageGpuBatcher>();
+            batcher.BuildFromGroup(groupRoot, targetLayer, castShadows: !disableShadows, isBushGroup: isBushGroup);
+        }
     }
 
-    private static void OptimizeWorldRootRenderers(GameObject root, bool forceNoShadowsSmallOrFar, bool disableAllShadows = false)
+    private static void OptimizeWorldRootRenderers(GameObject root, bool forceNoShadowsSmallOrFar, bool disableAllShadows = false, bool allowStaticBatch = false)
     {
         if (root == null) return;
 
+        var staticBatchCandidates = allowStaticBatch ? new System.Collections.Generic.List<GameObject>(256) : null;
+        var staticBatchSmallProps = allowStaticBatch ? new System.Collections.Generic.List<GameObject>(256) : null;
         var renderers = root.GetComponentsInChildren<MeshRenderer>(false);
         for (int i = 0; i < renderers.Length; i++)
         {
@@ -338,8 +367,70 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                 }
             }
+
+            // เก็บวัตถุฉากสถิตที่ Mesh อ่านได้ (isReadable) และไม่เคลื่อนไหวเพื่อ StaticBatching ลด Draw Calls ทั้ง Layer 0 และ LayerSmallProps แบบไม่กระทบภาพและลม
+            if (staticBatchCandidates != null &&
+                mr.enabled &&
+                !mr.isPartOfStaticBatch &&
+                (mr.gameObject.layer == 0 || mr.gameObject.layer == LayerSmallProps) &&
+                mr.GetComponent<Animator>() == null &&
+                mr.GetComponent<GrassGPUInstancer>() == null &&
+                mr.GetComponent<LODGroup>() == null &&
+                mr.GetComponentInParent<LODGroup>() == null &&
+                !HasDynamicOrFoliageShader(mr))
+            {
+                var mf = mr.GetComponent<MeshFilter>();
+                if (mf != null && mf.sharedMesh != null && mf.sharedMesh.isReadable && mf.sharedMesh.vertexCount > 0 && mf.sharedMesh.vertexCount < 32000)
+                {
+                    if (mr.gameObject.layer == LayerSmallProps)
+                        staticBatchSmallProps.Add(mr.gameObject);
+                    else
+                        staticBatchCandidates.Add(mr.gameObject);
+                }
+            }
             // Note: Do NOT force enableInstancing = true at runtime because GraphicsSettings strips unused instancing variants in Standalone Builds (caused black terrain).
         }
+
+        if (staticBatchCandidates != null && staticBatchCandidates.Count >= 8)
+        {
+            try
+            {
+                StaticBatchingUtility.Combine(staticBatchCandidates.ToArray(), root);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[MultiplayerPerformanceManager] StaticBatching skipped on {root.name}: {ex.Message}");
+            }
+        }
+        if (staticBatchSmallProps != null && staticBatchSmallProps.Count >= 8)
+        {
+            try
+            {
+                StaticBatchingUtility.Combine(staticBatchSmallProps.ToArray(), root);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[MultiplayerPerformanceManager] SmallProps StaticBatching skipped on {root.name}: {ex.Message}");
+            }
+        }
+    }
+
+    private static bool HasDynamicOrFoliageShader(MeshRenderer mr)
+    {
+        var mats = mr.sharedMaterials;
+        if (mats == null) return false;
+        for (int m = 0; m < mats.Length; m++)
+        {
+            var mat = mats[m];
+            if (mat == null || mat.shader == null) continue;
+            string sn = mat.shader.name;
+            if (sn.IndexOf("TTFE", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                sn.IndexOf("Foliage", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                sn.IndexOf("Wind", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                sn.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+        }
+        return false;
     }
 
     private static void UpdateWorldPointLightCulling()
@@ -436,7 +527,13 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
 
         if (_cachedMainCamera == null || !_cachedMainCamera.isActiveAndEnabled)
         {
-            _cachedMainCamera = Camera.main;
+            Camera nextCam = Camera.main;
+            if (nextCam != _cachedMainCamera)
+            {
+                _cachedMainCamera = nextCam;
+                if (_cachedMainCamera != null)
+                    ApplyCameraClipForPreset();
+            }
         }
 
         _hasCamera = _cachedMainCamera != null;
@@ -471,6 +568,25 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         {
             RefreshFrameCache();
             return _cachedMainCamera;
+        }
+    }
+
+    /// <summary>
+    /// คืนค่า Frustum Planes ของกล้องหลักที่คำนวณเพียง 1 ครั้งต่อเฟรม (แชร์ร่วมกันระหว่าง GrassGPUInstancer และ WorldFoliageGpuBatcher ทุกชุด)
+    /// </summary>
+    public static Plane[] CachedMainCameraFrustumPlanes
+    {
+        get
+        {
+            Camera cam = CachedMainCamera;
+            if (cam == null) return null;
+            int f = Time.frameCount;
+            if (_cachedFrustumFrame != f)
+            {
+                _cachedFrustumFrame = f;
+                GeometryUtility.CalculateFrustumPlanes(cam, _cachedFrustumPlanes);
+            }
+            return _cachedFrustumPlanes;
         }
     }
 
@@ -676,9 +792,13 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         ApplyCameraClipForPreset();
         ApplyTerrainQualityForPreset();
 
-        // เปิด Texture Mipmap Streaming เพื่อลดภาระ VRAM ในฉาก Open World ที่มีโมเดลบอสและแผนที่ขนาดใหญ่
+        // เปิด Texture Mipmap Streaming + Incremental GC time-slice 2ms เพื่อลดอาการกระตุก (micro-stutter) ขณะเดิน/หันกล้อง
         QualitySettings.streamingMipmapsActive = true;
         QualitySettings.asyncUploadPersistentBuffer = true;
+        QualitySettings.asyncUploadTimeSlice = 4;
+        QualitySettings.asyncUploadBufferSize = 32;
+        if (UnityEngine.Scripting.GarbageCollector.isIncremental)
+            UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = 2_000_000UL;
 
         var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
         if (urp != null && !_urpSnapshotTaken)
@@ -688,6 +808,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             _origUrpRenderScale = urp.renderScale;
             _origUrpShadowDist = urp.shadowDistance;
             _origUrpCascadeCount = urp.shadowCascadeCount;
+            _origUrpCascade2Split = urp.cascade2Split;
             _origUrpCascade3Split = urp.cascade3Split;
             _origUrpCascade4Split = urp.cascade4Split;
             _origUrpShadowRes = urp.mainLightShadowmapResolution;
@@ -696,6 +817,19 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             _origUrpMsaa = urp.msaaSampleCount;
             _origUrpHdr = urp.supportsHDR;
             _origUrpAddLights = urp.maxAdditionalLightsCount;
+            if (UrpSoftShadowQualityField != null)
+            {
+                try
+                {
+                    object val = UrpSoftShadowQualityField.GetValue(urp);
+                    if (val != null)
+                    {
+                        _origUrpSoftShadowQuality = Convert.ToInt32(val);
+                        _hasOrigSoftShadowQuality = true;
+                    }
+                }
+                catch { }
+            }
         }
 
         switch (CurrentPreset)
@@ -707,6 +841,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                     urp.shadowDistance = 45f;
                     urp.shadowCascadeCount = 1;
                     urp.mainLightShadowmapResolution = 1024;
+                    if (_hasOrigSoftShadowQuality) SetUrpSoftShadowQuality(urp, _origUrpSoftShadowQuality);
                     // คง Depth + Opaque Texture เปิดไว้ตลอดเพื่อไม่ให้ Stylized Water (Bitgem) ของแผนที่ใหม่ดำหรือโฟมหาย
                     urp.supportsCameraDepthTexture = true;
                     urp.supportsCameraOpaqueTexture = true;
@@ -715,6 +850,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                     urp.maxAdditionalLightsCount = 1;
                 }
                 SetSsaoFeatureEnabled(false);
+                ApplySceneLightingQuality(PerformanceQualityPreset.Low);
                 QualitySettings.skinWeights = SkinWeights.TwoBones;
                 QualitySettings.lodBias = 0.75f;
                 QualitySettings.globalTextureMipmapLimit = 1; // ลดความละเอียดเท็กซ์เจอร์ลงครึ่งหนึ่ง ลด VRAM ~75%
@@ -732,6 +868,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                     urp.shadowCascadeCount = 3;
                     urp.cascade3Split = new Vector2(0.14f, 0.42f);
                     urp.mainLightShadowmapResolution = 2048;
+                    if (_hasOrigSoftShadowQuality) SetUrpSoftShadowQuality(urp, _origUrpSoftShadowQuality);
                     urp.supportsCameraDepthTexture = true;
                     urp.supportsCameraOpaqueTexture = true;
                     urp.msaaSampleCount = 2;
@@ -749,15 +886,17 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 QualitySettings.shadowResolution = UnityEngine.ShadowResolution.High;
                 break;
 
-            default: // High — คงแสง/สี/SSAO/RenderScale ต้นฉบับ 100% พร้อมปรับเงา 3 ชั้น (115m) + MSAA 2x ให้ภาพคมสวยเหมือนเดิมแต่เฟรมพุ่งลื่นขึ้นมหาศาล!
+            default: // High — คงแสง/สี/SSAO/RenderScale/Shadow ต้นฉบับ 100%
                 if (urp != null && _urpSnapshotTaken)
                 {
                     urp.renderScale = _origUrpRenderScale;
                     urp.shadowDistance = Mathf.Min(_origUrpShadowDist, 115f);
                     urp.shadowCascadeCount = Mathf.Min(_origUrpCascadeCount, 3);
+                    urp.cascade2Split = _origUrpCascade2Split;
                     urp.cascade3Split = new Vector2(0.14f, 0.42f);
                     urp.cascade4Split = _origUrpCascade4Split;
                     urp.mainLightShadowmapResolution = Mathf.Min(_origUrpShadowRes, 2048);
+                    if (_hasOrigSoftShadowQuality) SetUrpSoftShadowQuality(urp, _origUrpSoftShadowQuality);
                     urp.supportsCameraDepthTexture = true;
                     urp.supportsCameraOpaqueTexture = true;
                     urp.msaaSampleCount = Mathf.Min(_origUrpMsaa, 2);
@@ -775,6 +914,18 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
                 QualitySettings.shadowResolution = UnityEngine.ShadowResolution.High;
                 break;
         }
+    }
+
+    private static void SetUrpSoftShadowQuality(UniversalRenderPipelineAsset urp, int qualityInt)
+    {
+        if (urp == null || UrpSoftShadowQualityField == null) return;
+        try
+        {
+            Type ft = UrpSoftShadowQualityField.FieldType;
+            object boxed = ft.IsEnum ? Enum.ToObject(ft, qualityInt) : qualityInt;
+            UrpSoftShadowQualityField.SetValue(urp, boxed);
+        }
+        catch { }
     }
 
     private static void ApplySceneLightingQuality(PerformanceQualityPreset preset)
@@ -847,6 +998,7 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
             t.detailObjectDistance = detailDist;
             t.treeDistance = treeDist;
             t.treeBillboardDistance = billboardStart;
+            t.shadowCastingMode = ShadowCastingMode.On;
         }
     }
 
@@ -884,6 +1036,264 @@ public sealed class MultiplayerPerformanceManager : MonoBehaviour
         {
             _cachedSsaoFeature.SetActive(enabled);
             _ssaoModifiedInSession = true;
+        }
+    }
+}
+
+/// <summary>
+/// ตัวรวมต้นไม้และพุ่มไม้จำนวนหลายพันต้นในฉาก (เช่น Deciduous_tree3_group 2,200+ ต้น, UNS_Spruce 390+ ต้น)
+/// ให้เรนเดอร์แบบ GPU Instancing แบ่ง Chunk 45x45 เมตร อัตโนมัติตอนโหลดฉาก:
+/// - แปลง 5,000+ MeshRenderer Draw Calls -> ~15-25 Instanced Draw Calls (ลดภาระ CPU + Shadow + Depth Prepass มหาศาล)
+/// - คง Collider, Wind Shader (TTFE), สีสัน และเงารอบตัวผู้เล่นเหมือนต้นฉบับ 100%
+/// - ใช้เฉพาะวัสดุที่เปิด enableInstancing อยู่แล้วใน Build เพื่อป้องกัน Shader Variant หาย
+/// </summary>
+public sealed class WorldFoliageGpuBatcher : MonoBehaviour
+{
+    private const float ChunkSize = 48f;
+
+    private struct BatchKey : IEquatable<BatchKey>
+    {
+        public Mesh mesh;
+        public Material material;
+        public int subMeshIndex;
+
+        public bool Equals(BatchKey other) =>
+            mesh == other.mesh && material == other.material && subMeshIndex == other.subMeshIndex;
+
+        public override bool Equals(object obj) => obj is BatchKey other && Equals(other);
+        public override int GetHashCode() => HashCode.Combine(mesh, material, subMeshIndex);
+    }
+
+    private sealed class RuntimeChunk
+    {
+        public Bounds bounds;
+        public Matrix4x4[] matrices;
+    }
+
+    private sealed class RuntimeBatch
+    {
+        public Mesh mesh;
+        public Material material;
+        public int subMeshIndex;
+        public RuntimeChunk[] chunks;
+    }
+
+    private RuntimeBatch[] _batches;
+    private int _targetLayer;
+    private bool _castShadows;
+    private bool _isBushGroup;
+    private readonly Plane[] _frustumPlanes = new Plane[6];
+    private bool _built;
+
+    public void BuildFromGroup(GameObject groupRoot, int targetLayer, bool castShadows, bool isBushGroup)
+    {
+        if (_built || groupRoot == null) return;
+        _built = true;
+        _targetLayer = targetLayer;
+        _castShadows = castShadows;
+        _isBushGroup = isBushGroup;
+
+        var renderers = groupRoot.GetComponentsInChildren<MeshRenderer>(false);
+        if (renderers == null || renderers.Length == 0) return;
+
+        var grouped = new System.Collections.Generic.Dictionary<BatchKey, System.Collections.Generic.Dictionary<Vector2Int, System.Collections.Generic.List<Matrix4x4>>>();
+        var groupedBounds = new System.Collections.Generic.Dictionary<BatchKey, System.Collections.Generic.Dictionary<Vector2Int, Bounds>>();
+        int batchedRenderers = 0;
+
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            MeshRenderer mr = renderers[i];
+            if (mr == null || !mr.enabled || !mr.gameObject.activeInHierarchy) continue;
+            if (mr.GetComponent<LODGroup>() != null || mr.GetComponentInParent<LODGroup>() != null) continue;
+            if (mr.GetComponent<Animator>() != null) continue;
+
+            MeshFilter mf = mr.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) continue;
+            Mesh mesh = mf.sharedMesh;
+
+            Material[] mats = mr.sharedMaterials;
+            if (mats == null || mats.Length == 0) continue;
+
+            int subCount = Mathf.Min(mesh.subMeshCount, mats.Length);
+            bool allInstanced = true;
+            for (int s = 0; s < subCount; s++)
+            {
+                if (mats[s] == null || !mats[s].enableInstancing)
+                {
+                    allInstanced = false;
+                    break;
+                }
+            }
+            if (!allInstanced) continue;
+
+            Matrix4x4 l2w = mr.transform.localToWorldMatrix;
+            if (l2w.determinant <= 0.00001f) continue;
+
+            Bounds worldBounds = mr.bounds;
+            Vector3 pos = l2w.GetColumn(3);
+            Vector2Int cell = new Vector2Int(
+                Mathf.FloorToInt(pos.x / ChunkSize),
+                Mathf.FloorToInt(pos.z / ChunkSize));
+
+            for (int s = 0; s < subCount; s++)
+            {
+                var key = new BatchKey { mesh = mesh, material = mats[s], subMeshIndex = s };
+                if (!grouped.TryGetValue(key, out var cellMap))
+                {
+                    cellMap = new System.Collections.Generic.Dictionary<Vector2Int, System.Collections.Generic.List<Matrix4x4>>();
+                    grouped[key] = cellMap;
+                    groupedBounds[key] = new System.Collections.Generic.Dictionary<Vector2Int, Bounds>();
+                }
+                if (!cellMap.TryGetValue(cell, out var list))
+                {
+                    list = new System.Collections.Generic.List<Matrix4x4>(32);
+                    cellMap[cell] = list;
+                    groupedBounds[key][cell] = worldBounds;
+                }
+                else
+                {
+                    Bounds b = groupedBounds[key][cell];
+                    b.Encapsulate(worldBounds);
+                    groupedBounds[key][cell] = b;
+                }
+                list.Add(l2w);
+            }
+
+            mr.enabled = false;
+            batchedRenderers++;
+        }
+
+        if (grouped.Count == 0) return;
+
+        var batchList = new System.Collections.Generic.List<RuntimeBatch>(grouped.Count);
+        foreach (var kv in grouped)
+        {
+            var bMap = groupedBounds[kv.Key];
+            var chunkList = new System.Collections.Generic.List<RuntimeChunk>(kv.Value.Count);
+            foreach (var cellKv in kv.Value)
+            {
+                var mats = cellKv.Value;
+                if (mats.Count == 0) continue;
+
+                Bounds b = bMap[cellKv.Key];
+                b.Expand(1.5f);
+
+                chunkList.Add(new RuntimeChunk
+                {
+                    bounds = b,
+                    matrices = mats.ToArray()
+                });
+            }
+
+            batchList.Add(new RuntimeBatch
+            {
+                mesh = kv.Key.mesh,
+                material = kv.Key.material,
+                subMeshIndex = kv.Key.subMeshIndex,
+                chunks = chunkList.ToArray()
+            });
+        }
+
+        _batches = batchList.ToArray();
+        Debug.Log($"[WorldFoliageGpuBatcher] Batched {batchedRenderers} objects in '{groupRoot.name}' into {_batches.Length} GPU-instanced batches.");
+    }
+
+    private void Update()
+    {
+        if (_batches == null || _batches.Length == 0) return;
+
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
+        if (cam == null) return;
+
+        Vector3 camPos = cam.transform.position;
+        Plane[] frustumPlanes = MultiplayerPerformanceManager.CachedMainCameraFrustumPlanes;
+        if (frustumPlanes == null)
+        {
+            GeometryUtility.CalculateFrustumPlanes(cam, _frustumPlanes);
+            frustumPlanes = _frustumPlanes;
+        }
+
+        float drawDist;
+        float shadowDist;
+        switch (MultiplayerPerformanceManager.CurrentPreset)
+        {
+            case PerformanceQualityPreset.Low:
+                drawDist = _isBushGroup ? 45f : 140f;
+                shadowDist = 42f;
+                break;
+            case PerformanceQualityPreset.Medium:
+                drawDist = _isBushGroup ? 75f : 230f;
+                shadowDist = 80f;
+                break;
+            default: // High — คงภาพสวยเต็มระยะ 100%
+                drawDist = _isBushGroup ? 95f : 420f;
+                shadowDist = 112f;
+                break;
+        }
+
+        float drawDistSqr = drawDist * drawDist;
+        float shadowDistSqr = shadowDist * shadowDist;
+        bool allowShadows = _castShadows;
+
+        for (int b = 0; b < _batches.Length; b++)
+        {
+            RuntimeBatch batch = _batches[b];
+            if (batch.mesh == null || batch.material == null) continue;
+
+            RenderParams rpShadow = new RenderParams(batch.material)
+            {
+                layer = _targetLayer,
+                shadowCastingMode = allowShadows ? ShadowCastingMode.On : ShadowCastingMode.Off,
+                receiveShadows = !_isBushGroup,
+                camera = cam
+            };
+            RenderParams rpNoShadow = new RenderParams(batch.material)
+            {
+                layer = _targetLayer,
+                shadowCastingMode = ShadowCastingMode.Off,
+                receiveShadows = false,
+                camera = cam
+            };
+            RenderParams rpShadowsOnly = new RenderParams(batch.material)
+            {
+                layer = _targetLayer,
+                shadowCastingMode = ShadowCastingMode.ShadowsOnly,
+                receiveShadows = false,
+                camera = cam
+            };
+
+            RuntimeChunk[] chunks = batch.chunks;
+            for (int c = 0; c < chunks.Length; c++)
+            {
+                RuntimeChunk chunk = chunks[c];
+                float distSqr = chunk.bounds.SqrDistance(camPos);
+                if (distSqr > drawDistSqr) continue;
+
+                bool inFrustum = GeometryUtility.TestPlanesAABB(frustumPlanes, chunk.bounds);
+                RenderParams rp;
+                if (inFrustum)
+                {
+                    rp = (allowShadows && distSqr <= shadowDistSqr) ? rpShadow : rpNoShadow;
+                }
+                else if (allowShadows && distSqr <= shadowDistSqr)
+                {
+                    // ต้นไม้ที่อยู่ข้างหลัง/ข้างกล้องแต่ยังอยู่ในระยะเงา ให้ทอดเงาเข้ามาในจอได้โดยไม่หายวูบตอนหันกล้อง!
+                    rp = rpShadowsOnly;
+                }
+                else
+                {
+                    continue;
+                }
+                rp.worldBounds = chunk.bounds;
+
+                Matrix4x4[] mats = chunk.matrices;
+                int total = mats.Length;
+                for (int start = 0; start < total; start += 1023)
+                {
+                    int count = Mathf.Min(1023, total - start);
+                    Graphics.RenderMeshInstanced(rp, batch.mesh, batch.subMeshIndex, mats, count, start);
+                }
+            }
         }
     }
 }

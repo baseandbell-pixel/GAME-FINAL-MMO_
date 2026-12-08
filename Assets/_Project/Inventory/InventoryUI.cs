@@ -601,7 +601,7 @@ public class InventoryUI : MonoBehaviour
         BuildStatRow(root.transform, 0, PlayerStatType.STR, "STR", "+1 ATK", 438f);
         BuildStatRow(root.transform, 1, PlayerStatType.VIT, "VIT", "+6 HP", 478f);
         BuildStatRow(root.transform, 2, PlayerStatType.END, "END", "+4 STA / +4% Reg", 518f);
-        BuildStatRow(root.transform, 3, PlayerStatType.AGI, "AGI", "+0.10 SPD / +1.5% ASPD", 558f);
+        BuildStatRow(root.transform, 3, PlayerStatType.AGI, "AGI", "+0.08 SPD / +1.5% ASPD (Max 20)", 558f);
     }
 
     private void BuildVitalBar(Transform parent, string name, Sprite iconSprite, string tag, Color fillColor,
@@ -649,7 +649,7 @@ public class InventoryUI : MonoBehaviour
         {
             _inv.UnequipSlot(slotType);
         }, out Text uTxt);
-        uTxt.fontSize = 9;
+        uTxt.fontSize = 11;
         uTxt.color = GrimoireTheme.WaxSealText;
 
         // กล่องไอคอนจัตุรัส 48x48 พร้อมกรอบสี Tier คมบาง 2.5px (ไม่ใช้ RarityFrame หนาที่บังไอคอนมิด!)
@@ -756,16 +756,16 @@ public class InventoryUI : MonoBehaviour
 
         // ปุ่มเรียงของอัตโนมัติ (Sort) + ปุ่มสลับหน้า Page 1 / Page 2
         MakeWoodButton(root.transform, "BagSortBtn", "Sort", 246f, 7f, 62f, 27f, OnSortBagClicked, out Text sortTxt);
-        sortTxt.fontSize = 11;
+        sortTxt.fontSize = 13;
         sortTxt.color = GrimoireTheme.BrassGoldBright;
 
         var p1Btn = MakeWoodButton(root.transform, "BagPage1Btn", "Page 1", 314f, 7f, 76f, 27f, () => JumpBagToPage(0), out _page1BtnText);
         _page1BtnBg = p1Btn.GetComponent<Image>();
-        _page1BtnText.fontSize = 11;
+        _page1BtnText.fontSize = 13;
 
         var p2Btn = MakeWoodButton(root.transform, "BagPage2Btn", "Page 2", 396f, 7f, 76f, 27f, () => JumpBagToPage(1), out _page2BtnText);
         _page2BtnBg = p2Btn.GetComponent<Image>();
-        _page2BtnText.fontSize = 11;
+        _page2BtnText.fontSize = 13;
 
         // ปุ่มกรองหมวดหมู่กระเป๋าแบบวงกลม 4 หมวด (จัดระยะสมดุลเต็มความกว้าง 468px)
         Sprite[] filterIcons =
@@ -1006,7 +1006,7 @@ public class InventoryUI : MonoBehaviour
                 RefreshCompendium();
             }, out _compCatTexts[i]);
             _compCatBgs[i] = btn.GetComponent<Image>();
-            _compCatTexts[i].fontSize = 11;
+            _compCatTexts[i].fontSize = 13;
         }
 
         MakeParchmentDivider(leftRoot.transform, 6f, 118f, 468f);
@@ -1165,10 +1165,13 @@ public class InventoryUI : MonoBehaviour
                 SetOpen(true);
             }
         }
-        else if (_open && kb.escapeKey.wasPressedThisFrame && !GameplayInput.WasEscapeConsumedThisFrame)
+        else if (_open && kb.escapeKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen && !GameplayInput.WasEscapeConsumedThisFrame)
         {
             GameplayInput.MarkEscapeConsumed();
-            SetOpen(false);
+            if (_dropConfirmOverlay != null && _dropConfirmOverlay.activeSelf)
+                HideDropConfirm();
+            else
+                SetOpen(false);
         }
 
         if (_open && _hoveredCellIndex >= 0 && _draggingFromIndex < 0)
@@ -1856,7 +1859,9 @@ public class InventoryUI : MonoBehaviour
         if (!_open || _inv == null) return;
 
         var combat = PlayerCombat.Local;
+        if (combat != null && !combat.IsSpawned) combat = null;
         var capsule = PlayerCapsule.Local;
+        if (capsule != null && (capsule.Object == null || !capsule.Object.IsValid)) capsule = null;
         int gold = combat != null ? combat.NetworkGold : 0;
 
         if (_headerGoldText != null)

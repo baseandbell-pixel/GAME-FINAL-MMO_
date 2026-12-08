@@ -382,13 +382,14 @@ public partial class MonsterEnemyNPC
         lr.SetPosition(3, new Vector3(-hw, hl, 0f));
     }
 
-    private IEnumerator BossColoredDiscTelegraphVfxRoutine(Vector3 groundCenter, float radius, float duration, Color accent)
+    private IEnumerator BossColoredDiscTelegraphVfxRoutine(Vector3 groundCenter, float radius, float duration, Color accent, bool clearRoutineHandle = true)
     {
         ClearActiveSlamTelegraph();
         GameObject root = new GameObject("BossThemedDiscTelegraphVFX");
         root.transform.position = new Vector3(groundCenter.x, groundCenter.y + 0.08f, groundCenter.z);
         AlignTelegraphToGroundSlope(root.transform, groundCenter);
         _activeSlamTelegraphGo = root;
+        RegisterTransientBossVfx(root, Mathf.Max(0.1f, duration) + 0.35f);
 
         Color outerCol = Color.Lerp(TelegraphDangerOuterRed, accent, 0.22f);
         outerCol.a = 0.30f;
@@ -412,7 +413,7 @@ public partial class MonsterEnemyNPC
             yield return null;
         }
         ClearActiveSlamTelegraph();
-        _slamVfxRoutine = null;
+        if (clearRoutineHandle) _slamVfxRoutine = null;
     }
 
     private IEnumerator BossMultiPointTelegraphVfxRoutine(
@@ -421,6 +422,7 @@ public partial class MonsterEnemyNPC
         ClearActiveSlamTelegraph();
         GameObject root = new GameObject("BossMultiPointTelegraphVFX");
         _activeSlamTelegraphGo = root;
+        RegisterTransientBossVfx(root, Mathf.Max(0.1f, duration) + 0.35f);
 
         Vector3[] pts = { p0, p1, p2, p3 };
         int n = Mathf.Clamp(count, 1, 4);
@@ -465,6 +467,8 @@ public partial class MonsterEnemyNPC
         byte skillCode, int count, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float radius, Color accent)
     {
         GameObject root = new GameObject("BossMultiPointImpactVFX");
+        const float animDur = 0.42f;
+        RegisterTransientBossVfx(root, animDur + 0.35f);
         Vector3[] pts = { p0, p1, p2, p3 };
         int n = Mathf.Clamp(count, 1, 4);
         Color bright = new Color(Mathf.Min(1f, accent.r + 0.25f), Mathf.Min(1f, accent.g + 0.25f), Mathf.Min(1f, accent.b + 0.25f), 0.78f);
@@ -500,7 +504,6 @@ public partial class MonsterEnemyNPC
         }
         BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
-        const float animDur = 0.42f;
         float elapsed = 0f;
         while (elapsed < animDur && root != null)
         {
@@ -546,6 +549,7 @@ public partial class MonsterEnemyNPC
         root.transform.position = new Vector3(startFloor.x, startFloor.y + 0.08f, startFloor.z);
         root.transform.rotation = Quaternion.LookRotation(flatDir, Vector3.up);
         _activeSlamTelegraphGo = root;
+        RegisterTransientBossVfx(root, Mathf.Max(0.1f, duration) + 0.35f);
 
         GameObject outer = SpawnUrpColoredPrimitive(PrimitiveType.Cube, "LaneOuter", root.transform, new Color(0.95f, 0.14f, 0.12f, 0.30f));
         outer.transform.localPosition = new Vector3(0f, 0f, length * 0.5f);
@@ -581,6 +585,7 @@ public partial class MonsterEnemyNPC
         root.transform.position = new Vector3(originFloor.x, originFloor.y + 0.08f, originFloor.z);
         root.transform.rotation = Quaternion.LookRotation(flatDir, Vector3.up);
         _activeSlamTelegraphGo = root;
+        RegisterTransientBossVfx(root, Mathf.Max(0.1f, duration) + 0.35f);
 
         // Build a crisp 5-ray fan cone out of flat URP bars so players immediately read the 90° breath zone!
         const int rays = 5;
@@ -628,6 +633,8 @@ public partial class MonsterEnemyNPC
     private IEnumerator BossConeBreathBurstVfxRoutine(Vector3 originFloor, Vector3 dir, float range, float halfAngleDeg, Color accent)
     {
         GameObject root = new GameObject("BossFlameBreathVFX");
+        const float burstDur = 0.85f;
+        RegisterTransientBossVfx(root, burstDur + 0.40f);
         Vector3 flatDir = new Vector3(dir.x, 0f, dir.z);
         if (flatDir.sqrMagnitude < 0.001f) flatDir = transform.forward;
         flatDir.Normalize();
@@ -648,7 +655,6 @@ public partial class MonsterEnemyNPC
         }
         BossVfxFactory.NotifyLegacyBossVfxCreated(root);
 
-        const float burstDur = 0.85f;
         float elapsed = 0f;
         while (elapsed < burstDur && root != null)
         {
@@ -672,10 +678,12 @@ public partial class MonsterEnemyNPC
     private IEnumerator BossColoredWaveVfxRoutine(Vector3 groundCenter, float radius, Color accent, bool spinBoss)
     {
         GameObject ring = SpawnUrpColoredPrimitive(PrimitiveType.Cylinder, "BossThemedWaveVFX", null, new Color(accent.r, accent.g, accent.b, 0.62f));
+        const float waveDur = 0.30f;
+        RegisterTransientBossVfx(ring, waveDur + 0.35f);
         ring.transform.position = new Vector3(groundCenter.x, groundCenter.y + 0.55f, groundCenter.z);
+        BossVfxFactory.NotifyLegacyBossVfxCreated(ring);
 
         Quaternion startRot = transform.rotation;
-        const float waveDur = 0.30f;
         float elapsed = 0f;
         while (elapsed < waveDur && ring != null)
         {
@@ -701,6 +709,8 @@ public partial class MonsterEnemyNPC
         EnsureSharedVfxMaterials();
         GameObject ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         ring.name = "BossCleave360WaveVFX";
+        const float spinDur = 0.28f;
+        RegisterTransientBossVfx(ring, spinDur + 0.35f);
         var col = ring.GetComponent<Collider>();
         if (col != null) Destroy(col);
         ring.transform.position = new Vector3(groundCenter.x, groundCenter.y + 0.85f, groundCenter.z);
@@ -711,10 +721,10 @@ public partial class MonsterEnemyNPC
             wr.receiveShadows = false;
             if (s_slamInnerFillMat != null) wr.sharedMaterial = s_slamInnerFillMat;
         }
+        BossVfxFactory.NotifyLegacyBossVfxCreated(ring);
 
         // หมุนตัวบอสอยู่กับที่ 360° (ไม่เคลื่อนที่ จึงไม่ทะลุกำแพงและไม่กระตุกข้ามเน็ต) พร้อมวงคลื่นดาบกวาดรอบตัว
         Quaternion startRot = transform.rotation;
-        const float spinDur = 0.28f;
         float elapsed = 0f;
         while (elapsed < spinDur && ring != null)
         {

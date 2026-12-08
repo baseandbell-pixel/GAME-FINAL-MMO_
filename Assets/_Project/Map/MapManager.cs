@@ -23,7 +23,8 @@ public enum MarkerKind
     NpcBlacksmith,
     NpcAngler,
     NpcQuestAvailable,
-    NpcQuestTurnIn
+    NpcQuestTurnIn,
+    MysticFishingEvent
 }
 
 public struct MapMarker
@@ -118,9 +119,9 @@ public class MapManager : MonoBehaviour
         _cam.allowHDR = false;
         _cam.allowMSAA = false;
         _cam.useOcclusionCulling = false;
-        // รวมทุก Layer ของฉาก ยกเว้น UI (5), หญ้า (28), พร็อพจิ๋ว (29) และ Character Preview (31)
+        // รวมทุก Layer ของฉาก ยกเว้น UI (5), หญ้า (28), พร็อพจิ๋ว (29), ต้นไม้กระจายหลายพันต้น (30) และ Character Preview (31)
         // เพื่อลดภาระเรนเดอร์ซ้ำของกล้อง Minimap โดยไม่กระทบภาพหลัก 3D แม้แต่นิดเดียว!
-        _cam.cullingMask = ~((1 << 5) | (1 << 28) | (1 << 29) | (1 << 31));
+        _cam.cullingMask = ~((1 << 5) | (1 << 28) | (1 << 29) | (1 << 30) | (1 << 31));
         _cam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
 
         var urp = _cam.GetUniversalAdditionalCameraData();
@@ -193,6 +194,16 @@ public class MapManager : MonoBehaviour
         {
             if (kb.mKey.wasPressedThisFrame)
             {
+                bool typingInInput = CoopChatUI.Instance != null && CoopChatUI.Instance.IsTyping;
+                if (!typingInInput && UnityEngine.EventSystems.EventSystem.current != null &&
+                    UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject != null)
+                {
+                    var sel = UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject;
+                    if (sel.GetComponent<UnityEngine.UI.InputField>() != null || sel.GetComponent<TMPro.TMP_InputField>() != null)
+                        typingInInput = true;
+                }
+                if (typingInInput) return;
+
                 if (InventoryUI.Instance != null)
                 {
                     if (InventoryUI.Instance.IsOpen && InventoryUI.Instance.IsWorldMapTabActive)
@@ -585,12 +596,15 @@ public class MapManager : MonoBehaviour
 
         if (Time.unscaledTime < _nextRender) return;
 
-        // ข้ามการเรนเดอร์ซ้ำหากผู้เล่นยังไม่ขยับเกินระยะที่กำหนดและไม่ได้เปลี่ยนโหมด/ซูมแผนที่
+        // ข้ามการเรนเดอร์ซ้ำหากผู้เล่นยังไม่ขยับเกินระยะที่กำหนดตามสเกลซูม (กันมาร์กเกอร์ไหลหลุดพื้นและลดจังหวะกระตุก!)
         float targetRadius = CurrentRadius;
         bool modeOrZoomChanged = _lastRenderedWorldMode != IsWorldMapOpen || Mathf.Abs(_lastRenderedRadius - targetRadius) > 0.05f;
+        float effectiveMoveThreshold = IsWorldMapOpen
+            ? Mathf.Clamp(targetRadius * 0.015f, 0.2f, 1.5f)
+            : Mathf.Min(minMoveDistanceToRerender, 0.75f);
         bool movedEnough = float.IsNaN(_lastRenderedFocus.x) ||
             ((_focus.x - _lastRenderedFocus.x) * (_focus.x - _lastRenderedFocus.x) +
-             (_focus.z - _lastRenderedFocus.z) * (_focus.z - _lastRenderedFocus.z)) >= (minMoveDistanceToRerender * minMoveDistanceToRerender);
+             (_focus.z - _lastRenderedFocus.z) * (_focus.z - _lastRenderedFocus.z)) >= (effectiveMoveThreshold * effectiveMoveThreshold);
 
         float interval = IsWorldMapOpen
             ? Mathf.Max(0.35f, MultiplayerPerformanceManager.MinimapRefreshInterval)
@@ -668,35 +682,61 @@ public class MapManager : MonoBehaviour
             });
         }
 
-        // แสดงหมุด NPC ชาวประมงริมบึง (Angler Kai)
+        // แสดงหมุด NPC ชาวประมงริมบึง (Angler Kai) + สถานะอีเวนต์ตกปลาลึกลับตามเวลาเซิร์ฟจริง
+        var fishEnv = FishingEnvironment.Instance;
         for (int i = 0; i < AnglerNpcInteractable.All.Count; i++)
         {
             var angler = AnglerNpcInteractable.All[i];
             if (angler == null || !angler.isActiveAndEnabled) continue;
+            string anglerLabel = GameLocalization.T("Angler Kai (Fishing)", "ลุงไค (ตกปลา)");
+            if (fishEnv != null && !fishEnv.HasActiveMysticEvent && fishEnv.MysticEventNextInSeconds > 0)
+            {
+                int nm = fishEnv.MysticEventNextInSeconds / 60;
+                int ns = fishEnv.MysticEventNextInSeconds % 60;
+                anglerLabel = GameLocalization.Tf(
+                    "Angler Kai (Event {0:00}:{1:00})",
+                    "ลุงไค (อีเวนต์ใน {0:00}:{1:00})",
+                    nm, ns);
+            }
             into.Add(new MapMarker
             {
                 position = angler.transform.position,
                 kind = MarkerKind.NpcAngler,
-                label = "Angler (Fishing)"
+                label = anglerLabel
             });
         }
 
-        // แสดงหมุด NPC เควสต์ (! พร้อมรับเควสต์ / ? พร้อมส่งเควสต์) บน Minimap และแผนที่ในสมุด
-        var questMgr = QuestSystemManager.Instance;
+        // แสดงหมุดอีเวนต์ตกปลาลึกลับบน Minimap และ World Map ทันทีเมื่อวงเกิดที่บ่อลุงไค!
+        if (fishEnv != null && fishEnv.HasActiveMysticEvent)
+        {
+            int rm = fishEnv.MysticEventRemainingSeconds / 60;
+            int rs = fishEnv.MysticEventRemainingSeconds % 60;
+            into.Add(new MapMarker
+            {
+                position = fishEnv.MysticEventPos,
+                kind = MarkerKind.MysticFishingEvent,
+                label = GameLocalization.Tf(
+                    "EVENT: Mystic Fish ({0:00}:{1:00})",
+                    "อีเวนต์: ปลาลึกลับ ({0:00}:{1:00})",
+                    rm, rs)
+            });
+        }
+
+        // แสดงหมุด NPC เควสต์ (? พร้อมส่งเควสต์ > ! พร้อมรับเควสต์ที่ปลดล็อกแล้ว) บน Minimap และแผนที่ในสมุด
         for (int i = 0; i < QuestNPC.All.Count; i++)
         {
             var qNpc = QuestNPC.All[i];
-            if (qNpc == null || !qNpc.isActiveAndEnabled || qNpc.quest == null) continue;
-            QuestStatus qStatus = questMgr != null ? questMgr.GetProgress(qNpc.quest).status : QuestStatus.NotStarted;
-            if (qStatus == QuestStatus.Completed && !qNpc.quest.isRepeatable) continue;
+            if (qNpc == null || !qNpc.isActiveAndEnabled) continue;
+            qNpc.CountQuestStates(out int readyCount, out int availableCount, out int inProgressCount);
+            if (readyCount <= 0 && availableCount <= 0) continue;
 
-            bool readyTurnIn = qStatus == QuestStatus.ReadyToTurnIn;
+            bool readyTurnIn = readyCount > 0;
             string npcTitle = string.IsNullOrWhiteSpace(qNpc.npcName) ? "Quest NPC" : qNpc.npcName;
             into.Add(new MapMarker
             {
                 position = qNpc.transform.position,
                 kind = readyTurnIn ? MarkerKind.NpcQuestTurnIn : MarkerKind.NpcQuestAvailable,
-                label = readyTurnIn ? $"{npcTitle} [Turn In!]" : (qStatus == QuestStatus.InProgress ? $"{npcTitle} (Active)" : $"{npcTitle} (Quest)")
+                label = readyTurnIn ? $"{npcTitle} [Turn In!]" : $"{npcTitle} (Quest)"
             });
         }
 
@@ -750,7 +790,7 @@ public class MapManager : MonoBehaviour
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             var e = EnemyNPC.All[i];
-            if (e == null || !e.IsSpawned || !e.IsAlive) continue;
+            if (e == null || !e.HasValidNetState || !e.IsAlive) continue;
             // บอสถูกเพิ่มเป็นหมุดหลักของ Boss Citadel แล้วด้านบน ข้ามเพื่อไม่ให้ซ้อนทับ
             if (e.IsBoss) continue;
             into.Add(new MapMarker

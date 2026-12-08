@@ -156,6 +156,7 @@ public class MMOMinotaurChargeRushVFX : MonoBehaviour
         ResetCameraShakeOffset();
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -177,6 +178,7 @@ public class MMOMinotaurChargeRushVFX : MonoBehaviour
         GUILayout.Label($"ซิงก์ Animator: run / Run / Charge | ปุ่มทดสอบ: กด [{holdChargeTestKey}] ค้างไว้");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & COLLISION IMPACT

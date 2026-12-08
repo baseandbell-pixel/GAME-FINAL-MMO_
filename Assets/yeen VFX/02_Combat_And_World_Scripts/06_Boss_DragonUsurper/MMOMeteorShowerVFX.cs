@@ -160,6 +160,7 @@ public class MMOMeteorShowerVFX : MonoBehaviour
         ResetCameraShakeOffset();
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -181,6 +182,7 @@ public class MMOMeteorShowerVFX : MonoBehaviour
         GUILayout.Label($"ปุ่มทดสอบ: กด [{testCastKey}] เพื่อเรียกฝนอุกกาบาต 4 ลูกด้านหน้ามังกร");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & ANIMATION EVENT

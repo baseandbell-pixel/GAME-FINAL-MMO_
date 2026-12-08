@@ -176,29 +176,31 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     // ---- คุณสมบัติเปิดอ่านจากภายนอก (Public API) ----
     public bool IsSpawned { get; protected set; }
     public virtual bool IsLocalDummyFallback => false;
-    public bool IsAlive => IsLocalDummyFallback || (IsSpawned && Object != null && Object.IsValid && State != NpcState.Dead && CurrentHealth > 0);
+    /// <summary>จริงเมื่อ NetworkObject ถูก Spawn บน Fusion และพร้อมอ่าน [Networked] property อย่างปลอดภัย (false สำหรับ Local Fallback Dummy)</summary>
+    public bool HasValidNetState => IsSpawned && Object != null && Object.IsValid && !IsLocalDummyFallback;
+    public bool IsAlive => IsLocalDummyFallback || (HasValidNetState && State != NpcState.Dead && CurrentHealth > 0);
     // ตรวจสอบว่ามอนสเตอร์กำลังติดสถานะชะงักจาก Perfect Parry หรือไม่
-    public bool IsStaggered => IsSpawned && State == NpcState.Staggered;
+    public bool IsStaggered => HasValidNetState && State == NpcState.Staggered;
     // ตรวจสอบว่า Prefab นี้ใช้โมเดล 3D จริงหรือไม่
     public bool HasRiggedModel => hasRiggedModel;
     // ตรวจสอบว่ากำลังใช้ NavMeshAgent นำทางอยู่ในฉากนี้หรือไม่
     public bool IsUsingNavMesh => _navAgent != null && _navAgent.enabled && _navAgent.isOnNavMesh;
     // ตรวจสอบว่ามอนสเตอร์รู้ตัวและกำลังต่อสู้อยู่หรือไม่ (ใช้เช็คเงื่อนไขลอบสังหาร)
-    public bool IsAlerted => State == NpcState.Chasing || State == NpcState.Attacking || State == NpcState.Staggered;
+    public bool IsAlerted => HasValidNetState && (State == NpcState.Chasing || State == NpcState.Attacking || State == NpcState.Staggered);
     public Collider BodyCollider { get; private set; }
     public float AggroRadius => aggroRadius;
     public float ChaseSpeed => chaseSpeed;
     public float PatrolSpeed => patrolSpeed;
     // รัศมีลาดตระเวนจริงที่ใช้ในปัจจุบัน (อ้างอิงจากโซนส่วนตัวของมอนสเตอร์ตัวนี้)
-    public float PatrolRadius => (IsSpawned && PersonalPatrolRadius > 0.25f) ? PersonalPatrolRadius : patrolRadius;
+    public float PatrolRadius => (HasValidNetState && PersonalPatrolRadius > 0.25f) ? PersonalPatrolRadius : patrolRadius;
     // จุดศูนย์กลางโซนลาดตระเวนส่วนตัว (ใช้ทั้งเป็นจุดเดินลาดตระเวนและจุด Leash กลับบ้านของมอนสเตอร์ตัวนี้)
-    public Vector3 PersonalZoneAnchor => IsSpawned ? HomePosition : transform.position;
+    public Vector3 PersonalZoneAnchor => HasValidNetState ? HomePosition : transform.position;
     public Vector3 CurrentPatrolWaypoint => _patrolPoint;
-    public int ScaledMaxHealth => (IsSpawned && NetworkMaxHealth > 0) ? NetworkMaxHealth : MaxHealth;
+    public int ScaledMaxHealth => (HasValidNetState && NetworkMaxHealth > 0) ? NetworkMaxHealth : MaxHealth;
     public int ScaledAttackDamage => AttackDamage;
     public int ScaledDefense => Defense;
     // ค่าตัวคูณ Co-op ปัจจุบันของบอส (1.0x สำหรับ 1 คนที่ตีโดน, +1.0x ต่อผู้เล่นคนใหม่ที่ตีโดนเพิ่ม)
-    public float CoopStatMultiplier => IsBoss ? Mathf.Max(1f, CoopPeakPlayerCount) : 1f;
+    public float CoopStatMultiplier => (HasValidNetState && IsBoss) ? Mathf.Max(1f, CoopPeakPlayerCount) : 1f;
     // จำนวนผู้เล่นไม่ซ้ำหน้าที่ตีโดนบอสจริงในรอบการต่อสู้ปัจจุบัน
     public int UniqueAttackerCount => IsSpawned ? Mathf.Max(_uniqueDamageDealers.Count, UniqueBossAttackerCount) : _uniqueDamageDealers.Count;
     // จำนวนผู้เล่นที่ร่วมตีบอสและยังมีชีวิตสู้ต่ออยู่ในลานบอส ณ ปัจจุบัน
@@ -256,6 +258,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     {
         get
         {
+            if (!HasValidNetState) return name;
             if (!IsBoss) return $"[Lv.{ScaledLevel}] {name}";
             string cleanBoss = string.IsNullOrWhiteSpace(name) || name == "Boss_SovereignGolem"
                 ? "Sovereign Golem"
@@ -1458,10 +1461,10 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
             _enemyInHitStop = false;
         }
 
-        if (!IsSpawned) return;
+        if (!HasValidNetState) return;
 
         // ตรวจสอบและกู้คืน StateAuthority อัตโนมัติทันทีหาก Host เดิมหลุดออกจากห้อง
-        if (Object != null && Object.IsValid && !Object.HasStateAuthority)
+        if (!Object.HasStateAuthority)
         {
             TryRecoverOrphanedAuthority();
         }

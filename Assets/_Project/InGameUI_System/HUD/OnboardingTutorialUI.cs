@@ -129,7 +129,7 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
         var kb = Keyboard.current;
         var mouse = Mouse.current;
 
-        if (!_stepDone[0] && ((combat != null && combat.IsWeaponDrawn) || GameUserSettings.WasPressedThisFrame(GameKeyAction.DrawWeapon)))
+        if (!_stepDone[0] && ((combat != null && combat.IsSpawned && combat.IsWeaponDrawn) || GameUserSettings.WasPressedThisFrame(GameKeyAction.DrawWeapon)))
             CompleteStep(0);
 
         if (!_stepDone[1] && !GameplayInput.IsBlocked)
@@ -143,7 +143,7 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
 
         if (!_stepDone[2] && !GameplayInput.IsBlocked)
         {
-            bool pressedDef = (combat != null && (combat.IsBlocking || combat.IsDodging))
+            bool pressedDef = (combat != null && combat.IsSpawned && (combat.IsBlocking || combat.IsDodging))
                 || GameUserSettings.WasPressedThisFrame(GameKeyAction.GuardParry)
                 || (kb != null && (kb.leftCtrlKey.wasPressedThisFrame || kb.rightCtrlKey.wasPressedThisFrame));
             if (pressedDef) CompleteStep(2);

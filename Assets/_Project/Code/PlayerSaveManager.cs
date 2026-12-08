@@ -97,6 +97,13 @@ public class PlayerSaveData
     public List<string> completedDailyBountyIds = new List<string>();
     public List<string> completedSideQuestIds = new List<string>();
 
+    // ข้อมูลกิจกรรมเช็คอิน 7 วัน และของขวัญผู้เล่นใหม่ (ซิงก์ Cloud/Local ป้องกันรับซ้ำข้ามเครื่อง)
+    public bool newbieGiftClaimed = false;
+    public string dailyCheckInStartDate = "";
+    public int dailyCheckInMask = 0;
+    public string dailyCheckInLastClaimDate = "";
+    public int dailyCheckInCycles = 0;
+
     // ข้อมูลระบบตกปลา (Schema v5-v6 + EquippedRodTier / CatchStreak)
     public int fishingRodTier = -1;
     public int fishingEquippedRodTier = -1;
@@ -196,6 +203,7 @@ public class PlayerSaveManager : MonoBehaviour
     private int _currentSaveRevision;
     private bool _cloudSyncInFlight;
     private bool _hasCompletedInitialCloudReconcile;
+    private bool _needsInitialCloudReconcileRetry;
     private float _nextFirestoreRetryRealtime;
     private bool _hasPendingCloudUpload;
     private string _pendingCloudUid;
@@ -207,7 +215,14 @@ public class PlayerSaveManager : MonoBehaviour
     private static string s_sessionInstanceId;
     public static string SessionInstanceId => string.IsNullOrEmpty(s_sessionInstanceId) ? (s_sessionInstanceId = Guid.NewGuid().ToString("N")) : s_sessionInstanceId;
     public static string CloudServerUtcDate { get; private set; } = string.Empty;
+    public static double CloudServerUtcOffsetSeconds { get; private set; } = 0d;
     public static bool HasVerifiedServerClock => !string.IsNullOrEmpty(CloudServerUtcDate);
+
+    /// <summary>เวลาเซิร์ฟเวอร์จริงแบบ Unix Seconds (UTC) ใช้ร่วมกันทุกคนทุกห้อง (ชดเชยความคลาดเคลื่อนนาฬิกาเครื่องด้วย Firestore Server Timestamp อัตโนมัติ)</summary>
+    public static long GetRealServerUtcUnixSeconds()
+    {
+        return DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (long)Math.Round(CloudServerUtcOffsetSeconds);
+    }
     private bool _sessionSupersededByAnotherClient;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -217,6 +232,7 @@ public class PlayerSaveManager : MonoBehaviour
         Instance = null;
         s_sessionInstanceId = Guid.NewGuid().ToString("N");
         CloudServerUtcDate = string.Empty;
+        CloudServerUtcOffsetSeconds = 0d;
         s_legacySaveMigrated = false;
     }
 
@@ -293,7 +309,17 @@ public class PlayerSaveManager : MonoBehaviour
         }
 
         // ลองซิงก์ขึ้น Firestore ใหม่อัตโนมัติหลังพ้นช่วง Cooldown 30 วินาที (ไม่ปิดถาวรทั้งเซสชันเมื่อเน็ตกระตุกชั่วคราว)
-        if (_hasPendingCloudUpload && !_cloudSyncInFlight && Time.unscaledTime >= _nextFirestoreRetryRealtime)
+        if (_needsInitialCloudReconcileRetry && !_cloudSyncInFlight && Time.unscaledTime >= _nextFirestoreRetryRealtime)
+        {
+            string retryUid = ResolveLoggedInFirebaseUid();
+            if (!string.IsNullOrEmpty(retryUid) && combat != null && combat.IsSpawned && inv != null && inv.IsActivated)
+            {
+                _needsInitialCloudReconcileRetry = false;
+                PlayerSaveData localNow = LoadFromDisk(ResolveActivePlayerKey());
+                _ = ReconcileWithFirestoreAsync(retryUid, localNow, combat, inv);
+            }
+        }
+        else if (_hasPendingCloudUpload && !_cloudSyncInFlight && Time.unscaledTime >= _nextFirestoreRetryRealtime)
         {
             _hasPendingCloudUpload = false;
             if (!string.IsNullOrEmpty(_pendingCloudUid) && _pendingCloudData != null && !string.IsNullOrEmpty(_pendingCloudJson))
@@ -359,6 +385,10 @@ public class PlayerSaveManager : MonoBehaviour
     {
         try
         {
+            // ใช้ไฟล์ Sentinel เพื่อย้ายเซฟเก่าเพียงครั้งเดียว ป้องกันการคืนชีพตัวละครที่ผู้เล่นตั้งใจลบไปแล้ว!
+            string sentinelPath = Path.Combine(targetSaveDir, ".legacy_migrated_v1");
+            if (File.Exists(sentinelPath)) return;
+
             string currentRoot = Application.persistentDataPath;
             if (string.IsNullOrEmpty(currentRoot)) return;
             DirectoryInfo productDir = new DirectoryInfo(currentRoot);
@@ -387,7 +417,7 @@ public class PlayerSaveManager : MonoBehaviour
                 {
                     string src = files[f];
                     string name = Path.GetFileName(src);
-                    if (string.IsNullOrEmpty(name)) continue;
+                    if (string.IsNullOrEmpty(name) || name.StartsWith(".", StringComparison.Ordinal)) continue;
                     string dst = Path.Combine(targetSaveDir, name);
                     if (!File.Exists(dst))
                     {
@@ -409,6 +439,9 @@ public class PlayerSaveManager : MonoBehaviour
                 if (copied > 0)
                     Debug.Log($"[PlayerSaveManager] Migrated/restored {copied} legacy save/profile file(s) from '{legacySaves}' to '{targetSaveDir}'.");
             }
+
+            Directory.CreateDirectory(targetSaveDir);
+            File.WriteAllText(sentinelPath, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
         }
         catch (Exception ex)
         {
@@ -431,7 +464,7 @@ public class PlayerSaveManager : MonoBehaviour
             if (current == null || !current.hasInitializedOnce) return true;
 
             if (legacy.saveRevision > current.saveRevision) return true;
-            if (legacy.level > current.level && current.level <= 2) return true;
+            if (legacy.level > current.level) return true;
             return false;
         }
         catch
@@ -471,7 +504,7 @@ public class PlayerSaveManager : MonoBehaviour
         _hasCompletedInitialCloudReconcile = string.IsNullOrEmpty(firebaseUid);
 
         PlayerSaveData loaded = LoadFromDisk(key);
-        if (loaded != null && loaded.hasInitializedOnce && !IsSaveCompatibleWithActiveProfile(loaded))
+        if (loaded != null && loaded.hasInitializedOnce && !IsSaveCompatibleWithActiveProfile(loaded, allowAdoptFreshSlot: true))
         {
             Debug.LogWarning($"[PlayerSaveManager] Rejected incompatible local save '{key}' (saveHero={loaded.characterIdentityId}, activeHero={CharacterProfileManager.ActiveCharacterId}) — starting fresh Lv.1 profile.");
             loaded = null;
@@ -479,6 +512,13 @@ public class PlayerSaveManager : MonoBehaviour
 
         if (loaded != null && loaded.hasInitializedOnce)
         {
+            if (CharacterProfileManager.HasSelectedProfileForSession &&
+                CharacterProfileManager.ActiveProfileSlot >= 0 &&
+                (loaded.characterIdentityId != (int)CharacterProfileManager.ActiveCharacterId ||
+                 CharacterProfileManager.ActiveProfileDeletedUtcTicks > 0L))
+            {
+                CharacterProfileManager.AdoptRecoveredSaveMetadata(CharacterProfileManager.ActiveProfileSlot, loaded);
+            }
             _currentSaveRevision = Mathf.Max(0, loaded.saveRevision);
             ApplyLoadedDataToPlayer(loaded, combat, inv, sourceLabel: $"Disk '{GetSavePath(key)}'");
         }
@@ -492,9 +532,11 @@ public class PlayerSaveManager : MonoBehaviour
             FishingInventoryState.ResetToDefaults(notify: false);
             // แจกชุดเริ่มต้นสำหรับผู้เล่นใหม่ (ดาบ Iron GreatSword สวมใส่ในช่อง WEAPON + ยาเลือด Healing Potion x3 ผูกปุ่มลัดช่อง [2])
             GrantFirstTimeStarterKit(inv);
-            Debug.Log($"[PlayerSaveManager] FIRST-TIME PLAYER '{key}' -> cleared waystones, granted starter kit, keeping New Player Start Point {combat.transform.position} and creating initial save.");
-            // หากล็อกอิน Google อยู่ จะรอให้ ReconcileWithFirestoreAsync อ่านเซฟจาก Cloud ก่อนแล้วค่อยอัปโหลด เพื่อป้องกันเครื่องใหม่ส่ง Rev.1 ไปชน Rev สูงกว่าบน Cloud
-            SaveNow("InitialNewPlayerProfile");
+            Debug.Log($"[PlayerSaveManager] FIRST-TIME PLAYER '{key}' -> cleared waystones, granted starter kit, keeping New Player Start Point {combat.transform.position}.");
+            // หากล็อกอิน Google/Firebase อยู่ ห้ามเพิ่งเขียนไฟล์ Lv.1 ทับดิสก์ก่อน ReconcileWithFirestoreAsync ตรวจเซฟจริงจาก Cloud เสร็จ!
+            // เพื่อป้องกันกรณีเครื่องใหม่/เปลี่ยนโฟลเดอร์เซฟเผลอเขียน Rev.1 ทับข้อมูลเดิมก่อน Cloud โหลดเสร็จ
+            if (string.IsNullOrEmpty(firebaseUid))
+                SaveNow("InitialNewPlayerProfile");
         }
 
         // หากผู้เล่นล็อกอินผ่าน Google/Firebase (มี uuid) ให้ซิงก์รวมกับ Firestore (players/{uuid}/profile/save) เพื่อรวมเซฟให้ตรงกับระบบ Quest
@@ -530,6 +572,7 @@ public class PlayerSaveManager : MonoBehaviour
             inv.RestoreSaveData(loaded);
             TeleportWaystone.RestoreSaveData(loaded);
             BossBestiaryTracker.RestoreSaveData(loaded);
+            DailyCheckInManager.RestoreSaveData(loaded);
             // เมื่อผู้เล่นกลับเข้าเกมในเขตปลอดภัย (Comfort SafeZone) ให้ฟื้นฟู HP และ Stamina เต็ม 100% ทันที
             // ป้องกันปัญหาผู้เล่นเพิ่งเข้าห้องมายังไม่ทันโดนตีแต่เลือดแหว่งค้างจากเซสชันก่อน (เช่น 415/441)
             combat.ApplySaveHealthAndStamina(combat.MaxHealth, combat.MaxStamina);
@@ -591,7 +634,11 @@ public class PlayerSaveManager : MonoBehaviour
         var db = TryGetFirestoreDb();
         if (db == null)
         {
-            _hasCompletedInitialCloudReconcile = true;
+            // ห้ามตั้ง _hasCompletedInitialCloudReconcile = true เมื่อ Firestore ยังไม่พร้อม!
+            // คงสถานะรอ Reconcile ใหม่ใน 30 วิ เพื่อป้องกันเครื่องใหม่เซฟ Lv.1 ทับ Cloud Save!
+            _needsInitialCloudReconcileRetry = true;
+            _nextFirestoreRetryRealtime = Time.unscaledTime + FirestoreRetryCooldownSeconds;
+            NotifySaveState(CloudSaveState.LocalBackupOnly, "Local Backup (Cloud Retry 30s)");
             return;
         }
 
@@ -606,34 +653,38 @@ public class PlayerSaveManager : MonoBehaviour
             if (this == null || combat == null || inv == null || !combat.IsSpawned)
                 return;
 
-            if (snap != null && snap.Exists)
-            {
-                if (string.IsNullOrEmpty(CloudServerUtcDate) && snap.TryGetValue("serverUpdatedAt", out Timestamp readSrvTs))
-                {
-                    CloudServerUtcDate = readSrvTs.ToDateTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                }
-            }
+            // ไม่ใช้ serverUpdatedAt เก่าจากการเซฟครั้งก่อนมาตั้ง CloudServerUtcOffsetSeconds / CloudServerUtcDate
+            // เพราะเวลาเก่าอาจช้ากว่าเวลาจริงหลายนาทีหรือหลายวัน (จะซิงก์จาก FieldValue.ServerTimestamp สดหลังอัปโหลดเท่านั้น)
 
+            bool cloudExistsWithData = false;
             if (snap != null && snap.Exists && snap.TryGetValue("payloadJson", out string cloudJson) && !string.IsNullOrWhiteSpace(cloudJson))
             {
                 PlayerSaveData cloudData = JsonUtility.FromJson<PlayerSaveData>(cloudJson);
-                if (cloudData != null && cloudData.hasInitializedOnce && IsSaveCompatibleWithActiveProfile(cloudData))
+                cloudExistsWithData = cloudData != null && cloudData.hasInitializedOnce;
+                bool localIsFreshStarter = localData == null || !localData.hasInitializedOnce ||
+                                           (localData.level <= 1 && localData.saveRevision <= 1);
+                if (cloudExistsWithData && IsSaveCompatibleWithActiveProfile(cloudData, allowAdoptFreshSlot: localIsFreshStarter))
                 {
                     bool cloudValid = VerifyIntegrity(cloudData, out bool cloudLegacyUnsigned);
                     // Cloud payload ต้องมี SHA-256 ถูกต้องเสมอ (ยกเลิก v1 unsigned บน Cloud)
                     bool cloudTampered = !cloudValid || cloudLegacyUnsigned;
 
                     int localRev = (localData != null && localData.hasInitializedOnce) ? localData.saveRevision : -1;
+                    int localLvl = (localData != null && localData.hasInitializedOnce) ? localData.level : 0;
                     long localTicks = (localData != null && localData.hasInitializedOnce) ? localData.lastSavedUtcTicks : 0L;
                     // Monotonic saveRevision takes precedence over client clock so Windows clock tampering cannot overwrite a higher-revision Cloud save.
                     bool cloudIsNewer;
-                    if (cloudData.saveRevision > localRev)
+                    if (localIsFreshStarter && (cloudData.level > 1 || cloudData.saveRevision > 1 || cloudData.gold > 0))
+                    {
+                        cloudIsNewer = true;
+                    }
+                    else if (cloudData.saveRevision > localRev)
                     {
                         cloudIsNewer = true;
                     }
                     else if (localRev > cloudData.saveRevision)
                     {
-                        cloudIsNewer = false;
+                        cloudIsNewer = cloudData.level > localLvl && localLvl <= 1;
                     }
                     else
                     {
@@ -648,10 +699,13 @@ public class PlayerSaveManager : MonoBehaviour
                             Debug.LogWarning("[PlayerSaveManager] Cloud save integrity hash mismatch — applying strict stat/gear sanitization.");
                             LastLoadWasTampered = true;
                         }
+                        if (CharacterProfileManager.HasSelectedProfileForSession && CharacterProfileManager.ActiveProfileSlot >= 0)
+                            CharacterProfileManager.AdoptRecoveredSaveMetadata(CharacterProfileManager.ActiveProfileSlot, cloudData);
+
                         ClearPendingCloudUpload();
                         LastSyncUsedFirestore = true;
                         _hasCompletedInitialCloudReconcile = true;
-                        ApplyLoadedDataToPlayer(cloudData, combat, inv, sourceLabel: $"Firestore (players/{firebaseUid}/profile/save)");
+                        ApplyLoadedDataToPlayer(cloudData, combat, inv, sourceLabel: $"Firestore (players/{firebaseUid}/profile/{docName})");
                         // แคชสำเนา Cloud ล่าสุดลง Local Disk ด้วยเพื่อความเร็วและความปลอดภัย
                         WriteFileAtomic(GetSavePath(ResolveActivePlayerKey()), JsonUtility.ToJson(cloudData, prettyPrint: true));
                         return;
@@ -662,6 +716,15 @@ public class PlayerSaveManager : MonoBehaviour
                         _currentSaveRevision = Mathf.Max(_currentSaveRevision, Mathf.Max(localRev, cloudData.saveRevision));
                     }
                 }
+                else if (cloudExistsWithData && localIsFreshStarter &&
+                         CharacterProfileManager.ActiveProfileDeletedUtcTicks == 0L &&
+                         (cloudData.level > 1 || cloudData.saveRevision > 2))
+                {
+                    // Guard สูงสุด: ห้ามเขียนเซฟ Lv.1 ทับข้อมูลที่ฟาร์มไว้แล้วบน Firestore เด็ดขาด!
+                    Debug.LogWarning($"[PlayerSaveManager] Protected progressed Cloud save (Lv.{cloudData.level}, Rev.{cloudData.saveRevision}) from being overwritten by fresh starter.");
+                    _hasCompletedInitialCloudReconcile = true;
+                    return;
+                }
             }
 
             // กรณีบน Cloud ยังไม่มีข้อมูล หรือเครื่องนี้มีเวอร์ชันเซฟใหม่กว่า ให้ปลดล็อกและซิงก์ขึ้น Firestore ทันที (Auto-Migrate)
@@ -671,7 +734,8 @@ public class PlayerSaveManager : MonoBehaviour
         }
         catch (Exception ex)
         {
-            _hasCompletedInitialCloudReconcile = true;
+            // หากโหลด Cloud รอบแรกไม่สำเร็จ ห้ามปลดล็อกให้ตัว Lv.1 เขียนทับ Cloud! ให้ตั้งเวลาลอง Reconcile ใหม่ใน 30 วิ
+            _needsInitialCloudReconcileRetry = true;
             _nextFirestoreRetryRealtime = Time.unscaledTime + FirestoreRetryCooldownSeconds;
             NotifySaveState(CloudSaveState.LocalBackupOnly, "Local Backup (Cloud Retry 30s)");
             Debug.LogWarning($"[PlayerSaveManager] Firestore sync skipped (using Local JSON fallback, retry in {FirestoreRetryCooldownSeconds:0}s): {ex.Message}");
@@ -770,10 +834,21 @@ public class PlayerSaveManager : MonoBehaviour
                     if (this == null) return;
                     if (existing != null && existing.Exists)
                     {
+                        DateTime remoteSrvUtc = DateTime.MinValue;
                         if (existing.TryGetValue("serverUpdatedAt", out Timestamp srvTs))
-                            CloudServerUtcDate = srvTs.ToDateTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                        {
+                            remoteSrvUtc = srvTs.ToDateTime().ToUniversalTime();
+                            CloudServerUtcDate = remoteSrvUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                        }
 
-                        if (existing.TryGetValue("sessionId", out string remoteSid)
+                        // หากช่องนี้เพิ่งถูกลบและสร้างใหม่ (ActiveProfileDeletedUtcTicks > 0) และเอกสารบน Cloud เก่ากว่าเวลาที่ลบ ให้เขียนทับได้โดยไม่ติด Multi-Login!
+                        long explicitDeletedAt = CharacterProfileManager.ActiveProfileDeletedUtcTicks;
+                        bool remoteIsStaleDeletedDoc = explicitDeletedAt > 0L &&
+                                                       remoteSrvUtc != DateTime.MinValue &&
+                                                       remoteSrvUtc.Ticks < explicitDeletedAt;
+
+                        if (!remoteIsStaleDeletedDoc
+                            && existing.TryGetValue("sessionId", out string remoteSid)
                             && !string.IsNullOrEmpty(remoteSid)
                             && remoteSid != SessionInstanceId
                             && existing.TryGetValue("saveRevision", out long remoteRev)
@@ -804,12 +879,18 @@ public class PlayerSaveManager : MonoBehaviour
                     await doc.SetAsync(payload, SetOptions.MergeAll);
                     if (this == null) return;
 
-                    // อ่าน Server Timestamp กลับมาเพื่อยืนยันวันที่จริงจาก Firestore Server (ป้องกันโกงเปลี่ยนนาฬิกาเครื่องสำหรับ Daily Bounties!)
-                    if (string.IsNullOrEmpty(CloudServerUtcDate))
+                    // อ่าน Server Timestamp สดกลับมาหลัง SetAsync เพื่อซิงก์วันที่และเวลาเซิร์ฟจริง (ใช้ร่วมกันทั้ง Daily Bounties และวงอีเวนต์ตกปลาลุงไค!)
+                    if (string.IsNullOrEmpty(CloudServerUtcDate) || Math.Abs(CloudServerUtcOffsetSeconds) < 0.001d)
                     {
                         DocumentSnapshot afterSnap = await doc.GetSnapshotAsync();
                         if (afterSnap != null && afterSnap.Exists && afterSnap.TryGetValue("serverUpdatedAt", out Timestamp postTs))
-                            CloudServerUtcDate = postTs.ToDateTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                        {
+                            DateTime postUtc = postTs.ToDateTime().ToUniversalTime();
+                            CloudServerUtcDate = postUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                            double freshDelta = (postUtc - DateTime.UtcNow).TotalSeconds;
+                            if (Math.Abs(freshDelta) <= 86400d)
+                                CloudServerUtcOffsetSeconds = freshDelta;
+                        }
                     }
 
                     LastSyncUsedFirestore = true;
@@ -911,17 +992,22 @@ public class PlayerSaveManager : MonoBehaviour
 
     public bool SaveNow(string reason = "Manual")
     {
+        if (!HasLoadedOrInitialized || _restoringNow) return false;
+
         var combat = PlayerCombat.Local;
         var inv = InventoryManager.Local;
         if (combat == null || !combat.IsSpawned || inv == null || !inv.IsActivated)
             return false;
 
-        if (_restoringNow) return false;
+        // หากกำลังรอโหลดเซฟจาก Cloud รอบแรกสำหรับตัวที่ยังไม่มีเซฟในเครื่อง ห้ามเขียน Lv.1 ลงดิสก์ทับของจริง!
+        if (!_hasCompletedInitialCloudReconcile && !LastLoadWasReturningPlayer)
+            return false;
 
         var capsule = combat.GetComponent<PlayerCapsule>();
+        bool capsuleNetValid = capsule != null && capsule.Object != null && capsule.Object.IsValid;
         int currentAvatar = GoogleAPI.instance != null
             ? GoogleAPI.instance.avatarId
-            : (capsule != null ? capsule.AvatarIndex : 0);
+            : (capsuleNetValid ? capsule.AvatarIndex : 0);
 
         int currentCharacterId = CharacterProfileManager.HasSelectedProfileForSession
             ? (int)CharacterProfileManager.ActiveCharacterId
@@ -936,7 +1022,7 @@ public class PlayerSaveManager : MonoBehaviour
             playerKey = key,
             playerName = GoogleAPI.instance != null && !string.IsNullOrEmpty(GoogleAPI.instance.username)
                 ? GoogleAPI.instance.username
-                : (capsule != null && !string.IsNullOrEmpty(capsule.Nick.Value) ? capsule.Nick.Value : CharacterRosterCatalog.Get((CharacterIdentityId)currentCharacterId).DisplayName),
+                : (capsuleNetValid && !string.IsNullOrEmpty(capsule.Nick.Value) ? capsule.Nick.Value : CharacterRosterCatalog.Get((CharacterIdentityId)currentCharacterId).DisplayName),
             avatarId = Mathf.Clamp(currentAvatar, 0, LobbyNetwork.AvatarCount - 1),
             characterIdentityId = currentCharacterId,
             profileCreatedUtcTicks = CharacterProfileManager.HasSelectedProfileForSession ? CharacterProfileManager.ActiveProfileCreatedUtcTicks : 0L,
@@ -949,6 +1035,7 @@ public class PlayerSaveManager : MonoBehaviour
         TeleportWaystone.ExportSaveData(data);
         BossBestiaryTracker.ExportSaveData(data);
         FishingInventoryState.ExportSaveData(data);
+        DailyCheckInManager.ExportSaveData(data);
 
         // คำนวณลายเซ็น SHA-256 เพื่อตรวจสอบความถูกต้องของข้อมูลเซฟในครั้งถัดไป
         data.integrityHash = ComputeIntegrityHash(data);
@@ -1028,25 +1115,33 @@ public class PlayerSaveManager : MonoBehaviour
 
     /// <summary>สร้างลายเซ็น SHA-256 จากข้อมูลสำคัญในไฟล์เซฟ (เลเวล, สเตตัส, เงิน, ช่องกระเป๋า, อุปกรณ์สวมใส่)</summary>
     /// <summary>
-    /// ตรวจว่าไฟล์เซฟตรงกับตัวละครและรอบการสร้าง Profile ปัจจุบันหรือไม่
-    /// กันทั้งการแอบก๊อปไฟล์เซฟ Aurelia Lv.30 มาทับ Elara และกันเซฟเก่าบน Cloud ของ Profile ที่ถูกลบฟื้นคืนชีพมาทับ Profile ใหม่
+    /// ตรวจว่าไฟล์เซฟตรงกับตัวละครและช่อง Profile ปัจจุบันหรือไม่:
+    /// - ปฏิเสธตามเวลาเฉพาะกรณีที่ผู้เล่น "กดลบ Profile ช่องนั้นจริง" (ActiveProfileDeletedUtcTicks > 0) เท่านั้น!
+    /// - ห้ามปฏิเสธเซฟเก่าเพียงเพราะ _profiles.json เพิ่งถูกสร้างใหม่ (แก้บัคตัวละครโดนรีเซ็ตเมื่ออัปเดตเกม/ย้ายเครื่อง/เปลี่ยนชื่อโฟลเดอร์!)
     /// </summary>
-    private static bool IsSaveCompatibleWithActiveProfile(PlayerSaveData data)
+    private static bool IsSaveCompatibleWithActiveProfile(PlayerSaveData data, bool allowAdoptFreshSlot = false)
     {
         if (data == null) return false;
         if (!CharacterProfileManager.HasSelectedProfileForSession) return true;
 
-        if (data.schemaVersion >= 3 && data.characterIdentityId != (int)CharacterProfileManager.ActiveCharacterId)
-            return false;
-
-        long activeCreated = CharacterProfileManager.ActiveProfileCreatedUtcTicks;
-        if (activeCreated > 0L)
+        long explicitDeletedAt = CharacterProfileManager.ActiveProfileDeletedUtcTicks;
+        if (explicitDeletedAt > 0L)
         {
-            // หากไฟล์เซฟบน Cloud ถูกบันทึกไว้ก่อนเวลาที่สร้าง Profile ช่องนี้ขึ้นมาใหม่ (เกิน 2 วินาที) ถือเป็นเซฟเก่าจาก Profile ที่ลบไปแล้ว
-            if (data.profileCreatedUtcTicks > 0L && data.profileCreatedUtcTicks < activeCreated - TimeSpan.TicksPerSecond * 2)
+            if (data.profileCreatedUtcTicks > 0L && data.profileCreatedUtcTicks < explicitDeletedAt - TimeSpan.TicksPerSecond * 2)
                 return false;
-            if (data.profileCreatedUtcTicks == 0L && data.lastSavedUtcTicks > 0L && data.lastSavedUtcTicks < activeCreated - TimeSpan.TicksPerSecond * 5)
+            if (data.lastSavedUtcTicks > 0L && data.lastSavedUtcTicks < explicitDeletedAt - TimeSpan.TicksPerSecond * 2)
                 return false;
+        }
+
+        if (data.schemaVersion >= 3 && data.characterIdentityId != (int)CharacterProfileManager.ActiveCharacterId)
+        {
+            // หากช่องนี้ไม่ได้ถูกกดลบและเซฟที่พบมีเลเวล/ความคืบหน้าจริง ให้รับช่วงและซิงก์รหัสตัวละครแทนการรีเซ็ตเป็น Lv.1!
+            if (allowAdoptFreshSlot && explicitDeletedAt == 0L &&
+                (data.level > 1 || data.saveRevision > 1 || data.gold > 0))
+            {
+                return true;
+            }
+            return false;
         }
 
         return true;

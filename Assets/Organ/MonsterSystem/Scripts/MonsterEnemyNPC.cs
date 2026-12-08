@@ -194,9 +194,9 @@ public partial class MonsterEnemyNPC : EnemyNPC
 
     public static void GetBossDifficultyMultipliers(int bossTier, out float hpMult, out float dmgMult, out float poiseMult)
     {
-        if (bossTier >= 2) { hpMult = 3.05f; dmgMult = 1.70f; poiseMult = 1.75f; }      // Mythic+
-        else if (bossTier == 1) { hpMult = 1.95f; dmgMult = 1.45f; poiseMult = 1.40f; } // Heroic
-        else { hpMult = 1.25f; dmgMult = 1.20f; poiseMult = 1.15f; }                    // Normal
+        if (bossTier >= 2) { hpMult = 3.85f; dmgMult = 2.05f; poiseMult = 2.00f; }      // Mythic+ (Lv.75-99 Endgame)
+        else if (bossTier == 1) { hpMult = 2.15f; dmgMult = 1.55f; poiseMult = 1.50f; } // Heroic (Mid-High Lv.50-75)
+        else { hpMult = 1.25f; dmgMult = 1.20f; poiseMult = 1.15f; }                    // Normal (Beginner-friendly)
     }
 
     public static int ComputeVampiricHealAmount(int maxHealth)
@@ -390,6 +390,10 @@ public partial class MonsterEnemyNPC : EnemyNPC
         else if (gameObject.name.EndsWith("(Clone)"))
             gameObject.name = gameObject.name.Replace("(Clone)", string.Empty).Trim();
 
+        if (Object.HasStateAuthority && !IsBoss && !IsChampionNet && Random.value < 0.15f)
+        {
+            IsChampionNet = true;
+        }
         ApplySpeciesStatMultipliers();
         AlignHybridWorldUiAndRings();
 
@@ -452,15 +456,14 @@ public partial class MonsterEnemyNPC : EnemyNPC
             _bossFightStartStamp = 0f;
             _moveStuckAccum = 0f;
             _moveStuckRefPos = transform.position;
-            if (!IsBoss && !IsChampionNet && Random.value < 0.15f)
-            {
-                IsChampionNet = true;
-            }
             if (IsBoss)
             {
-                BossSkillKit k = GetBossSkillKit();
-                bool isTrio = k == BossSkillKit.UnknownFrostVoid || k == BossSkillKit.ThreeDemonsElite;
-                BossPoiseMax = isTrio ? 100f : 145f;
+                if (BossPoiseMax <= 0f)
+                {
+                    BossSkillKit k = GetBossSkillKit();
+                    bool isTrio = k == BossSkillKit.UnknownFrostVoid || k == BossSkillKit.ThreeDemonsElite;
+                    BossPoiseMax = isTrio ? 100f : 145f;
+                }
                 BossPoiseCurrent = BossPoiseMax;
             }
             else
@@ -535,6 +538,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
         _isSwinging = false;
         _isBossSlamming = false;
         ClearActiveSlamTelegraph();
+        ClearAllTrackedTransientBossVfx();
         CancelCoopSoakLocalAndRoutine();
     }
 
@@ -566,6 +570,19 @@ public partial class MonsterEnemyNPC : EnemyNPC
     {
         if (IsSpawned && IsBoss && _capturedInitialScale && transform.localScale != _initialPrefabScale)
             SuppressBaseBossPrimitives();
+    }
+
+    public void ReapplyDifficultyAndSpeciesStats()
+    {
+        _speciesStatsApplied = false;
+        ApplySpeciesStatMultipliers();
+        if (Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            NetworkMaxHealth = MaxHealth;
+            CurrentHealth = MaxHealth;
+            if (IsBoss && BossPoiseMax > 0f)
+                BossPoiseCurrent = BossPoiseMax;
+        }
     }
 
     private void ApplySpeciesStatMultipliers()
@@ -882,6 +899,20 @@ public partial class MonsterEnemyNPC : EnemyNPC
         // DragonFly True Flying Sky Dragon: keeps hovering smoothly aloft (higher in Phase 2!) while alive
         if (IsBoss && GetBossSkillKit() == BossSkillKit.DragonFlyInferno)
             animatorBridge?.SetHoverAltitudeWorld(IsEnragedNet ? 1.05f : 0.65f);
+
+        // ซิงก์สถานะพื้นฐานของ Animator & Stun VFX เสมอ (ต้นทุนต่ำมาก) เพื่อไม่ให้ _isCombat / StunVFX ค้างเมื่อผู้เล่นวิ่งออกเกิน 45m
+        bool deadNow = State == NpcState.Dead;
+        bool parriedStaggerNow = !deadNow && State == NpcState.Staggered;
+        bool stunnedOrParriedNow = !deadNow && (IsStunnedNet || parriedStaggerNow);
+        bool inCombatNow = !deadNow && (State == NpcState.Chasing || State == NpcState.Attacking || IsGuarding || parriedStaggerNow);
+        SetStunVfxVisible(stunnedOrParriedNow);
+        if (animatorBridge != null)
+        {
+            animatorBridge.SetCombat(inCombatNow);
+            animatorBridge.SetStunned(stunnedOrParriedNow);
+            if (deadNow && !animatorBridge.IsDead)
+                animatorBridge.SetDead(true);
+        }
 
         // Client-side LOD: ข้ามการขยับเอฟเฟกต์โล่/มึนงงสำหรับมอนสเตอร์ที่อยู่ไกลเกิน 45m
         if (!IsBoss && MultiplayerPerformanceManager.GetDistanceSqrToFocus(transform.position) > 45f * 45f)

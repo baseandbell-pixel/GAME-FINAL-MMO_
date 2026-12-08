@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -705,6 +705,7 @@ public class MMOUniversalGuardSystem : MonoBehaviour
     // OnGUI HUD (แยกตำแหน่งซ้าย/ขวา ไม่ทับกันระหว่าง Player และ Monster)
     // =========================================================================
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -774,6 +775,7 @@ public class MMOUniversalGuardSystem : MonoBehaviour
             : $"<color=#FFE066>มอนสเตอร์ยกโล่ผ่าน SetBlockingState(true) + กด [{testHitKey}] 3 ครั้งให้แตก</color>";
         GUI.Label(new Rect(panel.x + 12f, panel.y + 106f, boxW - 24f, 24f), hint, bodyStyle);
     }
+#endif
 
     // =========================================================================
     // RUNTIME SELF-HEALING 4-LAYER FALLBACK (ทำงานได้ทันทีแม้ยังไม่ได้ลาก Prefab)

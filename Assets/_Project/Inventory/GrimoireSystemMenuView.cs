@@ -142,6 +142,7 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
     private Button _abandonQuestBtn;
     private Text _abandonQuestBtnText;
     private Text _resumeBtnText;
+    private Text _dailyCheckInBtnText;
     private Text _safeHeaderText;
     private Text _saveNowBtnText;
     private Button _unstuckBtn;
@@ -769,12 +770,20 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         _abandonQuestBtnText.color = new Color(1.00f, 0.72f, 0.66f, 1f);
         _abandonQuestBtn.gameObject.SetActive(false);
 
-        MakeWoodButton(root.transform, "ResumeHeroBtn", "RESUME ADVENTURE  [Esc]", 6f, 178f, 468f, 46f, () =>
+        MakeWoodButton(root.transform, "ResumeHeroBtn", "RESUME  [Esc]", 6f, 178f, 228f, 46f, () =>
         {
             _onCloseGrimoire?.Invoke();
         }, out _resumeBtnText);
-        _resumeBtnText.fontSize = 15;
+        _resumeBtnText.fontSize = 14;
         _resumeBtnText.color = GrimoireTheme.BrassGoldBright;
+
+        MakeWoodButton(root.transform, "DailyCheckInBtn", "✦ 7-Day Check-In [U]", 242f, 178f, 232f, 46f, () =>
+        {
+            _onCloseGrimoire?.Invoke();
+            DailyCheckInUI.EnsureExists().OpenModal();
+        }, out _dailyCheckInBtnText);
+        _dailyCheckInBtnText.fontSize = 13;
+        _dailyCheckInBtnText.color = new Color(1.00f, 0.90f, 0.45f, 1f);
 
         MakeParchmentDivider(root.transform, 6f, 234f, 468f);
 
@@ -870,8 +879,8 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         if (_keysHeaderText != null) _keysHeaderText.text = GameLocalization.T("QUICK KEYBINDS", "ปุ่มลัดสำคัญ");
         if (_keysLeftText != null)
             _keysLeftText.text = GameLocalization.T(
-                "[I / Tab]  Bag   •   [M]  World Map\n[B]  Bestiary   •   [P]  Party   •   [V]  PvP",
-                "[I / Tab]  กระเป๋า   •   [M]  แผนที่โลก\n[B]  สมุดบอส   •   [P]  ปาร์ตี้   •   [V]  PvP");
+                "[I / Tab]  Bag   •   [M]  World Map   •   [U]  Check-In\n[B]  Bestiary   •   [P]  Party   •   [V]  PvP",
+                "[I / Tab]  กระเป๋า   •   [M]  แผนที่   •   [U]  เช็คอิน 7 วัน\n[B]  สมุดบอส   •   [P]  ปาร์ตี้   •   [V]  PvP");
         if (_keysRightText != null)
             _keysRightText.text = GameLocalization.T(
                 "[1]  Weapon   •   [2–7]  Hotbar   •   [Enter]  Chat\n[E / G]  Loot / NPC   •   [T]  Quick Ping",
@@ -919,7 +928,8 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         if (_sessTitleText != null) _sessTitleText.text = GameLocalization.T("ADVENTURE SESSION", "เซสชันการผจญภัย");
         if (_sessBadgeText != null) _sessBadgeText.text = GameLocalization.T("REAL-TIME CO-OP", "ร่วมผจญภัยออนไลน์");
         if (_abandonQuestBtnText != null) _abandonQuestBtnText.text = GameLocalization.T("Abandon Quest", "ยกเลิกภารกิจ");
-        if (_resumeBtnText != null) _resumeBtnText.text = GameLocalization.T("RESUME ADVENTURE  [Esc]", "กลับสู่การผจญภัย  [Esc]");
+        if (_resumeBtnText != null) _resumeBtnText.text = GameLocalization.T("RESUME  [Esc]", "กลับสู่เกม  [Esc]");
+        if (_dailyCheckInBtnText != null) _dailyCheckInBtnText.text = GameLocalization.T("✦ 7-Day Check-In  [U]", "✦ เช็คอิน 7 วัน  [U]");
         if (_safeHeaderText != null) _safeHeaderText.text = GameLocalization.T("SAVE & CHARACTER SAFETY", "บันทึกและความปลอดภัย");
         if (_saveNowBtnText != null) _saveNowBtnText.text = GameLocalization.T("Save Progress Now  (Local + Cloud)", "บันทึกความคืบหน้าทันที (เครื่องและคลาวด์)");
         if (_leaveHeaderText != null) _leaveHeaderText.text = GameLocalization.T("LEAVE WORLD", "ออกจากโลกเกม");
@@ -1000,8 +1010,8 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
                     "100% Scale  •  3 Shadow Cascades (2K, 95m)  •  MSAA 2x  •  Rich HDR",
                     "ความละเอียด 100%  •  เงานุ่ม 3 ชั้น (2K, 95ม.)  •  MSAA 2x  •  แสง HDR"),
                 _ => GameLocalization.T(
-                    "100% Scale  •  4 Shadow Cascades (4K, 145m)  •  MSAA 4x  •  SSAO ON",
-                    "ความละเอียด 100%  •  เงานุ่ม 4 ชั้น (4K, 145ม.)  •  MSAA 4x  •  เปิด SSAO")
+                    "100% Scale  •  3 Shadow Cascades (2K, 115m)  •  MSAA 2x  •  SSAO ON",
+                    "ความละเอียด 100%  •  เงานุ่ม 3 ชั้น (2K, 115ม.)  •  MSAA 2x  •  เปิด SSAO")
             };
         }
 
@@ -1118,7 +1128,8 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         var combat = PlayerCombat.Local;
         var capsule = PlayerCapsule.Local;
 
-        string nick = capsule != null && !string.IsNullOrEmpty(capsule.Nick.Value) ? capsule.Nick.Value : GameLocalization.T("Adventurer", "นักผจญภัย");
+        bool capsuleValid = capsule != null && capsule.Object != null && capsule.Object.IsValid;
+        string nick = capsuleValid && !string.IsNullOrEmpty(capsule.Nick.Value) ? capsule.Nick.Value : GameLocalization.T("Adventurer", "นักผจญภัย");
         int lvl = combat != null && combat.IsSpawned ? Mathf.Clamp(combat.NetworkLevel, 1, PlayerCombat.MaxLevel) : 1;
         bool isMax = combat != null && combat.IsSpawned && combat.IsMaxLevel;
 

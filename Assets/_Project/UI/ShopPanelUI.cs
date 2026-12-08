@@ -526,7 +526,7 @@ public class ShopPanelUI : MonoBehaviour
         if (!_open) return;
 
         var kb = Keyboard.current;
-        if (kb != null && kb.escapeKey.wasPressedThisFrame)
+        if (kb != null && kb.escapeKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen && !GameplayInput.WasEscapeConsumedThisFrame)
         {
             GameplayInput.MarkEscapeConsumed();
             if (_confirmOverlay != null && _confirmOverlay.activeSelf)
@@ -696,25 +696,28 @@ public class ShopPanelUI : MonoBehaviour
             var item = e.ResolveItem();
             if (item == null) continue;
 
-            var row = MakeRowContainer(_buyListContent, $"BuyRow_{e.itemId}", 76f);
+            var row = MakeRowContainer(_buyListContent, $"BuyRow_{e.itemId}", 84f);
             _buyRows.Add(row);
 
             Color tierCol = ItemData.GetTierColor(item.tier);
             Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
-            BuildItemIconBox(row.transform, item, tierCol, 12f, 10f, 56f);
+            BuildItemIconBox(row.transform, item, tierCol, 12f, 14f, 56f);
 
             string title = $"{item.displayName}   [{GameLocalization.TierName(item.tier)}]";
-            var titleLbl = MakeLabel(row.transform, "Name", title, 14, FontStyle.Bold, TextAnchor.MiddleLeft,
-                inkTier, 80f, 8f, 560f, 24f);
+            var titleLbl = MakeLabel(row.transform, "Name", title, 16, FontStyle.Bold, TextAnchor.MiddleLeft,
+                inkTier, 80f, 6f, 595f, 28f);
             GameLocalization.EnsureThaiVerticalSafe(titleLbl);
 
             string comparePart = BuildShopCompareSummary(item);
             string statsLine = string.IsNullOrEmpty(comparePart)
                 ? $"{item.GetFormattedStatsSummary(0)}  •  {e.shopNote}"
                 : $"{item.GetFormattedStatsSummary(0)}{comparePart}";
-            var statLbl = MakeLabel(row.transform, "Stats", statsLine, 12, FontStyle.Normal, TextAnchor.MiddleLeft,
-                GrimoireTheme.InkSecondary, 80f, 34f, 604f, 32f);
+            var statLbl = MakeLabel(row.transform, "Stats", statsLine, 14, FontStyle.Normal, TextAnchor.MiddleLeft,
+                GrimoireTheme.InkPrimary, 80f, 34f, 604f, 44f);
             statLbl.supportRichText = true;
+            statLbl.resizeTextForBestFit = true;
+            statLbl.resizeTextMinSize = 11;
+            statLbl.resizeTextMaxSize = 14;
 
             bool lvlOk = playerLvl >= e.requiredLevel;
             bool gold1Ok = playerGold >= e.buyPrice;
@@ -780,24 +783,28 @@ public class ShopPanelUI : MonoBehaviour
             int stackSell = unitSell * qty;
             int capturedSlot = i;
 
-            var row = MakeRowContainer(_sellListContent, $"SellRow_{i}", 74f);
+            var row = MakeRowContainer(_sellListContent, $"SellRow_{i}", 84f);
             _sellRows.Add(row);
 
             Color tierCol = ItemData.GetTierColor(item.tier);
             Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
-            BuildItemIconBox(row.transform, item, tierCol, 12f, 9f, 56f);
+            BuildItemIconBox(row.transform, item, tierCol, 12f, 14f, 56f);
 
             string enhTag = enhLvl > 0 ? $"  +{enhLvl}" : "";
             string qtyTag = qty > 1 ? $"  x{qty}" : "";
             string lockTag = slot.isLocked ? GameLocalization.T("  [LOCKED]", "  [ล็อก]") : "";
-            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}{lockTag}   [{GameLocalization.TierName(item.tier)}]",
-                14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 8f, 560f, 24f);
+            var sellNameLbl = MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}{lockTag}   [{GameLocalization.TierName(item.tier)}]",
+                16, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 6f, 595f, 28f);
+            GameLocalization.EnsureThaiVerticalSafe(sellNameLbl);
 
             string enhBonusNote = enhLvl > 0 ? GameLocalization.Tf("  (+{0}% enhance value)", "  (มูลค่าตีบวก +{0}%)", enhLvl * 20) : "";
             string sellCompare = BuildShopCompareSummary(item, enhLvl);
             var sellStatLbl = MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(enhLvl)}{enhBonusNote}{sellCompare}",
-                12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 604f, 32f);
+                14, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkPrimary, 80f, 34f, 604f, 44f);
             sellStatLbl.supportRichText = true;
+            sellStatLbl.resizeTextForBestFit = true;
+            sellStatLbl.resizeTextMinSize = 11;
+            sellStatLbl.resizeTextMaxSize = 14;
 
             MakeLabel(row.transform, "Value",
                 unitSell > 0
@@ -806,7 +813,7 @@ public class ShopPanelUI : MonoBehaviour
                 14, FontStyle.Bold,
                 TextAnchor.MiddleRight,
                 unitSell > 0 ? GrimoireTheme.InkEmerald : GrimoireTheme.InkMuted,
-                690f, 18f, 198f, 38f);
+                690f, 22f, slot.isLocked ? 174f : 198f, 38f);
 
             if (unitSell <= 0)
             {
@@ -874,23 +881,27 @@ public class ShopPanelUI : MonoBehaviour
             if (item == null) continue;
 
             int capturedIdx = i;
-            var row = MakeRowContainer(_buybackListContent, $"BuybackRow_{i}", 74f);
+            var row = MakeRowContainer(_buybackListContent, $"BuybackRow_{i}", 84f);
             _buybackRows.Add(row);
 
             Color tierCol = ItemData.GetTierColor(item.tier);
             Color inkTier = GrimoireTheme.GetInkTierColor(item.tier);
-            BuildItemIconBox(row.transform, item, tierCol, 12f, 9f, 56f);
+            BuildItemIconBox(row.transform, item, tierCol, 12f, 14f, 56f);
 
             string enhTag = entry.enhancementLevel > 0 ? $"  +{entry.enhancementLevel}" : "";
             string qtyTag = entry.quantity > 1 ? $"  x{entry.quantity}" : "";
-            MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}   [{GameLocalization.TierName(item.tier)}]",
-                14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 8f, 560f, 24f);
+            var bbNameLbl = MakeLabel(row.transform, "Name", $"{item.displayName}{enhTag}{qtyTag}   [{GameLocalization.TierName(item.tier)}]",
+                16, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 6f, 595f, 28f);
+            GameLocalization.EnsureThaiVerticalSafe(bbNameLbl);
 
             string pityNote = entry.enhanceFailStacks > 0 ? GameLocalization.Tf("  •  Saved Pity: +{0}%", "  •  แต้มสะสมตีบวก: +{0}%", entry.enhanceFailStacks) : "";
             string bbCompare = BuildShopCompareSummary(item, entry.enhancementLevel);
             var bbStatLbl = MakeLabel(row.transform, "Stats", $"{item.GetFormattedStatsSummary(entry.enhancementLevel)}{pityNote}{bbCompare}",
-                12, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 35f, 604f, 32f);
+                14, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkPrimary, 80f, 34f, 604f, 44f);
             bbStatLbl.supportRichText = true;
+            bbStatLbl.resizeTextForBestFit = true;
+            bbStatLbl.resizeTextMinSize = 11;
+            bbStatLbl.resizeTextMaxSize = 14;
 
             bool canAfford = playerGold >= entry.buybackPrice;
             bool canAdd = _inv.CanAdd(item, entry.quantity);
@@ -920,19 +931,20 @@ public class ShopPanelUI : MonoBehaviour
             if (resultItem == null) continue;
 
             string capturedId = r.recipeId;
-            var row = MakeRowContainer(_craftListContent, $"CraftRow_{i}", 84f);
+            var row = MakeRowContainer(_craftListContent, $"CraftRow_{i}", 108f);
             _craftRows.Add(row);
 
             Color tierCol = ItemData.GetTierColor(resultItem.tier);
             Color inkTier = GrimoireTheme.GetInkTierColor(resultItem.tier);
-            BuildItemIconBox(row.transform, resultItem, tierCol, 12f, 14f, 56f);
+            BuildItemIconBox(row.transform, resultItem, tierCol, 12f, 26f, 56f);
 
             string title = GameLocalization.T(r.displayNameEn, r.displayNameTh);
             string lvTag = r.requiredLevel > 1 ? $"  (Lv.{r.requiredLevel}+)" : "";
-            MakeLabel(row.transform, "Name", $"{title}{lvTag}   [{GameLocalization.TierName(resultItem.tier)}]",
-                14, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 6f, 640f, 24f);
+            var craftNameLbl = MakeLabel(row.transform, "Name", $"{title}{lvTag}   [{GameLocalization.TierName(resultItem.tier)}]",
+                16, FontStyle.Bold, TextAnchor.MiddleLeft, inkTier, 80f, 6f, 650f, 28f);
+            GameLocalization.EnsureThaiVerticalSafe(craftNameLbl);
 
-            // รายการวัตถุดิบพร้อมสีเขียว/แดงตามจำนวนจริงในกระเป๋า
+            // รายการวัตถุดิบพร้อมสีเขียว/แดงเข้มอ่านง่ายตามจำนวนจริงในกระเป๋า
             bool hasAllMats = true;
             var parts = new List<string>(4);
             if (r.ingredients != null)
@@ -945,15 +957,18 @@ public class ShopPanelUI : MonoBehaviour
                     if (!ok) hasAllMats = false;
                     ItemData mat = ItemRegistry.Get(ing.itemId);
                     string matName = mat != null ? mat.displayName : ing.itemId;
-                    string hex = ok ? "#167C4D" : "#A62828";
-                    parts.Add($"<color={hex}>{matName} {have}/{ing.quantity}</color>");
+                    string hex = ok ? "#0F6B3E" : "#9E1C1C";
+                    parts.Add($"<b><color={hex}>{matName} {have}/{ing.quantity}</color></b>");
                 }
             }
             string ingText = string.Join("  +  ", parts);
             string desc = GameLocalization.T(r.descriptionEn, r.descriptionTh);
             var matLbl = MakeLabel(row.transform, "Ingredients", $"{ingText}\n{desc}",
-                11, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkSecondary, 80f, 30f, 640f, 48f);
+                13, FontStyle.Normal, TextAnchor.MiddleLeft, GrimoireTheme.InkPrimary, 80f, 34f, 650f, 66f);
             matLbl.supportRichText = true;
+            matLbl.resizeTextForBestFit = true;
+            matLbl.resizeTextMinSize = 11;
+            matLbl.resizeTextMaxSize = 13;
 
             bool levelOk = playerLevel >= r.requiredLevel;
             bool goldOk = playerGold >= r.goldCost;

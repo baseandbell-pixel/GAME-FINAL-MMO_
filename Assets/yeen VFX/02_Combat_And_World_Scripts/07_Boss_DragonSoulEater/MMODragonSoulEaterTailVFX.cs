@@ -221,6 +221,7 @@ public class MMODragonSoulEaterTailVFX : MonoBehaviour
         ResetCameraShakeOffset();
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -245,6 +246,7 @@ public class MMODragonSoulEaterTailVFX : MonoBehaviour
         GUILayout.Label($"ปุ่มทดสอบ: กด [{testTailSwipeKey}] (ซิงก์ท่า Tail Attack อัตโนมัติ)");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & ANIMATION EVENTS

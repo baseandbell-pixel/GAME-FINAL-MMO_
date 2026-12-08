@@ -155,12 +155,16 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         if (_instance == this) _instance = null;
     }
 
+    private float _nextMidRatePollTime;
+
     private void LateUpdate()
     {
+        float now = Time.unscaledTime;
+
         // 1. ตรวจสอบ Local Player และผู้เล่นทั้งหมดในห้อง Co-op (สแกนทุก 0.25 วินาทีเพื่อประหยัด CPU)
-        if (Time.unscaledTime >= _nextSlowScanTime)
+        if (now >= _nextSlowScanTime)
         {
-            _nextSlowScanTime = Time.unscaledTime + 0.25f;
+            _nextSlowScanTime = now + 0.25f;
             SyncAllPlayersVFX();
             SyncAllEnemiesAttackVFX();
             SyncAllBossSpecialVFX();
@@ -168,28 +172,25 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
             CleanupDestroyedTrackingEntries();
         }
 
-        // 2. ซ่อนโดมบล็อคเดิมของ PlayerCombat เพื่อให้เห็นโล่พลังงานวงกลม 3 มิติของเราชัดเจนเพียงอันเดียว
-        HideLegacyBlockDomeRenderers();
-
-        // 3. ตรวจจับเลเวลอัพ (สำรองกรณี NetworkLevel ซิงก์ผ่าน OnChangedRender)
-        CheckLocalLevelUp();
-
-        // 4. ตรวจจับคริติคอล (Giant Red Slash) และซ่อนข้อความ COMBO เก่าไม่ให้ซ้อนทับคอมโบไร้กรอบใหม่
-        PollCriticalPopups();
-        SuppressLegacyCombatHudComboText();
-
-        // 5. ตรวจจับมอนสเตอร์และบอสตาย (รองรับทั้ง EnemyNPC เดิม และ MonsterEnemyNPC Orc ใหม่)
-        PollEnemyDeaths();
-
-        // 6. ตรวจจับการเปิดหีบสมบัติ (LootChest -> แสงทอง 4 เลเยอร์ + เส้นแสงไอเทมลอยโค้งตามระดับความหายาก)
-        PollLootChests();
-        PollRecentChestLootArcs();
-
-        // 7. เก็บตกกระสุนเวท (ArcaneProjectile.All — Zero-GC) — ลบ SuppressLegacyElaraMageVFX() ที่ยิง FindObjectsByType<MeshRenderer> ทุกเฟรมออก 100%!
+        // 2. ตรวจจับคริติคอล (Giant Red Slash) และกระสุนเวทแบบทันที (Zero-GC, ทำเฉพาะเมื่อมี Active)
+        if (FloatingDamagePopup.ActivePopups.Count > 0)
+            PollCriticalPopups();
         if (ArcaneProjectile.All.Count > 0)
             PollMageArcaneProjectilesToFireballVFX();
 
-        // 8. จัดการเอฟเฟกต์บอสเก่าแบบ Event-Driven + Throttled fallback (แทน FindObjectsByType ทุกเฟรม)
+        // 3. งานตรวจจับรอบโลกที่ไม่ต้องวิ่งทุกเฟรม 120Hz (รันที่ 10 Hz เพื่อลดภาระ CPU บนเครื่องสเปกกลาง-ต่ำ)
+        if (now >= _nextMidRatePollTime)
+        {
+            _nextMidRatePollTime = now + 0.10f;
+            HideLegacyBlockDomeRenderers();
+            CheckLocalLevelUp();
+            SuppressLegacyCombatHudComboText();
+            PollEnemyDeaths();
+            PollLootChests();
+            PollRecentChestLootArcs();
+        }
+
+        // 4. จัดการเอฟเฟกต์บอสเก่าแบบ Event-Driven + Throttled fallback (แทน FindObjectsByType ทุกเฟรม)
         YeenBossLegacyVFXReplacer.TickReplaceLegacyBossVFX();
     }
 
@@ -983,7 +984,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         for (int i = 0; i < enemies.Count; i++)
         {
             EnemyNPC enemy = enemies[i];
-            if (enemy == null || !enemy.IsSpawned) continue;
+            if (enemy == null || !enemy.HasValidNetState) continue;
 
             if (_configuredAttackVfxEnemies.Contains(enemy)) continue;
             _configuredAttackVfxEnemies.Add(enemy);
@@ -1024,7 +1025,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         for (int i = 0; i < enemies.Count; i++)
         {
             EnemyNPC enemy = enemies[i];
-            if (enemy == null || !enemy.IsSpawned) continue;
+            if (enemy == null || !enemy.HasValidNetState) continue;
             if (_scannedBossSpecialEnemies.Contains(enemy)) continue;
 
             Animator anim = enemy.GetComponentInChildren<Animator>(true) ?? enemy.GetComponent<Animator>();
@@ -1193,7 +1194,7 @@ public sealed class YeenVFXAutoIntegrator : MonoBehaviour
         for (int i = 0; i < enemies.Count; i++)
         {
             EnemyNPC enemy = enemies[i];
-            if (enemy == null || !enemy.IsSpawned) continue;
+            if (enemy == null || !enemy.HasValidNetState) continue;
 
             // ตรวจจับมอนสเตอร์ที่กำลังยกโล่บล็อคค้าง (MonsterEnemyNPC.IsGuarding) แล้วโดนตีจนเกราะแตก/ติดมึนงง
             if (enemy is MonsterEnemyNPC monster)

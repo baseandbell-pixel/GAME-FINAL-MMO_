@@ -58,7 +58,7 @@ public sealed class PartyManager : MonoBehaviour
     public static bool AreSamePartyAllies(PlayerCombat a, PlayerCombat b)
     {
         if (a == null || b == null || a == b) return false;
-        if (a.NetworkPartyId != 0 && a.NetworkPartyId == b.NetworkPartyId) return true;
+        if (a.IsSpawned && b.IsSpawned && a.NetworkPartyId != 0 && a.NetworkPartyId == b.NetworkPartyId) return true;
         if (Instance == null || !Instance.IsInParty) return false;
         PlayerRef refA = GetPlayerRef(a);
         PlayerRef refB = GetPlayerRef(b);
@@ -157,7 +157,7 @@ public sealed class PartyManager : MonoBehaviour
     {
         if (pc == null) return "Player";
         var cap = pc.GetComponent<PlayerCapsule>();
-        if (cap != null && !string.IsNullOrEmpty(cap.Nick.Value))
+        if (cap != null && cap.Object != null && cap.Object.IsValid && !string.IsNullOrEmpty(cap.Nick.Value))
             return cap.Nick.Value;
         PlayerRef pRef = GetPlayerRef(pc);
         return pRef != PlayerRef.None ? $"Player {pRef.PlayerId}" : pc.name;

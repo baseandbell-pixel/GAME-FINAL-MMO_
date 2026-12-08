@@ -744,13 +744,14 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
     private void SeedAccountProfileEditorFromCurrent()
     {
         var api = GoogleAPI.instance;
+        bool lobbyValid = LobbyPlayer.Local != null && LobbyPlayer.Local.Object != null && LobbyPlayer.Local.Object.IsValid;
         string currentName = api != null && !string.IsNullOrWhiteSpace(api.username)
             ? api.username
-            : (LobbyPlayer.Local != null ? LobbyPlayer.Local.Nick.Value : "Adventurer");
+            : (lobbyValid ? LobbyPlayer.Local.Nick.Value : "Adventurer");
 
         int currentAvatar = api != null
             ? api.avatarId
-            : (LobbyPlayer.Local != null ? LobbyPlayer.Local.AvatarIndex : 0);
+            : (lobbyValid ? LobbyPlayer.Local.AvatarIndex : 0);
 
         _editAvatarIndex = Mathf.Clamp(currentAvatar, 0, LobbyNetwork.AvatarCount - 1);
         _hasExplicitAccountStatus = false;

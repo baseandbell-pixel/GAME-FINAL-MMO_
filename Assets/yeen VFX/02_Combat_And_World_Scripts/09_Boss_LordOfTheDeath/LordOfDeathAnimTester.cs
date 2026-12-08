@@ -77,6 +77,7 @@ public class LordOfDeathAnimTester : MonoBehaviour
         }
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showHud || animator == null) return;
@@ -96,6 +97,7 @@ public class LordOfDeathAnimTester : MonoBehaviour
         GUILayout.Label($"Current Move Speed: {_currentSpeed:F1}");
         GUILayout.EndArea();
     }
+#endif
 
     private static bool WasPressed(KeyCode kc)
     {

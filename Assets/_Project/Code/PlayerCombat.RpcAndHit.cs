@@ -287,15 +287,20 @@ public partial class PlayerCombat
         if (!_isSpawned || !Object.HasStateAuthority || IsDead || npc == null || !npc.IsSpawned || !npc.IsAlive) return;
         if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) return;
 
-        NetworkId id = npc.Object.Id;
-        if (_lastNpcHitSequence.TryGetValue(id, out int lastSeq) && lastSeq == sequence) return;
-        _lastNpcHitSequence[id] = sequence;
+        bool isLocalFallback = npc is TrainingDummyNPC localTdCheck && localTdCheck.IsLocalFallback;
+        if (!isLocalFallback)
+        {
+            if (!npc.HasValidNetState) return;
+            NetworkId id = npc.Object.Id;
+            if (_lastNpcHitSequence.TryGetValue(id, out int lastSeq) && lastSeq == sequence) return;
+            _lastNpcHitSequence[id] = sequence;
+        }
 
         bool isHeavyCast = IsHeavyMageCastKind(kind);
         bool isRunCast = kind == PlayerAttackKind.RunAttack;
         bool isFinisher = !isHeavyCast && comboStep >= 3;
         bool parryWindowReady = Time.time <= _parryCounterReadyUntil;
-        bool isCrit = isFinisher || npc.IsStaggered || parryWindowReady;
+        bool isCrit = isFinisher || (!isLocalFallback && npc.IsStaggered) || parryWindowReady;
         float mult;
         if (isHeavyCast)
             mult = ElaraSkillCatalog.HeavyBoltDamageMultiplier;
@@ -310,7 +315,7 @@ public partial class PlayerCombat
         if (parryWindowReady) _parryCounterReadyUntil = -100f;
 
         int finalDamage = Mathf.Max(1, Mathf.RoundToInt(TotalAttackDamage * mult));
-        if (IsLocallyControlled && npc.IsBoss && FishingInventoryState.HasDeepSetMastery)
+        if (IsLocallyControlled && !isLocalFallback && npc.IsBoss && FishingInventoryState.HasDeepSetMastery)
             finalDamage = Mathf.Max(1, Mathf.RoundToInt(finalDamage * 1.06f));
         _lastCombatActivityTime = Time.time;
 
@@ -811,13 +816,20 @@ public partial class PlayerCombat
             hitDir = hitDir.sqrMagnitude > 0.001f ? hitDir.normalized : transform.forward;
         }
 
-        NetworkId id = npc.Object.Id;
-        if (_lastNpcHitSequence.TryGetValue(id, out int seq) && seq == CurrentSequence) return;
-        _lastNpcHitSequence[id] = CurrentSequence;
+        bool isLocalFallback2 = npc is TrainingDummyNPC localTdCheck2 && localTdCheck2.IsLocalFallback;
+        NetworkId id = default;
+        if (!isLocalFallback2)
+        {
+            if (!npc.HasValidNetState) return;
+            id = npc.Object.Id;
+            if (_lastNpcHitSequence.TryGetValue(id, out int seq) && seq == CurrentSequence) return;
+            _lastNpcHitSequence[id] = CurrentSequence;
+        }
         _bladeSweep?.MarkTargetHit(npc);
 
+        bool npcIsBoss = !isLocalFallback2 && npc.IsBoss;
         int totalAtk = TotalAttackDamage;
-        bool isStealthStrike = CurrentAttackKind == PlayerAttackKind.StealthAssassination && !npc.IsBoss;
+        bool isStealthStrike = CurrentAttackKind == PlayerAttackKind.StealthAssassination && !npcIsBoss;
         bool isHeavyStrike = CurrentAttackKind == PlayerAttackKind.HeavyCombo ||
                              CurrentAttackKind == PlayerAttackKind.RunHeavyAttack ||
                              CurrentAttackKind == PlayerAttackKind.JumpHeavyAttack ||
@@ -828,13 +840,13 @@ public partial class PlayerCombat
             totalAtk,
             CurrentAttackKind,
             ComboStep,
-            npc.IsBoss,
-            npc.IsStaggered,
+            npcIsBoss,
+            !isLocalFallback2 && npc.IsStaggered,
             parryWindowReady,
             out bool isCrit,
             out bool isParryCounter,
             out float appliedMult);
-        if (IsLocallyControlled && npc.IsBoss && FishingInventoryState.HasDeepSetMastery)
+        if (IsLocallyControlled && npcIsBoss && FishingInventoryState.HasDeepSetMastery)
             finalDamage = Mathf.Max(1, Mathf.RoundToInt(finalDamage * 1.06f));
 
         // เมื่อใช้โบนัสฟันสวนกลับหลัง Perfect Parry แล้ว ให้ล้างหน้าต่างทันที (1 Perfect Parry = 1 Counter CRIT)

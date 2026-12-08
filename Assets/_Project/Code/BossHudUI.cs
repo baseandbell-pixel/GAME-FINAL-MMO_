@@ -601,7 +601,7 @@ public class BossHudUI : MonoBehaviour
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             var e = EnemyNPC.All[i];
-            if (e == null || !e.IsSpawned || !e.IsBoss || !e.IsAlive) continue;
+            if (e == null || !e.HasValidNetState || !e.IsBoss || !e.IsAlive) continue;
             Vector3 bPos = e.transform.position;
             bPos.y = 0f;
             if (Vector3.Distance(pPos, bPos) <= 68f)
@@ -697,7 +697,7 @@ public class BossHudUI : MonoBehaviour
         for (int i = 0; i < EnemyNPC.All.Count; i++)
         {
             var e = EnemyNPC.All[i];
-            if (e == null || !e.IsSpawned || !e.IsBoss || !e.IsAlive) continue;
+            if (e == null || !e.HasValidNetState || !e.IsBoss || !e.IsAlive) continue;
 
             Vector3 bPos = e.transform.position;
             bPos.y = 0f;

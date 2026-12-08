@@ -767,6 +767,7 @@ public sealed class FishingController : MonoBehaviour
         MinigameSurgeActive = false;
         IsBobberInMysticEvent = false;
         _activeFightIsMysticEvent = false;
+        AutoFishingEnabled = false;
         SetRodVisible(false);
         State = FishingState.StanceOff;
     }
@@ -1272,7 +1273,7 @@ public sealed class FishingController : MonoBehaviour
         LastHookWasPerfect = isPerfectHook;
         float wild = HookedFish.wildness;
         float baseTracker = Mathf.Clamp(0.27f * reel.trackerHeightScale - wild * 0.038f, 0.16f, 0.42f);
-        MinigameTrackerSize = _activeFightIsMysticEvent ? Mathf.Clamp(baseTracker * 0.88f, 0.16f, 0.28f) : baseTracker;
+        MinigameTrackerSize = _activeFightIsMysticEvent ? Mathf.Clamp(baseTracker * 0.82f, 0.145f, 0.25f) : baseTracker;
         MinigameTrackerPos = 0.48f;
         MinigameFishPos = 0.50f;
         _fishTargetPos = 0.64f;
@@ -1354,18 +1355,18 @@ public sealed class FishingController : MonoBehaviour
         if (!MinigameFishStunned && Time.time >= _fishNextDecisionAt)
         {
             float decisionDelay = Mathf.Lerp(0.36f, 1.00f, 1f - HookedFish.wildness * 0.45f) + (float)_rng.NextDouble() * 0.42f;
-            if (_activeFightIsMysticEvent) decisionDelay *= 0.84f;
+            if (_activeFightIsMysticEvent) decisionDelay *= 0.76f;
             _fishNextDecisionAt = Time.time + decisionDelay;
             float span = Mathf.Lerp(0.18f, 0.44f, Mathf.Clamp01(HookedFish.wildness * 0.55f));
-            if (_activeFightIsMysticEvent) span = Mathf.Min(0.54f, span * 1.12f);
+            if (_activeFightIsMysticEvent) span = Mathf.Min(0.58f, span * 1.18f);
             float offset = ((float)_rng.NextDouble() * 2f - 1f) * span;
             _fishTargetPos = Mathf.Clamp(MinigameFishPos + offset, 0.07f, 0.93f);
-            _fishSpeedBoost = (HookedFish.wildness > 0.75f && _rng.NextDouble() < (_activeFightIsMysticEvent ? 0.35 : 0.30)) ? (_activeFightIsMysticEvent ? 1.36f : 1.32f) : 1.0f;
+            _fishSpeedBoost = (HookedFish.wildness > 0.75f && _rng.NextDouble() < (_activeFightIsMysticEvent ? 0.42 : 0.30)) ? (_activeFightIsMysticEvent ? 1.44f : 1.32f) : 1.0f;
         }
 
         FishingInventoryState.GetActiveVfxBonuses(out _, out float vfxCalm, out _, out _, out _);
         float fishBaseSpeed = (0.28f + HookedFish.wildness * 0.54f) * rod.fishCalmFactor * Mathf.Clamp(1f - vfxCalm, 0.78f, 1f) * _fishSpeedBoost;
-        if (_activeFightIsMysticEvent) fishBaseSpeed *= 1.12f;
+        if (_activeFightIsMysticEvent) fishBaseSpeed *= 1.24f;
         if (MinigameSurgeActive) fishBaseSpeed *= 1.24f;
         if (MinigameFishStunned) fishBaseSpeed *= 0.20f;
         MinigameFishPos = Mathf.MoveTowards(MinigameFishPos, _fishTargetPos, fishBaseSpeed * dt);
@@ -1405,7 +1406,7 @@ public sealed class FishingController : MonoBehaviour
         if (holdingReel)
         {
             float baseTensionGain = (0.19f + HookedFish.wildness * 0.23f) / Mathf.Max(0.85f, reel.maxTensionCapacity);
-            if (_activeFightIsMysticEvent) baseTensionGain *= 1.12f;
+            if (_activeFightIsMysticEvent) baseTensionGain *= 1.20f;
             if (!inZone) baseTensionGain *= 1.22f;
             if (MinigameSurgeActive) baseTensionGain *= 1.40f;
             if (MinigameFishStunned) baseTensionGain *= 0.45f;
@@ -1451,13 +1452,13 @@ public sealed class FishingController : MonoBehaviour
         {
             float stunBonus = MinigameFishStunned ? 1.25f : 1.0f;
             float autoScale = AutoFishingEnabled ? 0.68f : 1.0f;
-            float mysticScale = _activeFightIsMysticEvent ? 0.86f : 1.0f;
+            float mysticScale = _activeFightIsMysticEvent ? 0.78f : 1.0f;
             float gainRate = (0.25f + reel.reelSpeedBonus * 0.17f) * (holdingReel ? 1.15f : 0.78f) * stunBonus * autoScale * mysticScale;
             MinigameCatchProgress += gainRate * dt;
         }
         else
         {
-            float decayRate = 0.105f * (0.65f + HookedFish.wildness * 0.48f) * (_activeFightIsMysticEvent ? 1.12f : 1.0f);
+            float decayRate = 0.105f * (0.65f + HookedFish.wildness * 0.48f) * (_activeFightIsMysticEvent ? 1.22f : 1.0f);
             MinigameCatchProgress -= decayRate * dt;
         }
 
@@ -1592,34 +1593,57 @@ public sealed class FishingController : MonoBehaviour
             }
         }
 
-        // รางวัลอีเว้นปลาระดับลึกลับ (บ่อลุงไค): แร่ลึกลับ 1 ชิ้น + เงิน 8,000 G (รับโบนัสได้รอบละ 1 ครั้งต่อวงอีเว้น 10 นาที)
+        // รางวัลอีเว้นปลาระดับลึกลับ (บ่อลุงไค): แร่ลึกลับ 1 ชิ้น + เงิน 8,000 G (ตกได้รอบละ 1 ครั้งแล้ววงจะหายไปทันที รอเวลารอบเซิร์ฟจริงถัดไป!)
         if (_activeFightIsMysticEvent)
         {
             long curCycle = env != null ? env.MysticEventCycleIndex : -1L;
-            if (curCycle >= 0L && _lastClaimedMysticEventCycle != curCycle)
+            bool alreadyConsumed = (env != null && env.IsMysticEventConsumedThisCycle) || (curCycle >= 0L && _lastClaimedMysticEventCycle == curCycle);
+            if (curCycle >= 0L && !alreadyConsumed)
             {
                 _lastClaimedMysticEventCycle = curCycle;
+                env?.NotifyMysticEventCatchCompleted();
+                int nextSec = env != null ? env.MysticEventNextInSeconds : 600;
+                int nm = nextSec / 60;
+                int ns = nextSec % 60;
+
                 var inv = InventoryManager.Local;
                 if (inv != null && inv.IsActivated)
                 {
                     inv.AddGold(8000);
                     string oreId = _rng.NextDouble() < 0.5 ? "ore_radiant_light" : "ore_abyssal_dark";
                     ItemData ore = ItemRegistry.Get(oreId);
-                    if (ore != null)
-                        inv.AddItem(ore, 1);
                     string oreLabel = ore != null ? ore.displayName : "Mystic Ore";
-                    ShowToast(
-                        GameLocalization.Tf("✦ MYSTIC EVENT CONQUERED! +8,000 G & {0} x1!", "✦ พิชิตอีเว้นปลาระดับลึกลับสำเร็จ! รับ +8,000 G และ {0} x1!", oreLabel),
-                        new Color(0.92f, 0.78f, 1.00f, 1f),
-                        5.2f);
+                    if (ore != null)
+                    {
+                        int leftover = inv.AddItem(ore, 1);
+                        if (leftover > 0)
+                        {
+                            // กระเป๋าหลักเต็ม: ดรอปแร่ลึกลับไว้ที่เท้าผู้เล่นแบบ Personal Loot เพื่อไม่ให้แร่หายฟรี!
+                            LocalPersonalLoot.SpawnLocal(transform.position + transform.forward * 0.8f, ore, 1, 0, 120f, "Mystic Event");
+                            ShowToast(
+                                GameLocalization.Tf(
+                                    "MYSTIC EVENT CONQUERED! +8,000 G! Bag full — {0} dropped at your feet! (Next event in {1:00}:{2:00})",
+                                    "พิชิตอีเวนต์ปลาลึกลับสำเร็จ! +8,000 G! กระเป๋าเต็ม — ดรอป {0} ไว้ที่พื้นแล้ว! (รอบถัดไป {1:00}:{2:00})",
+                                    oreLabel, nm, ns),
+                                new Color(1.00f, 0.82f, 0.36f, 1f),
+                                6.0f);
+                        }
+                        else
+                        {
+                            ShowToast(
+                                GameLocalization.Tf(
+                                    "MYSTIC EVENT CONQUERED! +8,000 G & {0} x1! Ring vanished (Next event in {1:00}:{2:00})",
+                                    "พิชิตอีเวนต์ปลาระดับลึกลับสำเร็จ! รับ +8,000 G และ {0} x1! วงสลายแล้ว (รอบถัดไปใน {1:00}:{2:00})",
+                                    oreLabel, nm, ns),
+                                new Color(0.92f, 0.78f, 1.00f, 1f),
+                                5.5f);
+                        }
+                    }
                 }
             }
             else
             {
-                ShowToast(
-                    GameLocalization.T("✦ Mystic Fish caught! (8,000 G + Mystic Ore bonus already claimed this cycle)", "✦ ตกปลาระดับลึกลับสำเร็จ! (รับโบนัส 8,000 G + แร่ลึกลับของรอบนี้ไปแล้ว)"),
-                    new Color(0.84f, 0.78f, 0.96f, 1f),
-                    3.8f);
+                env?.NotifyMysticEventCatchCompleted();
             }
         }
         _activeFightIsMysticEvent = false;
@@ -1632,11 +1656,22 @@ public sealed class FishingController : MonoBehaviour
             ItemData ore = ItemRegistry.Get(oreId);
             if (ore != null && InventoryManager.Local != null && InventoryManager.Local.IsActivated)
             {
-                InventoryManager.Local.AddItem(ore, 1);
-                ShowToast(
-                    GameLocalization.Tf("✦ LUCKY CATCH (1%)! Fished up {0} x1!", "✦ ดวงดีสุดๆ (1%)! ตกได้ {0} x1!", ore.displayName),
-                    new Color(0.88f, 0.90f, 0.98f, 1f),
-                    4.2f);
+                int leftover = InventoryManager.Local.AddItem(ore, 1);
+                if (leftover > 0)
+                {
+                    LocalPersonalLoot.SpawnLocal(transform.position + transform.forward * 0.8f, ore, 1, 0, 120f, "Lucky Catch");
+                    ShowToast(
+                        GameLocalization.Tf("LUCKY CATCH (1%)! Bag full — {0} dropped at your feet!", "ดวงดีสุดๆ (1%)! กระเป๋าเต็ม — ดรอป {0} ไว้ที่พื้นแล้ว!", ore.displayName),
+                        new Color(1.00f, 0.86f, 0.42f, 1f),
+                        4.8f);
+                }
+                else
+                {
+                    ShowToast(
+                        GameLocalization.Tf("LUCKY CATCH (1%)! Fished up {0} x1!", "ดวงดีสุดๆ (1%)! ตกได้ {0} x1!", ore.displayName),
+                        new Color(0.88f, 0.90f, 0.98f, 1f),
+                        4.2f);
+                }
             }
         }
 

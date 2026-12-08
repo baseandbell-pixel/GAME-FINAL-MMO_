@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -342,6 +342,7 @@ public class MMOCriticalHitVFX : MonoBehaviour
         return pressedNew || pressedLegacy;
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showTestHUD || !Application.isPlaying) return;
@@ -362,6 +363,7 @@ public class MMOCriticalHitVFX : MonoBehaviour
 
         GUI.Label(new Rect(24f, Screen.height - 90f, 412f, 70f), hud, style);
     }
+#endif
 
     // ================================================================================================
     // RUNTIME PROCEDURAL FALLBACK (ทำงานอัตโนมัติหากยังไม่ได้ผูก Prefab เพื่อไม่ให้เอฟเฟกต์หาย)

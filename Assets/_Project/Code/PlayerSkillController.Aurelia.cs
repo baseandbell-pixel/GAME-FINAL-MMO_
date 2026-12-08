@@ -501,21 +501,26 @@ public sealed partial class PlayerSkillController
         int baseAtk = Mathf.Max(1, _combat.TotalAttackDamage);
         int rawDamage = Mathf.Max(1, Mathf.RoundToInt(baseAtk * impactMult));
 
-        npc.RPC_ApplySunder(AureliaSkillCatalog.Skill2SunderDurationSeconds);
-        SunderApplied?.Invoke(npc);
         if (npc is TrainingDummyNPC localTd && localTd.IsLocalFallback)
+        {
             localTd.ApplyLocalFallbackHit(rawDamage, empowered, hitPoint, hitDir);
-        else if (_combat != null && _combat.GmOneHitKill)
-            npc.RPC_GmInstantKill();
-        else
-            npc.RPC_TakeSkillDamage(
-                (npc != null && npc.IsBoss && FishingInventoryState.HasDeepSetMastery && _combat != null && _combat.IsLocallyControlled)
-                    ? Mathf.Max(1, Mathf.RoundToInt(rawDamage * 1.06f))
-                    : rawDamage,
-                isCrit: empowered, (byte)SkillSlotIndex.Skill2, empowered, hitPoint, hitDir);
+        }
+        else if (npc.HasValidNetState)
+        {
+            npc.RPC_ApplySunder(AureliaSkillCatalog.Skill2SunderDurationSeconds);
+            SunderApplied?.Invoke(npc);
+            if (_combat != null && _combat.GmOneHitKill)
+                npc.RPC_GmInstantKill();
+            else
+                npc.RPC_TakeSkillDamage(
+                    (npc.IsBoss && FishingInventoryState.HasDeepSetMastery && _combat != null && _combat.IsLocallyControlled)
+                        ? Mathf.Max(1, Mathf.RoundToInt(rawDamage * 1.06f))
+                        : rawDamage,
+                    isCrit: empowered, (byte)SkillSlotIndex.Skill2, empowered, hitPoint, hitDir);
 
-        if (staggerDur > 0.05f)
-            npc.RPC_ApplySkillStagger(staggerDur, allowBossStagger: empowered);
+            if (staggerDur > 0.05f)
+                npc.RPC_ApplySkillStagger(staggerDur, allowBossStagger: empowered);
+        }
 
         _combat.MarkCombatActivity();
         _lastValorCombatTime = Time.time;
@@ -667,26 +672,31 @@ public sealed partial class PlayerSkillController
             hitDir.y = 0f;
             hitDir = hitDir.sqrMagnitude > 0.001f ? hitDir.normalized : transform.forward;
 
-            if (applySunder)
-            {
-                npc.RPC_ApplySunder(AureliaSkillCatalog.Skill2SunderDurationSeconds);
-                SunderApplied?.Invoke(npc);
-            }
-
             if (npc is TrainingDummyNPC localTd2 && localTd2.IsLocalFallback)
-                localTd2.ApplyLocalFallbackHit(rawDamage, isCrit, hitPoint, hitDir);
-            else if (_combat != null && _combat.GmOneHitKill)
-                npc.RPC_GmInstantKill();
-            else
-                npc.RPC_TakeSkillDamage(
-                    (npc != null && npc.IsBoss && FishingInventoryState.HasDeepSetMastery && _combat != null && _combat.IsLocallyControlled)
-                        ? Mathf.Max(1, Mathf.RoundToInt(rawDamage * 1.06f))
-                        : rawDamage,
-                    isCrit, (byte)slot, empowered, hitPoint, hitDir);
-
-            if (staggerDuration > 0.05f)
             {
-                npc.RPC_ApplySkillStagger(staggerDuration, allowBossStagger);
+                localTd2.ApplyLocalFallbackHit(rawDamage, isCrit, hitPoint, hitDir);
+            }
+            else if (npc.HasValidNetState)
+            {
+                if (applySunder)
+                {
+                    npc.RPC_ApplySunder(AureliaSkillCatalog.Skill2SunderDurationSeconds);
+                    SunderApplied?.Invoke(npc);
+                }
+
+                if (_combat != null && _combat.GmOneHitKill)
+                    npc.RPC_GmInstantKill();
+                else
+                    npc.RPC_TakeSkillDamage(
+                        (npc.IsBoss && FishingInventoryState.HasDeepSetMastery && _combat != null && _combat.IsLocallyControlled)
+                            ? Mathf.Max(1, Mathf.RoundToInt(rawDamage * 1.06f))
+                            : rawDamage,
+                        isCrit, (byte)slot, empowered, hitPoint, hitDir);
+
+                if (staggerDuration > 0.05f)
+                {
+                    npc.RPC_ApplySkillStagger(staggerDuration, allowBossStagger);
+                }
             }
 
             appliedHits++;

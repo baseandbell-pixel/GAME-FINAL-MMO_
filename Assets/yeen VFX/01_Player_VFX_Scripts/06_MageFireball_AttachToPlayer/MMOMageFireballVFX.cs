@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 #if ENABLE_INPUT_SYSTEM
@@ -537,6 +537,7 @@ public class MMOMageFireballVFX : MonoBehaviour
     // OnGUI HUD มุมซ้ายล่างของจอ
     // =========================================================================
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -575,6 +576,7 @@ public class MMOMageFireballVFX : MonoBehaviour
         GUI.Label(new Rect(panel.x + 12f, panel.y + 104f, boxW - 24f, 22f),
             $"<color=#FFE066>กดปุ่ม [{testCastKey}] เพื่อร่ายวงเวทย์และยิงลูกไฟทดสอบทันที</color>", bodyStyle);
     }
+#endif
 
     // =========================================================================
     // คลาสย่อยควบคุมการเคลื่อนที่และการชนของลูกไฟ (FireballProjectileRunner)

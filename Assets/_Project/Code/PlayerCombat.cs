@@ -141,22 +141,25 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     }
     private const int DefaultMaxHealth = 100;
     private const float DefaultMaxStamina = 100f;
-    // เพดานเลเวลสูงสุดของแพตช์ Endgame (Lv.80 Cap — Lv.1–30 คงเส้นเดิม + Lv.31–80 Soft-Cap ไม่ทำลายสมดุลผู้เล่นใหม่)
-    public const int MaxLevel = 80;
+    // เพดานเลเวลสูงสุดของแพตช์ Endgame (Lv.99 Cap — Lv.1–30 คงเส้นเดิม + Lv.31–99 Soft-Cap ไม่ทำลายสมดุลผู้เล่นใหม่)
+    public const int MaxLevel = 99;
     // เพดานค่า Stamina สูงสุด (ตันที่ 400 STA — หากเต็มแล้วจะบล็อกไม่ให้อัป END ต่อ)
     public const float HardMaxStaminaCap = 400f;
-    // เพดานโบนัสความเร็วเคลื่อนที่และโจมตีจากค่า AGI
-    private const float MaxAgiMoveSpeedBonus = 2.40f;
-    private const float MaxAgiAttackSpeedBonus = 0.45f;
+    // เพดานโบนัสความเร็วเคลื่อนที่และโจมตีจากค่า AGI (ตันที่ 20 แต้ม: +1.60 m/s และ +30% ASPD อัพเกินไม่ได้!)
+    private const float MaxAgiMoveSpeedBonus = 1.60f;
+    private const float MaxAgiAttackSpeedBonus = 0.30f;
     public const int StatPointsPerLevel = 3;
-    // เพดานค่าเงินและค่าสเตตัสต่อช่องสูงสุด (END อนุญาตสูงสุด 75 เพื่อให้ผู้เล่นที่ไม่มีของเพิ่ม STA อัปจนถึง 400 STA ได้ แล้วบล็อกทันทีที่ถึง 400)
+    // เพดานค่าเงินและค่าสเตตัสต่อช่องสูงสุด (AGI ตันที่ 20 เพื่อไม่ให้เร็วเกินไป, STR/VIT ตันที่ 65 รองรับ Lv.99, END ตันที่ 75/400 STA)
     public const int MaxSafeGold = 200000000;
-    public const int MaxSingleStatValue = 50;
+    public const int MaxSingleStatValue = 65;
     public const int MaxEndStatValue = 75;
+    public const int MaxAgiStatValue = 20;
 
     public static int GetStatPointCap(PlayerStatType statType)
     {
-        return statType == PlayerStatType.END ? MaxEndStatValue : MaxSingleStatValue;
+        if (statType == PlayerStatType.END) return MaxEndStatValue;
+        if (statType == PlayerStatType.AGI) return MaxAgiStatValue;
+        return MaxSingleStatValue;
     }
 
     public static bool CanAllocateStat(PlayerStatType statType, int currentStatValue, float currentMaxStamina, float hardStaminaCap = HardMaxStaminaCap)
@@ -165,6 +168,10 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
         {
             if (currentMaxStamina >= hardStaminaCap - 0.01f) return false;
             return currentStatValue < MaxEndStatValue;
+        }
+        if (statType == PlayerStatType.AGI)
+        {
+            return currentStatValue < MaxAgiStatValue;
         }
         return currentStatValue < MaxSingleStatValue;
     }
@@ -514,7 +521,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     /// อัตราฟื้นฟู Stamina ต่อวินาทีรวมโบนัสจากค่า END (+4% ต่อแต้ม END ทำให้ค่า END คุ้มค่าเสมอแม้ MaxStamina ชนเพดาน 150)
     /// </summary>
     public float TotalStaminaRegenRate => staminaRegenRate
-        * (1f + (_isSpawned ? Mathf.Min(StatPointsEND, MaxSingleStatValue) * 0.04f : 0f))
+        * (1f + (_isSpawned ? Mathf.Min(StatPointsEND, MaxEndStatValue) * 0.04f : 0f))
         * (IsLocallyControlled && FishingInventoryState.HasCoastSetMastery ? 1.10f : 1f);
 
     /// <summary>
@@ -542,17 +549,17 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     }
 
     /// <summary>
-    /// โบนัสความเร็วเคลื่อนที่จากค่า AGI (+0.10/แต้ม สูงสุด +2.40) รวมกับกางเกง/รองเท้าที่สวมใส่
+    /// โบนัสความเร็วเคลื่อนที่จากค่า AGI (+0.08/แต้ม สูงสุด +1.60 ที่ AGI 20) รวมกับกางเกง/รองเท้าที่สวมใส่
     /// </summary>
     public float TotalMoveSpeedBonus => _isSpawned
-        ? (Mathf.Min(MaxAgiMoveSpeedBonus, StatPointsAGI * 0.10f) + NetworkGearMoveSpeedBonus)
+        ? (Mathf.Min(MaxAgiMoveSpeedBonus, Mathf.Min(StatPointsAGI, MaxAgiStatValue) * 0.08f) + NetworkGearMoveSpeedBonus)
         : 0f;
 
     /// <summary>
-    /// ตัวคูณความเร็วโจมตีจากค่า AGI (+1.5% ต่อแต้ม สูงสุด +45%) เพื่อให้อัพ AGI แล้วออกอาวุธไวขึ้นจริงทั้งแอนิเมชันและคูลดาวน์
+    /// ตัวคูณความเร็วโจมตีจากค่า AGI (+1.5% ต่อแต้ม สูงสุด +30% ที่ AGI 20) เพื่อให้อัพ AGI แล้วออกอาวุธไวขึ้นจริงแต่ไม่เร็วเกินไป
     /// </summary>
     public float TotalAttackSpeedMultiplier => _isSpawned
-        ? Mathf.Clamp(1f + Mathf.Min(MaxAgiAttackSpeedBonus, StatPointsAGI * 0.015f), 1f, 1.45f)
+        ? Mathf.Clamp(1f + Mathf.Min(MaxAgiAttackSpeedBonus, Mathf.Min(StatPointsAGI, MaxAgiStatValue) * 0.015f), 1f, 1.30f)
         : 1f;
 
     /// <summary>

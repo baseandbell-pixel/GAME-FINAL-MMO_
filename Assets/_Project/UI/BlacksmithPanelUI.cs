@@ -817,12 +817,19 @@ public partial class BlacksmithPanelUI : MonoBehaviour
         _tooltipRect.gameObject.SetActive(false);
     }
 
+    private static Color GetDarkUiTierColor(ItemTier tier)
+    {
+        return tier == ItemTier.Mystic
+            ? new Color(0.86f, 0.58f, 1.00f, 1f)
+            : ItemData.GetTierColor(tier);
+    }
+
     private void ShowForgeTooltip(InventorySlot slot, Vector2 screenPos)
     {
         if (_tooltipRect == null || slot == null || slot.IsEmpty || slot.item == null) return;
         var item = slot.item;
         string enh = slot.enhancementLevel > 0 ? $" +{slot.enhancementLevel}" : "";
-        _tooltipTitle.color = ItemData.GetTierColor(item.tier);
+        _tooltipTitle.color = GetDarkUiTierColor(item.tier);
         _tooltipTitle.text = $"{item.displayName}{enh}\n[{GameLocalization.TierName(item.tier)}]";
         _tooltipBody.text = item.GetFormattedStatsSummary(slot.enhancementLevel);
 
@@ -1004,7 +1011,7 @@ public partial class BlacksmithPanelUI : MonoBehaviour
 
         // 4. ปุ่ม [Esc], ตาย, หรือเดินห่าง NPC
         var kb = Keyboard.current;
-        if (kb != null && kb.escapeKey.wasPressedThisFrame)
+        if (kb != null && kb.escapeKey.wasPressedThisFrame && !GrimoireConfirmModalUI.IsAnyOpen && !GameplayInput.WasEscapeConsumedThisFrame)
         {
             GameplayInput.MarkEscapeConsumed();
             SetOpen(false);
@@ -1440,7 +1447,7 @@ public partial class BlacksmithPanelUI : MonoBehaviour
                     string enh = eq.enhancementLevel > 0 ? $" +{eq.enhancementLevel}" : "";
                     string prefix = isSelectedTarget ? "▶ " : "";
                     _eqQuickTexts[i].text = $"{prefix}{eqShort[i]}\n{(item != null ? ShortName(item.displayName, 14) : "")}{enh}";
-                    _eqQuickTexts[i].color = isSelectedTarget ? GrimoireTheme.BrassGoldBright : (item != null ? ItemData.GetTierColor(item.tier) : GrimoireTheme.WaxSealText);
+                    _eqQuickTexts[i].color = isSelectedTarget ? GrimoireTheme.BrassGoldBright : (item != null ? GetDarkUiTierColor(item.tier) : GrimoireTheme.WaxSealText);
                 }
                 else
                 {
@@ -1482,7 +1489,7 @@ public partial class BlacksmithPanelUI : MonoBehaviour
         {
             ItemData item = target.item;
             int curLvl = target.enhancementLevel;
-            Color tierCol = ItemData.GetTierColor(item.tier);
+            Color tierCol = GetDarkUiTierColor(item.tier);
             UITheme.ApplySlicedStyle(_targetBorder, tierCol);
             _targetIcon.sprite = HudIcons.GetForItem(item);
             _targetIcon.color = HudIcons.GetIconTintColor(item);

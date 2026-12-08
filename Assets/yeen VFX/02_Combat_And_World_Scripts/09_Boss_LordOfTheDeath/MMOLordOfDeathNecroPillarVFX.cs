@@ -223,6 +223,7 @@ public class MMOLordOfDeathNecroPillarVFX : MonoBehaviour
         ResetCameraShakeOffset();
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -246,6 +247,7 @@ public class MMOLordOfDeathNecroPillarVFX : MonoBehaviour
         GUILayout.Label($"ปุ่มทดสอบ: กด [{testCastKey}] (ซิงก์ท่า Casting Attack @ 0.25 อัตโนมัติ)");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & ANIMATION EVENT

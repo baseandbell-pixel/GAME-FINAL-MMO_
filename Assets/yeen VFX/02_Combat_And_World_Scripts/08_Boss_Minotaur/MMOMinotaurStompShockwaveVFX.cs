@@ -173,6 +173,7 @@ public class MMOMinotaurStompShockwaveVFX : MonoBehaviour
         ResetCameraShakeOffset();
     }
 
+#if UNITY_EDITOR
     private void OnGUI()
     {
         if (!showDebugHUD) return;
@@ -197,6 +198,7 @@ public class MMOMinotaurStompShockwaveVFX : MonoBehaviour
         GUILayout.Label($"ปุ่มทดสอบ: กด [{testStompKey}] เพื่อกระทืบคลื่นช็อกเวฟสีทองแดง (ซิงก์ attack4/5_kick)");
         GUILayout.EndArea();
     }
+#endif
 
     // =========================================================================
     // PUBLIC API & ANIMATION EVENTS

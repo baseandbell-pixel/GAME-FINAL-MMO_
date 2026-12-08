@@ -55,7 +55,6 @@ public class TrainingDummyNPC : EnemyNPC
         MaxHealth = DummyMaxHp;
         AttackDamage = 0;
         Defense = 0;
-        IsBoss = false;
         _anchorPos = transform.position;
         _anchorRot = transform.rotation;
 

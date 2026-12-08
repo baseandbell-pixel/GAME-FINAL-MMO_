@@ -490,10 +490,11 @@ public class PlayerFollowCamera : MonoBehaviour
         float dt = Time.deltaTime;
         if (dt <= 0.00001f) return;
 
-        bool isMage = _boundCombat != null && _boundCombat.IsMageCaster;
+        bool combatValid = _boundCombat != null && _boundCombat.IsSpawned;
+        bool isMage = combatValid && _boundCombat.IsMageCaster;
         bool inActiveCombat = _lockTarget != null
             || Time.time < _combatHoldUntil
-            || (_boundCombat != null && (_boundCombat.IsAttackLocked || _boundCombat.IsSkillCasting || _boundCombat.IsBlocking || _boundCombat.IsInCombat));
+            || (combatValid && (_boundCombat.IsAttackLocked || _boundCombat.IsSkillCasting || _boundCombat.IsBlocking || _boundCombat.IsInCombat));
 
         float combatTarget = inActiveCombat ? 1f : 0f;
         _combatStanceBlend = Mathf.Lerp(_combatStanceBlend, combatTarget, 1f - Mathf.Exp(-combatStanceBlendSpeed * dt));

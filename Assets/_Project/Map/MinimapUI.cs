@@ -319,9 +319,13 @@ public class MinimapUI : MonoBehaviour
         _lastDragScreenPos = eventData.position;
         if (screenDelta.sqrMagnitude > 2f) _dragMovedEnough = true;
 
-        float halfSize = Mathf.Max(1f, Mathf.Min(_viewRect.rect.width, _viewRect.rect.height) * 0.5f);
-        float scale = halfSize / Mathf.Max(1f, _map.CurrentRadius);
-        Vector2 worldDelta = new Vector2(-screenDelta.x / scale, -screenDelta.y / scale);
+        float canvasScale = (_view != null && _view.canvas != null && _view.canvas.scaleFactor > 0.01f) ? _view.canvas.scaleFactor : 1f;
+        Vector2 localDelta = screenDelta / canvasScale;
+        float halfW = Mathf.Max(1f, _viewRect.rect.width * 0.5f);
+        float halfH = Mathf.Max(1f, _viewRect.rect.height * 0.5f);
+        float scaleX = halfW / Mathf.Max(1f, _map.CurrentRadius);
+        float scaleY = halfH / Mathf.Max(1f, _map.CurrentRadius);
+        Vector2 worldDelta = new Vector2(-localDelta.x / scaleX, -localDelta.y / scaleY);
         _map.PanWorldMap(worldDelta);
     }
 
@@ -400,7 +404,7 @@ public class MinimapUI : MonoBehaviour
         }
         else
         {
-            bool hideCorner = GameplayInput.IsBlocked;
+            bool hideCorner = GameplayInput.IsBlocked && !_map.IsWorldMapOpen;
             if (_frameRect != null && _frameRect.gameObject.activeSelf == hideCorner)
                 _frameRect.gameObject.SetActive(!hideCorner);
             if (hideCorner) return;
@@ -870,6 +874,19 @@ public class MinimapUI : MonoBehaviour
                 w.label.color = new Color(0.42f, 0.95f, 1.00f, 1f);
                 lrt.anchoredPosition = new Vector2(0f, -17f);
                 break;
+
+            case MarkerKind.MysticFishingEvent:
+            {
+                float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 6.5f);
+                w.icon.sprite = HudIcons.GetSprite("diamond");
+                w.icon.color = Color.Lerp(new Color(0.76f, 0.34f, 1.00f, 1f), new Color(1.00f, 0.86f, 0.28f, 1f), pulse);
+                float sz = (worldMode ? 26f : 19f) * (0.94f + pulse * 0.18f);
+                irt.sizeDelta = new Vector2(sz, sz);
+                w.label.color = new Color(0.95f, 0.82f, 1.00f, 1f);
+                lrt.anchoredPosition = new Vector2(0f, 22f);
+                showLabel = true;
+                break;
+            }
 
             case MarkerKind.NpcQuestAvailable:
             {

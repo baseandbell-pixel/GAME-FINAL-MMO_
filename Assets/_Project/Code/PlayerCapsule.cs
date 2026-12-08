@@ -112,7 +112,7 @@ public class PlayerCapsule : NetworkBehaviour
     public bool IsSprinting => Object != null && Object.IsValid ? (bool)NetworkSprinting : false;
 
     // ---- คุณสมบัติเชื่อมต่อระบบ Stamina, Level & Stat Allocation ----
-    public float CurrentStamina => _combat != null ? _combat.NetworkStamina : 100f;
+    public float CurrentStamina => (_combat != null && _combat.IsSpawned) ? _combat.NetworkStamina : 100f;
     public float MaxStamina => _combat != null ? _combat.MaxStamina : 100f;
     public int Level => _combat != null && _combat.IsSpawned ? _combat.NetworkLevel : 1;
     public int Experience => _combat != null && _combat.IsSpawned ? _combat.NetworkExperience : 0;
@@ -640,7 +640,7 @@ public class PlayerCapsule : NetworkBehaviour
         var wanted = frozen ? Vector3.zero : DesiredMoveWorld();
         bool isMoving = !frozen && wanted.sqrMagnitude > 0.001f;
 
-        bool canSprint = !frozen && (_combat == null || (_combat.CanSprint && !_combat.IsBlocking));
+        bool canSprint = !frozen && (_combat == null || !_combat.IsSpawned || (_combat.CanSprint && !_combat.IsBlocking));
         bool effectiveSprint = sprintHeld && isMoving && canSprint && !_crouchToggle;
         if (effectiveSprint && _combat != null)
             effectiveSprint = _combat.ConsumeSprintStamina(dt);
@@ -712,7 +712,7 @@ public class PlayerCapsule : NetworkBehaviour
         var wanted = frozen ? Vector3.zero : DesiredMoveWorld();
         bool isMoving = !frozen && wanted.sqrMagnitude > 0.001f;
 
-        bool canSprint = !frozen && (_combat == null || (_combat.CanSprint && !_combat.IsBlocking));
+        bool canSprint = !frozen && (_combat == null || !_combat.IsSpawned || (_combat.CanSprint && !_combat.IsBlocking));
         bool effectiveSprint = sprintHeld && isMoving && canSprint && !_crouchToggle;
         if (effectiveSprint && _combat != null)
             effectiveSprint = _combat.ConsumeSprintStamina(Time.fixedDeltaTime);
@@ -750,7 +750,7 @@ public class PlayerCapsule : NetworkBehaviour
     private bool IsStrafeFacingActive()
     {
         if (FacingTarget != null) return true;
-        if (_combat != null && _combat.IsBlocking) return true;
+        if (_combat != null && _combat.IsSpawned && _combat.IsBlocking) return true;
         return !freeLookRotateToMove && MovementReference != null && strafeInActionCamera;
     }
 
@@ -776,7 +776,7 @@ public class PlayerCapsule : NetworkBehaviour
     {
         Quaternion targetRotation = transform.rotation;
         bool rotateApplied = false;
-        bool blocking = _combat != null && _combat.IsBlocking;
+        bool blocking = _combat != null && _combat.IsSpawned && _combat.IsBlocking;
         bool strafeMode = IsStrafeFacingActive();
 
         if (FacingTarget != null && !IsMovementFrozen)

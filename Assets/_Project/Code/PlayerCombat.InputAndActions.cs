@@ -348,7 +348,7 @@ public partial class PlayerCombat
             return;
         }
 
-        bool sprinting = _capsule != null && _capsule.NetworkSprinting;
+        bool sprinting = _capsule != null && _capsule.IsSprinting;
         bool freeSprint = IsFreeExplorationSprintActive;
         // หยุดการฟื้น Stamina เฉพาะระหว่างออกท่าโจมตี/ร่ายสกิล/กลิ้ง/วิ่งสู้จริง (การกด [F] บล็อกไม่กินและไม่แช่ Stamina!)
         if ((sprinting && !freeSprint) || IsDodging || IsHitWindowOpen || IsAttackLocked || IsSkillCasting) return;
@@ -1076,7 +1076,7 @@ public partial class PlayerCombat
         {
             if (_capsule != null && !_capsule.IsGrounded)
                 return PlayerAttackKind.JumpAttack;
-            if (_capsule != null && _capsule.NetworkSprinting)
+            if (_capsule != null && _capsule.IsSprinting)
                 return PlayerAttackKind.RunAttack;
             return PlayerAttackKind.LightCombo;
         }
@@ -1091,7 +1091,7 @@ public partial class PlayerCombat
         if (_capsule != null && !_capsule.IsGrounded)
             return PlayerAttackKind.JumpAttack;
 
-        if (_capsule != null && _capsule.NetworkSprinting)
+        if (_capsule != null && _capsule.IsSprinting)
             return PlayerAttackKind.RunAttack;
 
         return PlayerAttackKind.LightCombo;
@@ -1103,7 +1103,7 @@ public partial class PlayerCombat
     /// </summary>
     public PlayerAttackKind ResolveContextualHeavyAttackKind()
     {
-        bool sprinting = _capsule != null && _capsule.NetworkSprinting;
+        bool sprinting = _capsule != null && _capsule.IsSprinting;
         bool airborne = _capsule != null && !_capsule.IsGrounded;
 
         if (airborne && sprinting) return PlayerAttackKind.RunJumpHeavyAttack;

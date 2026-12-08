@@ -282,12 +282,19 @@ public partial class PlayerCombat
         int str = Mathf.Clamp(data.statSTR, 0, MaxSingleStatValue);
         int vit = Mathf.Clamp(data.statVIT, 0, MaxSingleStatValue);
         int end = Mathf.Clamp(data.statEND, 0, MaxEndStatValue);
-        int agi = Mathf.Clamp(data.statAGI, 0, MaxSingleStatValue);
+        int agi = Mathf.Clamp(data.statAGI, 0, MaxAgiStatValue);
+
+        int rawSpentBeforeCap = GetCumulativePointsForStatValue(Mathf.Max(0, data.statSTR))
+                              + GetCumulativePointsForStatValue(Mathf.Max(0, data.statVIT))
+                              + GetCumulativePointsForStatValue(Mathf.Max(0, data.statEND))
+                              + GetCumulativePointsForStatValue(Mathf.Max(0, data.statAGI));
 
         int spent = GetCumulativePointsForStatValue(str)
                   + GetCumulativePointsForStatValue(vit)
                   + GetCumulativePointsForStatValue(end)
                   + GetCumulativePointsForStatValue(agi);
+
+        int refundedCapPoints = Mathf.Max(0, Mathf.Min(rawSpentBeforeCap, maxEarnedPoints) - spent);
 
         if (spent > maxEarnedPoints)
         {
@@ -308,7 +315,7 @@ public partial class PlayerCombat
         }
 
         int remainingBudget = Mathf.Max(0, maxEarnedPoints - spent);
-        int clampedUnspent = Mathf.Clamp(data.unspentStatPoints, 0, remainingBudget);
+        int clampedUnspent = Mathf.Clamp(data.unspentStatPoints + refundedCapPoints, 0, remainingBudget);
         if (data.unspentStatPoints > remainingBudget)
         {
             Debug.LogWarning($"[PlayerCombat] Save unspentStatPoints sanitized for Lv.{clampedLvl}: {data.unspentStatPoints} -> {clampedUnspent}.");

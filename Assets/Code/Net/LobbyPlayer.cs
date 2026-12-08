@@ -55,21 +55,21 @@ public class LobbyPlayer : NetworkBehaviour
 
     public void ApplyProfile(string nick, int avatarIndex)
     {
-        if (!Object.HasStateAuthority) return;
+        if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
         Nick = GoogleAPI.ClampName(nick);
         AvatarIndex = Mathf.Clamp(avatarIndex, 0, LobbyNetwork.AvatarCount - 1);
     }
 
     public void SetHeroCharacter(CharacterIdentityId heroId)
     {
-        if (!Object.HasStateAuthority) return;
+        if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
         HasCharacterCreated = true;
         HeroCharacterId = heroId == CharacterIdentityId.Elara ? 1 : 0;
     }
 
     public void SyncActiveHeroFromProfileManager()
     {
-        if (!Object.HasStateAuthority) return;
+        if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
         if (!CharacterProfileManager.HasAnyCreatedProfile())
         {
             HasCharacterCreated = false;
