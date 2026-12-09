@@ -474,8 +474,12 @@ public sealed partial class PlayerSkillController
     /// <summary>
     /// ระเบิดพาร์ติเคิลเฉพาะสกิลผู้เล่น (ชื่อ VFX_PlayerSkillBurst และใช้ Soft Circle Sprite Material ที่รับสี startColor จริง ไม่ใช่สี่เหลี่ยมขาว!)
     /// </summary>
-    private static void SpawnPlayerSkillSparkBurst(Vector3 pos, float radius, Color primaryColor, Color coreColor, int count)
+    private void SpawnPlayerSkillSparkBurst(Vector3 pos, float radius, Color primaryColor, Color coreColor, int count)
     {
+        float vfxMult = GameUserSettings.GetAllySparkCountMultiplier(IsLocallyControlled);
+        if (vfxMult <= 0.01f) return;
+        int scaledCount = Mathf.Clamp(Mathf.RoundToInt(count * vfxMult), 4, 80);
+
         var go = new GameObject("VFX_PlayerSkillBurst");
         go.transform.position = pos;
         var ps = go.AddComponent<ParticleSystem>();
@@ -494,7 +498,7 @@ public sealed partial class PlayerSkillController
 
         var em = ps.emission;
         em.rateOverTime = 0f;
-        em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)Mathf.Clamp(count, 8, 80)) });
+        em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)scaledCount) });
 
         var shape = ps.shape;
         shape.shapeType = ParticleSystemShapeType.Hemisphere;

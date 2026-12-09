@@ -638,15 +638,10 @@ public partial class MonsterEnemyNPC : EnemyNPC
         int rawDef = Mathf.RoundToInt(baseDef * coopDef) + defBonus + ((!IsBoss && IsChampionNet) ? 2 : 0);
         Defense = Mathf.Max(0, Mathf.RoundToInt(rawDef * affixDefMult));
 
-        // Co-op Boss Poise Scaling so 3-4 players cannot stunlock a Boss endlessly!
+        // Co-op Boss Poise Scaling (คนที่ 1–4 เพิ่ม +48%/คน, คนที่ 5–8 เพิ่ม +24%/คน เพื่อไม่ให้บอสไม่ยอม Stagger เลย)
         if (IsBoss && Object != null && Object.HasStateAuthority)
         {
-            float basePoise = (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite) ? 105f : 155f;
-            float scaledPoise = basePoise * (1f + 0.48f * Mathf.Max(0, coopCount - 1)) * tierPoiseMult;
-            float prevMax = BossPoiseMax > 0.1f ? BossPoiseMax : scaledPoise;
-            float ratio = Mathf.Clamp01(BossPoiseCurrent / prevMax);
-            BossPoiseMax = scaledPoise;
-            BossPoiseCurrent = Mathf.Clamp(scaledPoise * ratio, 1f, scaledPoise);
+            RescaleBossPoiseForCoopCount(coopCount, tierPoiseMult);
         }
 
         if (cfg != null)
@@ -666,6 +661,27 @@ public partial class MonsterEnemyNPC : EnemyNPC
             if (cfg.attackImpactDelay >= 0.05f) attackImpactDelay = cfg.attackImpactDelay;
             if (cfg.counterImpactDelay >= 0.05f) counterImpactDelay = cfg.counterImpactDelay;
         }
+    }
+
+    protected override void OnBossCoopScaleUpdated(int newCoopPeakCount)
+    {
+        if (!IsBoss || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+        int bossTier = Mathf.Max(BossDifficultyTierNet, IsHeroicNet ? 1 : 0);
+        GetBossDifficultyMultipliers(bossTier, out _, out _, out float tierPoiseMult);
+        RescaleBossPoiseForCoopCount(Mathf.Max(1, newCoopPeakCount), tierPoiseMult);
+    }
+
+    private void RescaleBossPoiseForCoopCount(int coopCount, float tierPoiseMult)
+    {
+        BossSkillKit kitForCoop = GetBossSkillKit();
+        float basePoise = (kitForCoop == BossSkillKit.UnknownFrostVoid || kitForCoop == BossSkillKit.ThreeDemonsElite) ? 105f : 155f;
+        int extraCoop = Mathf.Max(0, coopCount - 1);
+        float poiseCoopMult = 1f + 0.48f * Mathf.Min(3, extraCoop) + 0.24f * Mathf.Max(0, extraCoop - 3);
+        float scaledPoise = basePoise * poiseCoopMult * tierPoiseMult;
+        float prevMax = BossPoiseMax > 0.1f ? BossPoiseMax : scaledPoise;
+        float ratio = Mathf.Clamp01(BossPoiseCurrent / prevMax);
+        BossPoiseMax = scaledPoise;
+        BossPoiseCurrent = Mathf.Clamp(scaledPoise * ratio, 1f, scaledPoise);
     }
 
     /// <summary>

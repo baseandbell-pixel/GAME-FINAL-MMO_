@@ -26,7 +26,7 @@ public enum PartySignalAction
 [DisallowMultipleComponent]
 public sealed class PartyManager : MonoBehaviour
 {
-    public const int MaxPartySize = 4;
+    public const int MaxPartySize = 8;
     public const float InviteTimeoutSeconds = 25f;
 
     public static PartyManager Instance { get; private set; }
@@ -320,6 +320,9 @@ public sealed class PartyManager : MonoBehaviour
         }
 
         _members.Remove(targetRef);
+        _readyYes.Remove(targetRef);
+        _readyNo.Remove(targetRef);
+        CheckReadyCheckCompletion();
         var kickedCombat = FindCombatByRef(targetRef);
         string kickedName = kickedCombat != null ? GetDisplayName(kickedCombat) : $"Player {targetRef.PlayerId}";
         PlayerStatusHud.Instance?.ShowToast(
@@ -493,22 +496,30 @@ public sealed class PartyManager : MonoBehaviour
                         staleJoiner.RPC_PartySignal((int)PartySignalAction.Decline, partyId, localRef, GetDisplayName(local));
                     return;
                 }
-                if (!_members.Contains(senderRef) && _members.Count < MaxPartySize)
+                if (!_members.Contains(senderRef))
+                {
+                    if (_members.Count >= MaxPartySize)
+                    {
+                        var fullJoiner = FindCombatByRef(senderRef);
+                        if (fullJoiner != null && fullJoiner.IsSpawned)
+                            fullJoiner.RPC_PartySignal((int)PartySignalAction.Decline, partyId, localRef, GetDisplayName(local));
+                        return;
+                    }
                     _members.Add(senderRef);
+                }
 
-                // ซิงก์รายชื่อสมาชิกที่มีอยู่ทั้งหมดให้สมาชิกทุกคนในปาร์ตี้ตรงกัน
+                // ซิงก์แบบ O(N): ส่งรายชื่อคนใหม่ให้สมาชิกเดิม และส่งรายชื่อสมาชิกเดิมให้คนใหม่ (ลดจาก 49 เหลือ 12 RPC ในห้อง 8 คน)
+                var newJoinerCombat = FindCombatByRef(senderRef);
+                string newJoinerName = newJoinerCombat != null ? GetDisplayName(newJoinerCombat) : senderName;
                 for (int i = 0; i < _members.Count; i++)
                 {
                     PlayerRef mRef = _members[i];
+                    if (mRef == senderRef) continue;
                     var mCombat = FindCombatByRef(mRef);
-                    if (mCombat == null || mRef == localRef) continue;
-                    for (int j = 0; j < _members.Count; j++)
-                    {
-                        PlayerRef syncRef = _members[j];
-                        if (syncRef == mRef) continue;
-                        var sc = FindCombatByRef(syncRef);
-                        mCombat.RPC_PartySignal((int)PartySignalAction.SyncMember, LocalPartyId, syncRef, sc != null ? GetDisplayName(sc) : "");
-                    }
+                    if (newJoinerCombat != null && newJoinerCombat.IsSpawned)
+                        newJoinerCombat.RPC_PartySignal((int)PartySignalAction.SyncMember, LocalPartyId, mRef, mCombat != null ? GetDisplayName(mCombat) : "");
+                    if (mRef != localRef && mCombat != null && mCombat.IsSpawned)
+                        mCombat.RPC_PartySignal((int)PartySignalAction.SyncMember, LocalPartyId, senderRef, newJoinerName);
                 }
                 PlayerStatusHud.Instance?.ShowToast(
                     GameLocalization.Tf("{0} joined the party!", "{0} เข้าร่วมปาร์ตี้แล้ว!", senderName),
@@ -560,6 +571,8 @@ public sealed class PartyManager : MonoBehaviour
                 if (partyId != LocalPartyId || senderRef == PlayerRef.None) return;
                 if (_members.Remove(senderRef))
                 {
+                    _readyYes.Remove(senderRef);
+                    _readyNo.Remove(senderRef);
                     PlayerStatusHud.Instance?.ShowToast(
                         GameLocalization.Tf("{0} left the party.", "{0} ออกจากปาร์ตี้แล้ว", senderName),
                         new Color(0.95f, 0.75f, 0.35f), 2.2f);
@@ -576,6 +589,7 @@ public sealed class PartyManager : MonoBehaviour
                             if (_members[m].RawEncoded < nextLeader.RawEncoded) nextLeader = _members[m];
                         PartyLeader = nextLeader;
                     }
+                    CheckReadyCheckCompletion();
                     SyncLocalPlayerNetworkParty();
                     PartyChanged?.Invoke();
                 }
@@ -597,12 +611,15 @@ public sealed class PartyManager : MonoBehaviour
                 }
                 else if (_members.Remove(senderRef))
                 {
+                    _readyYes.Remove(senderRef);
+                    _readyNo.Remove(senderRef);
                     if (_members.Count <= 1)
                     {
                         LocalPartyId = 0;
                         PartyLeader = PlayerRef.None;
                         _members.Clear();
                     }
+                    CheckReadyCheckCompletion();
                     SyncLocalPlayerNetworkParty();
                     PartyChanged?.Invoke();
                 }
@@ -732,12 +749,16 @@ public sealed class PartyManager : MonoBehaviour
         {
             if (FindCombatByRef(_members[i]) == null)
             {
+                PlayerRef dropped = _members[i];
                 _members.RemoveAt(i);
+                _readyYes.Remove(dropped);
+                _readyNo.Remove(dropped);
                 changed = true;
             }
         }
         if (changed)
         {
+            CheckReadyCheckCompletion();
             if (_members.Count <= 1)
             {
                 LocalPartyId = 0;

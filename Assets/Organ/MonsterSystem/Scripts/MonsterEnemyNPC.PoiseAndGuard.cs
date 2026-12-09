@@ -389,7 +389,8 @@ public partial class MonsterEnemyNPC
         }
 
         string payload = MonsterSpawnZone.BuildZoneContributorPayload(sig, IsBoss);
-        RPC_NotifyMonsterZoneCleared(sig, payload);
+        SandboxWorldSpawner.SplitPayload64_32(payload, out var p1, out var p2);
+        RPC_NotifyMonsterZoneCleared(sig, p1, p2);
     }
 
     /// <summary>

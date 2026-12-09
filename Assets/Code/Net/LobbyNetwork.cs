@@ -11,7 +11,9 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public enum State { Idle, Connecting, ConnectedToPhoton, Joining, InLobby, Starting, InGame, Failed }
 
     public const int AvatarCount = 10;
-    public const int MaxPlayers = 4;
+    public const int MinRoomPlayers = 4;
+    public const int DefaultMaxPlayers = 4;
+    public const int MaxPlayers = 8;
     public const string DefaultFixedRegion = "asia";
 
     /// <summary>
@@ -65,7 +67,19 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     public string LastRoomDisplayName { get; private set; }
     public bool LastRoomIsPrivate { get; private set; }
     public string LastRoomPassword { get; private set; }
+    public int LastRoomMaxPlayers { get; private set; } = DefaultMaxPlayers;
     public string LastGameSceneName { get; private set; } = "MMORPG_WorldMap";
+
+    /// <summary>จำนวนผู้เล่นสูงสุดจริงของห้องปัจจุบัน (4–8 ตามที่ Host ตั้งไว้ตอนสร้างห้อง)</summary>
+    public int ActiveRoomMaxPlayers
+    {
+        get
+        {
+            if (Runner != null && Runner.SessionInfo.IsValid && Runner.SessionInfo.MaxPlayers > 0)
+                return Mathf.Clamp(Runner.SessionInfo.MaxPlayers, MinRoomPlayers, MaxPlayers);
+            return Mathf.Clamp(LastRoomMaxPlayers, MinRoomPlayers, MaxPlayers);
+        }
+    }
 
     void Awake()
     {
@@ -198,6 +212,33 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
 
         SetState(State.Joining, "Looking for a room...");
 
+        // ค้นหาห้อง Public ที่ยังว่างและยังไม่เข้าเกม (รองรับทุกขนาด 4–8 คน) จาก Session List ก่อน เพื่อไม่ให้ Quick Join ข้ามห้อง 5–8 คน
+        SessionInfo bestPublicRoom = default;
+        bool foundPublicRoom = false;
+        if (_cachedSessions != null)
+        {
+            for (int i = 0; i < _cachedSessions.Count; i++)
+            {
+                var s = _cachedSessions[i];
+                if (!s.IsValid || !s.IsVisible || !s.IsOpen) continue;
+                int cap = s.MaxPlayers > 0 ? s.MaxPlayers : DefaultMaxPlayers;
+                if (s.PlayerCount >= cap) continue;
+                bool sPriv = s.Properties != null && s.Properties.TryGetValue("isPrivate", out var privP) && ((int)privP) != 0;
+                bool sInGame = s.Properties != null && s.Properties.TryGetValue("inGame", out var igP) && ((int)igP) != 0;
+                if (sPriv || sInGame) continue;
+                if (!foundPublicRoom || s.PlayerCount > bestPublicRoom.PlayerCount)
+                {
+                    bestPublicRoom = s;
+                    foundPublicRoom = true;
+                }
+            }
+        }
+        if (foundPublicRoom && !string.IsNullOrEmpty(bestPublicRoom.Name))
+        {
+            SetState(State.ConnectedToPhoton, "Joining open room...");
+            return await JoinRoomAsync(bestPublicRoom.Name, isPrivate: false, password: "");
+        }
+
         var quickFilter = new Dictionary<string, SessionProperty>
         {
             { "isPrivate", 0 },
@@ -209,7 +250,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             GameMode = GameMode.Shared,
             SessionName = null,
             SessionProperties = quickFilter,
-            PlayerCount = MaxPlayers,
+            PlayerCount = DefaultMaxPlayers,
             MatchmakingMode = Photon.Realtime.MatchmakingMode.FillRoom,
             EnableClientSessionCreation = true,
             CustomPhotonAppSettings = BuildScopedPhotonAppSettings(),
@@ -228,7 +269,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             Runner.SessionInfo.IsValid ? Runner.SessionInfo.Name : null,
             displayRoomName: null,
             isPrivate: false,
-            password: "");
+            password: "",
+            maxPlayers: Runner.SessionInfo.IsValid && Runner.SessionInfo.MaxPlayers > 0 ? Runner.SessionInfo.MaxPlayers : DefaultMaxPlayers);
 
         SpawnLocalPlayer();
         SetState(State.InLobby, $"Joined room {Runner.SessionInfo.Name}");
@@ -236,9 +278,10 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
     }
 
     /// <summary>���ҧ��ͧ���� �ͧ�Ѻ��� Public ��� Private (��������ʼ�ҹ)</summary>
-    public async Task<bool> CreateRoomAsync(string customRoomName = null, bool isPrivate = false, string password = null)
+    public async Task<bool> CreateRoomAsync(string customRoomName = null, bool isPrivate = false, string password = null, int maxPlayers = DefaultMaxPlayers)
     {
         if (_isLeaving) return false;
+        int clampedMaxPlayers = Mathf.Clamp(maxPlayers, MinRoomPlayers, MaxPlayers);
 
         if (CurrentState == State.Idle || CurrentState == State.Failed || Runner == null)
         {
@@ -274,7 +317,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             GameMode = GameMode.Shared,
             SessionName = uniqueSessionId,
             SessionProperties = sessionProps,
-            PlayerCount = MaxPlayers,
+            PlayerCount = clampedMaxPlayers,
             IsVisible = true,
             IsOpen = true,
             EnableClientSessionCreation = true,
@@ -290,7 +333,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             return false;
         }
 
-        RecordCurrentSessionForReconnect(uniqueSessionId, displayRoomName, isPrivate, cleanPassword);
+        RecordCurrentSessionForReconnect(uniqueSessionId, displayRoomName, isPrivate, cleanPassword, clampedMaxPlayers);
 
         SpawnLocalPlayer();
         SetState(State.InLobby, $"Created room: {displayRoomName}");
@@ -362,7 +405,10 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             }
         }
 
-        RecordCurrentSessionForReconnect(sessionName, displayRoomName: roomDisplay, isPrivate: isPrivate, password: password ?? "");
+        int joinedMaxPlayers = Runner.SessionInfo.IsValid && Runner.SessionInfo.MaxPlayers > 0
+            ? Runner.SessionInfo.MaxPlayers
+            : DefaultMaxPlayers;
+        RecordCurrentSessionForReconnect(sessionName, displayRoomName: roomDisplay, isPrivate: isPrivate, password: password ?? "", maxPlayers: joinedMaxPlayers);
 
         if (roomInGame)
         {
@@ -569,7 +615,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         await ConnectToPhotonAsync();
     }
 
-    private void RecordCurrentSessionForReconnect(string sessionName, string displayRoomName, bool isPrivate, string password)
+    private void RecordCurrentSessionForReconnect(string sessionName, string displayRoomName, bool isPrivate, string password, int maxPlayers = 0)
     {
         if (!string.IsNullOrEmpty(sessionName))
             LastSessionName = sessionName;
@@ -577,6 +623,8 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
             LastRoomDisplayName = displayRoomName;
         LastRoomIsPrivate = isPrivate;
         LastRoomPassword = password ?? "";
+        if (maxPlayers >= MinRoomPlayers)
+            LastRoomMaxPlayers = Mathf.Clamp(maxPlayers, MinRoomPlayers, MaxPlayers);
     }
 
     private static string ResolveNormalizedGameScene(string rawScene)
@@ -717,7 +765,7 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
                 GameMode = GameMode.Shared,
                 SessionName = sessionId,
                 SessionProperties = sessionProps,
-                PlayerCount = MaxPlayers,
+                PlayerCount = Mathf.Clamp(LastRoomMaxPlayers, MinRoomPlayers, MaxPlayers),
                 IsVisible = true,
                 IsOpen = true,
                 EnableClientSessionCreation = true,

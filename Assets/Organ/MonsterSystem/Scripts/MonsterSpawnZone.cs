@@ -1058,8 +1058,8 @@ public class MonsterSpawnZone : MonoBehaviour
             return db.CompareTo(da);
         });
 
-        // ใช้รูปแบบกะทัดรัด "raw:pct:top" (รองรับ 8–9 คนภายใน NetworkString<_64> = 260 ไบต์ ต่ำกว่าขีดจำกัด 512 ไบต์ของ Photon Fusion เสมอ)
-        var sb = new StringBuilder(64);
+        // ใช้รูปแบบกะทัดรัด "raw:pct:top" สูงสุด 92 ตัวอักษร (ส่งผ่าน NetworkString<_64> + NetworkString<_32> รองรับครบ 8 คนเสมอ)
+        var sb = new StringBuilder(96);
         for (int i = 0; i < participants.Count; i++)
         {
             PlayerRef p = participants[i];
@@ -1069,7 +1069,7 @@ public class MonsterSpawnZone : MonoBehaviour
             int topFlag = p == topDps ? 1 : 0;
             string token = $"{p.RawEncoded.ToString(CultureInfo.InvariantCulture)}:{pct.ToString(CultureInfo.InvariantCulture)}:{topFlag}";
             int needed = (sb.Length > 0 ? 1 : 0) + token.Length;
-            if (sb.Length + needed > 60) break;
+            if (sb.Length + needed > 92) break;
 
             if (sb.Length > 0) sb.Append(';');
             sb.Append(token);

@@ -208,12 +208,20 @@ public class GameSceneController : MonoBehaviour
     {
         if (spawnPoints != null && spawnPoints.Length > 0)
         {
-            var t = spawnPoints[Mathf.Abs(seat) % spawnPoints.Length];
-            if (t != null) return t.position;
+            int absSeat = Mathf.Abs(seat);
+            var t = spawnPoints[absSeat % spawnPoints.Length];
+            if (t != null)
+            {
+                int ring = absSeat / spawnPoints.Length;
+                if (ring <= 0) return t.position;
+                float ringAngle = absSeat * 137.5f * Mathf.Deg2Rad;
+                float dist = 1.45f * ring;
+                return t.position + new Vector3(Mathf.Cos(ringAngle) * dist, 0f, Mathf.Sin(ringAngle) * dist);
+            }
         }
 
         float angle = (Mathf.Abs(seat) % LobbyNetwork.MaxPlayers) * (360f / LobbyNetwork.MaxPlayers) * Mathf.Deg2Rad;
-        return new Vector3(Mathf.Cos(angle), 1f, Mathf.Sin(angle)) * fallbackSpawnRadius;
+        return new Vector3(Mathf.Cos(angle) * fallbackSpawnRadius, 1f, Mathf.Sin(angle) * fallbackSpawnRadius);
     }
 
     Quaternion GetSpawnRotation(int seat)

@@ -475,12 +475,32 @@ public class SandboxWorldSpawner : MonoBehaviour
             int topFlag = p == topDps ? 1 : 0;
             string token = $"{p.RawEncoded.ToString(CultureInfo.InvariantCulture)}:{pct.ToString(CultureInfo.InvariantCulture)}:{topFlag}";
             int needed = (sb.Length > 0 ? 1 : 0) + token.Length;
-            if (sb.Length + needed > 60) break;
+            if (sb.Length + needed > 92) break;
 
             if (sb.Length > 0) sb.Append(';');
             sb.Append(token);
         }
         return sb.ToString();
+    }
+
+    /// <summary>แบ่งข้อความ Payload (สูงสุด 92 ตัวอักษร) ลงใน NetworkString&lt;_64&gt; + NetworkString&lt;_32&gt; (รวม 392 ไบต์ &lt; 512 ไบต์ของ Photon Fusion RPC) เพื่อรองรับครบ 8 คน</summary>
+    public static void SplitPayload64_32(string full, out NetworkString<_64> part1, out NetworkString<_32> part2)
+    {
+        if (string.IsNullOrEmpty(full))
+        {
+            part1 = default;
+            part2 = default;
+            return;
+        }
+        if (full.Length <= 62)
+        {
+            part1 = full;
+            part2 = default;
+            return;
+        }
+        part1 = full.Substring(0, 62);
+        string rem = full.Substring(62);
+        part2 = rem.Length > 30 ? rem.Substring(0, 30) : rem;
     }
 
     /// <summary>
@@ -504,7 +524,9 @@ public class SandboxWorldSpawner : MonoBehaviour
                 int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int topFlag) &&
                 rawShare > 0f)
             {
-                float normalizedShare = rawShare > 1.0f ? Mathf.Clamp01(rawShare / 100f) : Mathf.Clamp01(rawShare);
+                float normalizedShare = parts[1].IndexOf('.') >= 0
+                    ? Mathf.Clamp01(rawShare)
+                    : Mathf.Clamp01(rawShare / 100f);
                 result[rawEncoded] = new LootChest.ParticipantContribution
                 {
                     playerRawEncoded = rawEncoded,

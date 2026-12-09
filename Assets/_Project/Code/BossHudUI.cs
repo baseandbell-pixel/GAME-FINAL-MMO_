@@ -15,7 +15,7 @@ public class BossHudUI : MonoBehaviour
     public static BossHudUI Instance { get; private set; }
 
     // จำนวนแถวสูงสุดของตารางอันดับผู้ทำดาเมจใส่บอส
-    private const int MaxDamageRows = 5;
+    private const int MaxDamageRows = 8;
     private const float BarWidth = 840f;
     private const float BarHeight = 29f;
 
@@ -183,7 +183,7 @@ public class BossHudUI : MonoBehaviour
         var rootRt = (RectTransform)rootGo.transform;
         rootRt.anchorMin = rootRt.anchorMax = rootRt.pivot = new Vector2(0.5f, 1f);
         rootRt.anchoredPosition = new Vector2(0f, -14f);
-        rootRt.sizeDelta = new Vector2(BarWidth, 260f);
+        rootRt.sizeDelta = new Vector2(BarWidth, 390f);
 
         // ============================================================
         // 1. ป้ายหัวเรื่องบอสตรงกลางด้านบน (กระชับสมส่วน 324x52 ไม่เหลือที่ว่างด้านขวาโล่งเกิน และพ้นปลายปีกโล่ด้านล่าง 12px)
@@ -430,7 +430,7 @@ public class BossHudUI : MonoBehaviour
         var dprt = (RectTransform)dmgPanelGo.transform;
         dprt.anchorMin = dprt.anchorMax = dprt.pivot = new Vector2(1f, 1f);
         dprt.anchoredPosition = new Vector2(-12f, -158f);
-        dprt.sizeDelta = new Vector2(262f, MaxDamageRows * 28f);
+        dprt.sizeDelta = new Vector2(262f, MaxDamageRows * 28f - 4f);
 
         for (int i = 0; i < MaxDamageRows; i++)
         {

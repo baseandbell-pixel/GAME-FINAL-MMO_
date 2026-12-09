@@ -117,14 +117,16 @@ public class LobbyPanelUI : MonoBehaviour
     // Campfire Grimoire HUD Elements
     private Font _font;
     private GameObject _hudOverlayRoot;
+    private RectTransform _topHeaderStripRect;
     private readonly SeatCrestUI[] _seatCrests = new SeatCrestUI[LobbyNetwork.MaxPlayers];
 
     // Live 3D Hero Swap in Lobby Seats
-    private readonly int[] _seatVisualHeroIds = { -1, -1, -1, -1 };
+    private readonly int[] _seatVisualHeroIds = { -1, -1, -1, -1, -1, -1, -1, -1 };
     private readonly GameObject[] _seatDynamicModels = new GameObject[LobbyNetwork.MaxPlayers];
     private readonly float[] _seatGroundWorldY = new float[LobbyNetwork.MaxPlayers];
     private readonly bool[] _seatHasGroundY = new bool[LobbyNetwork.MaxPlayers];
     private readonly bool[] _seatNeedsGroundSnap = new bool[LobbyNetwork.MaxPlayers];
+    private int _lastLaidOutRoomCap = -1;
 
     // Lobby Chat & Copy Room
     private readonly List<string> _lobbyChatLines = new List<string>(24);
@@ -750,8 +752,68 @@ public class LobbyPanelUI : MonoBehaviour
             _copyRoomLabel.text = GameLocalization.T("COPY ROOM", "คัดลอกชื่อห้อง");
     }
 
+    /// <summary>ขยายจุดยืนตัวละคร 3D บนเวที Lobby จาก 4 เป็น 8 ตำแหน่ง (แถวหน้า 4 + แถวหลัง 4 เยื้องสลับฟันปลาไม่บังกัน)</summary>
+    private void EnsureEight3DCharacterSlots()
+    {
+        if (characterSlots == null || characterSlots.Length == 0 || characterSlots[0] == null) return;
+        if (characterSlots.Length >= LobbyNetwork.MaxPlayers && characterSlots[LobbyNetwork.MaxPlayers - 1] != null) return;
+
+        int existingLen = characterSlots.Length;
+        var expanded = new GameObject[LobbyNetwork.MaxPlayers];
+        for (int i = 0; i < existingLen && i < expanded.Length; i++)
+            expanded[i] = characterSlots[i];
+
+        Transform parentTr = expanded[0].transform.parent;
+        Vector3 avgPos = Vector3.zero;
+        Vector3 avgFwd = Vector3.zero;
+        int validCnt = 0;
+        for (int i = 0; i < Mathf.Min(4, existingLen); i++)
+        {
+            if (expanded[i] == null) continue;
+            avgPos += expanded[i].transform.position;
+            avgFwd += expanded[i].transform.forward;
+            validCnt++;
+        }
+        if (validCnt > 0) avgPos /= validCnt;
+
+        Vector3 backDir = Vector3.back;
+        if (_lobbyStageCam == null && lobbyStage != null)
+            _lobbyStageCam = lobbyStage.GetComponentInChildren<Camera>(true);
+        if (_lobbyStageCam != null)
+        {
+            Vector3 awayFromCam = avgPos - _lobbyStageCam.transform.position;
+            awayFromCam.y = 0f;
+            if (awayFromCam.sqrMagnitude > 0.01f) backDir = awayFromCam.normalized;
+        }
+        else if (avgFwd.sqrMagnitude > 0.01f)
+        {
+            Vector3 negFwd = -avgFwd;
+            negFwd.y = 0f;
+            if (negFwd.sqrMagnitude > 0.01f) backDir = negFwd.normalized;
+        }
+        Vector3 rightDir = Vector3.Cross(Vector3.up, backDir).normalized;
+
+        for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
+        {
+            if (expanded[i] != null) continue;
+            GameObject refFront = expanded[i % Mathf.Max(1, Mathf.Min(4, existingLen))] ?? expanded[0];
+            var backSlot = new GameObject($"LobbySeat3D_{i}");
+            if (parentTr != null) backSlot.transform.SetParent(parentTr, true);
+
+            float stagger = (i % 2 == 0) ? 0.55f : -0.55f;
+            backSlot.transform.position = refFront.transform.position + backDir * 1.65f + rightDir * stagger;
+            backSlot.transform.rotation = refFront.transform.rotation;
+            backSlot.transform.localScale = refFront.transform.localScale;
+            backSlot.SetActive(false);
+            expanded[i] = backSlot;
+        }
+
+        characterSlots = expanded;
+    }
+
     private void SyncLobby3DHeroSlot(int slotIndex, bool hasPlayer, int heroId)
     {
+        EnsureEight3DCharacterSlots();
         if (characterSlots == null || slotIndex < 0 || slotIndex >= characterSlots.Length) return;
         GameObject slotObj = characterSlots[slotIndex];
         if (slotObj == null) return;
@@ -1132,13 +1194,15 @@ public class LobbyPanelUI : MonoBehaviour
         _sorted.Sort((a, b) => a.Object.InputAuthority.PlayerId.CompareTo(b.Object.InputAuthority.PlayerId));
 
         var net = LobbyNetwork.Instance;
+        int roomCap = net != null ? net.ActiveRoomMaxPlayers : LobbyNetwork.DefaultMaxPlayers;
+        LayoutSeatCrestsForRoomCapacity(roomCap);
         bool localIsHost = net != null && net.IsFirstPlayer;
         int readyCount = 0;
         bool allHaveHeroes = _sorted.Count > 0;
 
         for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
         {
-            bool hasPlayer = i < _sorted.Count;
+            bool hasPlayer = i < _sorted.Count && i < roomCap;
 
             if (hasPlayer)
             {
@@ -1199,12 +1263,12 @@ public class LobbyPanelUI : MonoBehaviour
         else
         {
             _notice = null;
-            statusLine = total >= LobbyNetwork.MaxPlayers && readyCount == total
+            statusLine = total >= roomCap && readyCount == total
                 ? GameLocalization.T("All adventurers ready!", "นักผจญภัยทุกคนพร้อมแล้ว!")
                 : GameLocalization.Tf(
                     "Party  {0}/{1}   •   Ready  {2}/{0}",
                     "ปาร์ตี้  {0}/{1}   •   พร้อมแล้ว  {2}/{0}",
-                    total, LobbyNetwork.MaxPlayers, readyCount);
+                    total, roomCap, readyCount);
         }
 
         if (_newStatusText != null)
@@ -1436,11 +1500,12 @@ public class LobbyPanelUI : MonoBehaviour
             int ready = 0;
             for (int i = 0; i < _sorted.Count; i++) if (_sorted[i].IsReady) ready++;
 
+            int drawerRoomCap = net != null ? net.ActiveRoomMaxPlayers : LobbyNetwork.DefaultMaxPlayers;
             _sideDrawerTitle.text = GameLocalization.T("REALM LOBBY INFO", "ข้อมูลห้องปาร์ตี้");
             _sideDrawerBody.text = GameLocalization.Tf(
                 "Realm:  {0}\nHost:  {1}\nParty:  {2} / {3} Adventurers\nReady:  {4} / {2}\n\nTip: Click HERO on the left sidebar to choose your 3D profile or inspect hero skills before starting!",
                 "ชื่อห้อง:  {0}\nหัวหน้าห้อง:  {1}\nจำนวนผู้เล่น:  {2} / {3} คน\nพร้อมแล้ว:  {4} / {2} คน\n\nคำแนะนำ: กดปุ่ม 'ฮีโร่' แถบซ้ายเพื่อเลือกโปรไฟล์ 3D หรือเช็กสกิลตัวละครก่อนเริ่มเกมได้ทันที!",
-                roomName, hostName, total, LobbyNetwork.MaxPlayers, ready);
+                roomName, hostName, total, drawerRoomCap, ready);
         }
         else if (_activeDrawerMode == 2)
         {
@@ -1554,6 +1619,7 @@ public class LobbyPanelUI : MonoBehaviour
         var topBar = MakeImage(parent, "TopHeaderStrip", new Color(0.038f, 0.030f, 0.024f, 0.68f));
         topBar.raycastTarget = false;
         var trt = topBar.rectTransform;
+        _topHeaderStripRect = trt;
         trt.anchorMin = new Vector2(0f, 1f);
         trt.anchorMax = new Vector2(1f, 1f);
         trt.pivot = new Vector2(0.5f, 1f);
@@ -1885,6 +1951,43 @@ public class LobbyPanelUI : MonoBehaviour
                 emptyGroup = empty,
                 emptyText = emptyTxt
             };
+        }
+
+        _lastLaidOutRoomCap = -1;
+        int initCap = LobbyNetwork.Instance != null ? LobbyNetwork.Instance.ActiveRoomMaxPlayers : LobbyNetwork.DefaultMaxPlayers;
+        LayoutSeatCrestsForRoomCapacity(initCap);
+    }
+
+    /// <summary>จัดวางป้ายที่นั่งด้านบนตามจำนวนผู้เล่นสูงสุดจริงของห้อง (4 คน = 1 แถวเหมือนเดิม, 5–8 คน = 2 แถว × 4 ช่องกะทัดรัด)</summary>
+    private void LayoutSeatCrestsForRoomCapacity(int roomCap)
+    {
+        roomCap = Mathf.Clamp(roomCap, LobbyNetwork.MinRoomPlayers, LobbyNetwork.MaxPlayers);
+        if (_lastLaidOutRoomCap == roomCap) return;
+        _lastLaidOutRoomCap = roomCap;
+
+        const float cardW = 242f;
+        const float cardH = 64f;
+        bool twoRows = roomCap > 4;
+        if (_topHeaderStripRect != null)
+            _topHeaderStripRect.sizeDelta = new Vector2(0f, twoRows ? 146f : 94f);
+        float scale = twoRows ? 0.86f : 1.0f;
+        float stepX = twoRows ? (cardW * scale + 12f) : (cardW + 14f);
+        float stepY = cardH * scale + 8f;
+
+        for (int i = 0; i < _seatCrests.Length; i++)
+        {
+            var crest = _seatCrests[i];
+            if (crest.plaqueImg == null) continue;
+            bool visible = i < roomCap;
+            if (crest.plaqueImg.gameObject.activeSelf != visible)
+                crest.plaqueImg.gameObject.SetActive(visible);
+            if (!visible) continue;
+
+            int row = twoRows ? (i / 4) : 0;
+            int col = twoRows ? (i % 4) : i;
+            var crt = crest.plaqueImg.rectTransform;
+            crt.localScale = new Vector3(scale, scale, 1f);
+            crt.anchoredPosition = new Vector2(col * stepX, -row * stepY);
         }
     }
 

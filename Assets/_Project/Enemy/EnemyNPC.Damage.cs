@@ -193,39 +193,41 @@ public partial class EnemyNPC
 
         if (_damageDealtMap.Count == 0)
         {
-            RPC_SyncBossDamageBoard(default);
+            RPC_SyncBossDamageBoard(default, default);
             return;
         }
 
         var list = new List<KeyValuePair<PlayerRef, float>>(_damageDealtMap);
         list.Sort((a, b) => b.Value.CompareTo(a.Value));
 
-        var sb = new StringBuilder(64);
+        var sb = new StringBuilder(96);
         for (int i = 0; i < list.Count; i++)
         {
             int dmgInt = Mathf.Max(1, Mathf.RoundToInt(list[i].Value));
             string token = $"{list[i].Key.RawEncoded.ToString(CultureInfo.InvariantCulture)}:{dmgInt.ToString(CultureInfo.InvariantCulture)}";
             int needed = (sb.Length > 0 ? 1 : 0) + token.Length;
-            if (sb.Length + needed > 60) break;
+            if (sb.Length + needed > 92) break;
             if (sb.Length > 0) sb.Append(';');
             sb.Append(token);
         }
 
-        RPC_SyncBossDamageBoard(sb.ToString());
+        SandboxWorldSpawner.SplitPayload64_32(sb.ToString(), out var p1, out var p2);
+        RPC_SyncBossDamageBoard(p1, p2);
     }
 
     /// <summary>
     /// รับข้อมูลตารางอันดับดาเมจของบอสบนทุกเครื่อง (Host และ Client) และแปลงเป็นรายการพร้อมชื่อผู้เล่น + % ดาเมจ
-    /// ใช้ NetworkString&lt;_64&gt; (260 ไบต์) เพื่อไม่ให้เกินขีดจำกัด 512 ไบต์ของ Photon Fusion 2 RPC
+    /// ใช้ NetworkString&lt;_64&gt; + NetworkString&lt;_32&gt; (392 ไบต์ &lt; 512 ไบต์) เพื่อรองรับครบ 8 คนโดยไม่ตัดชื่อคนที่ 7–8
     /// </summary>
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_SyncBossDamageBoard(NetworkString<_64> payload)
+    public void RPC_SyncBossDamageBoard(NetworkString<_64> payloadPart1, NetworkString<_32> payloadPart2)
     {
+        if (Object != null && Object.IsValid && Object.HasStateAuthority) return;
         _syncedBossDamageBoard.Clear();
-        string rawStr = payload.ToString();
+        string rawStr = payloadPart1.ToString() + payloadPart2.ToString();
         if (string.IsNullOrEmpty(rawStr)) return;
 
-        var parsed = new List<(int rawEncoded, int dmg)>(6);
+        var parsed = new List<(int rawEncoded, int dmg)>(8);
         int totalDamage = 0;
 
         string[] tokens = rawStr.Split(';');
@@ -857,7 +859,8 @@ public partial class EnemyNPC
             ? SandboxWorldSpawner.Instance.BossArenaCenter + new Vector3(0f, 0f, 2.2f)
             : SandboxWorldSpawner.Instance.GetCampCenter(CampId);
 
-        RPC_NotifyCampCleared(CampId, IsBoss, chestPos, payload);
+        SandboxWorldSpawner.SplitPayload64_32(payload, out var p1, out var p2);
+        RPC_NotifyCampCleared(CampId, IsBoss, chestPos, p1, p2);
     }
 
     /// <summary>

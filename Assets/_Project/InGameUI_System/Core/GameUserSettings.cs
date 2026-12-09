@@ -2,6 +2,14 @@ using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+public enum AllySkillVfxMode
+{
+    Auto = 0,
+    Full = 1,
+    Reduced = 2,
+    Minimal = 3
+}
+
 public enum GameKeyAction
 {
     DrawWeapon = 0,
@@ -54,6 +62,7 @@ public static class GameUserSettings
     private const string PrefShowNetworkPing = "GameOpt_ShowNetworkPing";
     private const string PrefShowQuestTracker = "GameOpt_ShowQuestTracker";
     private const string PrefTutorialCompleted = "GameTut_CompletedV1";
+    private const string PrefAllyVfxMode = "GameOpt_AllyVfxMode";
 
     public const float DefaultMouseSensitivity = 0.11f;
     public const float DefaultCameraFov = 60f;
@@ -78,6 +87,7 @@ public static class GameUserSettings
     public static bool ShowNetworkPing { get; private set; } = true;
     public static bool ShowQuestTracker { get; private set; } = true;
     public static bool OnboardingTutorialCompleted { get; private set; }
+    public static AllySkillVfxMode AllyVfxMode { get; private set; } = AllySkillVfxMode.Auto;
 
     public static event Action SettingsChanged;
     public static event Action OnboardingResetRequested;
@@ -133,6 +143,7 @@ public static class GameUserSettings
         ShowNetworkPing = PlayerPrefs.GetInt(PrefShowNetworkPing, 1) == 1;
         ShowQuestTracker = PlayerPrefs.GetInt(PrefShowQuestTracker, 1) == 1;
         OnboardingTutorialCompleted = PlayerPrefs.GetInt(PrefTutorialCompleted, 0) == 1;
+        AllyVfxMode = (AllySkillVfxMode)Mathf.Clamp(PlayerPrefs.GetInt(PrefAllyVfxMode, 0), 0, 3);
 
         LoadKeybindsFromPrefs();
 
@@ -508,6 +519,36 @@ public static class GameUserSettings
         if (key >= Key.Numpad0 && key <= Key.Numpad9)
             return "Num" + ((int)(key - Key.Numpad0));
         return key.ToString().ToUpperInvariant();
+    }
+
+    public static void SetAllyVfxMode(AllySkillVfxMode mode)
+    {
+        EnsureLoaded();
+        if (AllyVfxMode == mode) return;
+        AllyVfxMode = mode;
+        PlayerPrefs.SetInt(PrefAllyVfxMode, (int)mode);
+        PlayerPrefs.Save();
+        SettingsChanged?.Invoke();
+    }
+
+    public static bool ShouldUseLightweightAllyVfx(bool isLocalPlayer)
+    {
+        if (isLocalPlayer) return false;
+        EnsureLoaded();
+        return AllyVfxMode != AllySkillVfxMode.Full;
+    }
+
+    public static float GetAllySparkCountMultiplier(bool isLocalPlayer)
+    {
+        if (isLocalPlayer) return 1.0f;
+        EnsureLoaded();
+        return AllyVfxMode switch
+        {
+            AllySkillVfxMode.Full => 1.0f,
+            AllySkillVfxMode.Reduced => 0.50f,
+            AllySkillVfxMode.Minimal => 0.0f,
+            _ => (PlayerCombat.All.Count >= 5 ? 0.35f : 0.75f)
+        };
     }
 
     public static void ApplyToActiveCamera()

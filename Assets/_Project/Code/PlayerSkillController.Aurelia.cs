@@ -756,12 +756,12 @@ public sealed partial class PlayerSkillController
         // Skill 1 VFX ถูกยิงตรงจังหวะ AnimEvent_SkillHit(1) ผ่าน RPC_BroadcastCycloneVfx
         if (slot == SkillSlotIndex.Skill2 && characterIdentity == CharacterIdentityId.Aurelia)
         {
-            bool lightweightRemote = !IsLocallyControlled;
+            bool lightweightRemote = GameUserSettings.ShouldUseLightweightAllyVfx(IsLocallyControlled);
             SpawnSovereignLeapTrailVfx(empowered, lightweightRemote);
         }
         else if (slot == SkillSlotIndex.Skill3)
         {
-            bool lightweightRemote = !IsLocallyControlled;
+            bool lightweightRemote = GameUserSettings.ShouldUseLightweightAllyVfx(IsLocallyControlled);
             if (characterIdentity == CharacterIdentityId.Elara)
                 SpawnAstralBlinkVfx(origin, empowered, lightweightRemote);
             else

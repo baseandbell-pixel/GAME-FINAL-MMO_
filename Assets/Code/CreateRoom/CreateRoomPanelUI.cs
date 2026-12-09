@@ -58,6 +58,16 @@ public class CreateRoomPanelUI : MonoBehaviour
     private string _searchQuery = string.Empty;
     private IReadOnlyList<SessionInfo> _lastSessions;
 
+    // ตัวเลือกจำนวนผู้เล่นสูงสุด (4 / 5 / 6 / 7 / 8 คน) บนหน้าขวาของสมุดเปิด (ค่าเริ่มต้น = 4)
+    private GameObject _maxPlayersSelectorRoot;
+    private Text _maxPlayersTitleText;
+    private Text _maxPlayersHintText;
+    private readonly Button[] _maxPlayerButtons = new Button[5];
+    private readonly Image[] _maxPlayerBgs = new Image[5];
+    private readonly Text[] _maxPlayerLabels = new Text[5];
+    private int _selectedMaxPlayers = LobbyNetwork.DefaultMaxPlayers;
+    private bool _shiftedCreateBtnForSelector;
+
     GUIControl Gui => guiControl != null ? guiControl : GUIControl.Instance;
 
     void Awake()
@@ -69,6 +79,7 @@ public class CreateRoomPanelUI : MonoBehaviour
     void OnEnable()
     {
         EnsureLeftBrowserChrome();
+        EnsureMaxPlayersSelector();
         if (createRoomButton) createRoomButton.onClick.AddListener(OnClickCreateRoom);
         if (backButton) backButton.onClick.AddListener(OnClickBack);
         if (privateToggle) privateToggle.onValueChanged.AddListener(OnPrivateToggleChanged);
@@ -150,6 +161,7 @@ public class CreateRoomPanelUI : MonoBehaviour
         if (_refreshBtnLabel != null)
             _refreshBtnLabel.text = GameLocalization.T("REFRESH", "รีเฟรช");
         RefreshFilterPillsVisual();
+        RefreshMaxPlayersSelectorVisual();
         RefreshEmptyStateText();
     }
 
@@ -517,7 +529,7 @@ public class CreateRoomPanelUI : MonoBehaviour
         try
         {
             string customName = roomNameInput ? roomNameInput.text : null;
-            ok = await net.CreateRoomAsync(customName, isPrivate, password);
+            ok = await net.CreateRoomAsync(customName, isPrivate, password, _selectedMaxPlayers);
         }
         catch (System.Exception ex)
         {
@@ -748,5 +760,175 @@ public class CreateRoomPanelUI : MonoBehaviour
         if (privateToggle) privateToggle.interactable = value;
         if (passwordInput) passwordInput.interactable = value;
         if (_searchInput) _searchInput.interactable = value;
+        for (int i = 0; i < _maxPlayerButtons.Length; i++)
+        {
+            if (_maxPlayerButtons[i] != null) _maxPlayerButtons[i].interactable = value;
+        }
+    }
+
+    /// <summary>สร้างแถบเลือกจำนวนผู้เล่นสูงสุด [4] [5] [6] [7] [8] บนหน้ากระดาษฝั่งขวาของสมุดสร้างห้อง</summary>
+    private void EnsureMaxPlayersSelector()
+    {
+        if (_maxPlayersSelectorRoot != null) return;
+
+        Font font = UITheme.GetFont();
+        Color inkDark = new Color(0.18f, 0.11f, 0.06f, 1f);
+        Color inkMuted = new Color(0.36f, 0.25f, 0.16f, 0.92f);
+
+        var rootGo = new GameObject("GrimoireMaxPlayersSelector", typeof(RectTransform));
+        rootGo.transform.SetParent(transform, false);
+        _maxPlayersSelectorRoot = rootGo;
+        var rrt = (RectTransform)rootGo.transform;
+        // วางบนหน้าขวา ใต้ช่อง Private Realm และเหนือปุ่ม CREATE ROOM อย่างเป็นระเบียบ ไม่ทับซ้อนกัน
+        rrt.anchorMin = new Vector2(0.565f, 0.215f);
+        rrt.anchorMax = new Vector2(0.875f, 0.308f);
+        rrt.offsetMin = Vector2.zero;
+        rrt.offsetMax = Vector2.zero;
+
+        // ขยับปุ่ม CREATE ROOM ลงมาเล็กน้อยสู่พื้นที่ว่างด้านล่างหน้ากระดาษ เพื่อไม่ให้บังแถบคำอธิบายของ Max Players
+        if (!_shiftedCreateBtnForSelector && createRoomButton != null)
+        {
+            var crt = createRoomButton.GetComponent<RectTransform>();
+            if (crt != null)
+            {
+                crt.anchoredPosition += new Vector2(0f, -68f);
+                _shiftedCreateBtnForSelector = true;
+            }
+        }
+
+        var titleGo = new GameObject("Title", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        titleGo.transform.SetParent(rrt, false);
+        _maxPlayersTitleText = titleGo.GetComponent<Text>();
+        _maxPlayersTitleText.font = font;
+        _maxPlayersTitleText.fontSize = 13;
+        _maxPlayersTitleText.fontStyle = FontStyle.Bold;
+        _maxPlayersTitleText.alignment = TextAnchor.MiddleLeft;
+        _maxPlayersTitleText.color = inkDark;
+        _maxPlayersTitleText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_maxPlayersTitleText);
+        var trt = _maxPlayersTitleText.rectTransform;
+        trt.anchorMin = new Vector2(0f, 0.74f);
+        trt.anchorMax = new Vector2(1f, 1f);
+        trt.offsetMin = new Vector2(2f, 0f);
+        trt.offsetMax = new Vector2(-2f, 0f);
+
+        // แถวปุ่ม 5 ปุ่ม: [ 4 ] [ 5 ] [ 6 ] [ 7 ] [ 8 ]
+        var rowGo = new GameObject("BtnRow", typeof(RectTransform));
+        rowGo.transform.SetParent(rrt, false);
+        var rowRt = (RectTransform)rowGo.transform;
+        rowRt.anchorMin = new Vector2(0f, 0.28f);
+        rowRt.anchorMax = new Vector2(1f, 0.71f);
+        rowRt.offsetMin = new Vector2(0f, 0f);
+        rowRt.offsetMax = new Vector2(0f, 0f);
+
+        Sprite insetSp = GrimoireTheme.GetParchmentInsetSprite();
+        const int count = 5;
+        const float gapFrac = 0.022f;
+        float slotW = (1f - gapFrac * (count - 1)) / count;
+
+        for (int i = 0; i < count; i++)
+        {
+            int cap = LobbyNetwork.MinRoomPlayers + i;
+            var btnGo = new GameObject($"MaxP_{cap}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            btnGo.transform.SetParent(rowRt, false);
+            var brt = (RectTransform)btnGo.transform;
+            float xMin = i * (slotW + gapFrac);
+            brt.anchorMin = new Vector2(xMin, 0f);
+            brt.anchorMax = new Vector2(xMin + slotW, 1f);
+            brt.offsetMin = Vector2.zero;
+            brt.offsetMax = Vector2.zero;
+
+            var bg = btnGo.GetComponent<Image>();
+            if (insetSp != null) GrimoireTheme.ApplySliced(bg, insetSp, Color.white);
+            var btn = btnGo.GetComponent<Button>();
+            btn.targetGraphic = bg;
+            LobbyGrimoireStyler.AttachHoverSound(btn);
+            btn.onClick.AddListener(() =>
+            {
+                _selectedMaxPlayers = cap;
+                GameAudioManager.Play(GameSfxCue.UiClick);
+                RefreshMaxPlayersSelectorVisual();
+            });
+
+            var lblGo = new GameObject("Lbl", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+            lblGo.transform.SetParent(brt, false);
+            var lbl = lblGo.GetComponent<Text>();
+            lbl.font = font;
+            lbl.fontSize = 15;
+            lbl.fontStyle = FontStyle.Bold;
+            lbl.alignment = TextAnchor.MiddleCenter;
+            lbl.text = $"{cap}P";
+            lbl.raycastTarget = false;
+            var lrt = lbl.rectTransform;
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+
+            _maxPlayerButtons[i] = btn;
+            _maxPlayerBgs[i] = bg;
+            _maxPlayerLabels[i] = lbl;
+        }
+
+        var hintGo = new GameObject("Hint", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        hintGo.transform.SetParent(rrt, false);
+        _maxPlayersHintText = hintGo.GetComponent<Text>();
+        _maxPlayersHintText.font = font;
+        _maxPlayersHintText.fontSize = 11;
+        _maxPlayersHintText.fontStyle = FontStyle.Italic;
+        _maxPlayersHintText.alignment = TextAnchor.MiddleLeft;
+        _maxPlayersHintText.color = inkMuted;
+        _maxPlayersHintText.resizeTextForBestFit = true;
+        _maxPlayersHintText.resizeTextMinSize = 9;
+        _maxPlayersHintText.resizeTextMaxSize = 11;
+        _maxPlayersHintText.raycastTarget = false;
+        GameLocalization.EnsureThaiVerticalSafe(_maxPlayersHintText);
+        var hrt = _maxPlayersHintText.rectTransform;
+        hrt.anchorMin = new Vector2(0f, 0f);
+        hrt.anchorMax = new Vector2(1f, 0.26f);
+        hrt.offsetMin = new Vector2(4f, 0f);
+        hrt.offsetMax = new Vector2(-4f, 0f);
+
+        RefreshMaxPlayersSelectorVisual();
+    }
+
+    private void RefreshMaxPlayersSelectorVisual()
+    {
+        if (_maxPlayersTitleText != null)
+        {
+            _maxPlayersTitleText.text = GameLocalization.Tf(
+                "MAX PLAYERS: {0}",
+                "จำนวนผู้เล่นสูงสุด: {0} คน",
+                _selectedMaxPlayers);
+        }
+
+        Color activeBg = new Color(0.28f, 0.19f, 0.09f, 0.96f);
+        Color idleBg = new Color(0.82f, 0.74f, 0.60f, 0.78f);
+        Color activeTxt = new Color(1.00f, 0.86f, 0.44f, 1f);
+        Color idleTxt = new Color(0.22f, 0.15f, 0.08f, 0.94f);
+
+        for (int i = 0; i < _maxPlayerBgs.Length; i++)
+        {
+            int cap = LobbyNetwork.MinRoomPlayers + i;
+            bool sel = cap == _selectedMaxPlayers;
+            if (_maxPlayerBgs[i] != null) _maxPlayerBgs[i].color = sel ? activeBg : idleBg;
+            if (_maxPlayerLabels[i] != null)
+            {
+                _maxPlayerLabels[i].color = sel ? activeTxt : idleTxt;
+                _maxPlayerLabels[i].text = sel ? $"★ {cap}" : $"{cap}";
+            }
+        }
+
+        if (_maxPlayersHintText != null)
+        {
+            _maxPlayersHintText.text = _selectedMaxPlayers <= 4
+                ? GameLocalization.T(
+                    "4P Standard Co-op — balanced party & smooth performance",
+                    "4 คน: ปาร์ตี้มาตรฐาน ลื่นไหลและสมดุล")
+                : GameLocalization.Tf(
+                    "{0}P Large Raid — Boss scaling & Ally VFX auto-optimized",
+                    "{0} คน: ห้องใหญ่ (ปรับสมดุลบอสและลดเอฟเฟกต์เพื่อนอัตโนมัติ)",
+                    _selectedMaxPlayers);
+        }
     }
 }

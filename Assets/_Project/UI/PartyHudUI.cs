@@ -235,7 +235,7 @@ public sealed class PartyHudUI : MonoBehaviour
             UpdateLiveMemberBars();
             UpdateInvitePopup();
             UpdateReadyCheckPopup();
-            if (IsModalOpen) RebuildRoomPlayerList();
+            if (IsModalOpen) RebuildRoomPlayerListIfDirty();
         }
     }
 
@@ -268,7 +268,7 @@ public sealed class PartyHudUI : MonoBehaviour
         UpdateLiveMemberBars();
         UpdateInvitePopup();
         UpdateReadyCheckPopup();
-        if (IsModalOpen) RebuildRoomPlayerList();
+        if (IsModalOpen) RebuildRoomPlayerList(force: true);
     }
 
     private void BuildReadyCheckUi()
@@ -288,7 +288,10 @@ public sealed class PartyHudUI : MonoBehaviour
                 brt.anchorMax = lrt.anchorMax;
                 brt.pivot = lrt.pivot;
                 brt.sizeDelta = new Vector2(170f, lrt.sizeDelta.y);
-                brt.anchoredPosition = new Vector2(lrt.anchoredPosition.x + lrt.sizeDelta.x + 12f, lrt.anchoredPosition.y);
+                float rcX = lrt.anchorMin.x >= 0.5f
+                    ? (lrt.anchoredPosition.x - lrt.sizeDelta.x - 12f)
+                    : (lrt.anchoredPosition.x + lrt.sizeDelta.x + 12f);
+                brt.anchoredPosition = new Vector2(rcX, lrt.anchoredPosition.y);
             }
             var bImg = btnGo.GetComponent<Image>();
             _readyCheckModalBtn = btnGo.GetComponent<Button>();
@@ -506,17 +509,28 @@ public sealed class PartyHudUI : MonoBehaviour
         if (!inParty || memberContainer == null || memberRowTemplate == null) return;
 
         Sprite plaque = GrimoireTheme.GetTooltipDarkSprite();
+        bool compactRaidMode = pm.Members.Count > 4;
+        float rowHeight = compactRaidMode ? 36f : 50f;
+        var memberVlg = memberContainer.GetComponent<VerticalLayoutGroup>();
+        if (memberVlg != null) memberVlg.childControlHeight = true;
+        float avSize = compactRaidMode ? 28f : 38f;
+        float textLeftPad = compactRaidMode ? 42f : 52f;
         for (int i = 0; i < pm.Members.Count; i++)
         {
             PlayerRef mRef = pm.Members[i];
             GameObject row = Instantiate(memberRowTemplate, memberContainer);
             row.name = $"PartyMember_{mRef.PlayerId}";
             row.SetActive(true);
+            var rowRt = row.GetComponent<RectTransform>();
+            if (rowRt != null) rowRt.sizeDelta = new Vector2(rowRt.sizeDelta.x, rowHeight);
+            var rowLe = row.GetComponent<LayoutElement>() ?? row.AddComponent<LayoutElement>();
+            rowLe.preferredHeight = rowHeight;
+            rowLe.minHeight = rowHeight;
             var rowBg = row.GetComponent<Image>();
             if (rowBg != null && plaque != null)
                 GrimoireTheme.ApplySliced(rowBg, plaque, new Color(0.95f, 0.90f, 0.84f, 0.94f));
 
-            // เพิ่มกรอบรูปโปรไฟล์ฮีโร่ 10 แบบ (40x40) ด้านซ้ายของแถวสมาชิกปาร์ตี้
+            // เพิ่มกรอบรูปโปรไฟล์ฮีโร่ 10 แบบด้านซ้ายของแถวสมาชิกปาร์ตี้ (ย่ออัตโนมัติเมื่อเกิน 4 คนไม่ให้ทับกล่องแชท)
             var avFrameGo = new GameObject("AvatarFrame", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             avFrameGo.transform.SetParent(row.transform, false);
             var avFrame = avFrameGo.GetComponent<Image>();
@@ -526,7 +540,7 @@ public sealed class PartyHudUI : MonoBehaviour
             avFrt.anchorMin = avFrt.anchorMax = new Vector2(0f, 0.5f);
             avFrt.pivot = new Vector2(0f, 0.5f);
             avFrt.anchoredPosition = new Vector2(8f, 0f);
-            avFrt.sizeDelta = new Vector2(38f, 38f);
+            avFrt.sizeDelta = new Vector2(avSize, avSize);
 
             var avImgGo = new GameObject("AvatarArt", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             avImgGo.transform.SetParent(avFrt, false);
@@ -552,26 +566,27 @@ public sealed class PartyHudUI : MonoBehaviour
                 gemRt.anchorMin = gemRt.anchorMax = new Vector2(1f, 0f);
                 gemRt.pivot = new Vector2(0.5f, 0.5f);
                 gemRt.anchoredPosition = new Vector2(0f, 0f);
-                gemRt.sizeDelta = new Vector2(14f, 14f);
+                float gemSz = compactRaidMode ? 11f : 14f;
+                gemRt.sizeDelta = new Vector2(gemSz, gemSz);
             }
 
-            // ขยับ NameText และ HpBarBg ไปทางขวา 52px เพื่อไม่ให้ซ้อนทับรูปโปรไฟล์และกันฟอนต์ล้นขวา
+            // ขยับ NameText และ HpBarBg ไปทางขวาให้พ้นรูปโปรไฟล์และกันฟอนต์ล้นขวา
             var nameTr = row.transform.Find("NameText") as RectTransform;
             if (nameTr != null)
             {
-                nameTr.offsetMin = new Vector2(Mathf.Max(nameTr.offsetMin.x, 52f), nameTr.offsetMin.y);
+                nameTr.offsetMin = new Vector2(Mathf.Max(nameTr.offsetMin.x, textLeftPad), nameTr.offsetMin.y);
                 nameTr.offsetMax = new Vector2(Mathf.Min(nameTr.offsetMax.x, -8f), nameTr.offsetMax.y);
             }
             var hpBarTr = row.transform.Find("HpBarBg") as RectTransform;
             if (hpBarTr != null)
             {
-                hpBarTr.offsetMin = new Vector2(Mathf.Max(hpBarTr.offsetMin.x, 52f), hpBarTr.offsetMin.y);
+                hpBarTr.offsetMin = new Vector2(Mathf.Max(hpBarTr.offsetMin.x, textLeftPad), hpBarTr.offsetMin.y);
                 hpBarTr.offsetMax = new Vector2(Mathf.Min(hpBarTr.offsetMax.x, -8f), hpBarTr.offsetMax.y);
             }
             var hpTextTr = row.transform.Find("HpText") as RectTransform;
             if (hpTextTr != null)
             {
-                hpTextTr.offsetMin = new Vector2(Mathf.Max(hpTextTr.offsetMin.x, 52f), hpTextTr.offsetMin.y);
+                hpTextTr.offsetMin = new Vector2(Mathf.Max(hpTextTr.offsetMin.x, textLeftPad), hpTextTr.offsetMin.y);
                 hpTextTr.offsetMax = new Vector2(Mathf.Min(hpTextTr.offsetMax.x, -8f), hpTextTr.offsetMax.y);
             }
 
@@ -712,8 +727,40 @@ public sealed class PartyHudUI : MonoBehaviour
         }
     }
 
-    private void RebuildRoomPlayerList()
+    private string _lastRoomRosterSignature;
+
+    private string BuildRoomRosterSignature(PartyManager pm)
     {
+        var sb = new System.Text.StringBuilder(128);
+        sb.Append((int)GameLocalization.Current).Append('|')
+          .Append(pm.LocalPartyId).Append('|')
+          .Append(pm.PartyLeader.RawEncoded).Append('|')
+          .Append(pm.Members.Count).Append('|')
+          .Append(pm.IsReadyCheckActive ? '1' : '0');
+        var local = PlayerCombat.Local;
+        for (int i = 0; i < PlayerCombat.All.Count; i++)
+        {
+            var pc = PlayerCombat.All[i];
+            if (pc == null || !pc.IsSpawned || pc == local) continue;
+            PlayerRef r = PartyManager.GetPlayerRef(pc);
+            sb.Append(';').Append(r.RawEncoded).Append(':').Append(pm.IsPartyMember(pc) ? '1' : '0').Append(':').Append(pc.IsDead ? 'D' : 'A');
+        }
+        return sb.ToString();
+    }
+
+    private void RebuildRoomPlayerListIfDirty()
+    {
+        var pm = PartyManager.EnsureExists();
+        string sig = BuildRoomRosterSignature(pm);
+        if (string.Equals(sig, _lastRoomRosterSignature, System.StringComparison.Ordinal))
+            return;
+        _lastRoomRosterSignature = sig;
+        RebuildRoomPlayerList(force: false);
+    }
+
+    private void RebuildRoomPlayerList(bool force = true)
+    {
+        if (force) _lastRoomRosterSignature = null;
         for (int i = 0; i < _roomRows.Count; i++)
         {
             if (_roomRows[i] != null) Destroy(_roomRows[i]);

@@ -984,9 +984,9 @@ public partial class MonsterEnemyNPC
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_NotifyMonsterZoneCleared(int clearedZoneSignature, NetworkString<_64> contributorPayload)
+    public void RPC_NotifyMonsterZoneCleared(int clearedZoneSignature, NetworkString<_64> payloadPart1, NetworkString<_32> payloadPart2)
     {
-        MonsterSpawnZone.HandleAuthoritativeZoneCleared(clearedZoneSignature, contributorPayload.ToString());
+        MonsterSpawnZone.HandleAuthoritativeZoneCleared(clearedZoneSignature, payloadPart1.ToString() + payloadPart2.ToString());
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

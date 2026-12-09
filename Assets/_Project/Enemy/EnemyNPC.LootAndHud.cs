@@ -66,9 +66,9 @@ public partial class EnemyNPC
     /// ใช้ NetworkString&lt;_64&gt; (260 ไบต์) เพื่อไม่ให้เกินขีดจำกัด 512 ไบต์ของ Photon Fusion 2 RPC
     /// </summary>
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_NotifyCampCleared(int clearedCampId, NetworkBool isBossCamp, Vector3 chestPos, NetworkString<_64> contributorPayload)
+    public void RPC_NotifyCampCleared(int clearedCampId, NetworkBool isBossCamp, Vector3 chestPos, NetworkString<_64> payloadPart1, NetworkString<_32> payloadPart2)
     {
-        SandboxWorldSpawner.Instance?.HandleAuthoritativeCampCleared(clearedCampId, isBossCamp, chestPos, contributorPayload.ToString());
+        SandboxWorldSpawner.Instance?.HandleAuthoritativeCampCleared(clearedCampId, isBossCamp, chestPos, payloadPart1.ToString() + payloadPart2.ToString());
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

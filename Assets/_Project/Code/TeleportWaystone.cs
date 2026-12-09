@@ -298,7 +298,12 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
             baseCenter + (transform.forward - transform.right).normalized * 3.6f,
             baseCenter + (-transform.forward + transform.right).normalized * 3.6f,
             baseCenter + (-transform.forward - transform.right).normalized * 3.6f,
-            baseCenter + transform.forward * 4.5f
+            baseCenter + transform.forward * 4.6f,
+            baseCenter + transform.right * 4.8f,
+            baseCenter - transform.right * 4.8f,
+            baseCenter - transform.forward * 4.8f,
+            baseCenter + (transform.forward + transform.right).normalized * 5.0f,
+            baseCenter + (transform.forward - transform.right).normalized * 5.0f
         };
 
         PlayerCombat local = PlayerCombat.Local;

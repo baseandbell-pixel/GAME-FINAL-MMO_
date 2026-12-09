@@ -382,7 +382,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
     // ตารางบันทึกดาเมจที่ผู้เล่นแต่ละคนทำได้ในการต่อสู้กับมอนสเตอร์/บอสตัวนี้
     private readonly Dictionary<PlayerRef, float> _damageDealtMap = new Dictionary<PlayerRef, float>();
     // รายการอันดับดาเมจที่ซิงก์ไปยังทุกเครื่องแล้วสำหรับ BossHudUI
-    private readonly List<BossDamageEntry> _syncedBossDamageBoard = new List<BossDamageEntry>(6);
+    private readonly List<BossDamageEntry> _syncedBossDamageBoard = new List<BossDamageEntry>(8);
     // ชื่อจำลองเสริมเฉพาะสำหรับทดสอบ Multi-player Damage Meter ใน Play Mode
     private readonly Dictionary<int, string> _simulatedNameOverrides = new Dictionary<int, string>();
     // ตัวคูณสายพันธุ์ของคลาสลูก (MonsterEnemyNPC) เพื่อคงค่าพลังที่ถูกต้องเมื่อบอสสเกล Co-op หรือ Reset กลับ 1x
@@ -651,18 +651,23 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
 
     /// <summary>
     /// ตัวคูณ Co-op สำหรับบอสแบบสมดุล MMORPG (ปรับตาม Uptime จริงของปาร์ตี้ 2–4 คนที่ต้องชุบเพื่อน/หลบ AoE/แชร์วง Soak):
-    ///   - HP: +70% ต่อคน (1.00x, 1.70x, 2.40x, 3.10x) — สนุกท้าทายและไม่ยืดเยื้อเป็นฟองน้ำ
-    ///   - ATK: +10% ต่อคน (1.00x, 1.10x, 1.20x, 1.30x) — ป้องกันบอส Mythic+ One-shot สายเวทย์เมื่อเล่น 4 คน
-    ///   - DEF: +8% ต่อคน (1.00x, 1.08x, 1.16x, 1.24x) — ให้เพื่อนเลเวลน้อยยังตีเข้าจริงและได้สิทธิ์เปิดกล่อง
+    ///   - HP: คนที่ 1–4 เพิ่ม +70%/คน (1.00x..3.10x), คนที่ 5–8 เพิ่ม +45%/คน (3.55x..4.90x) — สนุกท้าทายไม่เป็นฟองน้ำ
+    ///   - ATK: +10% ต่อคน เพดานสูงสุด 1.40x — ป้องกันบอส Mythic+ One-shot สายเวทย์เมื่อเล่น 5–8 คน
+    ///   - DEF: +8% ต่อคน เพดานสูงสุด 1.30x — ให้เพื่อนเลเวลน้อยยังตีเข้าจริงและได้สิทธิ์เปิดกล่อง
     /// </summary>
     public static float ComputeCoopBossHealthMultiplier(int coopPlayerCount)
-        => 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.70f;
+    {
+        int extra = Mathf.Max(0, coopPlayerCount - 1);
+        int tier1 = Mathf.Min(3, extra);
+        int tier2 = Mathf.Max(0, extra - 3);
+        return 1f + tier1 * 0.70f + tier2 * 0.45f;
+    }
 
     public static float ComputeCoopBossAttackMultiplier(int coopPlayerCount)
-        => 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.10f;
+        => Mathf.Min(1.40f, 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.10f);
 
     public static float ComputeCoopBossDefenseMultiplier(int coopPlayerCount)
-        => 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.08f;
+        => Mathf.Min(1.30f, 1f + Mathf.Max(0, coopPlayerCount - 1) * 0.08f);
 
     /// <summary>
     /// กำหนดค่าพลังของมอนสเตอร์และบอสตามเลเวลคงที่ประจำพื้นที่ (3-Tier Zone-Based Level สำหรับ Lv.1–30)
@@ -1096,9 +1101,13 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * ComputeCoopBossAttackMultiplier(newMultiplier) * _bossDifficultyDmgMult));
         Defense = Mathf.Max(0, Mathf.RoundToInt((Mathf.RoundToInt(_baseDefense * ComputeCoopBossDefenseMultiplier(newMultiplier)) + _speciesDefenseBonus) * _bossDifficultyDefMult));
         CurrentHealth = Mathf.Clamp(Mathf.RoundToInt(MaxHealth * hpFraction), 1, MaxHealth);
+        OnBossCoopScaleUpdated(newMultiplier);
 
         Debug.Log($"[EnemyNPC] BOSS ON-HIT CO-OP SCALING UP -> {newMultiplier}x (UniqueAttackers={uniqueAttackerCount}): HP={CurrentHealth}/{MaxHealth} ({hpFraction * 100f:0}%), ATK={AttackDamage}, DEF={Defense}.");
     }
+
+    /// <summary>Hook ให้คลาสลูก (MonsterEnemyNPC) สเกลค่า BossPoiseMax ตามจำนวนผู้เล่นแบบ On-Hit และตอน Reset</summary>
+    protected virtual void OnBossCoopScaleUpdated(int newCoopPeakCount) { }
 
     /// <summary>
     /// รีเซ็ตค่าพลังและตัวคูณ Co-op ของบอสกลับสู่ระดับพื้นฐาน 1.0x (เรียกเฉพาะเมื่อฟื้นเลือดครบ 100% โดยไม่ถูกรบกวนหรือเกิดใหม่)
@@ -1124,6 +1133,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         AttackDamage = Mathf.Max(2, Mathf.RoundToInt(_baseAttackDamage * _speciesDamageMultiplier * _bossDifficultyDmgMult));
         Defense = Mathf.Max(0, Mathf.RoundToInt((_baseDefense + _speciesDefenseBonus) * _bossDifficultyDefMult));
         CurrentHealth = MaxHealth;
+        OnBossCoopScaleUpdated(1);
         _uniqueDamageDealers.Clear();
         _simulatedAliveParticipants.Clear();
         _damageDealtMap.Clear();
@@ -1131,7 +1141,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         _syncedBossDamageBoard.Clear();
         _simulatedNameOverrides.Clear();
         if (IsSpawned && Object != null && Object.IsValid && Object.HasStateAuthority)
-            RPC_SyncBossDamageBoard(default);
+            RPC_SyncBossDamageBoard(default, default);
         Debug.Log($"[EnemyNPC] BOSS CO-OP RESET -> 1x baseline ({reason}): HP={CurrentHealth}/{MaxHealth}, ATK={AttackDamage}, DEF={Defense}.");
     }
 

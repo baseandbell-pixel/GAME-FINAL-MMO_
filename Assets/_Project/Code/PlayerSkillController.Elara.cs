@@ -535,7 +535,7 @@ public sealed partial class PlayerSkillController
         ElaraSkillVfxTriggered?.Invoke(_combat, this, SkillSlotIndex.Skill1, empowered, transform.position);
         if (SuppressBuiltinMageSkillVfx) return;
 
-        bool lightweightRemote = !IsLocallyControlled;
+        bool lightweightRemote = GameUserSettings.ShouldUseLightweightAllyVfx(IsLocallyControlled);
         float radius = empowered ? ElaraSkillCatalog.AstralNova.EmpoweredRadius : ElaraSkillCatalog.AstralNova.BaseRadius;
         var root = new GameObject("VFX_Elara_AstralNova");
         root.transform.SetParent(transform, false);
@@ -573,7 +573,7 @@ public sealed partial class PlayerSkillController
         // เมื่อเปิดใช้ Yeen VFX ให้เล่นเฉพาะ Effect ของ Yeen (MMOMageSkillXStoneMeteorVFX) ไม่ซ้อนกับวงเวทย์/รอยแยก Procedural เดิม
         if (SuppressBuiltinMageSkillVfx) return;
 
-        bool lightweightRemote = !IsLocallyControlled;
+        bool lightweightRemote = GameUserSettings.ShouldUseLightweightAllyVfx(IsLocallyControlled);
         float stagger = (bool)empowered
             ? ElaraSkillCatalog.Skill2EmpoweredMeteorStaggerSeconds
             : ElaraSkillCatalog.Skill2MeteorStaggerSeconds;
@@ -595,7 +595,7 @@ public sealed partial class PlayerSkillController
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     private void RPC_BroadcastElaraCometImpact(Vector3 impactOrigin, NetworkBool empowered, NetworkBool isSecondaryWave)
     {
-        bool lightweightRemote = !IsLocallyControlled;
+        bool lightweightRemote = GameUserSettings.ShouldUseLightweightAllyVfx(IsLocallyControlled);
         float radius = (bool)isSecondaryWave
             ? (empowered ? 3.15f : 2.45f)
             : (empowered ? ElaraSkillCatalog.ArcaneComet.EmpoweredRadius : ElaraSkillCatalog.ArcaneComet.BaseRadius);
@@ -650,14 +650,14 @@ public sealed partial class PlayerSkillController
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     private void RPC_BroadcastCycloneVfx(NetworkBool empowered)
     {
-        bool lightweightRemote = !IsLocallyControlled;
+        bool lightweightRemote = GameUserSettings.ShouldUseLightweightAllyVfx(IsLocallyControlled);
         SpawnCrimsonCycloneVfx(empowered, lightweightRemote);
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     private void RPC_BroadcastBreakerImpact(Vector3 impactOrigin, NetworkBool empowered, NetworkBool isSecondaryWave)
     {
-        bool lightweightRemote = !IsLocallyControlled;
+        bool lightweightRemote = GameUserSettings.ShouldUseLightweightAllyVfx(IsLocallyControlled);
         SpawnSovereignImpactVfx(impactOrigin, empowered, isSecondaryWave, lightweightRemote);
     }
 }
