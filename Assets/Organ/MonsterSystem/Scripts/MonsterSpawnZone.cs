@@ -1077,7 +1077,7 @@ public class MonsterSpawnZone : MonoBehaviour
         return sb.ToString();
     }
 
-    public static void HandleAuthoritativeZoneCleared(int zoneSignature, string contributorPayload)
+    public static void HandleAuthoritativeZoneCleared(int zoneSignature, string contributorPayload, int clearedDifficultyTier = -1)
     {
         if (zoneSignature == 0) return;
         for (int i = 0; i < All.Count; i++)
@@ -1085,7 +1085,7 @@ public class MonsterSpawnZone : MonoBehaviour
             MonsterSpawnZone z = All[i];
             if (z != null && z.isActiveAndEnabled && z._zoneSignature == zoneSignature)
             {
-                z.HandleZoneClearedInternal(contributorPayload);
+                z.HandleZoneClearedInternal(contributorPayload, clearedDifficultyTier);
                 break;
             }
         }
@@ -1135,7 +1135,7 @@ public class MonsterSpawnZone : MonoBehaviour
         HandleZoneClearedInternal(fallbackPayload);
     }
 
-    private void HandleZoneClearedInternal(string contributorPayload)
+    private void HandleZoneClearedInternal(string contributorPayload, int clearedDifficultyTier = -1)
     {
         if (_zoneClearRewarded) return;
         _zoneClearRewarded = true;
@@ -1204,7 +1204,8 @@ public class MonsterSpawnZone : MonoBehaviour
             if (_activeRewardChest != null)
             {
                 _activeRewardChest.transform.position = clearChestPos;
-                _activeRewardChest.bossDifficultyTier = _difficultyTier;
+                int effectiveTier = clearedDifficultyTier >= 0 ? Mathf.Clamp(clearedDifficultyTier, 0, 2) : Mathf.Clamp(DifficultyTier, 0, 2);
+                _activeRewardChest.bossDifficultyTier = effectiveTier;
                 _activeRewardChest.ConfigureParticipation(contributors);
             }
         }

@@ -538,6 +538,8 @@ public static class BossVfxFactory
         if (go != null) UnityEngine.Object.Destroy(go);
     }
 
+    private static readonly RaycastHit[] s_decalGroundHits = new RaycastHit[32];
+
     /// <summary>Spawns a slope-aligned cracked/scorched/frosted ground decal that lingers after Boss slams &amp; skills, then fades smoothly.</summary>
     public static void SpawnGroundDecal(Vector3 groundCenter, float radius, Color tint, float lingerSeconds = 4.6f)
     {
@@ -548,13 +550,44 @@ public static class BossVfxFactory
 
         Vector3 pos = groundCenter + Vector3.up * 0.06f;
         Quaternion rot = Quaternion.Euler(90f, UnityEngine.Random.Range(0f, 360f), 0f);
-        if (Physics.Raycast(new Vector3(groundCenter.x, groundCenter.y + 2.5f, groundCenter.z), Vector3.down, out RaycastHit hit, 5.5f, ~0, QueryTriggerInteraction.Ignore))
+        int hitCount = Physics.RaycastNonAlloc(
+            new Vector3(groundCenter.x, groundCenter.y + 3.0f, groundCenter.z),
+            Vector3.down,
+            s_decalGroundHits,
+            8.0f,
+            ~0,
+            QueryTriggerInteraction.Ignore);
+        bool foundGround = false;
+        float bestDelta = float.MaxValue;
+        RaycastHit bestHit = default;
+        for (int i = 0; i < hitCount; i++)
         {
-            if (hit.collider != null && hit.normal.y >= 0.65f)
+            RaycastHit h = s_decalGroundHits[i];
+            Collider hc = h.collider;
+            if (hc == null || h.normal.y < 0.65f) continue;
+            if (hc.attachedRigidbody != null || hc is CharacterController) continue;
+            if (hc.gameObject.layer == 4) continue;
+            if (hc.GetComponentInParent<EnemyNPC>() != null) continue;
+            if (hc.GetComponentInParent<PlayerCombat>() != null) continue;
+            if (hc.GetComponentInParent<LootChest>() != null) continue;
+            if (hc.GetComponentInParent<WorldItem>() != null) continue;
+            if (hc.GetComponentInParent<LocalPersonalLoot>() != null) continue;
+            if (hc.GetComponentInParent<TeleportWaystone>() != null) continue;
+            if (hc.name.IndexOf("Water", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            if (hc.name.IndexOf("NoCol", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+
+            float delta = Mathf.Abs(h.point.y - groundCenter.y);
+            if (!foundGround || delta < bestDelta)
             {
-                pos = hit.point + hit.normal * 0.055f;
-                rot = Quaternion.FromToRotation(Vector3.up, hit.normal) * Quaternion.Euler(90f, UnityEngine.Random.Range(0f, 360f), 0f);
+                bestDelta = delta;
+                bestHit = h;
+                foundGround = true;
             }
+        }
+        if (foundGround)
+        {
+            pos = bestHit.point + bestHit.normal * 0.055f;
+            rot = Quaternion.FromToRotation(Vector3.up, bestHit.normal) * Quaternion.Euler(90f, UnityEngine.Random.Range(0f, 360f), 0f);
         }
 
         quad.transform.SetPositionAndRotation(pos, rot);

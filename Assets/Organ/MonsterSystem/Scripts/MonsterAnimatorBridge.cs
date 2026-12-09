@@ -153,6 +153,7 @@ public class MonsterAnimatorBridge : MonoBehaviour
     private MaterialPropertyBlock _flashMpb;
     private bool _parametersValid;
     private EnemyNPC _ownerEnemy;
+    private CapsuleCollider _ownerCapsule;
     private bool _isBossCached;
     private bool _bossFlagResolved;
     private bool _animatorDistancePaused;
@@ -340,6 +341,7 @@ public class MonsterAnimatorBridge : MonoBehaviour
         // คงสถานะ Animator เมื่อถูกพักชั่วคราวระยะไกล (กันมอนตายตอนไกลตื่นมายืนนิ่งแทนเล่นท่าตาย!)
         animator.keepAnimatorStateOnDisable = true;
         if (_ownerEnemy == null) _ownerEnemy = GetComponent<EnemyNPC>();
+        if (_ownerCapsule == null) _ownerCapsule = GetComponent<CapsuleCollider>();
         ResolveBossFlagSafe();
         // บอสหรือมอนที่กำลังตายต้อง AlwaysAnimate เพื่อไม่ให้ท่าตายหยุดค้างเมื่อขอบ Bounds หลุดขอบกล้องเล็กน้อย
         animator.cullingMode = (_isBossCached || _isDead)
@@ -432,6 +434,7 @@ public class MonsterAnimatorBridge : MonoBehaviour
         _hasLastWorldPos = true;
 
         // Axis-agnostic Hips pinning along real world-up (works cleanly for BOTH Y-up Mixamo/Unity rigs AND Z-up Blender/Unreal rigs like Minotaur!)
+        // ขยายขอบล่างเป็น -0.85f เพื่อไม่ให้ rig ที่ bind pose สูงกว่าท่าเดิน/วิ่ง (เช่น troll.fbx CAT rig) ถูกดึงสะโพกขึ้นจนเท้าลอยจากพื้น!
         bool pinHips = config == null || config.lockHipsXZInPlace;
         if (pinHips && !_isDead && _hipsBone != null && _hasHipsBase)
         {
@@ -442,7 +445,7 @@ public class MonsterAnimatorBridge : MonoBehaviour
             {
                 upInParent.Normalize();
                 Vector3 delta = _hipsBone.localPosition - _hipsBaseLocalPos;
-                float vertDelta = Mathf.Clamp(Vector3.Dot(delta, upInParent), -0.22f, 0.70f);
+                float vertDelta = Mathf.Clamp(Vector3.Dot(delta, upInParent), -0.85f, 0.70f);
                 _hipsBone.localPosition = _hipsBaseLocalPos + upInParent * vertDelta;
             }
         }
@@ -456,9 +459,12 @@ public class MonsterAnimatorBridge : MonoBehaviour
         }
 
         // Zero-allocation Runtime Foot-vs-Floor Anti-Sink Guard + Flying Boss Hover Altitude!
-        if (visualRoot != null && _hasVisualBase && _expectedPivotH > 0.1f)
+        float scaleY = Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.y));
+        float livePivotH = _ownerCapsule != null
+            ? Mathf.Max(0.2f, (_ownerCapsule.height * 0.5f - _ownerCapsule.center.y) * scaleY)
+            : _expectedPivotH;
+        if (visualRoot != null && _hasVisualBase && livePivotH > 0.1f)
         {
-            float scaleY = Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.y));
             float wantedHover = _isDead ? 0f : _targetHoverWorld;
             _currentHoverWorld = Mathf.MoveTowards(_currentHoverWorld, wantedHover, (_isDead ? 5.5f : 3.2f) * Time.deltaTime);
             float hoverBob = (!_isDead && _currentHoverWorld > 0.25f) ? Mathf.Sin(Time.time * 4.2f) * 0.28f : 0f;
@@ -481,10 +487,10 @@ public class MonsterAnimatorBridge : MonoBehaviour
 
                 if (lowestWorldY < float.MaxValue)
                 {
-                    // ถอดค่า lift + hover เดิมออกเพื่อหาความสูงฐานจริง (กันสั่น/ดีดขึ้นเรื่อยๆ)
+                    // ถอดค่า lift + hover เดิมออกเพื่อหาความสูงฐานจริง (กันสั่น/ดีดขึ้นเรื่อยๆ) และใช้ livePivotH ตาม Scale จริงเสมอ
                     float rawBottomY = lowestWorldY - _footLiftWorld - totalHover;
-                    float floorY = transform.position.y - _expectedPivotH;
-                    float maxLift = Mathf.Max(2.2f, _expectedPivotH * 0.65f);
+                    float floorY = transform.position.y - livePivotH;
+                    float maxLift = Mathf.Max(2.2f, livePivotH * 0.65f);
                     float neededLiftWorld = Mathf.Clamp((floorY + 0.02f) - rawBottomY, 0f, maxLift);
 
                     if (_instantFootSnapFrames > 0)

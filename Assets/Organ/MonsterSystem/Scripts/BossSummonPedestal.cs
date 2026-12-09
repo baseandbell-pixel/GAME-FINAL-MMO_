@@ -797,13 +797,13 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         s_heroicCardBg = CreateModeInfoCard(cardGo.transform, font, new Vector2(0f, -196f), 242f,
             GrimoireTheme.GetRpgIcon("Icon_Crown") ?? GrimoireTheme.GetPinBoss(),
             GameLocalization.T("HEROIC MODE", "โหมดฮีโรอิค (HEROIC)"),
-            GameLocalization.T("• Boss HP: 2.15x | ATK: 1.55x\n• Boss Poise: 1.50x\n• +50% Gold & Drop Rate!", "• เลือดบอส: ×2.15 | ตีแรง: ×1.55\n• ค่าทรงตัว: ×1.50\n• +50% Gold & โอกาสดรอปตำนาน!"),
+            GameLocalization.T("• Boss HP: 2.15x | ATK: 1.55x\n• +50% Gold | Poise: 1.50x\n• Chest: 1x Gold + 5% Red!", "• เลือดบอส: ×2.15 | ตีแรง: ×1.55\n• +50% Gold | ทรงตัว ×1.50\n• กล่องการันตีทอง 1 + แดง 5%!"),
             new Color(0.68f, 0.18f, 0.08f, 1f), out s_heroicCardTitle, out s_heroicCardBody);
 
         s_mythicCardBg = CreateModeInfoCard(cardGo.transform, font, new Vector2(254f, -196f), 242f,
             GrimoireTheme.GetRpgIcon("Icon_Crown") ?? GrimoireTheme.GetPinBoss(),
             GameLocalization.T("MYTHIC+ (Lv.75-99)", "มายา+ (Lv.75-99)"),
-            GameLocalization.T("• Boss HP: 3.85x | ATK: 2.05x\n• +120% Gold & 2x Drops\n• Drops MYTHIC Set Gear!", "• เลือดบอส: ×3.85 | ตีแรง: ×2.05\n• +120% Gold & ดรอป x2\n• มีโอกาสดรอปเซ็ต MYTHIC!"),
+            GameLocalization.T("• Boss HP: 3.85x | ATK: 2.05x\n• +120% Gold & 2x Drops\n• Chest: 1x Gold + 5% Red!", "• เลือดบอส: ×3.85 | ตีแรง: ×2.05\n• +120% Gold & ดรอป x2\n• กล่องการันตีทอง 1 + แดง 5%!"),
             new Color(0.48f, 0.10f, 0.64f, 1f), out s_mythicCardTitle, out s_mythicCardBody);
 
         if (!s_langSubscribed)
@@ -858,9 +858,9 @@ public class BossSummonPedestal : MonoBehaviour, IWorldInteractable
         if (s_normalCardTitle != null) s_normalCardTitle.text = "   " + GameLocalization.T("NORMAL MODE", "โหมดปกติ (Normal)");
         if (s_normalCardBody != null) s_normalCardBody.text = GameLocalization.T("• Boss HP: 1.0x\n• Boss ATK: 1.0x\n• Standard Boss Loot & Gold", "• พลังชีวิตบอส: 1.0x\n• พลังโจมตีบอส: 1.0x\n• เงินและของดรอปมาตรฐาน");
         if (s_heroicCardTitle != null) s_heroicCardTitle.text = "   " + GameLocalization.T("HEROIC MODE", "โหมดฮีโรอิค (HEROIC)");
-        if (s_heroicCardBody != null) s_heroicCardBody.text = GameLocalization.T("• Boss HP: 2.15x | ATK: 1.55x\n• Boss Poise: 1.50x\n• +50% Gold & Drop Rate!", "• เลือดบอส: ×2.15 | ตีแรง: ×1.55\n• ค่าทรงตัว: ×1.50\n• +50% Gold & โอกาสดรอปตำนาน!");
+        if (s_heroicCardBody != null) s_heroicCardBody.text = GameLocalization.T("• Boss HP: 2.15x | ATK: 1.55x\n• +50% Gold | Poise: 1.50x\n• Chest: 1x Gold + 5% Red!", "• เลือดบอส: ×2.15 | ตีแรง: ×1.55\n• +50% Gold | ทรงตัว ×1.50\n• กล่องการันตีทอง 1 + แดง 5%!");
         if (s_mythicCardTitle != null) s_mythicCardTitle.text = "   " + GameLocalization.T("MYTHIC+ (Lv.75-99)", "มายา+ (Lv.75-99)");
-        if (s_mythicCardBody != null) s_mythicCardBody.text = GameLocalization.T("• Boss HP: 3.85x | ATK: 2.05x\n• +120% Gold & 2x Drops\n• Drops MYTHIC Set Gear!", "• เลือดบอส: ×3.85 | ตีแรง: ×2.05\n• +120% Gold & ดรอป x2\n• มีโอกาสดรอปเซ็ต MYTHIC!");
+        if (s_mythicCardBody != null) s_mythicCardBody.text = GameLocalization.T("• Boss HP: 3.85x | ATK: 2.05x\n• +120% Gold & 2x Drops\n• Chest: 1x Gold + 5% Red!", "• เลือดบอส: ×3.85 | ตีแรง: ×2.05\n• +120% Gold & ดรอป x2\n• กล่องการันตีทอง 1 + แดง 5%!");
     }
 
     private static Image CreateModeInfoCard(

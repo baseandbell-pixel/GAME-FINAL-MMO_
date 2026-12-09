@@ -300,16 +300,45 @@ public partial class MonsterEnemyNPC
         FloatingDamagePopup.SpawnWarning(GetOverheadPopupPosition() + Vector3.up * 0.9f, $"+{healAmount:N0} SOUL DRAIN", new Color(0.45f, 1.0f, 0.62f, 1f), isBoss: IsBoss);
     }
 
+    private static readonly RaycastHit[] s_telegraphGroundHits = new RaycastHit[24];
+
     private static void AlignTelegraphToGroundSlope(Transform t, Vector3 floorCenter)
     {
         if (t == null) return;
-        if (Physics.Raycast(new Vector3(floorCenter.x, floorCenter.y + 2.5f, floorCenter.z), Vector3.down, out RaycastHit hit, 5.5f, ~0, QueryTriggerInteraction.Ignore))
+        int hitCount = Physics.RaycastNonAlloc(
+            new Vector3(floorCenter.x, floorCenter.y + 3.0f, floorCenter.z),
+            Vector3.down,
+            s_telegraphGroundHits,
+            8.0f,
+            ~0,
+            QueryTriggerInteraction.Ignore);
+        bool found = false;
+        float bestDelta = float.MaxValue;
+        RaycastHit bestHit = default;
+        for (int i = 0; i < hitCount; i++)
         {
-            if (hit.collider != null && hit.normal.y >= 0.65f)
+            RaycastHit h = s_telegraphGroundHits[i];
+            Collider hc = h.collider;
+            if (hc == null || h.normal.y < 0.65f) continue;
+            if (hc.attachedRigidbody != null || hc is CharacterController) continue;
+            if (hc.gameObject.layer == 4) continue;
+            if (hc.GetComponentInParent<EnemyNPC>() != null) continue;
+            if (hc.GetComponentInParent<PlayerCombat>() != null) continue;
+            if (hc.name.IndexOf("Water", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            if (hc.name.IndexOf("NoCol", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+
+            float delta = Mathf.Abs(h.point.y - floorCenter.y);
+            if (!found || delta < bestDelta)
             {
-                t.position = hit.point + hit.normal * 0.08f;
-                t.rotation = Quaternion.FromToRotation(Vector3.up, hit.normal);
+                bestDelta = delta;
+                bestHit = h;
+                found = true;
             }
+        }
+        if (found)
+        {
+            t.position = bestHit.point + bestHit.normal * 0.08f;
+            t.rotation = Quaternion.FromToRotation(Vector3.up, bestHit.normal);
         }
     }
 
@@ -994,9 +1023,9 @@ public partial class MonsterEnemyNPC
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_NotifyMonsterZoneCleared(int clearedZoneSignature, NetworkString<_64> payloadPart1, NetworkString<_32> payloadPart2)
+    public void RPC_NotifyMonsterZoneCleared(int clearedZoneSignature, NetworkString<_64> payloadPart1, NetworkString<_32> payloadPart2, byte clearedBossDifficultyTier)
     {
-        MonsterSpawnZone.HandleAuthoritativeZoneCleared(clearedZoneSignature, payloadPart1.ToString() + payloadPart2.ToString());
+        MonsterSpawnZone.HandleAuthoritativeZoneCleared(clearedZoneSignature, payloadPart1.ToString() + payloadPart2.ToString(), clearedBossDifficultyTier);
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

@@ -667,6 +667,8 @@ public static class GrimoireTheme
             ItemTier.Rare => LoadSimple("Grimoire_MedalRare"),
             ItemTier.Epic => LoadSimple("Grimoire_MedalEpic"),
             ItemTier.Legendary => LoadSimple("Grimoire_MedalLegendary"),
+            ItemTier.Mythic => LoadSimple("Grimoire_MedalLegendary"),
+            ItemTier.Mystic => LoadSimple("Grimoire_MedalLegendary"),
             _ => LoadSimple("Grimoire_MedalCommon")
         };
     }

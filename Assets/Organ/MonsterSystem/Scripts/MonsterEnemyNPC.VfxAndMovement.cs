@@ -554,20 +554,28 @@ public partial class MonsterEnemyNPC
 
     private bool SnapToGround(ref Vector3 pos, float searchUp = 3.0f, float searchDown = 12.0f, bool preferHighestDeck = false)
     {
-        // เลือกพื้นผิวที่เดินได้ที่ "สูงที่สุด" ภายในระยะก้าวขึ้น-ลงที่ปลอดภัย [currentFootY - minDrop .. currentFootY + maxStepUp]
-        // ป้องกันบอสบนลานหินยกสูง (เช่น โคลอสเซียม Minotaur Y=6.20 ที่มีหญ้า Y=5.00 ซ่อนอยู่ข้างใต้!) ตกทะลุลงไปเดินบนหญ้าใต้พื้นหินจนจมถึงเข่า!
+        // บอส (preferHighestDeck) เลือกพื้นผิวลานหินที่สูงที่สุด (เช่น โคลอสเซียม Minotaur เหนือหญ้าข้างใต้)
+        // มอนสเตอร์ทั่วไป (เช่น Troll ในแคมป์) เลือกพื้นเดินได้ (Terrain / DirtPad / Ground) ที่ใกล้เท้าที่สุด และข้ามพร็อพ/รั้ว/เต็นท์/หิน เพื่อไม่ให้บางตัวลอยกลางอากาศ!
         float pivotH = GetGroundPivotHeight();
         float currentFootY = pos.y - pivotH;
         float effectiveSearchUp = Mathf.Max(searchUp, pivotH * 0.55f + 3.0f);
         float effectiveSearchDown = Mathf.Max(searchDown, pivotH + 6.5f);
-        float maxStepUp = preferHighestDeck ? Mathf.Max(3.2f, pivotH * 0.8f) : Mathf.Max(2.15f, pivotH * 0.45f);
+        float maxStepUp = preferHighestDeck
+            ? Mathf.Max(3.2f, pivotH * 0.8f)
+            : (IsBoss ? Mathf.Max(2.15f, pivotH * 0.45f) : Mathf.Clamp(walkableStepHeight + 0.40f, 0.75f, 1.15f));
         float maxStepDown = preferHighestDeck ? Mathf.Max(8.0f, pivotH + 4.0f) : (searchDown < 18f ? Mathf.Max(2.6f, pivotH * 0.65f) : Mathf.Max(12.0f, pivotH + 6.0f));
 
         Vector3 origin = new Vector3(pos.x, pos.y + effectiveSearchUp, pos.z);
         int count = Physics.RaycastNonAlloc(origin, Vector3.down, s_monsterCastBuf, effectiveSearchUp + effectiveSearchDown, ~0, QueryTriggerInteraction.Ignore);
 
+        bool foundWalkableBand = false;
+        float bestWalkableBandY = currentFootY;
+        float bestWalkableBandDelta = float.MaxValue;
+
         bool foundBand = false;
         float highestBandY = float.MinValue;
+        float closestBandY = currentFootY;
+        float closestBandDelta = float.MaxValue;
 
         bool foundFallback = false;
         float bestFallbackY = currentFootY;
@@ -584,17 +592,56 @@ public partial class MonsterEnemyNPC
             if (h.collider.attachedRigidbody != null) continue;
             if (h.collider.GetComponentInParent<EnemyNPC>() != null) continue;
             if (h.collider.GetComponentInParent<PlayerCombat>() != null) continue;
+            if (h.collider.GetComponentInParent<TeleportWaystone>() != null) continue;
             string colName = h.collider.name;
             if (colName.IndexOf("Water", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
             if (colName.IndexOf("NoCol", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
+            // ข้ามพร็อพ/โครงสร้าง/รั้ว/โครงกระดูก/เสาวาร์ปในแคมป์สำหรับมอนธรรมดา เพื่อไม่ให้ดีดขึ้นไปยืนลอยเหนือพื้น
+            bool isCampPropOrObstacle = !IsBoss && (
+                colName.IndexOf("_Props_", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                colName.IndexOf("_Structures_", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                colName.IndexOf("_Palisade_", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                colName.IndexOf("_Skeletons_", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                colName.IndexOf("Waypoint_", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                colName.IndexOf("Tent", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                colName.IndexOf("Fence", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                colName.IndexOf("Tree", System.StringComparison.OrdinalIgnoreCase) >= 0);
+            if (isCampPropOrObstacle) continue;
+
+            bool isWalkableGround = h.collider is TerrainCollider || IsWalkableGroundMeshName(colName);
             float y = h.point.y;
+            float delta = Mathf.Abs(y - currentFootY);
+
             if (y >= currentFootY - maxStepDown && y <= currentFootY + maxStepUp)
             {
+                if (isWalkableGround)
+                {
+                    if (preferHighestDeck)
+                    {
+                        if (!foundWalkableBand || y > bestWalkableBandY)
+                        {
+                            bestWalkableBandY = y;
+                            foundWalkableBand = true;
+                        }
+                    }
+                    else if (!foundWalkableBand || delta < bestWalkableBandDelta)
+                    {
+                        bestWalkableBandDelta = delta;
+                        bestWalkableBandY = y;
+                        foundWalkableBand = true;
+                    }
+                }
+
                 if (!foundBand || y > highestBandY)
                 {
                     highestBandY = y;
                     foundBand = true;
+                }
+                if (delta < closestBandDelta)
+                {
+                    closestBandDelta = delta;
+                    closestBandY = y;
                 }
             }
             else if (preferHighestDeck || searchDown >= 18f)
@@ -607,15 +654,17 @@ public partial class MonsterEnemyNPC
                         foundRescueAbove = true;
                     }
                 }
-                float delta = Mathf.Abs(y - currentFootY);
-                if (!foundFallback || delta < bestFallbackDelta)
+                if (isWalkableGround || !foundFallback)
                 {
-                    bestFallbackDelta = delta;
-                    bestFallbackY = y;
-                    foundFallback = true;
+                    if (!foundFallback || delta < bestFallbackDelta)
+                    {
+                        bestFallbackDelta = delta;
+                        bestFallbackY = y;
+                        foundFallback = true;
+                    }
                 }
             }
-            else if (y > currentFootY + maxStepUp && y <= currentFootY + Mathf.Max(8.5f, pivotH * 2.2f) && IsWalkableGroundMeshName(colName))
+            else if (y > currentFootY + maxStepUp && y <= currentFootY + Mathf.Max(8.5f, pivotH * 2.2f) && isWalkableGround)
             {
                 // Safety net: หากบอสหรือมอนเกิดจมอยู่ใต้พื้นเดินได้ (เช่น 1_Terrain_Base / ลานบอส) ให้ดึงกลับขึ้นมาด้านบนทันที
                 if (!foundRescueAbove || y > rescueAboveY)
@@ -626,9 +675,14 @@ public partial class MonsterEnemyNPC
             }
         }
 
+        if (foundWalkableBand)
+        {
+            pos.y = bestWalkableBandY + pivotH;
+            return true;
+        }
         if (foundBand)
         {
-            pos.y = highestBandY + pivotH;
+            pos.y = (preferHighestDeck ? highestBandY : closestBandY) + pivotH;
             return true;
         }
         if (foundRescueAbove)
@@ -937,11 +991,19 @@ public partial class MonsterEnemyNPC
             if (_championAuraPs == null)
                 _championAuraPs = BossVfxFactory.AttachChampionGoldenAura(transform, 0.65f);
         }
-        else if (_championAuraPs != null)
+        else
         {
-            Destroy(_championAuraPs.gameObject);
-            _championAuraPs = null;
+            if (_capturedInitialScale)
+                transform.localScale = _initialPrefabScale;
+            if (_championAuraPs != null)
+            {
+                Destroy(_championAuraPs.gameObject);
+                _championAuraPs = null;
+            }
         }
+
+        // อัปเดตความสูงเท้าอ้างอิงทุกครั้งที่ Scale เปลี่ยน (ทั้ง Host และ Remote Proxy) เพื่อไม่ให้ Foot Anti-Sink ดัน Champion ลอยกลางอากาศ!
+        animatorBridge?.SetExpectedGroundPivotHeight(GetGroundPivotHeight());
     }
 
     private void ClearActiveArenaGimmick()

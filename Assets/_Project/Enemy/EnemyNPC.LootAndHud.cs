@@ -618,6 +618,8 @@ public partial class EnemyNPC
         if (State == NpcState.Dead && !_deathAnimPlayed)
         {
             _deathAnimPlayed = true;
+            // ปิด BodyCollider ก่อนเรียก onDeath เพื่อไม่ให้ Raycast ของบ่อกรดสไลม์ / Ground Decal ยิงชนตัวมอนที่เพิ่งตายแล้วลอยกลางอากาศ!
+            if (BodyCollider != null) BodyCollider.enabled = false;
             if (animator != null)
             {
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;

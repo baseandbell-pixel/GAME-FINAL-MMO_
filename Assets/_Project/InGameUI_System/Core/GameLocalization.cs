@@ -195,6 +195,8 @@ public static class GameLocalization
     {
         return tier switch
         {
+            ItemTier.Mystic => T("Mystic", "ลึกลับ"),
+            ItemTier.Mythic => T("Mythic", "มายา"),
             ItemTier.Legendary => T("Legendary", "ตำนาน"),
             ItemTier.Epic => T("Epic", "มหากาพย์"),
             ItemTier.Rare => T("Rare", "หายาก"),

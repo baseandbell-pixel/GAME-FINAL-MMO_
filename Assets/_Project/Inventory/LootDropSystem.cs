@@ -100,12 +100,12 @@ public static class LootDropSystem
 
         if (isBoss)
         {
-            // บอสและหีบบอส: ปรับเรตให้ของระดับสูงหายากและลุ้นสนุกขึ้น (48/36/12/4% + Heroic x1.35 / Mythic+ x1.65)
-            float diffLegMult = bossDifficultyTier >= 2 ? 1.70f : (bossDifficultyTier == 1 ? 1.40f : 1.0f);
-            float leg = Mathf.Clamp(ItemRegistry.BossLegendaryChance * legendaryMult * diffLegMult, 0.03f, 0.16f);
-            float epic = Mathf.Clamp(ItemRegistry.BossEpicChance * epicMult, 0.08f, 0.21f);
-            float rare = Mathf.Clamp(ItemRegistry.BossRareChance * Mathf.Lerp(0.90f, 1.06f, clampedShare), 0.28f, 0.42f);
-            float normal = Mathf.Max(0.28f, 1f - (leg + epic + rare));
+            // บอสและหีบบอส: ฐาน 36/36/18/10% + โบนัสระดับความยาก (Heroic x1.45 / Mythic+ x1.85)
+            float diffLegMult = bossDifficultyTier >= 2 ? 1.85f : (bossDifficultyTier == 1 ? 1.45f : 1.0f);
+            float leg = Mathf.Clamp(ItemRegistry.BossLegendaryChance * legendaryMult * diffLegMult, 0.05f, 0.28f);
+            float epic = Mathf.Clamp(ItemRegistry.BossEpicChance * epicMult, 0.10f, 0.26f);
+            float rare = Mathf.Clamp(ItemRegistry.BossRareChance * Mathf.Lerp(0.90f, 1.06f, clampedShare), 0.26f, 0.42f);
+            float normal = Mathf.Max(0.20f, 1f - (leg + epic + rare));
 
             float sum = normal + rare + epic + leg;
             return new WeightedTierOdds
@@ -158,11 +158,34 @@ public static class LootDropSystem
     }
 
     /// <summary>
-    /// ตรวจเงื่อนไขโปรโมตดรอปบอสระดับ Legendary เป็น Mythic (เฉพาะบอสโหมด MYTHIC+ Tier 2 และผู้เล่น Lv.30+ โอกาส 15%)
+    /// อัตราออกไอเทมระดับแดง (Mythic) ในกล่องบอสระดับสูง (Heroic Tier 1 / Mythic+ Tier 2) = 5% คงที่
+    /// </summary>
+    public const float HighTierBossChestMythicChance = 0.05f;
+
+    /// <summary>
+    /// หีบบอสระดับสูง (Heroic Tier 1 / Mythic+ Tier 2) การันตีไอเทมระดับทอง (Legendary) อย่างน้อย 1 ชิ้นเสมอ
+    /// </summary>
+    public static bool ShouldGuaranteeGoldInBossChest(bool isBossChest, int bossDifficultyTier)
+    {
+        return isBossChest && bossDifficultyTier >= 1;
+    }
+
+    /// <summary>
+    /// สุ่มโอกาสออกไอเทมระดับแดง (Mythic) 5% ในกล่องบอสระดับสูง (Heroic / Mythic+)
+    /// </summary>
+    public static bool TryRollHighTierBossChestMythic(bool isBossChest, int bossDifficultyTier, float? fixedRoll01 = null)
+    {
+        if (!isBossChest || bossDifficultyTier < 1) return false;
+        float roll = fixedRoll01.HasValue ? Mathf.Clamp01(fixedRoll01.Value) : Random.value;
+        return roll < HighTierBossChestMythicChance;
+    }
+
+    /// <summary>
+    /// ตรวจเงื่อนไขโปรโมตดรอปตรงจากบอสระดับ Legendary เป็น Mythic (เฉพาะบอสโหมด MYTHIC+ Tier 2 และผู้เล่น Lv.30+ โอกาส 5%)
     /// </summary>
     public static bool ShouldPromoteBossDropToMythic(bool isBoss, int bossDifficultyTier, int playerLevel, float roll01)
     {
-        return isBoss && bossDifficultyTier >= 2 && playerLevel >= 30 && roll01 < 0.18f;
+        return isBoss && bossDifficultyTier >= 2 && playerLevel >= 30 && roll01 < HighTierBossChestMythicChance;
     }
 
     /// <summary>
@@ -191,7 +214,8 @@ public static class LootDropSystem
         float? fixedRoll01 = null,
         bool isChest = false,
         int bossDifficultyTier = 0,
-        int looterLevel = -1)
+        int looterLevel = -1,
+        bool allowMythicPromotion = true)
     {
         appliedOdds = CalculatePlayerTierOdds(isBoss, damageShare, isTopDps, isChest, bossDifficultyTier);
         float roll = fixedRoll01.HasValue ? Mathf.Clamp01(fixedRoll01.Value) : Random.value;
@@ -213,8 +237,8 @@ public static class LootDropSystem
         if (!IsItemTierAllowedForDrop(isBoss, rolledTier))
             rolledTier = ItemTier.Epic;
 
-        // โปรโมตดรอปบอสระดับ Legendary เป็น Mythic เฉพาะโหมด MYTHIC+ (bossDifficultyTier >= 2) และผู้เล่น Lv.30+ (คงผลลัพธ์เดิมเมื่อส่ง fixedRoll01)
-        if (isBoss && !fixedRoll01.HasValue && rolledTier == ItemTier.Legendary)
+        // โปรโมตดรอปตรงจากบอสระดับ Legendary เป็น Mythic (สำหรับกล่องระดับสูงใช้ TryRollHighTierBossChestMythic 5% แยกชัดเจนไม่ทับซ้อน)
+        if (allowMythicPromotion && isBoss && !fixedRoll01.HasValue && rolledTier == ItemTier.Legendary)
         {
             int effectiveLevel = looterLevel;
             if (effectiveLevel < 0)

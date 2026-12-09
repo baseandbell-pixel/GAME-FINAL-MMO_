@@ -400,7 +400,8 @@ public partial class MonsterEnemyNPC
 
         string payload = MonsterSpawnZone.BuildZoneContributorPayload(sig, IsBoss);
         SandboxWorldSpawner.SplitPayload64_32(payload, out var p1, out var p2);
-        RPC_NotifyMonsterZoneCleared(sig, p1, p2);
+        byte clearedDiffTier = (byte)Mathf.Clamp(Mathf.Max((int)BossDifficultyTierNet, IsHeroicNet ? 1 : 0), 0, 2);
+        RPC_NotifyMonsterZoneCleared(sig, p1, p2, clearedDiffTier);
     }
 
     /// <summary>

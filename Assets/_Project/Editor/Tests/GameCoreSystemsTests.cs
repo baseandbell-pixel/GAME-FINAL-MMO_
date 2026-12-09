@@ -547,16 +547,32 @@ public class GameCoreSystemsTests
     [Test]
     public void MythicBossDropPromotion_RequiresMythicPlusTier_AndLevel30()
     {
-        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: false, bossDifficultyTier: 2, playerLevel: 80, roll01: 0.05f));
-        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 0, playerLevel: 80, roll01: 0.05f),
+        Assert.AreEqual(0.05f, LootDropSystem.HighTierBossChestMythicChance, 0.0001f);
+
+        // Direct boss drop promotion (Mythic+ Tier 2, Lv.30+, 5%)
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: false, bossDifficultyTier: 2, playerLevel: 80, roll01: 0.01f));
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 0, playerLevel: 80, roll01: 0.01f),
             "Normal boss must never promote drops to Mythic");
-        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 1, playerLevel: 80, roll01: 0.05f),
-            "Heroic boss must not promote drops to Mythic");
-        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 29, roll01: 0.05f),
-            "Players under Lv.30 should not get Mythic promotion");
-        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 65, roll01: 0.31f));
-        Assert.IsTrue(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 30, roll01: 0.29f));
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 1, playerLevel: 80, roll01: 0.01f),
+            "Heroic direct boss drop must not promote to Mythic");
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 29, roll01: 0.01f),
+            "Players under Lv.30 should not get direct Mythic promotion");
+        Assert.IsFalse(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 65, roll01: 0.06f));
+        Assert.IsTrue(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 30, roll01: 0.049f));
         Assert.IsTrue(LootDropSystem.ShouldPromoteBossDropToMythic(isBoss: true, bossDifficultyTier: 2, playerLevel: 80, roll01: 0.0f));
+
+        // High-tier Boss Chest (Heroic Tier 1 & Mythic+ Tier 2): Guaranteed 1x Gold + exact 5% Red (Mythic)
+        Assert.IsFalse(LootDropSystem.ShouldGuaranteeGoldInBossChest(isBossChest: false, bossDifficultyTier: 2));
+        Assert.IsFalse(LootDropSystem.ShouldGuaranteeGoldInBossChest(isBossChest: true, bossDifficultyTier: 0));
+        Assert.IsTrue(LootDropSystem.ShouldGuaranteeGoldInBossChest(isBossChest: true, bossDifficultyTier: 1));
+        Assert.IsTrue(LootDropSystem.ShouldGuaranteeGoldInBossChest(isBossChest: true, bossDifficultyTier: 2));
+
+        Assert.IsFalse(LootDropSystem.TryRollHighTierBossChestMythic(isBossChest: false, bossDifficultyTier: 2, fixedRoll01: 0.0f));
+        Assert.IsFalse(LootDropSystem.TryRollHighTierBossChestMythic(isBossChest: true, bossDifficultyTier: 0, fixedRoll01: 0.0f));
+        Assert.IsTrue(LootDropSystem.TryRollHighTierBossChestMythic(isBossChest: true, bossDifficultyTier: 1, fixedRoll01: 0.049f));
+        Assert.IsFalse(LootDropSystem.TryRollHighTierBossChestMythic(isBossChest: true, bossDifficultyTier: 1, fixedRoll01: 0.05f));
+        Assert.IsTrue(LootDropSystem.TryRollHighTierBossChestMythic(isBossChest: true, bossDifficultyTier: 2, fixedRoll01: 0.049f));
+        Assert.IsFalse(LootDropSystem.TryRollHighTierBossChestMythic(isBossChest: true, bossDifficultyTier: 2, fixedRoll01: 0.05f));
     }
 
     [Test]

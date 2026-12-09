@@ -395,6 +395,8 @@ public partial class MonsterEnemyNPC : EnemyNPC
             IsChampionNet = true;
         }
         ApplySpeciesStatMultipliers();
+        // ปรับ Scale ของ Champion (1.24x) ก่อนคำนวณ spawnPivotH และ SnapToGround เพื่อไม่ให้ _expectedPivotH คลาดเคลื่อนจน Champion ลอย +0.38m!
+        RefreshChampionVisual();
         AlignHybridWorldUiAndRings();
 
         float spawnPivotH = GetGroundPivotHeight();
@@ -404,12 +406,12 @@ public partial class MonsterEnemyNPC : EnemyNPC
         {
             // Preserve CampId when spawned inside SandboxWorldSpawner (e.g. Camp 1) so Camp Clear Chest & Minimap work!
             // (MonsterSpawnZone explicitly sets CampId = 0 for standalone solo-pull zones.)
-            // Always prefer the HIGHEST walkable arena deck (e.g. Red_Boss_Arena / Colosseum slab over 1_Terrain_Base underneath!)
+            // ใช้ preferHighestDeck เฉพาะบอส (เช่น ลานหิน Colosseum / Red Dragon Arena) ส่วนมอนธรรมดาไม่ให้ดีดขึ้นไปยืนบนหลังคา/รั้ว/พร็อพแคมป์!
             Vector3 grounded = transform.position;
             float approxFloor = grounded.y - spawnPivotH;
             float upSpan = Mathf.Max(6.5f, spawnPivotH + 4.0f);
             float downSpan = Mathf.Max(14.0f, spawnPivotH + 10.0f);
-            if (SnapToGround(ref grounded, searchUp: upSpan, searchDown: downSpan, preferHighestDeck: true))
+            if (SnapToGround(ref grounded, searchUp: upSpan, searchDown: downSpan, preferHighestDeck: IsBoss))
             {
                 transform.position = grounded;
             }

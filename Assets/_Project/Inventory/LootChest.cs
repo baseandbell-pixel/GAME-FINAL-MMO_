@@ -631,21 +631,34 @@ public class LootChest : MonoBehaviour, IWorldInteractable
         _droppedItems.Clear();
         ItemTier highestTier = ItemTier.Normal;
         int count = Mathf.Max(1, dropsPerChest);
+        bool highTierBossChest = LootDropSystem.ShouldGuaranteeGoldInBossChest(isBossChest, bossDifficultyTier);
 
         for (int i = 0; i < count; i++)
         {
-            // ใช้ตารางดรอปเฉพาะหีบสมบัติ (isChest: true -> แคมป์ 62/25/10/3%, บอส 35/40/18/7% ถ่วงน้ำหนักตาม DPS)
             var localLooter = PlayerCombat.Local;
             int looterLvl = (localLooter != null && localLooter.IsSpawned) ? localLooter.NetworkLevel : 0;
-            ItemData rolled = LootDropSystem.RollDamageWeightedLoot(
-                isBossChest,
-                effectiveShare,
-                effectiveTopDps,
-                out ItemTier rolledTier,
-                out _,
-                isChest: true,
-                bossDifficultyTier: bossDifficultyTier,
-                looterLevel: looterLvl);
+
+            ItemData rolled;
+            ItemTier rolledTier;
+            if (highTierBossChest && i == 0)
+            {
+                // กล่องบอสระดับสูง (Heroic / Mythic+): การันตีของระดับทอง (Legendary) อย่างน้อย 1 ชิ้นเสมอ!
+                rolledTier = ItemTier.Legendary;
+                rolled = ItemRegistry.GetRandomItemOfTier(ItemTier.Legendary);
+            }
+            else
+            {
+                rolled = LootDropSystem.RollDamageWeightedLoot(
+                    isBossChest,
+                    effectiveShare,
+                    effectiveTopDps,
+                    out rolledTier,
+                    out _,
+                    isChest: true,
+                    bossDifficultyTier: bossDifficultyTier,
+                    looterLevel: looterLvl,
+                    allowMythicPromotion: !highTierBossChest);
+            }
 
             if (rolled == null) continue;
 
@@ -665,7 +678,26 @@ public class LootChest : MonoBehaviour, IWorldInteractable
                 InventoryManager.Local.AddItem(rolled, 1);
             }
 
-            Debug.Log($"[LootChest] {(isBossChest ? "Boss " : "")}Camp {campId} Chest rolled client-local loot [{ItemData.GetTierDisplayName(rolledTier)}] -> {rolled.displayName} for {looterRef} (Share={effectiveShare * 100f:0}%, TopDPS={effectiveTopDps}).");
+            Debug.Log($"[LootChest] {(isBossChest ? "Boss " : "")}Camp {campId} Chest (DiffTier={bossDifficultyTier}) rolled client-local loot [{ItemData.GetTierDisplayName(rolledTier)}] -> {rolled.displayName} for {looterRef} (Share={effectiveShare * 100f:0}%, TopDPS={effectiveTopDps}).");
+        }
+
+        // กล่องบอสระดับสูง (Heroic / Mythic+): โอกาสออกไอเทมระดับแดง (Mythic) 5% คงที่ (ดรอปเพิ่มคู่กับของทองการันตี!)
+        if (LootDropSystem.TryRollHighTierBossChestMythic(isBossChest, bossDifficultyTier))
+        {
+            ItemData mythicItem = ItemRegistry.GetRandomItemOfTier(ItemTier.Mythic);
+            if (mythicItem != null)
+            {
+                _droppedItems.Add(mythicItem);
+                if (ItemTier.Mythic > highestTier) highestTier = ItemTier.Mythic;
+                Vector3 mythicPos = transform.position + new Vector3(0f, 0.52f, -1.45f);
+                LocalPersonalLoot mythicDrop = LocalPersonalLoot.SpawnLocal(mythicPos, mythicItem, 1, 0, LocalPersonalLoot.DefaultLifetimeSeconds, "Mythic Boss Chest");
+                if (mythicDrop == null && InventoryManager.Local != null)
+                    InventoryManager.Local.AddItem(mythicItem, 1);
+                PlayerStatusHud.Instance?.ShowToast(
+                    GameLocalization.Tf("★ MYTHIC RED DROP! {0} x1", "★ ดรอปไอเทมระดับแดง (MYTHIC)! {0} x1", mythicItem.displayName),
+                    ItemData.GetTierColor(ItemTier.Mythic), 4.6f);
+                Debug.Log($"[LootChest] High-Tier Boss Chest (DiffTier={bossDifficultyTier}) hit 5% MYTHIC (Red) drop -> {mythicItem.displayName} for {looterRef}!");
+            }
         }
 
         // ดรอปแร่แสง / แร่มืดระดับลึกลับ (5%) เฉพาะบอสระดับยากขึ้นไป (Heroic / Mythic+)

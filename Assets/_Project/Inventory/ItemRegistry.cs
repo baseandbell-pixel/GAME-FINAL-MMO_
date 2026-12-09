@@ -25,11 +25,11 @@ public static class ItemRegistry
     public const float EnemyEpicChance = 0.04f;
     public const float EnemyLegendaryChance = 0.00f;
 
-    // อัตราดรอปพื้นฐานของบอสและหีบบอส: 44% Normal, 36% Rare, 14% Epic, 6% Legendary (Heroic x1.40, Mythic+ x1.70)
-    public const float BossNormalChance = 0.44f;
+    // อัตราดรอปพื้นฐานของบอสและหีบบอส: 36% Normal, 36% Rare, 18% Epic, 10% Legendary (Heroic/Mythic+ กล่องการันตีทอง 1 ชิ้น + ของแดง 5%)
+    public const float BossNormalChance = 0.36f;
     public const float BossRareChance = 0.36f;
-    public const float BossEpicChance = 0.14f;
-    public const float BossLegendaryChance = 0.06f;
+    public const float BossEpicChance = 0.18f;
+    public const float BossLegendaryChance = 0.10f;
 
     // รายชื่อไอเทมระดับ Normal (ตัด basic_iron_scraps, old_key, wolf_pelt ออกตามข้อกำหนด — ครบทั้ง GreatSword + Mage)
     private static readonly string[] NormalIds =
