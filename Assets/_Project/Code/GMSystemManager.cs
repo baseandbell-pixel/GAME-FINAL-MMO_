@@ -785,17 +785,24 @@ public sealed class GMSystemManager : MonoBehaviour
     {
         var capsule = PlayerCapsule.Local;
         var combat = PlayerCombat.Local;
+        bool ok;
         if (capsule != null)
         {
-            capsule.TeleportCharacter(targetPos);
+            ok = capsule.TeleportCharacter(targetPos, bypassCooldown: false);
         }
         else if (combat != null)
         {
-            combat.TeleportTo(targetPos);
+            ok = combat.TeleportTo(targetPos, bypassCooldown: false);
         }
         else
         {
             SetFooterStatus("ไม่พบตัวละครผู้เล่นสำหรับวาร์ป");
+            return;
+        }
+
+        if (!ok)
+        {
+            SetFooterStatus("กำลังวาร์ป กรุณารอสักครู่ก่อนกดซ้ำ...");
             return;
         }
 

@@ -23,9 +23,19 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
 
     public bool IsOpen { get; private set; }
 
+    private struct WarpRowBinding
+    {
+        public Button Button;
+        public TMP_Text Label;
+        public bool IsUnlocked;
+        public bool IsHere;
+    }
+
     private TeleportWaystone _sourceWaystone;
     private readonly List<GameObject> _spawnedRows = new List<GameObject>();
+    private readonly List<WarpRowBinding> _rowBindings = new List<WarpRowBinding>();
     private ScrollRect _listScrollRect;
+    private int _lastCooldownTenths = -1;
 
     private void Awake()
     {
@@ -97,6 +107,40 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
         {
             GameplayInput.MarkEscapeConsumed();
             Close();
+            return;
+        }
+
+        RefreshCooldownButtonsIfNeeded(force: false);
+    }
+
+    private void RefreshCooldownButtonsIfNeeded(bool force)
+    {
+        float remain = TeleportWaystone.FastTravelCooldownRemaining;
+        bool inFlight = PlayerCapsule.Local != null && PlayerCapsule.Local.IsTeleportInFlight;
+        int tenths = inFlight ? Mathf.Max(1, Mathf.CeilToInt(remain * 10f)) : Mathf.CeilToInt(remain * 10f);
+        if (!force && tenths == _lastCooldownTenths) return;
+        _lastCooldownTenths = tenths;
+
+        bool cooling = tenths > 0;
+        int sec = Mathf.Max(1, Mathf.CeilToInt(tenths * 0.1f));
+        string waitText = GameLocalization.Tf("WAIT {0}s", "รอ {0} วิ", sec);
+        string warpText = GameLocalization.T("WARP", "วาร์ป");
+        string hereText = GameLocalization.T("HERE", "อยู่ที่นี่");
+        string lockedText = GameLocalization.T("LOCKED", "ล็อก");
+
+        for (int i = 0; i < _rowBindings.Count; i++)
+        {
+            var b = _rowBindings[i];
+            if (b.Button == null) continue;
+            bool canWarp = b.IsUnlocked && !b.IsHere && !cooling;
+            b.Button.interactable = canWarp;
+            if (b.Label != null)
+            {
+                b.Label.text = b.IsHere
+                    ? hereText
+                    : (!b.IsUnlocked ? lockedText : (cooling ? waitText : warpText));
+                b.Label.color = canWarp ? GrimoireTheme.BrassGoldBright : new Color(0.76f, 0.72f, 0.66f, 0.85f);
+            }
         }
     }
 
@@ -149,6 +193,8 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
             if (_spawnedRows[i] != null) Destroy(_spawnedRows[i]);
         }
         _spawnedRows.Clear();
+        _rowBindings.Clear();
+        _lastCooldownTenths = -1;
 
         if (headerTitleText != null)
         {
@@ -254,8 +300,22 @@ public sealed class WaystoneFastTravelUI : MonoBehaviour
 
                 TeleportWaystone captured = ws;
                 btn.onClick.RemoveAllListeners();
-                btn.onClick.AddListener(() => TeleportWaystone.TryFastTravelTo(captured, out _));
+                btn.onClick.AddListener(() =>
+                {
+                    TeleportWaystone.TryFastTravelTo(captured, out _);
+                    RefreshCooldownButtonsIfNeeded(force: true);
+                });
+
+                _rowBindings.Add(new WarpRowBinding
+                {
+                    Button = btn,
+                    Label = btnTmp,
+                    IsUnlocked = isUnlocked,
+                    IsHere = isHere
+                });
             }
         }
+
+        RefreshCooldownButtonsIfNeeded(force: true);
     }
 }

@@ -247,29 +247,39 @@ public partial class MonsterEnemyNPC
         _deathStamp = Time.time;
         StopAllCombatRoutines();
 
-        // ลบ FindLikelyAttacker(12f) ทิ้ง เพื่อป้องกันคนยืนดูเฉยๆ (Bystander) ได้สิทธิ์ของดรอปหรือทองฟรี
-        PlayerCombat killer = _lastKnownAttacker ?? ResolveCurrentTarget();
-
-        // รวมตารางดาเมจของมอนตัวนี้เข้า Zone Ledger บนทุกเครื่อง (Host-Migration Safe: หาก Host หลุดกลางแคมป์ MasterClient คนใหม่จะยังมีข้อมูลครบ)
-        MergeMonsterDamageIntoZoneLedgerOnce(killer);
-
-        if (Object != null && Object.IsValid && Object.HasStateAuthority)
-        {
-            if (IsGuarding) ExitGuardAuthority();
-            IsStunnedNet = false;
-            IsEnragedNet = false;
-            DespawnSummonedMinionsAuthority();
-            RollAndSpawnConfiguredLoot();
-            RecordAndCheckZoneClearOnAuthority(killer);
-            if (IsBoss) BroadcastPostBossMvpSummaryAuthority(killer);
-        }
-
+        // สั่งเล่นท่าตายและปิด VFX ต่อสู้เป็นอันดับแรกสุด ก่อนระบบของดรอป/MVP เพื่อไม่ให้ Exception ใดๆ ขัดขวางแอนิเมชันตายของบอส!
         SetGuardVfxVisible(false);
         SetStunVfxVisible(false);
         SetParryGlintVisible(false);
         SetBruteRingVisible(false);
+        if (IsBoss && GetBossSkillKit() == BossSkillKit.DragonFlyInferno)
+            animatorBridge?.SetHoverAltitudeWorld(0f);
         animatorBridge?.SetDead(true);
         PlayClip(animatorBridge?.Config?.deathClip);
+
+        // ลบ FindLikelyAttacker(12f) ทิ้ง เพื่อป้องกันคนยืนดูเฉยๆ (Bystander) ได้สิทธิ์ของดรอปหรือทองฟรี
+        PlayerCombat killer = _lastKnownAttacker ?? ResolveCurrentTarget();
+
+        try
+        {
+            // รวมตารางดาเมจของมอนตัวนี้เข้า Zone Ledger บนทุกเครื่อง (Host-Migration Safe: หาก Host หลุดกลางแคมป์ MasterClient คนใหม่จะยังมีข้อมูลครบ)
+            MergeMonsterDamageIntoZoneLedgerOnce(killer);
+
+            if (Object != null && Object.IsValid && Object.HasStateAuthority)
+            {
+                if (IsGuarding) ExitGuardAuthority();
+                IsStunnedNet = false;
+                IsEnragedNet = false;
+                DespawnSummonedMinionsAuthority();
+                RollAndSpawnConfiguredLoot();
+                RecordAndCheckZoneClearOnAuthority(killer);
+                if (IsBoss) BroadcastPostBossMvpSummaryAuthority(killer);
+            }
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogWarning($"[MonsterEnemyNPC] Exception in HandleBaseOnDeath rewards/authority block for {name}: {ex.Message}");
+        }
 
         // Trigger Death Blood + Boss Defeat Cinematic Banner & Golden Dissolve Particles!
         if (CombatHud.IsWithinCombatVisualRange(transform.position, IsBoss))

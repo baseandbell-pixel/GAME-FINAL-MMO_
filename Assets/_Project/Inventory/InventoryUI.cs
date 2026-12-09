@@ -2369,7 +2369,7 @@ public class InventoryUI : MonoBehaviour
             EquipmentSlotType.Sword => desc +
                 $"• Class Required: {(item.requiredClass == CombatClassType.Magic ? "Mage (Elara) ONLY" : "GreatSword (Aurelia) ONLY")}\n" +
                 "• Equip in the WEAPON slot (removed from bag grid while equipped).\n" +
-                "• Press [1] outside Safe Zone to Draw/Sheathe. [LMB] 3-Hit Combo, [R] Heavy Attack, [Q]/[Z]/[X] Skills.\n" +
+                "• Press [1] outside Safe Zone to Draw/Sheathe. [LMB] 3-Hit Combo, [RMB] Heavy Attack, [Q]/[Z]/[X] Skills.\n" +
                 "• Enhances with flat ATK (+1 to +3 per level) up to +15 (Awakening +11..+15) at the Town Blacksmith [G].",
             EquipmentSlotType.Shield => desc +
                 $"• Where Winds Meet Guard System ([F] Block — ZERO Stamina Cost!):\n" +

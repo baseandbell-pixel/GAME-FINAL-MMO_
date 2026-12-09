@@ -811,12 +811,30 @@ public class LobbyPanelUI : MonoBehaviour
         Vector3 p2 = (existingLen > 2 && expanded[2] != null) ? expanded[2].transform.position : p1 + rightDir * 2.0f;
         Vector3 p3 = (existingLen > 3 && expanded[3] != null) ? expanded[3].transform.position : p2 + rightDir * 2.0f;
 
+        // วาง 4 จุดแถวหลัง (4..7) ตามเส้น Perspective Ray จากกล้องผ่านช่องว่างแถวหน้า เพื่อให้เห็นยืนสลับฟันปลาตรงช่องว่างเป๊ะๆ ไม่โดนมุมกล้องดึงเข้ากลางไปซ้อนหลังตัวแถวหน้า
+        Vector3 PlaceAlongCameraGapRay(Vector3 frontAnchor, float backDist)
+        {
+            if (_lobbyStageCam != null)
+            {
+                Vector3 camPos = _lobbyStageCam.transform.position;
+                Vector3 rayXZ = frontAnchor - camPos;
+                rayXZ.y = 0f;
+                float frontDepth = Vector3.Dot(rayXZ, backDir);
+                if (frontDepth > 0.5f)
+                {
+                    float scale = (frontDepth + backDist) / frontDepth;
+                    return new Vector3(camPos.x + rayXZ.x * scale, frontAnchor.y, camPos.z + rayXZ.z * scale);
+                }
+            }
+            return frontAnchor + backDir * backDist;
+        }
+
         Vector3[] backRowPositions =
         {
-            Vector3.Lerp(p0, p1, 0.50f) + backDir * 2.20f, // Slot 4: กลางช่องว่างระหว่างซ้ายนอกกับซ้ายใน
-            Vector3.Lerp(p1, p2, 0.34f) + backDir * 2.40f, // Slot 5: ซ้ายกลางถนน (ช่องว่างตรงกลางขนาดใหญ่)
-            Vector3.Lerp(p1, p2, 0.66f) + backDir * 2.40f, // Slot 6: ขวากลางถนน (ช่องว่างตรงกลางขนาดใหญ่)
-            Vector3.Lerp(p2, p3, 0.50f) + backDir * 2.20f  // Slot 7: กลางช่องว่างระหว่างขวาในกับขวานอก
+            PlaceAlongCameraGapRay(Vector3.Lerp(p0, p1, 0.50f), 2.10f), // Slot 4: กลางช่องว่างระหว่างซ้ายนอกกับซ้ายใน (ตรงช่องว่างสายตาเป๊ะ)
+            PlaceAlongCameraGapRay(Vector3.Lerp(p1, p2, 0.24f), 2.25f), // Slot 5: ซ้ายกลางถนน (ช่องว่างตรงกลางขนาดใหญ่)
+            PlaceAlongCameraGapRay(Vector3.Lerp(p1, p2, 0.76f), 2.25f), // Slot 6: ขวากลางถนน (ช่องว่างตรงกลางขนาดใหญ่)
+            PlaceAlongCameraGapRay(Vector3.Lerp(p2, p3, 0.50f), 2.10f)  // Slot 7: กลางช่องว่างระหว่างขวาในกับขวานอก (ตรงช่องว่างสายตาเป๊ะ)
         };
 
         for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
@@ -1027,6 +1045,21 @@ public class LobbyPanelUI : MonoBehaviour
         Camera cam = _lobbyStageCam != null ? _lobbyStageCam : MultiplayerPerformanceManager.CachedMainCamera;
         if (cam == null) return;
 
+        // คำนวณกรอบหน้า/ศีรษะของฮีโร่แถวหน้า (0..3) ในพิกัดหน้าจอ เพื่อไม่ให้ป้ายชื่อของตัวละครเตี้ยแถวหลัง (เช่น Elara) มาบังหน้าฮีโร่แถวหน้า!
+        var frontFaceRects = new List<Rect>(4);
+        int frontMax = Mathf.Min(4, _sorted.Count);
+        for (int f = 0; f < frontMax; f++)
+        {
+            if (_sorted[f] == null || characterSlots == null || f >= characterSlots.Length || characterSlots[f] == null) continue;
+            if (TryComputeLobbyHeroUpperBodyViewportRect(f, cam, out Rect faceRect))
+                frontFaceRects.Add(faceRect);
+        }
+
+        const float badgeHalfW = 0.044f;
+        const float badgeHalfH = 0.023f;
+        const float minVy = 0.20f;
+        const float maxVy = 0.815f;
+
         var net = LobbyNetwork.Instance;
         var placedBadges = new List<(int seat, Vector2 vp)>(LobbyNetwork.MaxPlayers);
         for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
@@ -1046,8 +1079,7 @@ public class LobbyPanelUI : MonoBehaviour
             Vector3 headWorld = hasHero
                 ? ResolveLobbyHeroHeadWorldPos(i)
                 : characterSlots[i].transform.position + Vector3.up * 1.45f;
-            // ยกป้ายแถวหลังขึ้นเล็กน้อย + ดันหลบแบบ 2D หากป้ายสองคนใกล้กันเกินไป เพื่อไม่ให้ชื่อทับกันเด็ดขาด
-            if (i >= 4) headWorld += Vector3.up * 0.36f;
+            if (i >= 4) headWorld += Vector3.up * 0.28f;
             Vector3 vp = cam.WorldToViewportPoint(headWorld);
             if (vp.z <= 0.1f || vp.x < -0.1f || vp.x > 1.1f || vp.y < -0.1f || vp.y > 1.15f)
             {
@@ -1056,19 +1088,48 @@ public class LobbyPanelUI : MonoBehaviour
             }
 
             if (!badge.root.activeSelf) badge.root.SetActive(true);
-            float vx = Mathf.Clamp(vp.x, 0.14f, 0.92f);
-            float vy = Mathf.Clamp(vp.y, 0.20f, 0.84f);
-            for (int pass = 0; pass < 2; pass++)
+            float vx = Mathf.Clamp(vp.x, 0.12f, 0.90f);
+            float vy = Mathf.Clamp(vp.y, minVy, maxVy);
+
+            // กันป้ายชื่อแถวหลังทับใบหน้า/ศีรษะฮีโร่แถวหน้า (โดยเฉพาะกรณี Elara เตี้ยอยู่หลัง Aurelia สูง)
+            if (i >= 4 && frontFaceRects.Count > 0)
+            {
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    Rect bRect = new Rect(vx - badgeHalfW, vy - badgeHalfH, badgeHalfW * 2f, badgeHalfH * 2f);
+                    for (int f = 0; f < frontFaceRects.Count; f++)
+                    {
+                        if (bRect.Overlaps(frontFaceRects[f]))
+                        {
+                            vy = Mathf.Clamp(frontFaceRects[f].yMax + badgeHalfH + 0.012f, minVy, maxVy);
+                            bRect = new Rect(vx - badgeHalfW, vy - badgeHalfH, badgeHalfW * 2f, badgeHalfH * 2f);
+                        }
+                    }
+                }
+            }
+
+            // กันป้ายชื่อชนกันเอง (3 รอบ: ยกขึ้นก่อน หากติดเพดานด้านบนค่อยขยับออกด้านข้างเข้าช่องว่าง)
+            for (int pass = 0; pass < 3; pass++)
             {
                 for (int prev = 0; prev < placedBadges.Count; prev++)
                 {
                     Vector2 otherVp = placedBadges[prev].vp;
-                    if (Mathf.Abs(vx - otherVp.x) < 0.088f && Mathf.Abs(vy - otherVp.y) < 0.056f)
+                    if (Mathf.Abs(vx - otherVp.x) < 0.088f && Mathf.Abs(vy - otherVp.y) < 0.052f)
                     {
-                        vy = Mathf.Clamp(otherVp.y + 0.058f, 0.20f, 0.84f);
+                        float lifted = otherVp.y + 0.054f;
+                        if (lifted <= maxVy)
+                        {
+                            vy = lifted;
+                        }
+                        else
+                        {
+                            float dir = vx >= otherVp.x ? 1f : -1f;
+                            vx = Mathf.Clamp(otherVp.x + dir * 0.092f, 0.12f, 0.90f);
+                        }
                     }
                 }
             }
+
             placedBadges.Add((i, new Vector2(vx, vy)));
             badge.rect.anchorMin = badge.rect.anchorMax = new Vector2(vx, vy);
             badge.rect.anchoredPosition = Vector2.zero;
@@ -1098,6 +1159,58 @@ public class LobbyPanelUI : MonoBehaviour
             badge.statusText.color = ready ? new Color(0.54f, 1.0f, 0.68f, 1f) : new Color(1.0f, 0.68f, 0.60f, 1f);
             badge.bgImg.color = ready ? new Color(0.08f, 0.22f, 0.13f, 0.90f) : new Color(0.24f, 0.08f, 0.09f, 0.88f);
         }
+    }
+
+    private bool TryComputeLobbyHeroUpperBodyViewportRect(int slotIndex, Camera cam, out Rect rect)
+    {
+        rect = default;
+        if (cam == null || slotIndex < 0 || slotIndex >= _seatDynamicModels.Length) return false;
+        GameObject model = _seatDynamicModels[slotIndex];
+        if (model == null) return false;
+
+        var skinned = model.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+        Bounds combined = default;
+        bool hasBounds = false;
+        for (int s = 0; s < skinned.Length; s++)
+        {
+            var smr = skinned[s];
+            if (smr == null || !smr.enabled) continue;
+            Bounds b = smr.bounds;
+            if (b.size.y < 0.15f || b.size.y > 4.0f) continue;
+            if (!hasBounds) { combined = b; hasBounds = true; }
+            else combined.Encapsulate(b);
+        }
+        if (!hasBounds) return false;
+
+        float headBotY = combined.max.y - combined.size.y * 0.44f;
+        float headTopY = combined.max.y + 0.05f;
+        float halfX = Mathf.Max(0.24f, combined.extents.x * 0.72f);
+        Vector3 c = combined.center;
+
+        Vector3[] pts =
+        {
+            new Vector3(c.x - halfX, headBotY, c.z),
+            new Vector3(c.x + halfX, headBotY, c.z),
+            new Vector3(c.x - halfX, headTopY, c.z),
+            new Vector3(c.x + halfX, headTopY, c.z)
+        };
+
+        float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+        float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
+        for (int k = 0; k < pts.Length; k++)
+        {
+            Vector3 vp = cam.WorldToViewportPoint(pts[k]);
+            if (vp.z <= 0.1f) return false;
+            if (vp.x < minX) minX = vp.x;
+            if (vp.x > maxX) maxX = vp.x;
+            if (vp.y < minY) minY = vp.y;
+            if (vp.y > maxY) maxY = vp.y;
+        }
+
+        const float padX = 0.012f;
+        const float padY = 0.008f;
+        rect = Rect.MinMaxRect(minX - padX, minY - padY, maxX + padX, maxY + padY);
+        return true;
     }
 
     private Vector3 ResolveLobbyHeroHeadWorldPos(int slotIndex)

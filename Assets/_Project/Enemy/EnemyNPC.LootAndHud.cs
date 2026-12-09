@@ -620,8 +620,13 @@ public partial class EnemyNPC
             _deathAnimPlayed = true;
             if (animator != null)
             {
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                animator.speed = 1f;
                 if (_hasIsDeadParam) animator.SetBool(IsDeadParam, true);
                 if (_hasDieParam) animator.SetTrigger(DieTrigger);
+                int deathHash = Animator.StringToHash("Base Layer.Death");
+                if (animator.isActiveAndEnabled && animator.runtimeAnimatorController != null && animator.HasState(0, deathHash))
+                    animator.CrossFadeInFixedTime(deathHash, 0.10f, 0, 0f);
             }
             onDeath?.Invoke();
             Died?.Invoke(this);

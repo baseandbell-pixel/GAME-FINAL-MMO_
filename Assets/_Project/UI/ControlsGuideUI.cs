@@ -276,13 +276,16 @@ public sealed class ControlsGuideUI : MonoBehaviour
         string kPing = GameUserSettings.GetKeyLabel(GameKeyAction.QuickPing);
         string kHint = GameUserSettings.GetKeyLabel(GameKeyAction.CornerHints);
 
+        string kHeavyEn = GameUserSettings.HoldRightMouseToLook ? "R" : "RMB";
+        string kHeavyTh = GameUserSettings.HoldRightMouseToLook ? "R" : "คลิกขวา";
+
         Transform bodyTr = fullGuideModalRoot.transform.Find("BodyText");
         TMP_Text bodyTmp = bodyTr != null ? bodyTr.GetComponent<TMP_Text>() : null;
         if (bodyTmp != null)
         {
             bodyTmp.text = GameLocalization.T(
                 "<color=#F5D06B><b>COMBAT & HERO SKILLS (AURELIA / ELARA)</b></color>\n" +
-                $"  •  <b>[{kDraw}]</b> Draw / Sheathe Weapon    •    <b>[LMB / R]</b> Light & Combo / Arcane Bolt\n" +
+                $"  •  <b>[{kDraw}]</b> Draw / Sheathe Weapon    •    <b>[LMB / {kHeavyEn}]</b> Light Combo / Heavy Attack\n" +
                 $"  •  <b>[{kS1}]</b> Cyclone (Aurelia) / Astral Nova (Elara)    •    <b>[{kS2}]</b> Breaker / Arcane Comet\n" +
                 $"  •  <b>[{kS3}]</b> Solar Bastion (Aurelia) / Astral Blink (Elara)    •    <b>[{kGuard}]</b> Guard / Perfect Parry    •    <b>[Shift / Ctrl]</b> Sprint / Roll (2x Roll Extinguishes Burn!)\n" +
                 "  •  <b>[Space]</b> Jump (Avoids Ground Waves)    •    <b>[Middle Click]</b> Target Lock-On\n\n" +
@@ -295,7 +298,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 $"  •  <b>[Enter]</b> Chat    •    <b>[{kPing}]</b> Quick Ping    •    <b>[{kHint}]</b> Toggle Corner Hints    •    <b>[Esc]</b> Menu",
 
                 "<color=#F5D06B><b>การต่อสู้และสกิลฮีโร่ (AURELIA / ELARA)</b></color>\n" +
-                $"  •  <b>[{kDraw}]</b> ชัก / เก็บอาวุธ    •    <b>[คลิกซ้าย / R]</b> ฟันคอมโบ / ยิงลูกบอลเวท\n" +
+                $"  •  <b>[{kDraw}]</b> ชัก / เก็บอาวุธ    •    <b>[คลิกซ้าย / {kHeavyTh}]</b> ฟันคอมโบ / โจมตีหนัก\n" +
                 $"  •  <b>[{kS1}]</b> พายุเพลิง (Aurelia) / แอสทรัลโนวา (Elara)    •    <b>[{kS2}]</b> ทลายเกราะ / ดาวตกอาร์เคน\n" +
                 $"  •  <b>[{kS3}]</b> ปราการสุริยัน (Aurelia) / พริบตาแอสทรัล (Elara)    •    <b>[{kGuard}]</b> ตั้งการ์ด / ปัดป้องสมบูรณ์    •    <b>[Shift / Ctrl]</b> วิ่งเร็ว / กลิ้ง (กลิ้ง 2 ครั้งดับไฟไหม้ได้!)\n" +
                 "  •  <b>[Space]</b> กระโดด (หลบคลื่นพื้นบอสได้)    •    <b>[คลิกกลาง]</b> ล็อกเป้าหมาย\n\n" +
@@ -426,6 +429,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
                     if (_cornerKeyHintBadge != null)
                         _cornerKeyHintBadge.text = GameLocalization.Tf("[{0}] Hide", "[{0}] ซ่อน", kHint);
 
+                    string kHeavyShort = GameUserSettings.HoldRightMouseToLook ? "R" : "RMB";
                     GameLocalization.EnsureTmpThaiSupport(cornerHintText);
                     if (GameLocalization.IsThai)
                     {
@@ -433,8 +437,8 @@ public sealed class ControlsGuideUI : MonoBehaviour
                             ? "<color=#42F5C8>[เขตปลอดภัย]</color> วิ่งฟรี  |  <color=#FFD166>[G]</color> ร้านค้า/ตีบวก"
                             : (player.IsWeaponDrawn
                                 ? (isElara
-                                    ? $"<color=#FFD166>[{kDraw}]</color> เก็บคทา  <color=#8AEBFF>[LMB]</color> ยิงเวท  <color=#D6A8FF>[{kS1}/{kS2}/{kS3}]</color> สกิล  <color=#FFD166>[{kGuard}]</color> การ์ด"
-                                    : $"<color=#FFD166>[{kDraw}]</color> เก็บดาบ  <color=#FFD166>[LMB/R]</color> ฟัน  <color=#FF6B6B>[{kS1}/{kS2}/{kS3}]</color> สกิล  <color=#FFD166>[{kGuard}]</color> การ์ด")
+                                    ? $"<color=#FFD166>[{kDraw}]</color> เก็บคทา  <color=#8AEBFF>[LMB/{kHeavyShort}]</color> ยิงเวท  <color=#D6A8FF>[{kS1}/{kS2}/{kS3}]</color> สกิล  <color=#FFD166>[{kGuard}]</color> การ์ด"
+                                    : $"<color=#FFD166>[{kDraw}]</color> เก็บดาบ  <color=#FFD166>[LMB/{kHeavyShort}]</color> ฟัน  <color=#FF6B6B>[{kS1}/{kS2}/{kS3}]</color> สกิล  <color=#FFD166>[{kGuard}]</color> การ์ด")
                                 : (isElara
                                     ? $"<color=#8AEBFF>[{kDraw}] ชักคทาเวทเพื่อเข้าสู่การต่อสู้!</color>"
                                     : $"<color=#FF9F43>[{kDraw}] ชักดาบใหญ่เพื่อเข้าสู่การต่อสู้!</color>"));
@@ -449,8 +453,8 @@ public sealed class ControlsGuideUI : MonoBehaviour
                             ? "<color=#42F5C8>[Safe Zone]</color> Free Sprint  |  <color=#FFD166>[G]</color> Shop & Forge"
                             : (player.IsWeaponDrawn
                                 ? (isElara
-                                    ? $"<color=#FFD166>[{kDraw}]</color> Sheathe  <color=#8AEBFF>[LMB]</color> Bolt  <color=#D6A8FF>[{kS1}/{kS2}/{kS3}]</color> Spells  <color=#FFD166>[{kGuard}]</color> Guard"
-                                    : $"<color=#FFD166>[{kDraw}]</color> Sheathe  <color=#FFD166>[LMB/R]</color> Hit  <color=#FF6B6B>[{kS1}/{kS2}/{kS3}]</color> Skills  <color=#FFD166>[{kGuard}]</color> Guard")
+                                    ? $"<color=#FFD166>[{kDraw}]</color> Sheathe  <color=#8AEBFF>[LMB/{kHeavyShort}]</color> Bolt  <color=#D6A8FF>[{kS1}/{kS2}/{kS3}]</color> Spells  <color=#FFD166>[{kGuard}]</color> Guard"
+                                    : $"<color=#FFD166>[{kDraw}]</color> Sheathe  <color=#FFD166>[LMB/{kHeavyShort}]</color> Hit  <color=#FF6B6B>[{kS1}/{kS2}/{kS3}]</color> Skills  <color=#FFD166>[{kGuard}]</color> Guard")
                                 : (isElara
                                     ? $"<color=#8AEBFF>[{kDraw}] Draw Arcane Staff to Fight!</color>"
                                     : $"<color=#FF9F43>[{kDraw}] Draw GreatSword to Fight!</color>"));

@@ -25,6 +25,8 @@ public class TrainingDummyNPC : EnemyNPC
 
     public bool IsLocalFallback { get; private set; }
     public override bool IsLocalDummyFallback => IsLocalFallback;
+    protected override bool ShouldCreateWorldHealthBar => false;
+    protected override bool ShouldCreatePersonalZoneRing => false;
 
     private Vector3 _anchorPos;
     private Quaternion _anchorRot;
@@ -67,10 +69,17 @@ public class TrainingDummyNPC : EnemyNPC
         if (!EnemyNPC.All.Contains(this))
             EnemyNPC.All.Add(this);
 
-        Transform hpCanvas = transform.Find("EnemyWorldHealthBarCanvas");
-        if (hpCanvas != null) hpCanvas.gameObject.SetActive(false);
+        DestroyStrayEnemyWorldHealthBar();
 
         EnsureDpsMeterUI();
+    }
+
+    private void DestroyStrayEnemyWorldHealthBar()
+    {
+        var strayBar = GetComponent<EnemyWorldHealthBar>();
+        if (strayBar != null) Destroy(strayBar);
+        Transform hpCanvas = transform.Find("EnemyWorldHealthBarCanvas");
+        if (hpCanvas != null) Destroy(hpCanvas.gameObject);
     }
 
     private void OnDestroy()
@@ -118,9 +127,8 @@ public class TrainingDummyNPC : EnemyNPC
             _prevHpSnapshot = DummyMaxHp;
         }
 
-        // Hide standard monster HP bar & neon ring so only our clean Grimoire DPS Meter shows
-        Transform hpCanvas = transform.Find("EnemyWorldHealthBarCanvas");
-        if (hpCanvas != null) hpCanvas.gameObject.SetActive(false);
+        // ทำลายหลอดเลือดมอนสเตอร์และวงกลมพื้นหากหลงเหลือ (หุ่นซ้อมใช้เฉพาะป้ายเหนือหัวของตัวเอง ไม่ให้ตีกันจนกระพริบ!)
+        DestroyStrayEnemyWorldHealthBar();
         if (BasePersonalRingField != null && BasePersonalRingField.GetValue(this) is LineRenderer lr)
             lr.enabled = false;
 
@@ -166,11 +174,6 @@ public class TrainingDummyNPC : EnemyNPC
             _wobbleAngle += _wobbleVel * dt;
             visualPivot.localRotation = Quaternion.Euler(_wobbleAngle.x, 0f, _wobbleAngle.y);
         }
-
-        // Hide base health bar if lazily recreated
-        Transform hpCanvas = transform.Find("EnemyWorldHealthBarCanvas");
-        if (hpCanvas != null && hpCanvas.gameObject.activeSelf)
-            hpCanvas.gameObject.SetActive(false);
 
         UpdateDpsMeterVisual();
     }
@@ -242,6 +245,26 @@ public class TrainingDummyNPC : EnemyNPC
         BossVfxFactory.SpawnWeaponClashSparks(transform.position + Vector3.up * 1.15f, new Color(1.0f, 0.86f, 0.42f, 1f), 16);
     }
 
+    private float ComputeDummyOverheadLocalY()
+    {
+        float localTopY = 2.15f;
+        if (BodyCollider != null)
+            localTopY = Mathf.Max(localTopY, BodyCollider.bounds.max.y - transform.position.y);
+        if (visualPivot != null)
+        {
+            var rends = visualPivot.GetComponentsInChildren<Renderer>(false);
+            for (int i = 0; i < rends.Length; i++)
+            {
+                var r = rends[i];
+                if (r == null || r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer) continue;
+                float top = r.bounds.max.y - transform.position.y;
+                if (top > localTopY && top < 4.5f) localTopY = top;
+            }
+        }
+        float scaleY = Mathf.Max(0.25f, Mathf.Abs(transform.lossyScale.y));
+        return (localTopY + 0.48f) / scaleY;
+    }
+
     private void EnsureDpsMeterUI()
     {
         if (_dpsCanvas != null) return;
@@ -249,10 +272,11 @@ public class TrainingDummyNPC : EnemyNPC
 
         var cGo = new GameObject("DummyDpsMeterCanvas", typeof(Canvas), typeof(CanvasScaler));
         cGo.transform.SetParent(transform, false);
-        cGo.transform.localPosition = new Vector3(0f, 2.35f, 0f);
-        cGo.transform.localScale = Vector3.one * 0.0058f;
+        cGo.transform.localPosition = new Vector3(0f, ComputeDummyOverheadLocalY(), 0f);
+        cGo.transform.localScale = Vector3.one * 0.0056f;
         _dpsCanvas = cGo.GetComponent<Canvas>();
         _dpsCanvas.renderMode = RenderMode.WorldSpace;
+        _dpsCanvas.sortingOrder = UISortOrder.WorldHealthBar;
         var crt = (RectTransform)cGo.transform;
         crt.sizeDelta = new Vector2(310f, 74f);
 
@@ -308,15 +332,29 @@ public class TrainingDummyNPC : EnemyNPC
     private void UpdateDpsMeterVisual()
     {
         if (_dpsCanvas == null) return;
-        float sinceHit = Time.time - _lastHitTime;
-        bool visible = _sessionHitCount > 0 && sinceHit <= 5.5f;
+
+        Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
+        bool inCombatWindow = _sessionHitCount > 0 && (Time.time - _lastHitTime) <= 5.5f;
+        bool nearPlayer = cam != null && (cam.transform.position - transform.position).sqrMagnitude <= 18f * 18f;
+        bool visible = inCombatWindow || nearPlayer;
+
         if (_dpsCanvas.gameObject.activeSelf != visible)
             _dpsCanvas.gameObject.SetActive(visible);
         if (!visible) return;
 
-        Camera cam = MultiplayerPerformanceManager.CachedMainCamera;
         if (cam != null)
-            _dpsCanvas.transform.rotation = Quaternion.LookRotation(_dpsCanvas.transform.position - cam.transform.position, Vector3.up);
+            _dpsCanvas.transform.rotation = cam.transform.rotation;
+
+        if (!inCombatWindow)
+        {
+            if (_dpsTopText != null)
+                _dpsTopText.text = GameLocalization.T("Training Dummy", "หุ่นซ้อมดาเมจ");
+            if (_dpsSubText != null)
+                _dpsSubText.text = GameLocalization.T("Attack to test DPS", "โจมตีเพื่อวัดดาเมจ");
+            if (_dpsGroup != null)
+                _dpsGroup.alpha = 0.86f;
+            return;
+        }
 
         // Compute 5-second rolling DPS
         float cutoff = Time.time - 5.0f;
@@ -334,6 +372,6 @@ public class TrainingDummyNPC : EnemyNPC
         if (_dpsTopText != null) _dpsTopText.text = $"DPS: {dps:N0} /s";
         if (_dpsSubText != null) _dpsSubText.text = $"Last: {_lastHitDmg:N0}  •  Total: {_sessionTotalDmg:N0} ({_sessionHitCount})";
         if (_dpsGroup != null)
-            _dpsGroup.alpha = sinceHit > 4.5f ? Mathf.Clamp01(1f - (sinceHit - 4.5f)) : 1f;
+            _dpsGroup.alpha = 1f;
     }
 }

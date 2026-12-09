@@ -22,10 +22,20 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     public static event Action WaystoneStateChanged;
 
     private static float s_lastFastTravelTime = -100f;
-    public const float FastTravelCooldownSeconds = 2.5f;
+    private static float s_lastCooldownToastTime = -100f;
+    public const float FastTravelCooldownSeconds = 4.0f;
+    public static float FastTravelCooldownRemaining => Mathf.Max(0f, (s_lastFastTravelTime + FastTravelCooldownSeconds) - Time.unscaledTime);
+    public static bool IsFastTravelOnCooldown => FastTravelCooldownRemaining > 0.05f;
     private static readonly int s_baseColorId = Shader.PropertyToID("_BaseColor");
     private static readonly int s_colorId = Shader.PropertyToID("_Color");
     private static MaterialPropertyBlock s_mpb;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticFastTravelState()
+    {
+        s_lastFastTravelTime = -100f;
+        s_lastCooldownToastTime = -100f;
+    }
 
     [Header("Waystone Identity")]
     [Tooltip("รหัสเฉพาะของหินเทเลพอร์ต (ใช้บันทึกในไฟล์เซฟและ Firestore ห้ามซ้ำกัน)")]
@@ -288,24 +298,30 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
             ? customArrivalPoint.position
             : baseCenter + transform.TransformDirection(arrivalLocalOffset);
 
-        // ทดลองจุดลงหลักและวงรอบๆ เสาวาร์ป เพื่อไม่ให้วาร์ปไปซ้อนทับผู้เล่นคนอื่นใน Co-op หรือติดขอบฐานหิน/แท่นบอส!
+        // ทดลองจุดลงหลักและวงรอบๆ เสาวาร์ป เพื่อไม่ให้วาร์ปไปซ้อนทับผู้เล่นคนอื่นใน Co-op หรือติดขอบฐานหิน/แท่นบอส/ขอบบ่อน้ำ!
         Vector3[] candidates =
         {
             primary,
-            baseCenter + transform.forward * 3.2f,
-            baseCenter + transform.right * 3.2f,
-            baseCenter - transform.right * 3.2f,
-            baseCenter - transform.forward * 3.2f,
-            baseCenter + (transform.forward + transform.right).normalized * 3.6f,
-            baseCenter + (transform.forward - transform.right).normalized * 3.6f,
-            baseCenter + (-transform.forward + transform.right).normalized * 3.6f,
-            baseCenter + (-transform.forward - transform.right).normalized * 3.6f,
-            baseCenter + transform.forward * 4.6f,
+            baseCenter + transform.forward * 3.4f,
+            baseCenter + transform.right * 3.4f,
+            baseCenter - transform.right * 3.4f,
+            baseCenter - transform.forward * 3.4f,
+            baseCenter + (transform.forward + transform.right).normalized * 3.8f,
+            baseCenter + (transform.forward - transform.right).normalized * 3.8f,
+            baseCenter + (-transform.forward + transform.right).normalized * 3.8f,
+            baseCenter + (-transform.forward - transform.right).normalized * 3.8f,
+            baseCenter + transform.forward * 4.8f,
             baseCenter + transform.right * 4.8f,
             baseCenter - transform.right * 4.8f,
             baseCenter - transform.forward * 4.8f,
-            baseCenter + (transform.forward + transform.right).normalized * 5.0f,
-            baseCenter + (transform.forward - transform.right).normalized * 5.0f
+            baseCenter + (transform.forward + transform.right).normalized * 5.2f,
+            baseCenter + (transform.forward - transform.right).normalized * 5.2f,
+            baseCenter + (-transform.forward + transform.right).normalized * 5.2f,
+            baseCenter + (-transform.forward - transform.right).normalized * 5.2f,
+            baseCenter + transform.forward * 6.2f,
+            baseCenter - transform.forward * 6.2f,
+            baseCenter + transform.right * 6.2f,
+            baseCenter - transform.right * 6.2f
         };
 
         PlayerCombat local = PlayerCombat.Local;
@@ -314,12 +330,12 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         for (int i = 0; i < candidates.Length; i++)
         {
             Vector3 c = candidates[i];
-            float gy = SandboxWorldSpawner.SampleGroundY(c, refY + 0.5f);
-            // ข้ามจุดที่ไม่มีพื้นแข็งจริงหรืออยู่บนผิวน้ำ (ป้องกันวาร์ปแล้วตกแมพ!)
+            // ต้องชนพื้นแข็งจริงเท่านั้น (ห้ามใช้ค่า fallback ที่ไม่มีพื้นรองรับ!)
+            if (!SandboxWorldSpawner.TrySampleGroundY(c, refY + 0.5f, out float gy)) continue;
             if (Mathf.Abs(gy - refY) > 6f) continue;
             if (FishingEnvironment.Instance != null && FishingEnvironment.Instance.IsPointOverWater(new Vector3(c.x, gy, c.z), out _, out _))
                 continue;
-            Vector3 pos = new Vector3(c.x, gy + 0.35f, c.z);
+            Vector3 pos = new Vector3(c.x, gy + 0.15f, c.z);
 
             // ข้ามจุดที่มีผู้เล่นคนอื่นยืนอยู่แล้ว (ป้องกันวาร์ปซ้อนตัวกันแล้วค้างลอยกลางอากาศ!)
             bool occupiedByPlayer = false;
@@ -337,10 +353,10 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
             }
             if (occupiedByPlayer) continue;
 
-            // ข้ามจุดที่ทับกับฐานเสาวาร์ป แท่นบอส หรือหิน/กำแพง
+            // ข้ามจุดที่ทับกับฐานเสาวาร์ป แท่นบอส ขอบบ่อน้ำ หรือหิน/กำแพง (ตรวจตั้งแต่ระดับ gy+0.10m ถึง gy+2.22m ครอบคลุมฐานเตี้ยด้วย!)
             Collider[] hits = Physics.OverlapCapsule(
-                pos + Vector3.up * 0.45f,
-                pos + Vector3.up * 1.55f,
+                new Vector3(c.x, gy + 0.52f, c.z),
+                new Vector3(c.x, gy + 1.80f, c.z),
                 0.42f,
                 ~0,
                 QueryTriggerInteraction.Ignore);
@@ -350,7 +366,7 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
                 Collider col = hits[h];
                 if (col == null || col is TerrainCollider) continue;
                 if (local != null && col.transform.IsChildOf(local.transform)) continue;
-                if (MonsterEnemyNPC.IsWalkableGroundMeshName(col.name)) continue;
+                if (MonsterEnemyNPC.IsWalkableGroundMeshName(col.name) && col.GetComponentInParent<TeleportWaystone>() == null) continue;
                 blocked = true;
                 break;
             }
@@ -358,8 +374,17 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
                 return pos;
         }
 
-        float fallbackY = SandboxWorldSpawner.SampleGroundY(primary, refY + 2.5f);
-        return new Vector3(primary.x, fallbackY + 0.18f, primary.z);
+        if (SandboxWorldSpawner.TrySampleGroundY(primary, refY + 0.8f, out float fallbackY))
+            return new Vector3(primary.x, fallbackY + 0.22f, primary.z);
+
+        if (SafeZone.Instance != null)
+        {
+            Vector3 safePos = SafeZone.Instance.ReconnectSpawnPosition;
+            float safeY = SandboxWorldSpawner.SampleGroundY(safePos, safePos.y);
+            return new Vector3(safePos.x, safeY + 0.22f, safePos.z);
+        }
+
+        return new Vector3(primary.x, refY + 0.25f, primary.z);
     }
 
     public void ConfigureIdentity(string id, string name, string subtitle)
@@ -594,13 +619,20 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
             return false;
         }
 
-        if (Time.unscaledTime - s_lastFastTravelTime < FastTravelCooldownSeconds)
+        if (IsFastTravelOnCooldown || (PlayerCapsule.Local != null && PlayerCapsule.Local.IsTeleportInFlight))
         {
-            message = "Fast Travel cooling down...";
+            float remain = Mathf.Max(FastTravelCooldownRemaining, 0.5f);
+            message = GameLocalization.Tf(
+                "Fast Travel cooling down ({0:0.0}s)...",
+                "กำลังคูลดาวน์วาร์ป กรุณารอ {0:0.0} วินาที...",
+                remain);
+            if (Time.unscaledTime - s_lastCooldownToastTime >= 0.75f)
+            {
+                s_lastCooldownToastTime = Time.unscaledTime;
+                PlayerStatusHud.Instance?.ShowToast(message, new Color(1f, 0.78f, 0.34f), 1.8f);
+            }
             return false;
         }
-
-        s_lastFastTravelTime = Time.unscaledTime;
 
         // ปิดโหมดตกปลาและหน้าต่างแผนที่/Fast Travel ทั้งหมดก่อนวาร์ป เพื่อไม่ให้ค้าง MovementLocked หรือ GameplayInput Blocker!
         if (FishingController.IsActivelyFishing && FishingController.LocalInstance != null)
@@ -611,9 +643,14 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         WaystoneFastTravelUI.Instance?.Close();
 
         Vector3 arrivalPos = destination.GetSafeArrivalPosition();
-        player.TeleportTo(arrivalPos);
+        if (!player.TeleportTo(arrivalPos, bypassCooldown: false))
+        {
+            message = GameLocalization.T("Fast Travel cooling down...", "กำลังวาร์ป กรุณารอสักครู่...");
+            return false;
+        }
 
-        message = $"Fast Traveled to {destination.DisplayName}";
+        s_lastFastTravelTime = Time.unscaledTime;
+        message = GameLocalization.Tf("Fast Traveled to {0}", "วาร์ปไปยัง {0} แล้ว", destination.DisplayName);
         PlayerStatusHud.Instance?.ShowToast(message, new Color(0.30f, 0.96f, 0.80f), 2.6f);
         Debug.Log($"[TeleportWaystone] {message} -> {arrivalPos}");
         return true;

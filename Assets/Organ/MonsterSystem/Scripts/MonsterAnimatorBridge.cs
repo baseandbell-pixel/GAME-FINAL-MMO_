@@ -29,6 +29,8 @@ public class MonsterAnimatorBridge : MonoBehaviour
 
     private static readonly int StateLocomotion = Animator.StringToHash("Base Layer.Locomotion");
     private static readonly int StateSpawn = Animator.StringToHash("Base Layer.Spawn");
+    private static readonly int StateDeath = Animator.StringToHash("Base Layer.Death");
+    private static readonly int HashDeathShort = Animator.StringToHash("Death");
     private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
     [Header("References")]
@@ -96,8 +98,26 @@ public class MonsterAnimatorBridge : MonoBehaviour
     /// <summary>True while Base Layer is currently in (or transitioning into) a Stun state.</summary>
     public bool IsInStunState => IsBaseLayerInTag("Stun");
 
+    /// <summary>True while Base Layer is currently in (or transitioning into) the Death state.</summary>
+    public bool IsInDeathState
+    {
+        get
+        {
+            if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null) return false;
+            AnimatorStateInfo cur = animator.GetCurrentAnimatorStateInfo(0);
+            if (cur.shortNameHash == HashDeathShort || cur.IsTag("Dead")) return true;
+            if (animator.IsInTransition(0))
+            {
+                AnimatorStateInfo next = animator.GetNextAnimatorStateInfo(0);
+                if (next.shortNameHash == HashDeathShort || next.IsTag("Dead")) return true;
+            }
+            return false;
+        }
+    }
+
     // ---- Runtime state ----
     private bool _isDead;
+    private bool _deathClipApplied;
     private bool _isCombat;
     private bool _isGuarding;
     private bool _isStunned;
@@ -319,12 +339,14 @@ public class MonsterAnimatorBridge : MonoBehaviour
         animator.applyRootMotion = false;
         // คงสถานะ Animator เมื่อถูกพักชั่วคราวระยะไกล (กันมอนตายตอนไกลตื่นมายืนนิ่งแทนเล่นท่าตาย!)
         animator.keepAnimatorStateOnDisable = true;
-        // CullUpdateTransforms: มอนสเตอร์ที่อยู่นอกจอกล้องไม่ต้องคำนวณกระดูก Skeletal Animation ทุกเฟรม (ลด CPU มากโดยไม่เสียภาพแม้แต่นิดเดียว!)
-        animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
-        if (animator.gameObject.GetComponent<MonsterAnimationEventReceiver>() == null)
-            animator.gameObject.AddComponent<MonsterAnimationEventReceiver>();
         if (_ownerEnemy == null) _ownerEnemy = GetComponent<EnemyNPC>();
         ResolveBossFlagSafe();
+        // บอสหรือมอนที่กำลังตายต้อง AlwaysAnimate เพื่อไม่ให้ท่าตายหยุดค้างเมื่อขอบ Bounds หลุดขอบกล้องเล็กน้อย
+        animator.cullingMode = (_isBossCached || _isDead)
+            ? AnimatorCullingMode.AlwaysAnimate
+            : AnimatorCullingMode.CullUpdateTransforms;
+        if (animator.gameObject.GetComponent<MonsterAnimationEventReceiver>() == null)
+            animator.gameObject.AddComponent<MonsterAnimationEventReceiver>();
         _parametersValid = animator.runtimeAnimatorController != null && animator.isActiveAndEnabled;
     }
 
@@ -335,6 +357,8 @@ public class MonsterAnimatorBridge : MonoBehaviour
         {
             _isBossCached = (bool)_ownerEnemy.IsBoss;
             _bossFlagResolved = true;
+            if (_isBossCached && animator != null)
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         }
     }
 
@@ -622,7 +646,7 @@ public class MonsterAnimatorBridge : MonoBehaviour
     public void ReleaseSkill()
     {
         _isCasting = false;
-        if (!EnsureAnimatorReady()) return;
+        if (_isDead || !EnsureAnimatorReady()) return;
         animator.SetBool(HashIsCasting, false);
     }
 
@@ -691,36 +715,50 @@ public class MonsterAnimatorBridge : MonoBehaviour
 
     public void SetDead(bool dead)
     {
-        if (_isDead == dead && !dead) return;
-        _isDead = dead;
+        if (!dead)
+        {
+            if (!_isDead && !_deathClipApplied) return;
+            _isDead = false;
+            _deathClipApplied = false;
+            if (EnsureAnimatorReady())
+                animator.SetBool(HashIsDead, false);
+            return;
+        }
+
+        _isDead = true;
+        _hitStopUntil = 0f;
+        _animatorDistancePaused = false;
+        if (animator != null && !animator.enabled)
+            animator.enabled = true;
         if (!EnsureAnimatorReady()) return;
 
-        if (dead)
-        {
-            _isCombat = false;
-            _isGuarding = false;
-            _isStunned = false;
-            _isCasting = false;
-            _isEnragedGlow = false;
-            _smoothedSpeed = 0f;
-            _speedVelocity = 0f;
+        _isCombat = false;
+        _isGuarding = false;
+        _isStunned = false;
+        _isCasting = false;
+        _isEnragedGlow = false;
+        _smoothedSpeed = 0f;
+        _speedVelocity = 0f;
 
-            animator.speed = 1f;
-            animator.SetFloat(HashSpeed, 0f);
-            animator.SetBool(HashIsCombat, false);
-            animator.SetBool(HashIsGuarding, false);
-            animator.SetBool(HashIsStunned, false);
-            animator.SetBool(HashIsCasting, false);
-            animator.ResetTrigger(HashAttack);
-            animator.ResetTrigger(HashSkill);
-            animator.ResetTrigger(HashHit);
-            animator.SetBool(HashIsDead, true);
-            ClearHitFlash();
-        }
-        else
+        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        animator.speed = 1f;
+        animator.SetFloat(HashSpeed, 0f);
+        animator.SetBool(HashIsCombat, false);
+        animator.SetBool(HashIsGuarding, false);
+        animator.SetBool(HashIsStunned, false);
+        animator.SetBool(HashIsCasting, false);
+        animator.ResetTrigger(HashAttack);
+        animator.ResetTrigger(HashSkill);
+        animator.ResetTrigger(HashHit);
+        animator.SetBool(HashIsDead, true);
+        ClearHitFlash();
+
+        // บังคับตัดเข้า State Death ทันที (ป้องกัน AnyState->Death ถูกบล็อกระหว่าง Transition หรือสกิลบอสค้าง)
+        if (!_deathClipApplied && !IsInDeathState && animator.HasState(0, StateDeath))
         {
-            animator.SetBool(HashIsDead, false);
+            animator.CrossFadeInFixedTime(StateDeath, 0.08f, 0, 0f);
         }
+        _deathClipApplied = true;
     }
 
     private void ResyncAnimatorParameters()
@@ -740,6 +778,7 @@ public class MonsterAnimatorBridge : MonoBehaviour
         _animatorDistancePaused = false;
         if (animator != null && !animator.enabled) animator.enabled = true;
         _isDead = false;
+        _deathClipApplied = false;
         _isCombat = false;
         _isGuarding = false;
         _isStunned = false;

@@ -137,6 +137,7 @@ public partial class MonsterEnemyNPC
     public void RPC_BossSlamImpact(Vector3 groundCenter, float radius)
     {
         ClearActiveSlamTelegraph();
+        if (!IsAlive) return;
         animatorBridge?.ReleaseSkill();
         PlayRandomClip(animatorBridge?.Config?.attackSwingClips);
         if (_slamVfxRoutine != null) StopCoroutine(_slamVfxRoutine);
@@ -146,6 +147,7 @@ public partial class MonsterEnemyNPC
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
     public void RPC_BossCleaveTelegraph(Vector3 groundCenter, float radius, float duration)
     {
+        if (!IsAlive) return;
         animatorBridge?.StartSkillCast(0);
         // ซิงก์ขึ้น BossHudUI Cast Bar ให้ผู้เล่นทุกคนเห็นคำว่า "360° CLEAVE" บนหัวจอแบบเรียลไทม์
         float safeDur = Mathf.Max(0.10f, duration);
@@ -161,6 +163,7 @@ public partial class MonsterEnemyNPC
     public void RPC_BossCleaveImpact(Vector3 groundCenter, float radius)
     {
         ClearActiveSlamTelegraph();
+        if (!IsAlive) return;
         animatorBridge?.ReleaseSkill();
         int swingIdx = animatorBridge != null && animatorBridge.AttackVariantCount >= 2 ? 1 : 0;
         animatorBridge?.TriggerAttack(swingIdx);
@@ -184,6 +187,7 @@ public partial class MonsterEnemyNPC
         byte skillCode, int count, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3,
         float radius, float duration, NetworkString<_32> castName, NetworkString<_16> popupTag)
     {
+        if (!IsAlive) return;
         animatorBridge?.StartSkillCast(0);
         Color accent = GetBossSkillVfxColor();
         PushBossCastBarUi(castName.ToString(), duration);
@@ -196,6 +200,7 @@ public partial class MonsterEnemyNPC
     public void RPC_BossMultiPointImpact(byte skillCode, int count, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float radius)
     {
         ClearActiveSlamTelegraph();
+        if (!IsAlive) return;
         animatorBridge?.ReleaseSkill();
         PlayRandomClip(animatorBridge?.Config?.attackSwingClips);
         Color accent = GetBossSkillVfxColor();
@@ -217,6 +222,7 @@ public partial class MonsterEnemyNPC
         Vector3 startFloor, Vector3 dir, float length, float width, float duration,
         NetworkString<_32> castName, NetworkString<_16> popupTag)
     {
+        if (!IsAlive) return;
         animatorBridge?.StartSkillCast(0);
         Color accent = GetBossSkillVfxColor();
         PushBossCastBarUi(castName.ToString(), duration);
@@ -230,6 +236,7 @@ public partial class MonsterEnemyNPC
         Vector3 originFloor, Vector3 dir, float range, float halfAngleDeg, float duration,
         NetworkString<_32> castName, NetworkString<_16> popupTag)
     {
+        if (!IsAlive) return;
         animatorBridge?.StartSkillCast(0);
         Color accent = GetBossSkillVfxColor();
         PushBossCastBarUi(castName.ToString(), duration);
@@ -242,6 +249,7 @@ public partial class MonsterEnemyNPC
     public void RPC_BossConeBreathBurst(Vector3 originFloor, Vector3 dir, float range, float halfAngleDeg)
     {
         ClearActiveSlamTelegraph();
+        if (!IsAlive) return;
         animatorBridge?.ReleaseSkill();
         PlayRandomClip(animatorBridge?.Config?.attackSwingClips);
         Color accent = GetBossSkillVfxColor();
@@ -257,6 +265,7 @@ public partial class MonsterEnemyNPC
         Vector3 groundCenter, float radius, float duration,
         NetworkString<_32> castName, NetworkString<_16> popupTag)
     {
+        if (!IsAlive) return;
         animatorBridge?.StartSkillCast(0);
         Color accent = GetBossSkillVfxColor();
         PushBossCastBarUi(castName.ToString(), duration);
@@ -269,6 +278,7 @@ public partial class MonsterEnemyNPC
     public void RPC_BossThemedWaveImpact(Vector3 groundCenter, float radius, NetworkBool spinBoss)
     {
         ClearActiveSlamTelegraph();
+        if (!IsAlive) return;
         animatorBridge?.ReleaseSkill();
         int swingIdx = animatorBridge != null && animatorBridge.AttackVariantCount >= 2 ? 1 : 0;
         animatorBridge?.TriggerAttack(swingIdx);
@@ -893,7 +903,7 @@ public partial class MonsterEnemyNPC
         if (!CombatHud.IsWithinCombatVisualRange(impactPoint, IsBoss)) return;
         Color sparkCol = IsBoss ? Color.Lerp(GetBossSkillVfxColor(), new Color(1f, 0.88f, 0.35f), 0.65f) : new Color(1f, 0.86f, 0.38f);
         BossVfxFactory.SpawnWeaponClashSparks(impactPoint, sparkCol, triggerHitStop ? 28 : 16);
-        if (triggerHitStop)
+        if (triggerHitStop && IsAlive)
             animatorBridge?.TriggerVisualHitStop(0.052f);
     }
 

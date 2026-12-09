@@ -476,6 +476,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             _idleTimer = Random.Range(personalIdleWait.x, personalIdleWait.y);
         }
 
+        _deathStamp = 0f;
         _localDeathElapsed = 0f;
         _stuckNonCombatAnimTimer = 0f;
         _lastValidArenaHp = CurrentHealth;
@@ -894,9 +895,22 @@ public partial class MonsterEnemyNPC : EnemyNPC
         if (!showPersonalZoneGroundRing)
             SyncPersonalZoneRingVisibility();
 
-        // Smooth corpse sink into ground during final 0.9s before despawn (no abrupt pop-out!)
+        // บังคับเข้าท่าตายเสมอ (ป้องกันทุกกรณีที่ HandleBaseOnDeath พลาดหรือ Animator ถูกพัก) และค่อยๆ จมศพลงพื้นช่วง 0.95 วิสุดท้าย
         if (State == NpcState.Dead)
         {
+            if (animatorBridge != null)
+            {
+                if (!animatorBridge.IsDead || !animatorBridge.IsInDeathState)
+                    animatorBridge.SetDead(true);
+                animatorBridge.SetWorldSpeed(0f);
+                if (IsBoss && GetBossSkillKit() == BossSkillKit.DragonFlyInferno)
+                    animatorBridge.SetHoverAltitudeWorld(0f);
+            }
+            SetGuardVfxVisible(false);
+            SetStunVfxVisible(false);
+            SetParryGlintVisible(false);
+            SetBruteRingVisible(false);
+
             _localDeathElapsed += Time.deltaTime;
             float sinkStart = Mathf.Max(0.8f, corpseDespawnDelay - 0.95f);
             if (_localDeathElapsed > sinkStart && animatorBridge != null && animatorBridge.VisualRoot != null)
@@ -917,17 +931,14 @@ public partial class MonsterEnemyNPC : EnemyNPC
             animatorBridge?.SetHoverAltitudeWorld(IsEnragedNet ? 1.05f : 0.65f);
 
         // ซิงก์สถานะพื้นฐานของ Animator & Stun VFX เสมอ (ต้นทุนต่ำมาก) เพื่อไม่ให้ _isCombat / StunVFX ค้างเมื่อผู้เล่นวิ่งออกเกิน 45m
-        bool deadNow = State == NpcState.Dead;
-        bool parriedStaggerNow = !deadNow && State == NpcState.Staggered;
-        bool stunnedOrParriedNow = !deadNow && (IsStunnedNet || parriedStaggerNow);
-        bool inCombatNow = !deadNow && (State == NpcState.Chasing || State == NpcState.Attacking || IsGuarding || parriedStaggerNow);
+        bool parriedStaggerNow = State == NpcState.Staggered;
+        bool stunnedOrParriedNow = IsStunnedNet || parriedStaggerNow;
+        bool inCombatNow = State == NpcState.Chasing || State == NpcState.Attacking || IsGuarding || parriedStaggerNow;
         SetStunVfxVisible(stunnedOrParriedNow);
         if (animatorBridge != null)
         {
             animatorBridge.SetCombat(inCombatNow);
             animatorBridge.SetStunned(stunnedOrParriedNow);
-            if (deadNow && !animatorBridge.IsDead)
-                animatorBridge.SetDead(true);
         }
 
         // Client-side LOD: ข้ามการขยับเอฟเฟกต์โล่/มึนงงสำหรับมอนสเตอร์ที่อยู่ไกลเกิน 45m
@@ -958,19 +969,16 @@ public partial class MonsterEnemyNPC : EnemyNPC
 
         if (animatorBridge == null) return;
 
-        bool dead = State == NpcState.Dead;
-        bool parriedStagger = !dead && State == NpcState.Staggered;
-        bool stunnedOrParried = !dead && (IsStunnedNet || parriedStagger);
-        bool inCombat = !dead && (State == NpcState.Chasing || State == NpcState.Attacking || IsGuarding || parriedStagger);
+        bool parriedStagger = State == NpcState.Staggered;
+        bool stunnedOrParried = IsStunnedNet || parriedStagger;
+        bool inCombat = State == NpcState.Chasing || State == NpcState.Attacking || IsGuarding || parriedStagger;
 
         SetStunVfxVisible(stunnedOrParried);
         animatorBridge.SetCombat(inCombat);
         animatorBridge.SetStunned(stunnedOrParried);
-        if (dead && !animatorBridge.IsDead)
-            animatorBridge.SetDead(true);
 
         // กันอนิเมชัน Attack/Skill_Cast ค้างลูปบนทั้ง Host และ Remote Clients เมื่อบอสกลับสู่ Idle/Patrol/Returning
-        bool passiveState = !dead && (State == NpcState.Idle || State == NpcState.Returning || State == NpcState.Patrol);
+        bool passiveState = State == NpcState.Idle || State == NpcState.Returning || State == NpcState.Patrol;
         if (passiveState && !_isSwinging && !_isBossSlamming && animatorBridge.IsInAttackOrSkillState)
         {
             _stuckNonCombatAnimTimer += Time.deltaTime;
@@ -985,7 +993,7 @@ public partial class MonsterEnemyNPC : EnemyNPC
             _stuckNonCombatAnimTimer = 0f;
         }
 
-        if (dead || IsGuarding || stunnedOrParried || _isSwinging)
+        if (IsGuarding || stunnedOrParried || _isSwinging)
         {
             animatorBridge.SetWorldSpeed(0f);
             return;

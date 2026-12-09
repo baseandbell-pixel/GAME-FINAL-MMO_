@@ -413,11 +413,22 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
 
         _mpb = new MaterialPropertyBlock();
 
-        var lp = new GameObject("LockPoint").transform;
-        lp.SetParent(transform, false);
-        lp.localPosition = new Vector3(0f, hasRiggedModel ? riggedLockPointHeight : 0.6f, 0f);
-        _lockPoint = lp;
+        Transform existingLp = transform.Find("LockPoint");
+        if (existingLp != null)
+        {
+            _lockPoint = existingLp;
+        }
+        else
+        {
+            var lp = new GameObject("LockPoint").transform;
+            lp.SetParent(transform, false);
+            lp.localPosition = new Vector3(0f, hasRiggedModel ? riggedLockPointHeight : 0.6f, 0f);
+            _lockPoint = lp;
+        }
     }
+
+    protected virtual bool ShouldCreateWorldHealthBar => !IsBoss;
+    protected virtual bool ShouldCreatePersonalZoneRing => !IsBoss;
 
     /// <summary>
     /// ตรวจสอบและแคชพารามิเตอร์ที่มีอยู่จริงใน Animator Controller เพื่อป้องกัน Warning ตอนรัน
@@ -502,12 +513,11 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
 
         RefreshVisuals();
 
-        // สร้างหลอดเลือด World-Space UI และเส้นขอบเขตวงกลมบนพื้นสำหรับมอนสเตอร์ทั่วไป (บอสใช้ BossHudUI + BossArenaBoundaryRing)
-        if (!IsBoss)
-        {
+        // สร้างหลอดเลือด World-Space UI และเส้นขอบเขตวงกลมบนพื้นสำหรับมอนสเตอร์ทั่วไป (บอสและหุ่นซ้อมไม่ใช้หลอดเลือดนี้)
+        if (ShouldCreateWorldHealthBar)
             _worldHealthBar = EnemyWorldHealthBar.AttachTo(this);
+        if (ShouldCreatePersonalZoneRing)
             EnsurePersonalZoneGroundRing();
-        }
     }
 
     /// <summary>
@@ -1491,7 +1501,7 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         }
 
         // ซิงก์ตำแหน่ง/รัศมีของเส้นวงกลมโซนส่วนตัวบนพื้น (รองรับทั้ง Host และ Remote Client หลัง Network Sync)
-        if (!IsBoss)
+        if (ShouldCreatePersonalZoneRing)
         {
             EnsurePersonalZoneGroundRing();
         }

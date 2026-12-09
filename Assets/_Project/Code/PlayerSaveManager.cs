@@ -587,7 +587,7 @@ public class PlayerSaveManager : MonoBehaviour
                     DefaultSafeZoneReconnectOffset,
                     showProceduralVisuals: false);
             Vector3 safePos = safe.ReconnectSpawnPosition;
-            combat.TeleportTo(safePos);
+            combat.TeleportTo(safePos, bypassCooldown: true);
         }
         finally
         {

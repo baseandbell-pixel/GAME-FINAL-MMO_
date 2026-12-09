@@ -228,7 +228,7 @@ public partial class PlayerCombat
         Vector3 fallbackSafe = SafeZone.Instance != null ? SafeZone.Instance.ReconnectSpawnPosition : _spawnPosition;
         // หากผู้เล่นปลดล็อกหินเทเลพอร์ตใกล้จุดตายไว้แล้ว ให้เกิดที่หินใกล้สุดแทนการเดินไกลจากเมือง
         Vector3 dest = TeleportWaystone.ResolveBestRespawnPosition(transform.position, fallbackSafe);
-        TeleportTo(dest);
+        TeleportTo(dest, bypassCooldown: true);
     }
 
     /// <summary>
@@ -441,12 +441,11 @@ public partial class PlayerCombat
         PlayerStatusHud.Instance?.ShowToast(reasonText, new Color(0.95f, 0.82f, 0.42f), 2.8f);
     }
 
-    public void TeleportTo(Vector3 targetPosition)
+    public bool TeleportTo(Vector3 targetPosition, bool bypassCooldown = false)
     {
         if (_capsule != null)
         {
-            _capsule.TeleportCharacter(targetPosition);
-            return;
+            return _capsule.TeleportCharacter(targetPosition, bypassCooldown);
         }
         if (_rb != null && !_rb.isKinematic)
         {
@@ -455,7 +454,9 @@ public partial class PlayerCombat
             _rb.angularVelocity = Vector3.zero;
         }
         transform.position = targetPosition;
+        Physics.SyncTransforms();
         if (_networkTransform != null) _networkTransform.Teleport(targetPosition, transform.rotation);
+        return true;
     }
 
     private void OnHealthChanged()

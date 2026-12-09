@@ -11,6 +11,7 @@ using UnityEngine.InputSystem;
 ///   - ซิงก์ AvatarIndex จากหน้า Lobby และระบบเซฟ เพื่อแสดงรูปโปรไฟล์มุมขวาบนและสีชื่อผู้เล่นตรงกันทุกเครื่อง
 /// </summary>
 [RequireComponent(typeof(Rigidbody))]
+[DefaultExecutionOrder(-50)]
 public class PlayerCapsule : NetworkBehaviour
 {
     // เรนเดอเรอร์สำรอง (ปิดอัตโนมัติเมื่อใช้โมเดล GreatSword)
@@ -155,8 +156,16 @@ public class PlayerCapsule : NetworkBehaviour
     private bool _hasPendingTeleport;
     private Vector3 _pendingTeleportPos;
     private float _lastTeleportAppliedTime = -10f;
+    private float _teleportLockUntil = -10f;
     private float _postTeleportGuardUntil = -10f;
-    private Vector3 _lastTeleportSafePos;
+    private Vector3 _teleportAnchorSafePos;
+    private int _teleportGuardRetries;
+    private int _skipUpdateMoveUntilFrame = -1;
+    private Vector2 _pendingNetworkMove;
+    private bool _pendingNetworkSprint;
+
+    public bool IsTeleportInFlight => _hasPendingTeleport || Time.unscaledTime < _teleportLockUntil;
+    public float LastTeleportAppliedTime => _lastTeleportAppliedTime;
 
     private bool isOwner;
     private MaterialPropertyBlock _mpb;
@@ -205,6 +214,10 @@ public class PlayerCapsule : NetworkBehaviour
         if (rootMeshRenderer != null) rootMeshRenderer.enabled = false;
         if (bodyRenderer != null && bodyRenderer.gameObject == gameObject)
             bodyRenderer.enabled = false;
+
+        // ปิด Shared Mode Interpolation บน State Authority ของตัวละครผู้เล่น เพื่อไม่ให้ NetworkTransform.Render() ดึง transform.position ย้อนหลังตีกับ CharacterController ตอนวาร์ปข้ามแมพ! (Remote Proxy ยัง Interpolate ลื่นปกติ)
+        if (_networkTransform != null)
+            _networkTransform.ConfigFlags |= NetworkTransform.NetworkTransformFlags.DisableSharedModeInterpolation;
 
         // หากมี CharacterController ให้ใช้โหมด Kinematic Rigidbody เพื่อป้องกันการชนซ้อนกันใน PhysX
         if (_cc != null)
@@ -294,6 +307,9 @@ public class PlayerCapsule : NetworkBehaviour
             Runner.SetPlayerObject(Runner.LocalPlayer, Object);
         }
 
+        if (_networkTransform != null)
+            _networkTransform.ConfigFlags |= NetworkTransform.NetworkTransformFlags.DisableSharedModeInterpolation;
+
         if (_cc != null)
         {
             // เปิด CharacterController บนเครื่องเจ้าของ และใช้เป็น Collider สำหรับตรวจ Hit ฝั่ง Remote
@@ -331,64 +347,67 @@ public class PlayerCapsule : NetworkBehaviour
 
     /// <summary>
     /// วาร์ปตัวละครไปยังตำแหน่งเป้าหมายอย่างปลอดภัย (รองรับทั้ง CharacterController, Rigidbody และ Photon Fusion 2 FixedUpdateNetwork)
+    /// คืนค่า true เมื่อรับคำสั่งวาร์ปสำเร็จ และ false หากกำลังอยู่ระหว่างวาร์ป/คูลดาวน์ (ยกเว้น bypassCooldown = true สำหรับระบบกันตกแมพ/เกิดใหม่/โหลดเซฟ)
     /// </summary>
-    public void TeleportCharacter(Vector3 targetPosition)
+    public bool TeleportCharacter(Vector3 targetPosition, bool bypassCooldown = false)
     {
         if (float.IsNaN(targetPosition.x) || float.IsNaN(targetPosition.y) || float.IsNaN(targetPosition.z))
-            return;
+            return false;
 
-        // ป้องกันการกดวาร์ปรัวๆ ซ้อนกันก่อนรอบแรกจะลงพื้นสนิท (กัน PhysX ดีดหรือทะลุแมพ)
-        if (_hasPendingTeleport || (Time.unscaledTime - _lastTeleportAppliedTime < 0.35f))
-            return;
+        // ป้องกันการกดวาร์ปรัวๆ ซ้อนกันก่อนรอบแรกจะลงพื้นและซิงก์ Fusion เสร็จสนิท
+        if (!bypassCooldown && IsTeleportInFlight)
+            return false;
 
         // ล้างสถานะล็อกการเดินและความเร็วค้างทั้งหมดทันที แล้วคิวให้ FixedUpdateNetwork ดำเนินการวาร์ปเพียงครั้งเดียวอย่างถูกต้องตามกฎ Fusion 2
         MovementLocked = false;
         _ccHorizontalVel = Vector3.zero;
-        _ccVerticalVel = -4.5f;
+        _ccVerticalVel = -2.0f;
         _dashUntil = -1f;
         _lastJumpTime = -10f;
         _jumpQueued = false;
+        _skipUpdateMoveUntilFrame = Time.frameCount + 2;
 
         if (isOwner && Runner != null && Runner.IsRunning)
         {
             _hasPendingTeleport = true;
             _pendingTeleportPos = targetPosition;
-            return;
+            return true;
         }
 
         ApplyTeleportInSimulation(targetPosition, allowNetworkTeleport: false);
+        return true;
     }
 
-    private void ApplyTeleportInSimulation(Vector3 targetPosition, bool allowNetworkTeleport)
+    private void ApplyTeleportInSimulation(Vector3 targetPosition, bool allowNetworkTeleport, bool resetGuardAnchor = true)
     {
         bool wantCcEnabled = _cc != null && isOwner && !(GmFlyEnabled && GmNoClip);
         if (_cc != null && _cc.enabled) _cc.enabled = false;
 
-        // ยืนยันความสูงพื้นจริงเหนือจุดวาร์ปก่อนวางตัวละคร เพื่อกันทะลุพื้น/ตกแมพ 100%
-        float verifiedGroundY = SandboxWorldSpawner.SampleGroundY(targetPosition, targetPosition.y);
-        if (Mathf.Abs(verifiedGroundY - targetPosition.y) <= 6f && targetPosition.y < verifiedGroundY + 0.12f)
-            targetPosition.y = verifiedGroundY + 0.35f;
+        // ยืนยันความสูงพื้นแข็งจริงเหนือจุดวาร์ปก่อนวางตัวละคร เพื่อกันทะลุพื้น/ตกแมพ 100%
+        if (SandboxWorldSpawner.TrySampleGroundY(targetPosition, targetPosition.y + 0.5f, out float verifiedGroundY) &&
+            Mathf.Abs(verifiedGroundY - targetPosition.y) <= 6f)
+        {
+            targetPosition.y = Mathf.Max(targetPosition.y, verifiedGroundY + 0.15f);
+        }
 
         _ccHorizontalVel = Vector3.zero;
-        _ccVerticalVel = -2.5f;
+        _ccVerticalVel = -2.0f;
         _dashUntil = -1f;
         _lastJumpTime = -10f;
         _jumpQueued = false;
         MovementLocked = false;
 
         transform.position = targetPosition;
-        if (rb != null)
+        if (rb != null && !rb.isKinematic)
         {
             rb.position = targetPosition;
-            if (!rb.isKinematic)
-            {
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
-            }
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
         }
         Physics.SyncTransforms();
 
-        // เรียก NetworkTransform.Teleport ขณะที่ CharacterController ปิดอยู่เท่านั้น เพื่อไม่ให้ PhysX ดีดตัวละครหรือทำ CC ค้าง!
+        // เรียก NetworkTransform.Teleport ขณะที่ CharacterController ปิดอยู่ และไม่เรียก _cc.Move() ซ้ำในติ๊กวาร์ป
+        // เพื่อไม่ให้ PhysX ดีดตัวละครหรือทำให้ TeleportKey ของ Fusion 2 ขัดแย้งกัน
         if (allowNetworkTeleport && _networkTransform != null && Object != null && Object.IsValid && Object.HasStateAuthority)
             _networkTransform.Teleport(targetPosition, transform.rotation);
 
@@ -396,15 +415,19 @@ public class PlayerCapsule : NetworkBehaviour
         {
             _cc.enabled = true;
             Physics.SyncTransforms();
-            _cc.Move(Vector3.down * 0.25f);
-            if (rb != null) rb.position = transform.position;
         }
 
         _lastTeleportAppliedTime = Time.unscaledTime;
-        _lastTeleportSafePos = transform.position;
-        _postTeleportGuardUntil = Time.unscaledTime + 1.25f;
+        _teleportLockUntil = Time.unscaledTime + 0.85f;
+        _skipUpdateMoveUntilFrame = Time.frameCount + 1;
+        if (resetGuardAnchor)
+        {
+            _teleportAnchorSafePos = targetPosition;
+            _teleportGuardRetries = 0;
+            _postTeleportGuardUntil = Time.unscaledTime + 2.5f;
+        }
 
-        _localGrounded = (_cc != null && _cc.enabled && _cc.isGrounded) || CheckGrounded();
+        _localGrounded = CheckGrounded();
         if (Object != null && Object.IsValid && Object.HasStateAuthority)
             NetworkGrounded = _localGrounded;
     }
@@ -456,57 +479,104 @@ public class PlayerCapsule : NetworkBehaviour
     {
         if (!isOwner) return;
 
-        if (Time.time < _overrideMoveUntil) return;
-        if (!Application.isFocused || GameplayInput.IsBlocked || (_combat != null && _combat.IsDead) || IsMovementFrozen)
+        bool canReadManualInput = Time.time >= _overrideMoveUntil;
+        if (canReadManualInput)
         {
-            // รีเซ็ตอินพุตการเดินทันทีเมื่อหลุดโฟกัส เปิดเมนู หรือเสียชีวิต เพื่อไม่ให้ตัวละครเดินค้าง
-            moveInput = Vector2.zero;
-            sprintHeld = false;
-            _flyVerticalInput = 0f;
-            _jumpQueued = false;
-            return;
-        }
-
-        var keyboard = Keyboard.current;
-        if (keyboard != null)
-        {
-            Vector2 direct = new Vector2(
-                (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1f : 0f),
-                (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1f : 0f));
-            moveInput = direct;
-            sprintHeld = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
-
-            if (GmFlyEnabled)
+            if (!Application.isFocused || GameplayInput.IsBlocked || (_combat != null && _combat.IsDead) || IsMovementFrozen)
             {
-                float up = keyboard.spaceKey.isPressed ? 1f : 0f;
-                float down = (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed || keyboard[crouchKey].isPressed) ? 1f : 0f;
-                _flyVerticalInput = up - down;
-                if (_crouchToggle) SetCrouch(false);
+                // รีเซ็ตอินพุตการเดินทันทีเมื่อหลุดโฟกัส เปิดเมนู หรือเสียชีวิต เพื่อไม่ให้ตัวละครเดินค้าง
+                moveInput = Vector2.zero;
+                sprintHeld = false;
+                _flyVerticalInput = 0f;
+                _jumpQueued = false;
             }
             else
             {
-                _flyVerticalInput = 0f;
+                var keyboard = Keyboard.current;
+                if (keyboard != null)
+                {
+                    Vector2 direct = new Vector2(
+                        (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1f : 0f),
+                        (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1f : 0f));
+                    moveInput = direct;
+                    sprintHeld = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
 
-                if (sprintHeld && _crouchToggle)
-                    SetCrouch(false);
+                    if (GmFlyEnabled)
+                    {
+                        float up = keyboard.spaceKey.isPressed ? 1f : 0f;
+                        float down = (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed || keyboard[crouchKey].isPressed) ? 1f : 0f;
+                        _flyVerticalInput = up - down;
+                        if (_crouchToggle) SetCrouch(false);
+                    }
+                    else
+                    {
+                        _flyVerticalInput = 0f;
 
-                // กด C เพื่อสลับท่าย่อง (Crouch / Stealth) — ห้ามกดระหว่างออกท่าโจมตี/สกิล
-                if (keyboard[crouchKey].wasPressedThisFrame && !IsMovementFrozen && !IsDashing)
-                    SetCrouch(!_crouchToggle);
+                        if (sprintHeld && _crouchToggle)
+                            SetCrouch(false);
 
-                // กด Spacebar เพื่อกระโดด — ห้ามกระโดดแคนเซิลระหว่างออกท่าโจมตี/สกิล หรือกำลังเหวี่ยง/เย่อเบ็ด (Space ไม่ใช้ตกปลาแล้ว)
-                if (keyboard[jumpKey].wasPressedThisFrame && !IsMovementFrozen && !IsDashing && !FishingController.IsActivelyFishing)
-                    _jumpQueued = true;
+                        // กด C เพื่อสลับท่าย่อง (Crouch / Stealth) — ห้ามกดระหว่างออกท่าโจมตี/สกิล
+                        if (keyboard[crouchKey].wasPressedThisFrame && !IsMovementFrozen && !IsDashing)
+                            SetCrouch(!_crouchToggle);
+
+                        // กด Spacebar เพื่อกระโดด — ห้ามกระโดดแคนเซิลระหว่างออกท่าโจมตี/สกิล หรือกำลังเหวี่ยง/เย่อเบ็ด (Space ไม่ใช้ตกปลาแล้ว)
+                        if (keyboard[jumpKey].wasPressedThisFrame && !IsMovementFrozen && !IsDashing && !FishingController.IsActivelyFishing)
+                            _jumpQueued = true;
+                    }
+                }
+
+                var gamepad = Gamepad.current;
+                if (gamepad != null && gamepad.leftStick.ReadValue().sqrMagnitude > 0.01f)
+                    moveInput = gamepad.leftStick.ReadValue();
             }
         }
 
-        var gamepad = Gamepad.current;
-        if (gamepad != null && gamepad.leftStick.ReadValue().sqrMagnitude > 0.01f)
-            moveInput = gamepad.leftStick.ReadValue();
+        // ใน Photon Fusion Shared Mode เมื่อปิด DisableSharedModeInterpolation บน State Authority แล้ว
+        // ให้เคลื่อน CharacterController ใน Update() เพื่อความลื่นไหล 60-144 FPS เต็มเฟรม (รวมแรงโน้มถ่วงขณะหยุด/เปิดเมนู)
+        // และให้ NetworkTransform ซิงก์เข้า Buffer ใน FixedUpdateNetwork()
+        if (_cc != null && !_hasPendingTeleport && Time.frameCount >= _skipUpdateMoveUntilFrame)
+        {
+            StepLocalCharacterController(Mathf.Min(Time.deltaTime, 0.05f));
+        }
+    }
+
+    private void StepLocalCharacterController(float dt)
+    {
+        if (_cc == null || dt <= 0f) return;
+
+        bool wantNoClip = GmFlyEnabled && GmNoClip;
+        bool shouldCcEnable = isOwner && !wantNoClip;
+        if (_cc.enabled != shouldCcEnable)
+            _cc.enabled = shouldCcEnable;
+
+        if (GmFlyEnabled)
+        {
+            _wasGmFlyEnabled = true;
+            _jumpQueued = false;
+            TickGmFlyStep(dt);
+            return;
+        }
+
+        if (_wasGmFlyEnabled)
+        {
+            _wasGmFlyEnabled = false;
+            _ccVerticalVel = 0f;
+            _ccHorizontalVel = Vector3.zero;
+        }
+
+        if (_cc.enabled)
+        {
+            if (_jumpQueued)
+            {
+                _jumpQueued = false;
+                TryJump();
+            }
+            TickCharacterControllerStep(dt);
+        }
     }
 
     /// <summary>
-    /// ประมวลผลการเคลื่อนที่หลักภายใน FixedUpdateNetwork ของ Photon Fusion เพื่อซิงก์กับ NetworkTransform อย่างสมบูรณ์ (ไม่โดนดึงกลับ)
+    /// ประมวลผลการวาร์ป, AOI และซิงก์ค่า Networked ภายใน FixedUpdateNetwork ของ Photon Fusion 2
     /// </summary>
     public override void FixedUpdateNetwork()
     {
@@ -519,50 +589,33 @@ public class PlayerCapsule : NetworkBehaviour
             Runner.AddPlayerAreaOfInterest(Runner.LocalPlayer, transform.position, 95f);
         }
 
-        // ประมวลผลการวาร์ปในรอบ FixedUpdateNetwork ของ Fusion ขณะที่ CC ปิดอยู่ แล้วให้ TickCharacterControllerStep ทำงานต่อทันที
+        // ประมวลผลการวาร์ปในรอบ FixedUpdateNetwork ของ Fusion ขณะที่ CC ปิดอยู่ แล้วจบติ๊กนี้ทันทีไม่เคลื่อนที่ซ้ำ
         if (_hasPendingTeleport)
         {
             _hasPendingTeleport = false;
-            ApplyTeleportInSimulation(_pendingTeleportPos, allowNetworkTeleport: true);
+            ApplyTeleportInSimulation(_pendingTeleportPos, allowNetworkTeleport: true, resetGuardAnchor: true);
+            return;
         }
 
-        // ตาข่ายกันตกแมพหลังวาร์ป 1.25 วินาที: หากตัวละครร่วงต่ำกว่าพื้นจุดวาร์ปเกิน 3.5m จะดึงกลับขึ้นเหนือพื้นทันที
-        if (Time.unscaledTime < _postTeleportGuardUntil && !GmFlyEnabled && transform.position.y < _lastTeleportSafePos.y - 3.5f)
+        // ตาข่ายกันตกแมพหลังวาร์ป 2.5 วินาที: ดึงกลับเฉพาะเมื่อร่วงต่ำกว่าจุดลง >4.5m และไม่มีพื้นรองรับจริงใต้เท้า (จำกัดไม่เกิน 2 ครั้งกันดีดวน)
+        if (Time.unscaledTime < _postTeleportGuardUntil && !GmFlyEnabled && _teleportGuardRetries < 2 &&
+            transform.position.y < _teleportAnchorSafePos.y - 4.5f &&
+            !RaycastGroundIgnoringSelf(transform.position + Vector3.up * 0.5f, 3.0f))
         {
-            ApplyTeleportInSimulation(_lastTeleportSafePos + Vector3.up * 0.65f, allowNetworkTeleport: true);
+            _teleportGuardRetries++;
+            ApplyTeleportInSimulation(_teleportAnchorSafePos + Vector3.up * 0.35f, allowNetworkTeleport: true, resetGuardAnchor: false);
+            return;
         }
 
         if (_cc != null)
         {
-            bool wantNoClip = GmFlyEnabled && GmNoClip;
-            bool shouldCcEnable = isOwner && !wantNoClip;
-            if (_cc.enabled != shouldCcEnable)
-                _cc.enabled = shouldCcEnable;
-
-            float dt = Runner != null ? Runner.DeltaTime : Time.fixedDeltaTime;
-            if (GmFlyEnabled)
+            // ซิงก์สถานะการเคลื่อนที่เข้าสู่ Networked properties ในติ๊กของ Fusion 2
+            if (Object != null && Object.IsValid && Object.HasStateAuthority)
             {
-                _wasGmFlyEnabled = true;
-                _jumpQueued = false;
-                TickGmFlyStep(dt);
-                return;
-            }
-
-            if (_wasGmFlyEnabled)
-            {
-                _wasGmFlyEnabled = false;
-                _ccVerticalVel = 0f;
-                _ccHorizontalVel = Vector3.zero;
-            }
-
-            if (_cc.enabled)
-            {
-                if (_jumpQueued)
-                {
-                    _jumpQueued = false;
-                    TryJump();
-                }
-                TickCharacterControllerStep(dt);
+                NetworkMove = _pendingNetworkMove;
+                NetworkSprinting = _pendingNetworkSprint;
+                NetworkGrounded = _localGrounded;
+                NetworkCrouching = _crouchToggle;
             }
         }
         else if (GmFlyEnabled)
@@ -616,20 +669,16 @@ public class PlayerCapsule : NetworkBehaviour
         if (_cc != null && _cc.enabled && !GmNoClip)
         {
             _cc.Move(step);
-            if (rb != null) rb.position = transform.position;
         }
         else
         {
             Vector3 nextPos = transform.position + step;
             transform.position = nextPos;
-            if (rb != null)
+            if (rb != null && !rb.isKinematic)
             {
                 rb.useGravity = false;
-                if (!rb.isKinematic)
-                {
-                    rb.linearVelocity = Vector3.zero;
-                    rb.angularVelocity = Vector3.zero;
-                }
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
                 rb.position = nextPos;
             }
             Physics.SyncTransforms();
@@ -700,10 +749,7 @@ public class PlayerCapsule : NetworkBehaviour
         {
             Vector3 dashStep = (_dashVelocity + Vector3.up * _ccVerticalVel) * dt;
             _cc.Move(dashStep);
-            if (rb != null) rb.position = transform.position;
             _localGrounded = _cc.isGrounded && (Time.time - _lastJumpTime >= 0.16f);
-            if (Object != null && Object.IsValid && Object.HasStateAuthority)
-                NetworkGrounded = _localGrounded;
             return;
         }
 
@@ -712,7 +758,6 @@ public class PlayerCapsule : NetworkBehaviour
         {
             _ccHorizontalVel = Vector3.zero;
             _cc.Move(Vector3.up * (_ccVerticalVel * dt));
-            if (rb != null) rb.position = transform.position;
             _localGrounded = CheckGrounded();
             UpdateFacingAndNetworkParams(Vector3.zero, false, dt);
             return;
@@ -733,7 +778,6 @@ public class PlayerCapsule : NetworkBehaviour
         _ccHorizontalVel = Vector3.MoveTowards(_ccHorizontalVel, wantedHorizontal, accelRate * dt);
 
         _cc.Move((_ccHorizontalVel + Vector3.up * _ccVerticalVel) * dt);
-        if (rb != null) rb.position = transform.position;
         _localGrounded = CheckGrounded();
 
         UpdateFacingAndNetworkParams(wanted, effectiveSprint, dt);
@@ -864,7 +908,6 @@ public class PlayerCapsule : NetworkBehaviour
             if (_cc != null && _cc.enabled)
             {
                 transform.rotation = slerped;
-                if (rb != null) rb.rotation = slerped;
             }
             else if (rb != null)
             {
@@ -872,24 +915,28 @@ public class PlayerCapsule : NetworkBehaviour
             }
         }
 
-        if (Object != null && Object.IsValid && Object.HasStateAuthority)
+        Vector3 refSpace;
+        if (!strafeMode && wanted.sqrMagnitude > 0.0001f)
         {
-            Vector3 refSpace;
-            if (!strafeMode && wanted.sqrMagnitude > 0.0001f)
-            {
-                // ในโหมด Free-Look ตัวละครหมุนตามทิศทางเดินแล้ว จึงส่งค่าเดินไปข้างหน้า (0, magnitude) ให้ Blend Tree เล่นท่าวิ่งไปข้างหน้าอย่างลื่นไหล
-                refSpace = new Vector3(0f, 0f, Mathf.Clamp01(wanted.magnitude));
-            }
-            else if (MovementReference != null && strafeMode && FacingTarget == null)
-            {
-                refSpace = Quaternion.Inverse(Quaternion.Euler(0f, MovementReference.eulerAngles.y, 0f)) * wanted;
-            }
-            else
-            {
-                refSpace = Quaternion.Inverse(transform.rotation) * wanted;
-            }
-            NetworkMove = new Vector2(refSpace.x, refSpace.z);
-            NetworkSprinting = effectiveSprint;
+            // ในโหมด Free-Look ตัวละครหมุนตามทิศทางเดินแล้ว จึงส่งค่าเดินไปข้างหน้า (0, magnitude) ให้ Blend Tree เล่นท่าวิ่งไปข้างหน้าอย่างลื่นไหล
+            refSpace = new Vector3(0f, 0f, Mathf.Clamp01(wanted.magnitude));
+        }
+        else if (MovementReference != null && strafeMode && FacingTarget == null)
+        {
+            refSpace = Quaternion.Inverse(Quaternion.Euler(0f, MovementReference.eulerAngles.y, 0f)) * wanted;
+        }
+        else
+        {
+            refSpace = Quaternion.Inverse(transform.rotation) * wanted;
+        }
+        _pendingNetworkMove = new Vector2(refSpace.x, refSpace.z);
+        _pendingNetworkSprint = effectiveSprint;
+
+        // สำหรับโหมด Rigidbody สำรอง (ไม่มี CC) ซิงก์เข้า Networked โดยตรงเหมือนเดิม
+        if (_cc == null && Object != null && Object.IsValid && Object.HasStateAuthority)
+        {
+            NetworkMove = _pendingNetworkMove;
+            NetworkSprinting = _pendingNetworkSprint;
             NetworkGrounded = _localGrounded;
             NetworkCrouching = _crouchToggle;
         }

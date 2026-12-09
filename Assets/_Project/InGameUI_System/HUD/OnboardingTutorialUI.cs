@@ -134,7 +134,7 @@ public sealed class OnboardingTutorialUI : MonoBehaviour
 
         if (!_stepDone[1] && !GameplayInput.IsBlocked)
         {
-            bool pressedAttack = (mouse != null && mouse.leftButton.wasPressedThisFrame)
+            bool pressedAttack = (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
                 || GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill1)
                 || GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill2)
                 || GameUserSettings.WasPressedThisFrame(GameKeyAction.Skill3);

@@ -537,8 +537,9 @@ public class PlayerFollowCamera : MonoBehaviour
             Debug.Log($"[ActionCamera] Initialised Wukong/Sekiro action camera (charH={_characterWorldHeight:F2}m, pivot={smartPivotHeight:F2}m).");
         }
 
-        // หากตัวละครวาร์ปข้ามระยะไกล (> 18 เมตร เช่น ใช้หินเทเลพอร์ตหรือเกิดใหม่) ให้ย้ายจุดหมุนกล้องตามทันทีไม่บินทะลุภูเขา
-        if ((rawPivot - _smoothPivot).sqrMagnitude > 18f * 18f)
+        // หากตัวละครวาร์ป (ระยะ > 6 เมตร หรือเพิ่งวาร์ปในเฟรมนี้) ให้ย้ายจุดหมุนกล้องตามทันทีไม่บินทะลุภูเขาหรือดึงช้า
+        bool recentlyTeleported = PlayerCapsule.Local != null && (Time.unscaledTime - PlayerCapsule.Local.LastTeleportAppliedTime < 0.2f);
+        if (recentlyTeleported || (rawPivot - _smoothPivot).sqrMagnitude > 6f * 6f)
         {
             _smoothPivot = rawPivot;
             _pivotVelX = _pivotVelY = _pivotVelZ = 0f;

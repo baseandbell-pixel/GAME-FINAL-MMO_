@@ -251,8 +251,8 @@ public sealed class NewPlayerGuideUI : MonoBehaviour
                     {
                         titleEn = "2. Elara Arcane Combat & Rhythm Combo",
                         titleTh = "2. การต่อสู้จอมเวท Elara และจังหวะคอมโบ 1–2–3",
-                        keysEn = "[LMB] Left -> Right -> Both Hands AoE   •   [R] Heavy Guard-Break   •   [MMB] Target Lock",
-                        keysTh = "[คลิกซ้าย] ซ้าย -> ขวา -> สองมือ AoE   •   [R] เวทหนักทลายเกราะ   •   [คลิกกลาง] ล็อกเป้า",
+                        keysEn = "[LMB] Left -> Right -> Both Hands AoE   •   [RMB] Heavy Guard-Break   •   [MMB] Target Lock",
+                        keysTh = "[คลิกซ้าย] ซ้าย -> ขวา -> สองมือ AoE   •   [คลิกขวา] เวทหนักทลายเกราะ   •   [คลิกกลาง] ล็อกเป้า",
                         bodyEn =
                             "• Click 1 = Left Hand bolt, Click 2 = Right Hand bolt, Click 3 = Both Hands AoE Blast (3.4m) + activates Combo Overcharge!\n" +
                             "• You stand firmly in place while casting — wait for the swing end before moving or dodging.\n" +
@@ -267,16 +267,16 @@ public sealed class NewPlayerGuideUI : MonoBehaviour
                     {
                         titleEn = "2. Aurelia GreatSword Combat & Rhythm",
                         titleTh = "2. การต่อสู้ดาบใหญ่ Aurelia และจังหวะฟัน",
-                        keysEn = "[1] Draw/Sheathe   •   [LMB] 3-Hit Heavy Cleave   •   [R] Heavy Slam   •   [MMB] Target Lock",
-                        keysTh = "[1] ชัก/เก็บดาบ   •   [คลิกซ้าย] คอมโบดาบใหญ่ 3 ฮิต   •   [R] ฟันหนัก   •   [คลิกกลาง] ล็อกเป้า",
+                        keysEn = "[1] Draw/Sheathe   •   [LMB] 3-Hit Heavy Cleave   •   [RMB] Heavy Slam   •   [MMB] Target Lock",
+                        keysTh = "[1] ชัก/เก็บดาบ   •   [คลิกซ้าย] คอมโบดาบใหญ่ 3 ฮิต   •   [คลิกขวา] ฟันหนัก   •   [คลิกกลาง] ล็อกเป้า",
                         bodyEn =
                             "• Press [1] outside Safe Zone to draw your GreatSword before attacking.\n" +
                             "• Every swing is heavy, wide (2.9m–3.25m cleave), and locks your feet until follow-through — hit 3 is a guaranteed CRIT!\n" +
-                            "• Aurelia has +25% Max HP & +4 base DEF: trade hits smartly and crush enemy guards with [R] Heavy Slam.",
+                            "• Aurelia has +25% Max HP & +4 base DEF: trade hits smartly and crush enemy guards with [RMB] Heavy Slam.",
                         bodyTh =
                             "• กด [1] นอกเขตปลอดภัยเพื่อชักดาบใหญ่ก่อนเข้าปะทะ\n" +
                             "• ดาบใหญ่แต่ละครั้งหนักแน่น กวาดศัตรูกว้าง (2.9–3.25m) และตั้งหลักเต็มตัวจนจบท่า — ฮิต 3 การันตี CRITICAL!\n" +
-                            "• Aurelia อึดและทนทาน (+25% HP / +4 DEF) ใช้ [R] ฟันหนักทลายเกราะมอนและบอสได้รุนแรงมาก",
+                            "• Aurelia อึดและทนทาน (+25% HP / +4 DEF) ใช้ [คลิกขวา] ฟันหนักทลายเกราะมอนและบอสได้รุนแรงมาก",
                         iconResource = "UI/Grimoire/Grimoire_IconSword"
                     };
 

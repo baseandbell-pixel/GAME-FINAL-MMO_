@@ -208,8 +208,8 @@ public sealed class GameStabilityManager : MonoBehaviour
 
         dest.y = SandboxWorldSpawner.SampleGroundY(dest, dest.y) + 0.15f;
 
-        // ใช้ PlayerCombat.TeleportTo เพื่อรีเซ็ตความเร็วตก + ซิงก์ NetworkTransform / CharacterController ใน Photon Fusion 2 อย่างถูกต้อง
-        player.TeleportTo(dest);
+        // ใช้ PlayerCombat.TeleportTo(bypassCooldown: true) เพื่อดึงกลับ SafeZone ได้เสมอแม้เพิ่งวาร์ป
+        player.TeleportTo(dest, bypassCooldown: true);
 
         GameAudioManager.Play(GameSfxCue.SafeZoneWarp);
         PlayerStatusHud.Instance?.ShowToast(toastMessage, UITheme.JadeAccent, 3.0f);

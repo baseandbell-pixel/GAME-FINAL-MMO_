@@ -163,13 +163,13 @@ public class SandboxWorldSpawner : MonoBehaviour
     private bool _wasSharedModeMasterClient;
     private float _nextAuthoritySweepAt;
 
-    private static readonly RaycastHit[] s_sampleGroundHits = new RaycastHit[32];
+    private static readonly RaycastHit[] s_sampleGroundHits = new RaycastHit[64];
 
     /// <summary>
     /// ยิง Raycast ลงแนวดิ่งเพื่อหาความสูงพื้นผิวภูมิประเทศจริง (Terrain / Static Mesh Collider) ที่ตำแหน่ง XZ ที่ระบุ
-    /// เลือกจุดกระทบที่ใกล้ค่า fallbackY ที่สุด เพื่อป้องกันการดีดขึ้นไปบนยอดต้นไม้หรือหลังคาสิ่งปลูกสร้าง และข้ามผิวน้ำ
+    /// คืนค่า true เมื่อพบพื้นแข็งจริงเท่านั้น (คืนค่า false หากไม่มีพื้นหรือเป็นเหว/ผิวน้ำ) และตัดฐานเสาวาร์ป/NPC ออก
     /// </summary>
-    public static float SampleGroundY(Vector3 worldXZ, float fallbackY = 0f)
+    public static bool TrySampleGroundY(Vector3 worldXZ, float fallbackY, out float groundY)
     {
         float originY = Mathf.Max(fallbackY + 40f, 260f);
         Vector3 origin = new Vector3(worldXZ.x, originY, worldXZ.z);
@@ -191,6 +191,10 @@ public class SandboxWorldSpawner : MonoBehaviour
             if (col.GetComponentInParent<LootChest>() != null) continue;
             if (col.GetComponentInParent<WorldItem>() != null) continue;
             if (col.GetComponentInParent<LocalPersonalLoot>() != null) continue;
+            if (col.GetComponentInParent<TeleportWaystone>() != null) continue;
+            if (col.GetComponentInParent<TownNpcInteractable>() != null) continue;
+            if (col.GetComponentInParent<QuestNPC>() != null) continue;
+            if (col.name.IndexOf("Waypoint_", StringComparison.OrdinalIgnoreCase) >= 0) continue;
             if (col.name.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0) continue;
             if (col.name.IndexOf("NoCol", StringComparison.OrdinalIgnoreCase) >= 0) continue;
             if (FishingEnvironment.Instance != null && FishingEnvironment.Instance.IsWaterCollider(col)) continue;
@@ -204,7 +208,17 @@ public class SandboxWorldSpawner : MonoBehaviour
             }
         }
 
-        return found ? bestY : fallbackY;
+        groundY = found ? bestY : fallbackY;
+        return found;
+    }
+
+    /// <summary>
+    /// ยิง Raycast ลงแนวดิ่งเพื่อหาความสูงพื้นผิวภูมิประเทศจริง (Terrain / Static Mesh Collider) ที่ตำแหน่ง XZ ที่ระบุ
+    /// เลือกจุดกระทบที่ใกล้ค่า fallbackY ที่สุด เพื่อป้องกันการดีดขึ้นไปบนยอดต้นไม้หรือหลังคาสิ่งปลูกสร้าง และข้ามผิวน้ำ
+    /// </summary>
+    public static float SampleGroundY(Vector3 worldXZ, float fallbackY = 0f)
+    {
+        return TrySampleGroundY(worldXZ, fallbackY, out float gy) ? gy : fallbackY;
     }
 
     private void Awake()

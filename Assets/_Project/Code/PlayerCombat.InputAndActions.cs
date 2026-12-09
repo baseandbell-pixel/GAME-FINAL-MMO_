@@ -571,18 +571,27 @@ public partial class PlayerCombat
     }
 
     /// <summary>
-    /// ตรวจจับการกดปุ่มโจมตีหนัก (ปุ่ม R) เพื่อสั่งท่า Heavy Slash / Run Heavy / Jump Heavy
+    /// ตรวจจับการกดปุ่มโจมตีหนัก (คลิกขวา RMB; หรือ fallback เป็นปุ่ม R เมื่อเปิดโหมดคลิกขวาค้างเพื่อหันกล้อง)
+    /// เพื่อสั่งท่า Heavy Slash / Heavy Arcane Bolt / Run Heavy / Jump Heavy
     /// </summary>
     private static bool PollHeavyAttackPressed()
     {
         if (!Application.isFocused || GameplayInput.IsBlocked) return false;
-
-        var kb = Keyboard.current;
-        if (kb == null || !kb.rKey.wasPressedThisFrame) return false;
-
         if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return false;
 
-        return true;
+        var kb = Keyboard.current;
+        if (GameUserSettings.HoldRightMouseToLook)
+        {
+            return kb != null && kb.rKey.wasPressedThisFrame && !IsAnyTextFieldFocused();
+        }
+
+        if (kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed))
+            return false;
+        if (Cursor.lockState != CursorLockMode.Locked)
+            return false;
+
+        var mouse = Mouse.current;
+        return mouse != null && mouse.rightButton.wasPressedThisFrame;
     }
 
     // ปุ่มควบคุมมาตรฐานของระบบต่อสู้ (Block/Parry = F เท่านั้น ตัด Alt ออก, Dodge = Left Ctrl เพื่อไม่ชนกับ Spacebar กระโดด)

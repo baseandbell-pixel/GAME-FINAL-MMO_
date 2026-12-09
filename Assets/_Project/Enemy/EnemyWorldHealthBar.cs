@@ -39,7 +39,7 @@ public class EnemyWorldHealthBar : MonoBehaviour
     /// </summary>
     public static EnemyWorldHealthBar AttachTo(EnemyNPC enemy)
     {
-        if (enemy == null || !enemy.IsSpawned || enemy.Object == null || !enemy.Object.IsValid || enemy.IsBoss) return null;
+        if (enemy == null || !enemy.IsSpawned || enemy.Object == null || !enemy.Object.IsValid || enemy.IsBoss || enemy is TrainingDummyNPC) return null;
         var existing = enemy.GetComponent<EnemyWorldHealthBar>();
         if (existing != null) return existing;
         var bar = enemy.gameObject.AddComponent<EnemyWorldHealthBar>();
@@ -50,9 +50,26 @@ public class EnemyWorldHealthBar : MonoBehaviour
     private void Initialize(EnemyNPC enemy)
     {
         _enemy = enemy;
-        _verticalOffset = enemy.HasRiggedModel
-            ? Mathf.Clamp(enemy.RiggedOverheadBarHeight * 0.72f, 2.2f, 3.6f)
-            : 1.62f;
+        if (enemy.HasRiggedModel)
+        {
+            _verticalOffset = Mathf.Clamp(enemy.RiggedOverheadBarHeight * 0.72f, 2.2f, 3.6f);
+        }
+        else
+        {
+            float localTopY = 1.25f;
+            if (enemy.BodyCollider != null)
+                localTopY = Mathf.Max(localTopY, enemy.BodyCollider.bounds.max.y - enemy.transform.position.y);
+            var rends = enemy.GetComponentsInChildren<Renderer>(false);
+            for (int i = 0; i < rends.Length; i++)
+            {
+                var r = rends[i];
+                if (r == null || r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer) continue;
+                float top = r.bounds.max.y - enemy.transform.position.y;
+                if (top > localTopY && top < 5.0f) localTopY = top;
+            }
+            float scaleY = Mathf.Max(0.25f, Mathf.Abs(enemy.transform.lossyScale.y));
+            _verticalOffset = Mathf.Clamp((localTopY + 0.38f) / scaleY, 1.62f, 4.2f);
+        }
         BuildWorldCanvas();
         RefreshImmediate();
     }
