@@ -493,6 +493,9 @@ public partial class EnemyNPC : NetworkBehaviour, ILockTarget, IStateAuthorityCh
         {
             // เครื่อง Remote Proxy ต้องปิด NavMeshAgent เพื่อไม่ให้ชนกับการซิงก์ตำแหน่งของ NetworkTransform
             if (_navAgent != null) _navAgent.enabled = false;
+            // หากตำแหน่งเริ่มต้นบนเครื่องลูกค้างอยู่ที่ (0,0,0) ในเขต SafeZone ก่อน NetworkTransform ซิงก์ ให้ย้ายไป HomePosition จริงทันที
+            if (HomePosition.sqrMagnitude > 1f && SafeZone.IsPointInAnySafeZone(transform.position) && !SafeZone.IsPointInAnySafeZone(HomePosition))
+                transform.position = HomePosition;
             ApplyZoneLevel(Mathf.Max(1, ScaledLevel));
             ApplyCoopStatsFromPeak();
         }

@@ -154,6 +154,9 @@ public class PlayerCapsule : NetworkBehaviour
     // คิววาร์ปสำหรับซิงก์ผ่าน FixedUpdateNetwork ของ Photon Fusion 2 (ป้องกันการเด้งกลับเมื่อเรียกจาก Coroutine/Respawn)
     private bool _hasPendingTeleport;
     private Vector3 _pendingTeleportPos;
+    private float _lastTeleportAppliedTime = -10f;
+    private float _postTeleportGuardUntil = -10f;
+    private Vector3 _lastTeleportSafePos;
 
     private bool isOwner;
     private MaterialPropertyBlock _mpb;
@@ -331,18 +334,49 @@ public class PlayerCapsule : NetworkBehaviour
     /// </summary>
     public void TeleportCharacter(Vector3 targetPosition)
     {
-        // ย้ายตำแหน่งบนเครื่องทันทีโดยยังไม่เรียก NetworkTransform.Teleport นอก FixedUpdateNetwork (Photon Fusion 2 บังคับเรียกใน FUN เท่านั้น)
-        ApplyTeleportImmediate(targetPosition, allowNetworkTeleport: false);
-        // บันทึกคิวไว้ยืนยัน + เรียก NetworkTransform.Teleport ภายใน FixedUpdateNetwork เพื่อให้ทุก Peer ซิงก์ตรงและไม่ค้างท่าตก
-        _hasPendingTeleport = true;
-        _pendingTeleportPos = targetPosition;
+        if (float.IsNaN(targetPosition.x) || float.IsNaN(targetPosition.y) || float.IsNaN(targetPosition.z))
+            return;
+
+        // ป้องกันการกดวาร์ปรัวๆ ซ้อนกันก่อนรอบแรกจะลงพื้นสนิท (กัน PhysX ดีดหรือทะลุแมพ)
+        if (_hasPendingTeleport || (Time.unscaledTime - _lastTeleportAppliedTime < 0.35f))
+            return;
+
+        // ล้างสถานะล็อกการเดินและความเร็วค้างทั้งหมดทันที แล้วคิวให้ FixedUpdateNetwork ดำเนินการวาร์ปเพียงครั้งเดียวอย่างถูกต้องตามกฎ Fusion 2
+        MovementLocked = false;
+        _ccHorizontalVel = Vector3.zero;
+        _ccVerticalVel = -4.5f;
+        _dashUntil = -1f;
+        _lastJumpTime = -10f;
+        _jumpQueued = false;
+
+        if (isOwner && Runner != null && Runner.IsRunning)
+        {
+            _hasPendingTeleport = true;
+            _pendingTeleportPos = targetPosition;
+            return;
+        }
+
+        ApplyTeleportInSimulation(targetPosition, allowNetworkTeleport: false);
     }
 
-    private void ApplyTeleportImmediate(Vector3 targetPosition, bool allowNetworkTeleport)
+    private void ApplyTeleportInSimulation(Vector3 targetPosition, bool allowNetworkTeleport)
     {
-        bool ccWasEnabled = _cc != null && _cc.enabled;
-        if (ccWasEnabled) _cc.enabled = false;
+        bool wantCcEnabled = _cc != null && isOwner && !(GmFlyEnabled && GmNoClip);
+        if (_cc != null && _cc.enabled) _cc.enabled = false;
 
+        // ยืนยันความสูงพื้นจริงเหนือจุดวาร์ปก่อนวางตัวละคร เพื่อกันทะลุพื้น/ตกแมพ 100%
+        float verifiedGroundY = SandboxWorldSpawner.SampleGroundY(targetPosition, targetPosition.y);
+        if (Mathf.Abs(verifiedGroundY - targetPosition.y) <= 6f && targetPosition.y < verifiedGroundY + 0.12f)
+            targetPosition.y = verifiedGroundY + 0.35f;
+
+        _ccHorizontalVel = Vector3.zero;
+        _ccVerticalVel = -2.5f;
+        _dashUntil = -1f;
+        _lastJumpTime = -10f;
+        _jumpQueued = false;
+        MovementLocked = false;
+
+        transform.position = targetPosition;
         if (rb != null)
         {
             rb.position = targetPosition;
@@ -352,25 +386,23 @@ public class PlayerCapsule : NetworkBehaviour
                 rb.angularVelocity = Vector3.zero;
             }
         }
-
-        _ccHorizontalVel = Vector3.zero;
-        _ccVerticalVel = -4.5f;
-        _dashUntil = -1f;
-        _lastJumpTime = -10f;
-        MovementLocked = false;
-        transform.position = targetPosition;
         Physics.SyncTransforms();
 
-        if (ccWasEnabled)
+        // เรียก NetworkTransform.Teleport ขณะที่ CharacterController ปิดอยู่เท่านั้น เพื่อไม่ให้ PhysX ดีดตัวละครหรือทำ CC ค้าง!
+        if (allowNetworkTeleport && _networkTransform != null && Object != null && Object.IsValid && Object.HasStateAuthority)
+            _networkTransform.Teleport(targetPosition, transform.rotation);
+
+        if (_cc != null && wantCcEnabled)
         {
             _cc.enabled = true;
-            // กดลงพื้นให้ติดพื้นก่อนส่ง NetworkTransform.Teleport เพื่อไม่ให้ตำแหน่งที่ซิงก์ลอยค้างกลางอากาศ
-            _cc.Move(Vector3.down * 0.28f);
+            Physics.SyncTransforms();
+            _cc.Move(Vector3.down * 0.25f);
             if (rb != null) rb.position = transform.position;
         }
 
-        if (allowNetworkTeleport && _networkTransform != null && Object != null && Object.IsValid && Object.HasStateAuthority)
-            _networkTransform.Teleport(transform.position, transform.rotation);
+        _lastTeleportAppliedTime = Time.unscaledTime;
+        _lastTeleportSafePos = transform.position;
+        _postTeleportGuardUntil = Time.unscaledTime + 1.25f;
 
         _localGrounded = (_cc != null && _cc.enabled && _cc.isGrounded) || CheckGrounded();
         if (Object != null && Object.IsValid && Object.HasStateAuthority)
@@ -487,12 +519,17 @@ public class PlayerCapsule : NetworkBehaviour
             Runner.AddPlayerAreaOfInterest(Runner.LocalPlayer, transform.position, 95f);
         }
 
-        // ประมวลผลการวาร์ปในรอบ FixedUpdateNetwork ของ Fusion เพื่อให้ NetworkTransform อัปเดตตำแหน่งถาวรไม่เด้งกลับ
+        // ประมวลผลการวาร์ปในรอบ FixedUpdateNetwork ของ Fusion ขณะที่ CC ปิดอยู่ แล้วให้ TickCharacterControllerStep ทำงานต่อทันที
         if (_hasPendingTeleport)
         {
             _hasPendingTeleport = false;
-            ApplyTeleportImmediate(_pendingTeleportPos, allowNetworkTeleport: true);
-            return;
+            ApplyTeleportInSimulation(_pendingTeleportPos, allowNetworkTeleport: true);
+        }
+
+        // ตาข่ายกันตกแมพหลังวาร์ป 1.25 วินาที: หากตัวละครร่วงต่ำกว่าพื้นจุดวาร์ปเกิน 3.5m จะดึงกลับขึ้นเหนือพื้นทันที
+        if (Time.unscaledTime < _postTeleportGuardUntil && !GmFlyEnabled && transform.position.y < _lastTeleportSafePos.y - 3.5f)
+        {
+            ApplyTeleportInSimulation(_lastTeleportSafePos + Vector3.up * 0.65f, allowNetworkTeleport: true);
         }
 
         if (_cc != null)

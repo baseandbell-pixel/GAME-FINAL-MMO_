@@ -212,7 +212,14 @@ public sealed class GrimoireConfirmModalUI : MonoBehaviour
     {
         var canvasGo = new GameObject("GrimoireConfirmCanvas");
         canvasGo.transform.SetParent(transform, false);
-        UITheme.ConfigureCanvas(canvasGo, UISortOrder.ConfirmModal, addRaycaster: true);
+        // บังคับ sortingOrder = 950 (อยู่บนสุดเหนือ CharacterSelectPopupUI และทุกหน้าต่าง Modal ในเกม)
+        var confirmCanvas = UITheme.ConfigureCanvas(canvasGo, 950, addRaycaster: true);
+        if (confirmCanvas != null)
+        {
+            confirmCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            confirmCanvas.overrideSorting = true;
+            confirmCanvas.sortingOrder = 950;
+        }
 
         _root = new GameObject("ConfirmScrim", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
         _root.transform.SetParent(canvasGo.transform, false);

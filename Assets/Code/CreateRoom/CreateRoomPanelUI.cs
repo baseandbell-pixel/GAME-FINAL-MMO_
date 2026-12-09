@@ -93,6 +93,13 @@ public class CreateRoomPanelUI : MonoBehaviour
         {
             LobbyNetwork.Instance.OnSessionListChanged += RefreshRoomList;
             RefreshRoomList(LobbyNetwork.Instance.CachedSessions);
+            if (LobbyNetwork.Instance.CurrentState == LobbyNetwork.State.Idle ||
+                LobbyNetwork.Instance.CurrentState == LobbyNetwork.State.Failed ||
+                LobbyNetwork.Instance.Runner == null ||
+                LobbyNetwork.Instance.Runner.IsShutdown)
+            {
+                _ = EnsureSessionLobbyConnectedAsync();
+            }
         }
         else
         {
@@ -459,6 +466,22 @@ public class CreateRoomPanelUI : MonoBehaviour
         lrt.offsetMax = new Vector2(-6f, -2f);
     }
 
+    private async System.Threading.Tasks.Task EnsureSessionLobbyConnectedAsync()
+    {
+        try
+        {
+            var net = LobbyNetwork.Instance;
+            if (net == null) return;
+            await net.ConnectToPhotonAsync();
+            if (this != null && isActiveAndEnabled)
+                RefreshRoomList(net.CachedSessions);
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogWarning($"[CreateRoomPanelUI] Auto-connect to SessionLobby failed: {ex.Message}");
+        }
+    }
+
     private async void OnClickRefreshRooms()
     {
         if (_isRequesting) return;
@@ -467,14 +490,20 @@ public class CreateRoomPanelUI : MonoBehaviour
             GameAudioManager.Play(GameSfxCue.UiClick);
             var net = LobbyNetwork.Instance;
             if (net == null) return;
-            if (net.CurrentState == LobbyNetwork.State.Idle || net.CurrentState == LobbyNetwork.State.Failed)
-                await net.ConnectToPhotonAsync();
+            _isRequesting = true;
+            SetInteractable(false);
+            await net.ForceRefreshSessionListAsync();
             if (this == null) return;
             RefreshRoomList(net.CachedSessions);
         }
         catch (System.Exception ex)
         {
             Debug.LogWarning($"[CreateRoomPanelUI] RefreshRooms failed: {ex.Message}");
+        }
+        finally
+        {
+            _isRequesting = false;
+            if (this != null) SetInteractable(true);
         }
     }
 
@@ -490,9 +519,15 @@ public class CreateRoomPanelUI : MonoBehaviour
             else if (!_alignedPasswordInput)
             {
                 _alignedPasswordInput = true;
+                if (roomNameInput != null)
+                {
+                    var nrt = roomNameInput.GetComponent<RectTransform>();
+                    if (nrt != null && nrt.sizeDelta.y > 58f)
+                        nrt.sizeDelta = new Vector2(nrt.sizeDelta.x, 56f);
+                }
                 var prt = passwordInput.GetComponent<RectTransform>();
                 if (prt != null)
-                    prt.anchoredPosition += new Vector2(0f, -46f);
+                    prt.anchoredPosition += new Vector2(0f, -54f);
             }
         }
     }

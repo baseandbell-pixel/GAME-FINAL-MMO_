@@ -63,6 +63,9 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     // เวลาหมดอายุ (Runner.SimulationTime) ที่ซิงก์ข้ามเครือข่ายให้ทุกคนเห็นเวลากะพริบ/สลายตัวตรงกัน
     [Networked] public float DespawnAtSimTime { get; set; }
 
+    // พิกัดโลกจุดที่ไอเทมตกจริง (ซิงก์ข้ามเครื่องเพื่อไม่ให้ WorldItem ที่ไม่มี NetworkTransform ไปโผล่ที่ (0,0,0) บ่อน้ำพุกลางเมือง!)
+    [Networked] public Vector3 SpawnPosition { get; set; }
+
     [Header("Interaction")]
     // ระยะกดเก็บไอเทมด้วยปุ่ม E
     [Min(0.5f)] [SerializeField] private float pickupRadius = 2.6f;
@@ -157,6 +160,7 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
             wi.EnhancementLevel = Mathf.Max(0, enhancementLevel);
             wi.AllowedLooter = allowedLooter;
             wi.IsPlayerDropped = isPlayerDropped;
+            wi.SpawnPosition = position;
             wi._despawnTimerRemaining = wi.droppedDespawnSeconds;
             wi.DespawnAtSimTime = isPlayerDropped ? (r.SimulationTime + wi.droppedDespawnSeconds) : 0f;
         });
@@ -177,6 +181,9 @@ public class WorldItem : NetworkBehaviour, IWorldInteractable
     public override void Spawned()
     {
         IsSpawned = true;
+        // วางตำแหน่งไอเทมบนเครื่องลูกให้ตรงจุดที่มอนสเตอร์ดรอปจริง (แก้บัค WorldItem ไปกองที่ (0,0,0) ในบ่อน้ำพุกลางเมือง)
+        if (SpawnPosition.sqrMagnitude > 0.01f)
+            transform.position = SpawnPosition;
         if (!All.Contains(this)) All.Add(this);
         InteractionManager.Register(this);
         _despawnTimerRemaining = (IsPlayerDropped && DespawnAtSimTime > 0.01f && Runner != null && Runner.IsRunning)

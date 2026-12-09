@@ -22,7 +22,7 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     public static event Action WaystoneStateChanged;
 
     private static float s_lastFastTravelTime = -100f;
-    public const float FastTravelCooldownSeconds = 1.5f;
+    public const float FastTravelCooldownSeconds = 2.5f;
     private static readonly int s_baseColorId = Shader.PropertyToID("_BaseColor");
     private static readonly int s_colorId = Shader.PropertyToID("_Color");
     private static MaterialPropertyBlock s_mpb;
@@ -282,7 +282,9 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
     public Vector3 GetSafeArrivalPosition()
     {
         Vector3 baseCenter = InteractionWorldPosition;
-        Vector3 primary = customArrivalPoint != null
+        // ใช้ customArrivalPoint เฉพาะเมื่ออยู่ใกล้ตัวเสาวาร์ปจริง (<= 10m) เพื่อกัน SpawnPoint ที่หลุดตำแหน่งดีดผู้เล่นไปที่อื่น
+        bool validCustomArrival = customArrivalPoint != null && PlanarDistSq(customArrivalPoint.position, baseCenter) <= 10f * 10f;
+        Vector3 primary = validCustomArrival
             ? customArrivalPoint.position
             : baseCenter + transform.TransformDirection(arrivalLocalOffset);
 
@@ -307,13 +309,17 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         };
 
         PlayerCombat local = PlayerCombat.Local;
-        float refY = Mathf.Max(transform.position.y, primary.y);
+        float refY = transform.position.y;
 
         for (int i = 0; i < candidates.Length; i++)
         {
             Vector3 c = candidates[i];
             float gy = SandboxWorldSpawner.SampleGroundY(c, refY + 0.5f);
-            Vector3 pos = new Vector3(c.x, gy + 0.08f, c.z);
+            // ข้ามจุดที่ไม่มีพื้นแข็งจริงหรืออยู่บนผิวน้ำ (ป้องกันวาร์ปแล้วตกแมพ!)
+            if (Mathf.Abs(gy - refY) > 6f) continue;
+            if (FishingEnvironment.Instance != null && FishingEnvironment.Instance.IsPointOverWater(new Vector3(c.x, gy, c.z), out _, out _))
+                continue;
+            Vector3 pos = new Vector3(c.x, gy + 0.35f, c.z);
 
             // ข้ามจุดที่มีผู้เล่นคนอื่นยืนอยู่แล้ว (ป้องกันวาร์ปซ้อนตัวกันแล้วค้างลอยกลางอากาศ!)
             bool occupiedByPlayer = false;

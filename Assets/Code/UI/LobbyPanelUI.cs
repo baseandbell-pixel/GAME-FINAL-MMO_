@@ -130,6 +130,7 @@ public class LobbyPanelUI : MonoBehaviour
 
     // Lobby Chat & Copy Room
     private readonly List<string> _lobbyChatLines = new List<string>(24);
+    private string _lastChatSessionKey = string.Empty;
     private CanvasGroup _lobbyChatGroup;
     private Text _lobbyChatFeedText;
     private InputField _lobbyChatInput;
@@ -242,10 +243,21 @@ public class LobbyPanelUI : MonoBehaviour
         LobbyPlayer.OnLocalKicked -= OnLocalKickedByHost;
         LobbyPlayer.OnLocalKicked += OnLocalKickedByHost;
 
-        _lobbyChatLines.Clear();
-        AppendSystemChatLine(GameLocalization.T(
-            "Welcome to the Party Lobby! Press [Enter] to chat with teammates.",
-            "ยินดีต้อนรับสู่ห้องปาร์ตี้! กด [Enter] เพื่อพิมพ์แชทกับเพื่อนร่วมทีม"));
+        string activeSessionKey = (LobbyNetwork.Instance != null && !string.IsNullOrEmpty(LobbyNetwork.Instance.LastSessionName))
+            ? LobbyNetwork.Instance.LastSessionName
+            : "__local_lobby__";
+        if (!string.Equals(_lastChatSessionKey, activeSessionKey, System.StringComparison.Ordinal) || _lobbyChatLines.Count == 0)
+        {
+            _lastChatSessionKey = activeSessionKey;
+            _lobbyChatLines.Clear();
+            AppendSystemChatLine(GameLocalization.T(
+                "Welcome to the Party Lobby! Press [Enter] to chat with teammates.",
+                "ยินดีต้อนรับสู่ห้องปาร์ตี้! กด [Enter] เพื่อพิมพ์แชทกับเพื่อนร่วมทีม"));
+        }
+        else
+        {
+            RefreshLobbyChatFeed();
+        }
 
         RefreshRailCaptions();
         RefreshProfileWealthHeader();

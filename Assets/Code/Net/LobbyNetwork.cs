@@ -200,6 +200,26 @@ public class LobbyNetwork : MonoBehaviour, INetworkRunnerCallbacks
         return true;
     }
 
+    /// <summary>รีเฟรชรายการห้องสดจาก Photon SessionLobby (หากค้างหรือหลุดจาก SessionLobby จะเชื่อมต่อใหม่ให้ทันที)</summary>
+    public async Task<bool> ForceRefreshSessionListAsync()
+    {
+        if (_isLeaving) return false;
+        if (CurrentState == State.InLobby || CurrentState == State.Starting || CurrentState == State.InGame || CurrentState == State.Joining)
+            return false;
+
+        if (Runner != null)
+        {
+            var oldRunner = Runner;
+            if (!oldRunner.IsShutdown)
+            {
+                try { await oldRunner.Shutdown(); } catch { }
+            }
+            await DestroyRunnerSafelyAsync(oldRunner);
+            SetState(State.Idle, "Refreshing room list...");
+        }
+        return await ConnectToPhotonAsync();
+    }
+
     public async Task<bool> QuickJoinAsync()
     {
         if (_isLeaving) return false;
