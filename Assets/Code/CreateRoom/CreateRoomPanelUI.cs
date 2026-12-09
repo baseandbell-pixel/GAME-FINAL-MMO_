@@ -67,6 +67,7 @@ public class CreateRoomPanelUI : MonoBehaviour
     private readonly Text[] _maxPlayerLabels = new Text[5];
     private int _selectedMaxPlayers = LobbyNetwork.DefaultMaxPlayers;
     private bool _shiftedCreateBtnForSelector;
+    private bool _alignedPasswordInput;
 
     GUIControl Gui => guiControl != null ? guiControl : GUIControl.Instance;
 
@@ -486,6 +487,13 @@ public class CreateRoomPanelUI : MonoBehaviour
         {
             passwordInput.gameObject.SetActive(isPrivate);
             if (!isPrivate) passwordInput.text = "";
+            else if (!_alignedPasswordInput)
+            {
+                _alignedPasswordInput = true;
+                var prt = passwordInput.GetComponent<RectTransform>();
+                if (prt != null)
+                    prt.anchoredPosition += new Vector2(0f, -46f);
+            }
         }
     }
 

@@ -312,8 +312,8 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
         for (int i = 0; i < candidates.Length; i++)
         {
             Vector3 c = candidates[i];
-            float gy = SandboxWorldSpawner.SampleGroundY(c, refY + 2.5f);
-            Vector3 pos = new Vector3(c.x, gy + 0.14f, c.z);
+            float gy = SandboxWorldSpawner.SampleGroundY(c, refY + 0.5f);
+            Vector3 pos = new Vector3(c.x, gy + 0.08f, c.z);
 
             // ข้ามจุดที่มีผู้เล่นคนอื่นยืนอยู่แล้ว (ป้องกันวาร์ปซ้อนตัวกันแล้วค้างลอยกลางอากาศ!)
             bool occupiedByPlayer = false;
@@ -596,17 +596,16 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
 
         s_lastFastTravelTime = Time.unscaledTime;
 
-        // ออกจากโหมดตกปลาและปิดหน้าต่าง UI แผนที่/Fast Travel ทั้งหมดก่อนวาร์ป เพื่อไม่ให้ค้าง MovementLocked หรือ Blocker!
+        // ปิดโหมดตกปลาและหน้าต่างแผนที่/Fast Travel ทั้งหมดก่อนวาร์ป เพื่อไม่ให้ค้าง MovementLocked หรือ GameplayInput Blocker!
         if (FishingController.IsActivelyFishing && FishingController.LocalInstance != null)
             FishingController.LocalInstance.ExitFishingMode();
-
-        Vector3 arrivalPos = destination.GetSafeArrivalPosition();
-        player.TeleportTo(arrivalPos);
-
         MapManager.Instance?.SetWorldMapOpen(false);
         if (InventoryUI.Instance != null && InventoryUI.Instance.IsOpen)
             InventoryUI.Instance.SetOpen(false);
         WaystoneFastTravelUI.Instance?.Close();
+
+        Vector3 arrivalPos = destination.GetSafeArrivalPosition();
+        player.TeleportTo(arrivalPos);
 
         message = $"Fast Traveled to {destination.DisplayName}";
         PlayerStatusHud.Instance?.ShowToast(message, new Color(0.30f, 0.96f, 0.80f), 2.6f);

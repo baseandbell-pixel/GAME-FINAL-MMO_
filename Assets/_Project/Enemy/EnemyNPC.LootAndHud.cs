@@ -98,15 +98,28 @@ public partial class EnemyNPC
             _hitRecoilRoutine = StartCoroutine(HitRecoilRoutine(resolvedDir, isCrit, comboStep));
         }
 
-        // 3) ประกายไฟและรอยเฉือนที่จุดใบดาบสัมผัสจริง (Exact Blade Contact Sparks)
-        if (gameObject.activeInHierarchy)
+        // 3) ประกายไฟและรอยเฉือน + 4) ตัวเลขดาเมจ: แสดงเฉพาะเมื่ออยู่ใกล้ผู้เล่น (<= 55m) หรือเป็นผู้โจมตีเอง และไม่อยู่ในเขต SafeZone บ่อน้ำกลางเมือง (กัน VFX/ดาเมจโผล่ที่จุด (0,0,0))
+        bool isLocalAttacker = PlayerCombat.Local != null && PlayerCombat.Local.Object != null &&
+                               PlayerCombat.Local.Object.IsValid && attacker == PlayerCombat.Local.Object.InputAuthority;
+        bool withinVisualRange = isLocalAttacker;
+        if (!withinVisualRange && PlayerCombat.Local != null)
         {
-            SpawnImpactSparks(resolvedPoint, resolvedDir, isCrit, comboStep);
+            Vector3 toLocal = resolvedPoint - PlayerCombat.Local.transform.position;
+            toLocal.y = 0f;
+            withinVisualRange = toLocal.sqrMagnitude <= 55f * 55f;
         }
+        bool invalidOriginInSafeZone = SafeZone.IsPointInAnySafeZone(resolvedPoint);
 
-        // 4) ตัวเลขดาเมจเด้งออกจากจุดสัมผัสจริง
-        Vector3 popupPos = resolvedPoint + Vector3.up * 0.24f;
-        FloatingDamagePopup.Spawn(popupPos, damage, isCrit, comboStep, isBoss: IsBoss, attacker: attacker);
+        if (withinVisualRange && !invalidOriginInSafeZone)
+        {
+            if (gameObject.activeInHierarchy)
+            {
+                SpawnImpactSparks(resolvedPoint, resolvedDir, isCrit, comboStep);
+            }
+
+            Vector3 popupPos = resolvedPoint + Vector3.up * 0.24f;
+            FloatingDamagePopup.Spawn(popupPos, damage, isCrit, comboStep, isBoss: IsBoss, attacker: attacker);
+        }
         CombatHud.NotifyEnemyDamaged(this, damage, attacker, isCrit, comboStep);
     }
 
@@ -114,6 +127,9 @@ public partial class EnemyNPC
     {
         Vector3 fallback = LockPoint != null ? LockPoint.position : transform.position + Vector3.up * 1.25f;
         if (rawPoint == Vector3.zero || float.IsNaN(rawPoint.x)) return fallback;
+        // หากเครื่องลูกยังซิงก์ตำแหน่งมอนสเตอร์ไม่เสร็จ (ค้างอยู่ที่จุด (0,0,0) ใน SafeZone) ให้เชื่อพิกัด rawPoint จริงจาก Authority แทนการดึงกลับเข้าบ่อน้ำกลางเมือง
+        if (SafeZone.IsPointInAnySafeZone(fallback) && !SafeZone.IsPointInAnySafeZone(rawPoint))
+            return rawPoint;
         float maxOffset = IsBoss ? 4.2f : 2.2f;
         if ((rawPoint - fallback).sqrMagnitude > maxOffset * maxOffset)
             return BodyCollider != null ? BodyCollider.ClosestPoint(rawPoint) : fallback;

@@ -331,13 +331,14 @@ public class PlayerCapsule : NetworkBehaviour
     /// </summary>
     public void TeleportCharacter(Vector3 targetPosition)
     {
-        ApplyTeleportImmediate(targetPosition);
-        // บันทึกคิวไว้ยืนยันอีกครั้งภายใน FixedUpdateNetwork เพื่อให้ NetworkTransform ซิงก์ตรงทุก Peer โดยไม่โดนดึงกลับ
+        // ย้ายตำแหน่งบนเครื่องทันทีโดยยังไม่เรียก NetworkTransform.Teleport นอก FixedUpdateNetwork (Photon Fusion 2 บังคับเรียกใน FUN เท่านั้น)
+        ApplyTeleportImmediate(targetPosition, allowNetworkTeleport: false);
+        // บันทึกคิวไว้ยืนยัน + เรียก NetworkTransform.Teleport ภายใน FixedUpdateNetwork เพื่อให้ทุก Peer ซิงก์ตรงและไม่ค้างท่าตก
         _hasPendingTeleport = true;
         _pendingTeleportPos = targetPosition;
     }
 
-    private void ApplyTeleportImmediate(Vector3 targetPosition)
+    private void ApplyTeleportImmediate(Vector3 targetPosition, bool allowNetworkTeleport)
     {
         bool ccWasEnabled = _cc != null && _cc.enabled;
         if (ccWasEnabled) _cc.enabled = false;
@@ -353,26 +354,27 @@ public class PlayerCapsule : NetworkBehaviour
         }
 
         _ccHorizontalVel = Vector3.zero;
-        _ccVerticalVel = -2.0f;
+        _ccVerticalVel = -4.5f;
         _dashUntil = -1f;
         _lastJumpTime = -10f;
         MovementLocked = false;
         transform.position = targetPosition;
         Physics.SyncTransforms();
 
-        if (_networkTransform != null && Object != null && Object.IsValid && Object.HasStateAuthority)
-            _networkTransform.Teleport(targetPosition, transform.rotation);
-
         if (ccWasEnabled)
         {
             _cc.enabled = true;
-            // กดลงพื้นเบาๆ ทันทีหลังวาร์ปให้ CharacterController จับพื้น (isGrounded = true) ไม่ค้างท่าตกลอยกลางอากาศ!
-            _cc.Move(Vector3.down * 0.22f);
+            // กดลงพื้นให้ติดพื้นก่อนส่ง NetworkTransform.Teleport เพื่อไม่ให้ตำแหน่งที่ซิงก์ลอยค้างกลางอากาศ
+            _cc.Move(Vector3.down * 0.28f);
             if (rb != null) rb.position = transform.position;
-            _localGrounded = _cc.isGrounded || CheckGrounded();
-            if (Object != null && Object.IsValid && Object.HasStateAuthority)
-                NetworkGrounded = _localGrounded;
         }
+
+        if (allowNetworkTeleport && _networkTransform != null && Object != null && Object.IsValid && Object.HasStateAuthority)
+            _networkTransform.Teleport(transform.position, transform.rotation);
+
+        _localGrounded = (_cc != null && _cc.enabled && _cc.isGrounded) || CheckGrounded();
+        if (Object != null && Object.IsValid && Object.HasStateAuthority)
+            NetworkGrounded = _localGrounded;
     }
 
     public override void Despawned(NetworkRunner runner, bool hasState)
@@ -489,7 +491,7 @@ public class PlayerCapsule : NetworkBehaviour
         if (_hasPendingTeleport)
         {
             _hasPendingTeleport = false;
-            ApplyTeleportImmediate(_pendingTeleportPos);
+            ApplyTeleportImmediate(_pendingTeleportPos, allowNetworkTeleport: true);
             return;
         }
 

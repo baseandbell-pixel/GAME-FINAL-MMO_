@@ -793,6 +793,20 @@ public class LobbyPanelUI : MonoBehaviour
         }
         Vector3 rightDir = Vector3.Cross(Vector3.up, backDir).normalized;
 
+        // เรียง 4 จุดแถวหน้า (0..3) จากซ้ายไปขวาตามมุมกล้อง แล้ววาง 4 จุดแถวหลัง (4..7) ตรงช่องว่างสลับฟันปลาเป๊ะๆ ไม่บังกัน!
+        Vector3 p0 = expanded[0].transform.position;
+        Vector3 p1 = (existingLen > 1 && expanded[1] != null) ? expanded[1].transform.position : p0 + rightDir * 2.0f;
+        Vector3 p2 = (existingLen > 2 && expanded[2] != null) ? expanded[2].transform.position : p1 + rightDir * 2.0f;
+        Vector3 p3 = (existingLen > 3 && expanded[3] != null) ? expanded[3].transform.position : p2 + rightDir * 2.0f;
+
+        Vector3[] backRowPositions =
+        {
+            Vector3.Lerp(p0, p1, 0.50f) + backDir * 2.20f, // Slot 4: กลางช่องว่างระหว่างซ้ายนอกกับซ้ายใน
+            Vector3.Lerp(p1, p2, 0.34f) + backDir * 2.40f, // Slot 5: ซ้ายกลางถนน (ช่องว่างตรงกลางขนาดใหญ่)
+            Vector3.Lerp(p1, p2, 0.66f) + backDir * 2.40f, // Slot 6: ขวากลางถนน (ช่องว่างตรงกลางขนาดใหญ่)
+            Vector3.Lerp(p2, p3, 0.50f) + backDir * 2.20f  // Slot 7: กลางช่องว่างระหว่างขวาในกับขวานอก
+        };
+
         for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
         {
             if (expanded[i] != null) continue;
@@ -800,8 +814,8 @@ public class LobbyPanelUI : MonoBehaviour
             var backSlot = new GameObject($"LobbySeat3D_{i}");
             if (parentTr != null) backSlot.transform.SetParent(parentTr, true);
 
-            float stagger = (i % 2 == 0) ? 0.55f : -0.55f;
-            backSlot.transform.position = refFront.transform.position + backDir * 1.65f + rightDir * stagger;
+            int backIdx = Mathf.Clamp(i - 4, 0, backRowPositions.Length - 1);
+            backSlot.transform.position = backRowPositions[backIdx];
             backSlot.transform.rotation = refFront.transform.rotation;
             backSlot.transform.localScale = refFront.transform.localScale;
             backSlot.SetActive(false);
@@ -1002,6 +1016,7 @@ public class LobbyPanelUI : MonoBehaviour
         if (cam == null) return;
 
         var net = LobbyNetwork.Instance;
+        var placedBadges = new List<(int seat, Vector2 vp)>(LobbyNetwork.MaxPlayers);
         for (int i = 0; i < LobbyNetwork.MaxPlayers; i++)
         {
             var badge = _overheadReadyBadges[i];
@@ -1019,6 +1034,8 @@ public class LobbyPanelUI : MonoBehaviour
             Vector3 headWorld = hasHero
                 ? ResolveLobbyHeroHeadWorldPos(i)
                 : characterSlots[i].transform.position + Vector3.up * 1.45f;
+            // ยกป้ายแถวหลังขึ้นเล็กน้อย + ดันหลบแบบ 2D หากป้ายสองคนใกล้กันเกินไป เพื่อไม่ให้ชื่อทับกันเด็ดขาด
+            if (i >= 4) headWorld += Vector3.up * 0.36f;
             Vector3 vp = cam.WorldToViewportPoint(headWorld);
             if (vp.z <= 0.1f || vp.x < -0.1f || vp.x > 1.1f || vp.y < -0.1f || vp.y > 1.15f)
             {
@@ -1028,7 +1045,19 @@ public class LobbyPanelUI : MonoBehaviour
 
             if (!badge.root.activeSelf) badge.root.SetActive(true);
             float vx = Mathf.Clamp(vp.x, 0.14f, 0.92f);
-            float vy = Mathf.Clamp(vp.y, 0.20f, 0.85f);
+            float vy = Mathf.Clamp(vp.y, 0.20f, 0.84f);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int prev = 0; prev < placedBadges.Count; prev++)
+                {
+                    Vector2 otherVp = placedBadges[prev].vp;
+                    if (Mathf.Abs(vx - otherVp.x) < 0.088f && Mathf.Abs(vy - otherVp.y) < 0.056f)
+                    {
+                        vy = Mathf.Clamp(otherVp.y + 0.058f, 0.20f, 0.84f);
+                    }
+                }
+            }
+            placedBadges.Add((i, new Vector2(vx, vy)));
             badge.rect.anchorMin = badge.rect.anchorMax = new Vector2(vx, vy);
             badge.rect.anchoredPosition = Vector2.zero;
 
