@@ -855,6 +855,35 @@ public class LobbyPanelUI : MonoBehaviour
         characterSlots = expanded;
     }
 
+    private void SyncLobby3DHeroEquipment(int slotIndex, LobbyPlayer p)
+    {
+        if (p == null || slotIndex < 0 || slotIndex >= _seatDynamicModels.Length) return;
+        GameObject model = _seatDynamicModels[slotIndex];
+        if (model == null) return;
+        var eqVis = model.GetComponent<PlayerEquipmentVisuals>();
+        if (eqVis == null) return;
+
+        eqVis.ApplyAppearance(p.AppearanceCode, force: false);
+        eqVis.ApplyLoadout(
+            p.EquippedWeaponId.Value,
+            p.EquippedShieldId.Value,
+            p.EquippedArmorId.Value,
+            p.EquippedPantsId.Value,
+            p.EquippedWeaponEnh,
+            force: false);
+        bool hasWeapon = !string.IsNullOrEmpty(p.EquippedWeaponId.Value);
+        eqVis.SetCombatStance(hasWeapon);
+        foreach (var anim in model.GetComponentsInChildren<Animator>(true))
+        {
+            if (!anim.isActiveAndEnabled || anim.runtimeAnimatorController == null) continue;
+            foreach (var param in anim.parameters)
+            {
+                if (param.type == AnimatorControllerParameterType.Bool && param.name == "InCombat")
+                    anim.SetBool(param.nameHash, hasWeapon);
+            }
+        }
+    }
+
     private void SyncLobby3DHeroSlot(int slotIndex, bool hasPlayer, int heroId)
     {
         EnsureEight3DCharacterSlots();
@@ -923,8 +952,13 @@ public class LobbyPanelUI : MonoBehaviour
         inst.name = $"LobbyHeroVisual_{(heroId == 1 ? "Elara" : "Aurelia")}";
 
         StripPreviewComponents(inst);
+        var lobbyEqVis = inst.GetComponent<PlayerEquipmentVisuals>();
+        if (lobbyEqVis != null) lobbyEqVis.SetManagedExternally(true);
         foreach (var anim in inst.GetComponentsInChildren<Animator>(true))
+        {
             anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        }
         foreach (var smr in inst.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             smr.updateWhenOffscreen = true;
 
@@ -933,6 +967,23 @@ public class LobbyPanelUI : MonoBehaviour
         inst.transform.localRotation = Quaternion.identity;
         inst.transform.localScale = Vector3.one;
         Destroy(tempHolder);
+
+        if (heroId == 0)
+        {
+            foreach (var anim in inst.GetComponentsInChildren<Animator>(true))
+            {
+                if (!anim.isActiveAndEnabled || anim.runtimeAnimatorController == null) continue;
+                foreach (var param in anim.parameters)
+                {
+                    if (param.type != AnimatorControllerParameterType.Bool) continue;
+                    if (param.name == "Grounded" || param.name == "SkipDraw" || param.name == "InCombat")
+                        anim.SetBool(param.nameHash, true);
+                    else if (param.name == "Moving")
+                        anim.SetBool(param.nameHash, false);
+                }
+                anim.Update(0.05f);
+            }
+        }
 
         _seatDynamicModels[slotIndex] = inst;
         _seatVisualHeroIds[slotIndex] = heroId;
@@ -956,6 +1007,7 @@ public class LobbyPanelUI : MonoBehaviour
 
         for (int i = 0; i < pending.Count; i++)
         {
+            if (pending[i] is PlayerEquipmentVisuals) continue;
             if (pending[i] is UnityEngine.Behaviour b)
                 b.enabled = false;
         }
@@ -968,7 +1020,7 @@ public class LobbyPanelUI : MonoBehaviour
             for (int i = pending.Count - 1; i >= 0; i--)
             {
                 Component comp = pending[i];
-                if (comp == null)
+                if (comp == null || comp is PlayerEquipmentVisuals)
                 {
                     pending.RemoveAt(i);
                     continue;
@@ -1370,6 +1422,7 @@ public class LobbyPanelUI : MonoBehaviour
                 int heroId = hasHero ? p.HeroCharacterId : -1;
 
                 SyncLobby3DHeroSlot(i, true, heroId);
+                SyncLobby3DHeroEquipment(i, p);
                 UpdateSeatCrest(i, true, av, p.Nick.Value, p.IsReady, isLocal, isHost, canKick: localIsHost && !isLocal, heroCharacterId: heroId);
             }
             else

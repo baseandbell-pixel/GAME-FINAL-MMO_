@@ -490,18 +490,47 @@ public partial class InventoryManager
 
         int shieldTier = -1;
         int shieldEnh = 0;
+        string weaponId = string.Empty;
+        int weaponEnh = 0;
+        string shieldId = string.Empty;
+        string armorId = string.Empty;
+        string pantsId = string.Empty;
+
+        if (_equipped.TryGetValue(EquipmentSlotType.Sword, out var weaponRef) && weaponRef != null && !weaponRef.IsEmpty)
+        {
+            var weaponItem = weaponRef.ResolveItem();
+            if (weaponItem != null)
+            {
+                weaponId = weaponItem.itemId;
+                weaponEnh = Mathf.Clamp(weaponRef.enhancementLevel, 0, EnhancementSystem.MaxEnhancementLevel);
+            }
+        }
         if (_equipped.TryGetValue(EquipmentSlotType.Shield, out var shieldRef) && shieldRef != null && !shieldRef.IsEmpty)
         {
             var shieldItem = shieldRef.ResolveItem();
             if (shieldItem != null)
             {
+                shieldId = shieldItem.itemId;
                 shieldTier = (int)shieldItem.tier;
                 shieldEnh = Mathf.Clamp(shieldRef.enhancementLevel, 0, EnhancementSystem.MaxEnhancementLevel);
             }
         }
+        if (_equipped.TryGetValue(EquipmentSlotType.Armor, out var armorRef) && armorRef != null && !armorRef.IsEmpty)
+        {
+            var armorItem = armorRef.ResolveItem();
+            if (armorItem != null) armorId = armorItem.itemId;
+        }
+        if (_equipped.TryGetValue(EquipmentSlotType.Pants, out var pantsRef) && pantsRef != null && !pantsRef.IsEmpty)
+        {
+            var pantsItem = pantsRef.ResolveItem();
+            if (pantsItem != null) pantsId = pantsItem.itemId;
+        }
 
         if (_combat != null)
+        {
             _combat.ApplyEquipmentBonuses(dmg, hp, sta, def, spd, crit, shieldTier, shieldEnh);
+            _combat.ApplyEquippedVisuals(weaponId, shieldId, armorId, pantsId, weaponEnh);
+        }
 
         Debug.Log($"[Inventory] Gear Totals -> ATK +{dmg}, HP +{hp}, STA +{sta}, DEF +{def}, SPD +{spd:0.00}, CRIT +{crit * 100f:0}%, ShieldTier={shieldTier} (+{shieldEnh}).");
     }

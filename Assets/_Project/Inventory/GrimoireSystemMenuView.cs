@@ -129,6 +129,8 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
     private Text _btnDirMarkersLabel;
     private Button _btnLootLabels;
     private Text _btnLootLabelsLabel;
+    private Button _btnUltimateCutscene;
+    private Text _btnUltimateCutsceneLabel;
     private Text _controlsBtnPlayText;
     private Text _hudTipText;
 
@@ -678,8 +680,18 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         _controlsBtnPlayText.fontSize = 11;
         _controlsBtnPlayText.color = GrimoireTheme.BrassGoldBright;
 
+        _btnUltimateCutscene = MakeWoodButton(hudCard.transform, "BtnUltimateCutscene", "Ultimate Cutscene: ON", 14f, 184f, 214f, 38f, () =>
+        {
+            bool next = !GameUserSettings.UltimateCutsceneEnabled;
+            GameUserSettings.SetUltimateCutsceneEnabled(next);
+            SetFeedback(next
+                ? GameLocalization.T("Cinematic ultimate [X] cutscene enabled.", "เปิดคัตซีนสกิลอันติ [X] แล้ว")
+                : GameLocalization.T("Cinematic ultimate [X] cutscene disabled.", "ปิดคัตซีนสกิลอันติ [X] แล้ว"), GrimoireTheme.InkEmerald);
+        }, out _btnUltimateCutsceneLabel);
+        _btnUltimateCutsceneLabel.fontSize = 11;
+
         _hudTipText = MakeLabel(hudCard.transform, "HudTip", "",
-            10, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkMuted, 14f, 186f, 440f, 38f);
+            10, FontStyle.Italic, TextAnchor.MiddleCenter, GrimoireTheme.InkMuted, 240f, 184f, 214f, 38f);
     }
 
     private void BuildCompactSliderRow(Transform parent, string title, float y,
@@ -922,8 +934,8 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
         if (_controlsBtnPlayText != null) _controlsBtnPlayText.text = GameLocalization.T("Controls Guide  [H]", "คู่มือปุ่มกด  [H]");
         if (_hudTipText != null)
             _hudTipText.text = GameLocalization.T(
-                "Customize on-screen combat feedback, hints, compass pins & world loot labels.\nAll changes apply immediately.",
-                "เปิดหรือปิดองค์ประกอบเสริมบนหน้าจอได้อิสระตามความถนัด\nทุกการตั้งค่ามีผลทันทีโดยไม่ต้องเข้าเกมใหม่");
+                "All HUD toggles apply immediately.",
+                "การตั้งค่า HUD มีผลทันที");
 
         if (_sessTitleText != null) _sessTitleText.text = GameLocalization.T("ADVENTURE SESSION", "เซสชันการผจญภัย");
         if (_sessBadgeText != null) _sessBadgeText.text = GameLocalization.T("REAL-TIME CO-OP", "ร่วมผจญภัยออนไลน์");
@@ -1100,6 +1112,12 @@ public sealed class GrimoireSystemMenuView : MonoBehaviour
             _btnLootLabelsLabel.text = GameUserSettings.ShowWorldLootLabels
                 ? GameLocalization.T("Loot Labels: ON", "ป้ายชื่อของตกพื้น: เปิด")
                 : GameLocalization.T("Loot Labels: OFF", "ป้ายชื่อของตกพื้น: ปิด");
+
+        SetOptionHighlight(_btnUltimateCutscene, GameUserSettings.UltimateCutsceneEnabled);
+        if (_btnUltimateCutsceneLabel != null)
+            _btnUltimateCutsceneLabel.text = GameUserSettings.UltimateCutsceneEnabled
+                ? GameLocalization.T("Ultimate Cutscene: ON", "คัตซีนอันติ: เปิด")
+                : GameLocalization.T("Ultimate Cutscene: OFF", "คัตซีนอันติ: ปิด");
     }
 
     private void UpdateGameplayLabels()

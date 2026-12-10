@@ -89,6 +89,17 @@ public sealed partial class PlayerSkillController : NetworkBehaviour
     {
         SuppressBuiltinMageSkillVfx = false;
         ElaraSkillVfxTriggered = null;
+        _sCrimsonMat = null;
+        _sGoldMat = null;
+        _sShockwaveMat = null;
+        _sMysticLightMat = null;
+        _sMysticLightCoreMat = null;
+        _sMysticDarkMat = null;
+        _sMysticDarkCoreMat = null;
+        _sArcaneCyanMat = null;
+        _sArcaneVioletMat = null;
+        _sPlayerSparkParticleMat = null;
+        _sPlayerSparkSoftCircleTex = null;
     }
 
     // ------------------------------------------------------------------ Private State
@@ -154,8 +165,14 @@ public sealed partial class PlayerSkillController : NetworkBehaviour
     private static Material _sCrimsonMat;
     private static Material _sGoldMat;
     private static Material _sShockwaveMat;
+    private static Material _sMysticLightMat;
+    private static Material _sMysticLightCoreMat;
+    private static Material _sMysticDarkMat;
+    private static Material _sMysticDarkCoreMat;
     private static Material _sArcaneCyanMat;
     private static Material _sArcaneVioletMat;
+    private Renderer _overdriveAuraRenderer;
+    private MysticVisualTheme _appliedOverdriveTheme = (MysticVisualTheme)(-1);
     private static readonly List<EnemyNPC> _sTargetBuffer = new List<EnemyNPC>(16);
     private readonly HashSet<PlayerCombat> _breakerPrimaryPvpHits = new HashSet<PlayerCombat>();
 
@@ -282,6 +299,12 @@ public sealed partial class PlayerSkillController : NetworkBehaviour
         {
             if (_localCasting)
                 ForceCancelActiveCast(dead ? "player died" : "entered safe zone");
+            else if (PlayerFollowCamera.IsUltimateCutsceneActive)
+            {
+                PlayerFollowCamera.CancelUltimateCutscene();
+                UltimateCutsceneOverlayUI.Cancel();
+                _animDriver?.CancelUltimateDramaticSlowMo();
+            }
 
             if (Object.HasStateAuthority && NetworkValor > 0f)
                 SetAuthorityValor(0f);
@@ -645,6 +668,12 @@ public sealed partial class PlayerSkillController : NetworkBehaviour
         RestoreDashGravityIfNeeded();
         _bladeSweep?.EndSweep();
         _rangeIndicator?.Hide();
+        if (IsLocallyControlled || Local == this)
+        {
+            PlayerFollowCamera.CancelUltimateCutscene();
+            UltimateCutsceneOverlayUI.Cancel();
+            _animDriver?.CancelUltimateDramaticSlowMo();
+        }
         if (_capsule != null) _capsule.MovementLocked = _combat != null && _combat.IsDead;
         if (_combat != null) _combat.IsSkillCasting = false;
         if (_isSpawned && Object != null && Object.IsValid && Object.HasStateAuthority)

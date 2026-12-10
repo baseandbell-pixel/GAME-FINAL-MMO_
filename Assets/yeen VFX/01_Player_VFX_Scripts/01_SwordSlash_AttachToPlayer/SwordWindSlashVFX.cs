@@ -34,6 +34,7 @@ public class SwordWindSlashVFX : MonoBehaviour
     private int _lastAttackStateHash;
     private int _lastAttackLoopCount = -1;
     private bool _waveFiredThisSwing;
+    private MysticVisualTheme _appliedTrailTheme = (MysticVisualTheme)(-1);
 
     // Shared resources & Object Pool (eliminates per-player Material creation & per-swing Resources.Load/Instantiate/Destroy)
     private static Material _sharedWhiteTrailMaterial;
@@ -88,6 +89,19 @@ public class SwordWindSlashVFX : MonoBehaviour
     private void Start()
     {
         Set3PointTrailsEmitting(false, clear: true);
+    }
+
+    public void RebindVisualRig(Animator newAnim, Transform newSwordHand)
+    {
+        Set3PointTrailsEmitting(false, clear: true);
+        if (newAnim != null) _anim = newAnim;
+        if (newSwordHand != null)
+        {
+            _swordHand = newSwordHand;
+            _appliedTrailTheme = (MysticVisualTheme)(-1);
+            Setup3PointBladeTrails();
+            Set3PointTrailsEmitting(false, clear: true);
+        }
     }
 
     private void FindSwordHand()
@@ -197,6 +211,50 @@ public class SwordWindSlashVFX : MonoBehaviour
         return mat;
     }
 
+    private void SyncTrailThemeIfNeeded()
+    {
+        MysticVisualTheme theme = _combat != null ? _combat.ActiveMysticTheme : MysticVisualTheme.None;
+        if (theme == _appliedTrailTheme) return;
+        _appliedTrailTheme = theme;
+
+        Color startCol = Color.white;
+        Color endCol = Color.white;
+        if (theme == MysticVisualTheme.Light)
+        {
+            startCol = new Color(1.00f, 0.88f, 0.44f, 1f);
+            endCol = ItemData.MysticLightOrange;
+        }
+        else if (theme == MysticVisualTheme.Dark)
+        {
+            startCol = new Color(0.86f, 0.48f, 1.00f, 1f);
+            endCol = new Color(0.42f, 0.06f, 0.92f, 1f);
+        }
+
+        ApplyTrailColor(_tipTrail, startCol, endCol, 0.68f);
+        ApplyTrailColor(_midTrail, startCol, endCol, 0.44f);
+        ApplyTrailColor(_hiltTrail, startCol, endCol, 0.26f);
+    }
+
+    private static void ApplyTrailColor(TrailRenderer tr, Color startCol, Color endCol, float maxAlpha)
+    {
+        if (tr == null) return;
+        Gradient grad = new Gradient();
+        grad.SetKeys(
+            new[]
+            {
+                new GradientColorKey(startCol, 0.0f),
+                new GradientColorKey(endCol, 1.0f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(0.0f, 0.0f),
+                new GradientAlphaKey(maxAlpha, 0.12f),
+                new GradientAlphaKey(maxAlpha * 0.55f, 0.55f),
+                new GradientAlphaKey(0.0f, 1.0f)
+            });
+        tr.colorGradient = grad;
+    }
+
     private void Set3PointTrailsEmitting(bool emitting, bool clear = false)
     {
         if (_tipTrail != null) { _tipTrail.emitting = emitting; if (clear) _tipTrail.Clear(); }
@@ -247,6 +305,7 @@ public class SwordWindSlashVFX : MonoBehaviour
 
         // Phase 2 (Active Swing Window): normTime between activeSlashStartNormalized and activeSlashEndNormalized
         bool isActiveSwingPhase = normTime >= activeSlashStartNormalized && normTime <= activeSlashEndNormalized;
+        if (isActiveSwingPhase) SyncTrailThemeIfNeeded();
         Set3PointTrailsEmitting(isActiveSwingPhase, clear: false);
 
         if (!_waveFiredThisSwing && normTime >= activeSlashStartNormalized)
@@ -361,10 +420,17 @@ public class SwordWindSlashVFX : MonoBehaviour
         if (!entry.root.activeSelf) entry.root.SetActive(true);
         entry.availableAt = now + 1.05f;
 
+        MysticVisualTheme theme = _combat != null ? _combat.ActiveMysticTheme : MysticVisualTheme.None;
+        Color waveTint = theme == MysticVisualTheme.Light
+            ? new Color(1.00f, 0.62f, 0.14f, 1f)
+            : (theme == MysticVisualTheme.Dark ? new Color(0.68f, 0.22f, 1.00f, 1f) : Color.white);
+
         for (int i = 0; i < entry.systems.Length; i++)
         {
             var ps = entry.systems[i];
             if (ps == null) continue;
+            var main = ps.main;
+            main.startColor = waveTint;
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             ps.Play(true);
         }

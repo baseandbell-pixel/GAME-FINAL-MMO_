@@ -14,6 +14,7 @@ public class CharacterProfileSlotData
     public bool isCreated;
     public string profileName = "";
     public int characterId = (int)CharacterIdentityId.Aurelia;
+    public int appearanceCode;
     public long createdUtcTicks;
     public long lastPlayedUtcTicks;
     public long deletedUtcTicks;
@@ -41,6 +42,12 @@ public struct CharacterProfileSummary
     public int StatEND;
     public int StatAGI;
     public bool HasSaveFile;
+    public string EquippedWeaponId;
+    public string EquippedShieldId;
+    public string EquippedArmorId;
+    public string EquippedPantsId;
+    public int EquippedWeaponEnhancement;
+    public int AppearanceCode;
 }
 
 [Serializable]
@@ -72,6 +79,12 @@ public static class CharacterProfileManager
     public static int PendingLobbyProfileSlot { get; private set; } = -1;
 
     public static event Action<int, CharacterIdentityId> ProfileConfirmedForSession;
+    public static event Action ActiveProfileVisualsChanged;
+
+    public static void NotifyProfileVisualsChanged()
+    {
+        ActiveProfileVisualsChanged?.Invoke();
+    }
 
     private static bool _sceneHooked;
 
@@ -86,6 +99,7 @@ public static class CharacterProfileManager
         IsLockedInWorld = false;
         PendingLobbyProfileSlot = -1;
         ProfileConfirmedForSession = null;
+        ActiveProfileVisualsChanged = null;
         _sceneHooked = false;
     }
 
@@ -94,6 +108,7 @@ public static class CharacterProfileManager
     {
         EnsureSceneHook();
         PendingLobbyProfileSlot = Mathf.Clamp(slotIndex, 0, MaxProfileSlots - 1);
+        ActiveProfileVisualsChanged?.Invoke();
     }
 
     public static bool HasAnyCreatedProfile(string baseAccountKey = null)
@@ -400,7 +415,8 @@ public static class CharacterProfileManager
             CharacterId = slot.CharacterIdentity,
             Level = 1,
             Gold = 0,
-            HasSaveFile = false
+            HasSaveFile = false,
+            AppearanceCode = slot.appearanceCode
         };
 
         if (slot.isCreated)
@@ -417,16 +433,162 @@ public static class CharacterProfileManager
                 summary.StatEND = Mathf.Max(0, save.statEND);
                 summary.StatAGI = Mathf.Max(0, save.statAGI);
                 summary.HasSaveFile = true;
+                ExtractEquippedLoadout(save, out summary.EquippedWeaponId, out summary.EquippedShieldId, out summary.EquippedArmorId, out summary.EquippedPantsId, out summary.EquippedWeaponEnhancement);
             }
         }
 
         return summary;
     }
 
+    public static void ExtractEquippedLoadout(PlayerSaveData save, out string weaponId, out string shieldId, out string armorId, out string pantsId, out int weaponEnhancement)
+    {
+        weaponId = string.Empty;
+        shieldId = string.Empty;
+        armorId = string.Empty;
+        pantsId = string.Empty;
+        weaponEnhancement = 0;
+
+        if (save == null || save.equippedSlots == null) return;
+        for (int i = 0; i < save.equippedSlots.Count; i++)
+        {
+            var eq = save.equippedSlots[i];
+            if (eq == null || string.IsNullOrEmpty(eq.itemId)) continue;
+            switch ((EquipmentSlotType)eq.slotType)
+            {
+                case EquipmentSlotType.Sword:
+                    weaponId = eq.itemId;
+                    weaponEnhancement = Mathf.Clamp(eq.enhancementLevel, 0, EnhancementSystem.MaxEnhancementLevel);
+                    break;
+                case EquipmentSlotType.Shield:
+                    shieldId = eq.itemId;
+                    break;
+                case EquipmentSlotType.Armor:
+                    armorId = eq.itemId;
+                    break;
+                case EquipmentSlotType.Pants:
+                    pantsId = eq.itemId;
+                    break;
+            }
+        }
+    }
+
+    /// <summary>บันทึกการแต่งตัวละคร (เพศ/ทรงผม/หนวด/สีผม/สีผิว/สีตา) ลงช่องโปรไฟล์และแจ้งซิงก์ทุกหน้าจอทันที</summary>
+    public static bool TrySaveProfileAppearance(int slotIndex, CharacterAppearanceConfig appearance, string baseAccountKey = null)
+    {
+        if (slotIndex < 0 || slotIndex >= MaxProfileSlots) return false;
+        string accountKey = string.IsNullOrEmpty(baseAccountKey)
+            ? PlayerSaveManager.ResolveBaseAccountKey()
+            : baseAccountKey;
+        var manifest = LoadOrCreateManifest(accountKey);
+        if (manifest == null || manifest.slots == null || slotIndex >= manifest.slots.Count) return false;
+        var slot = manifest.slots[slotIndex];
+        if (!slot.isCreated) return false;
+
+        slot.appearanceCode = appearance.PackToInt();
+        SaveManifest(manifest, accountKey);
+        ActiveProfileVisualsChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>ดึงรหัสแต่งตัวละครของโปรไฟล์ที่เลือกอยู่ (หรือโปรไฟล์ล่าสุดของฮีโร่นั้น)</summary>
+    public static int GetActiveHeroAppearanceCode(CharacterIdentityId heroId, string baseAccountKey = null)
+    {
+        string accountKey = string.IsNullOrEmpty(baseAccountKey)
+            ? PlayerSaveManager.ResolveBaseAccountKey()
+            : baseAccountKey;
+        var manifest = LoadOrCreateManifest(accountKey);
+        if (manifest == null || manifest.slots == null) return 0;
+
+        int preferredSlot = HasSelectedProfileForSession
+            ? ActiveProfileSlot
+            : (PendingLobbyProfileSlot >= 0 ? PendingLobbyProfileSlot : manifest.lastSelectedSlot);
+        if (preferredSlot >= 0 && preferredSlot < manifest.slots.Count)
+        {
+            var s = manifest.slots[preferredSlot];
+            if (s != null && s.isCreated && s.CharacterIdentity == heroId)
+                return s.appearanceCode;
+        }
+
+        int bestSlot = -1;
+        long bestTicks = -1;
+        for (int i = 0; i < manifest.slots.Count; i++)
+        {
+            var slot = manifest.slots[i];
+            if (slot == null || !slot.isCreated || slot.CharacterIdentity != heroId) continue;
+            if (slot.lastPlayedUtcTicks >= bestTicks)
+            {
+                bestTicks = slot.lastPlayedUtcTicks;
+                bestSlot = i;
+            }
+        }
+        return bestSlot >= 0 ? manifest.slots[bestSlot].appearanceCode : 0;
+    }
+
+    /// <summary>
+    /// ดึงชุดเกราะ/กางเกง/อาวุธ/โล่ที่สวมอยู่จริงของโปรไฟล์ที่เลือกอยู่ (หรือโปรไฟล์ล่าสุดของฮีโร่นั้น) เพื่อลิงก์ให้ตรงกันทุกหน้าจอ (หน้าแรก / เลือกตัวละคร / Lobby / ในเกม)
+    /// </summary>
+    public static bool TryGetActiveHeroEquippedLoadout(CharacterIdentityId heroId, out string weaponId, out string shieldId, out string armorId, out string pantsId, out int weaponEnhancement, string baseAccountKey = null)
+    {
+        weaponId = string.Empty;
+        shieldId = string.Empty;
+        armorId = string.Empty;
+        pantsId = string.Empty;
+        weaponEnhancement = 0;
+
+        string accountKey = string.IsNullOrEmpty(baseAccountKey)
+            ? PlayerSaveManager.ResolveBaseAccountKey()
+            : baseAccountKey;
+        var manifest = LoadOrCreateManifest(accountKey);
+        if (manifest == null || manifest.slots == null) return false;
+
+        int preferredSlot = HasSelectedProfileForSession
+            ? ActiveProfileSlot
+            : (PendingLobbyProfileSlot >= 0 ? PendingLobbyProfileSlot : manifest.lastSelectedSlot);
+        if (preferredSlot >= 0 && preferredSlot < manifest.slots.Count)
+        {
+            var s = GetSlotSummary(preferredSlot, accountKey);
+            if (s.IsCreated && s.CharacterId == heroId)
+            {
+                weaponId = s.EquippedWeaponId ?? string.Empty;
+                shieldId = s.EquippedShieldId ?? string.Empty;
+                armorId = s.EquippedArmorId ?? string.Empty;
+                pantsId = s.EquippedPantsId ?? string.Empty;
+                weaponEnhancement = s.EquippedWeaponEnhancement;
+                return true;
+            }
+        }
+
+        // หากช่องที่เลือกอยู่เป็นอีกตัวละคร (เช่น Elara) ให้ค้นหาโปรไฟล์ของฮีโร่ที่ระบุซึ่งเล่นล่าสุดแทน
+        int bestSlot = -1;
+        long bestTicks = -1;
+        for (int i = 0; i < manifest.slots.Count; i++)
+        {
+            var slot = manifest.slots[i];
+            if (slot == null || !slot.isCreated || slot.CharacterIdentity != heroId) continue;
+            if (slot.lastPlayedUtcTicks >= bestTicks)
+            {
+                bestTicks = slot.lastPlayedUtcTicks;
+                bestSlot = i;
+            }
+        }
+        if (bestSlot >= 0)
+        {
+            var s = GetSlotSummary(bestSlot, accountKey);
+            weaponId = s.EquippedWeaponId ?? string.Empty;
+            shieldId = s.EquippedShieldId ?? string.Empty;
+            armorId = s.EquippedArmorId ?? string.Empty;
+            pantsId = s.EquippedPantsId ?? string.Empty;
+            weaponEnhancement = s.EquippedWeaponEnhancement;
+            return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// สร้าง Profile ใหม่ในช่องที่ว่างอยู่ พร้อมล็อกตัวละครประจำ Profile ถาวรและล้างไฟล์เซฟค้างเก่า (ถ้ามี) เพื่อให้เริ่มใหม่ Lv.1 100%
     /// </summary>
-    public static bool TryCreateProfile(int slotIndex, CharacterIdentityId characterId, string customName, out string error, string baseAccountKey = null)
+    public static bool TryCreateProfile(int slotIndex, CharacterIdentityId characterId, string customName, out string error, string baseAccountKey = null, int initialAppearanceCode = 0)
     {
         error = string.Empty;
         if (IsLockedInWorld)
@@ -479,6 +641,7 @@ public static class CharacterProfileManager
         slot.createdUtcTicks = preserveExistingSave && existingProgressed.profileCreatedUtcTicks > 0L
             ? existingProgressed.profileCreatedUtcTicks
             : nowTicks;
+        slot.appearanceCode = initialAppearanceCode;
         slot.lastPlayedUtcTicks = nowTicks;
         manifest.lastSelectedSlot = slotIndex;
 
@@ -533,6 +696,7 @@ public static class CharacterProfileManager
 
         Debug.Log($"[CharacterProfileManager] LOCKED Session Profile Slot {slotIndex + 1} ('{slot.profileName}') -> Character={ActiveCharacterId}, SaveKey='{ResolveSaveKeyForSlot(accountKey, slotIndex)}'.");
         ProfileConfirmedForSession?.Invoke(ActiveProfileSlot, ActiveCharacterId);
+        ActiveProfileVisualsChanged?.Invoke();
         return true;
     }
 
@@ -564,6 +728,7 @@ public static class CharacterProfileManager
         slot.isCreated = false;
         slot.profileName = "";
         slot.characterId = (int)CharacterIdentityId.Aurelia;
+        slot.appearanceCode = 0;
         slot.createdUtcTicks = 0;
         slot.lastPlayedUtcTicks = 0;
         slot.deletedUtcTicks = DateTime.UtcNow.Ticks;

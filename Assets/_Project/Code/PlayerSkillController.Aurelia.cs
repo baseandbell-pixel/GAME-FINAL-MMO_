@@ -153,6 +153,53 @@ public sealed partial class PlayerSkillController
             else
                 UpdateSkill2Indicator(lockedTarget, fallbackForward, initialPlannedDist, targetEdgeRadius, empowered);
 
+            // คัตซีนอันติแบบ Hybrid (Local-Only):
+            //   - ปกติ = สไตล์ Black Myth: Wukong โฉบข้างมุมเสยต่ำกระชับ
+            //   - เกจเต็ม Empowered = สไตล์ Wuthering Waves / Genshin ซูมหน้าฮีโร่ + ป้ายชื่อสกิล + แถบหนังโรง
+            // พร้อมให้ I-Frames ระหว่างคัตซีนเพื่อไม่ให้โดนบอสตบตายกลางช็อต
+            if (IsLocallyControlled)
+            {
+                _combat?.GrantSkillInvulnerability(empowered ? 1.02f : 0.72f);
+                Vector3 plannedFocus = usingPvpLock
+                    ? lockedPvpTarget.transform.position
+                    : (lockedTarget != null && lockedTarget.IsSpawned && lockedTarget.IsAlive
+                        ? lockedTarget.transform.position
+                        : transform.position + fallbackForward * Mathf.Max(2.0f, initialPlannedDist));
+                bool hasFocus = usingPvpLock || (lockedTarget != null && lockedTarget.IsSpawned && lockedTarget.IsAlive);
+
+                MysticVisualTheme theme = ResolveAureliaMysticTheme();
+                string title;
+                string subtitle;
+                if (empowered)
+                {
+                    if (theme == MysticVisualTheme.Light)
+                    {
+                        title = GameLocalization.T("SOLAR EXECUTION", "พิพากษาสุริยัน");
+                        subtitle = GameLocalization.T("Sovereign Light Overdrive", "ปลดปล่อยพลังศักดิ์สิทธิ์ขั้นสุด");
+                    }
+                    else if (theme == MysticVisualTheme.Dark)
+                    {
+                        title = GameLocalization.T("ABYSSAL EXECUTION", "ทัณฑ์อนธการ");
+                        subtitle = GameLocalization.T("Eclipse Void Overdrive", "ปลดปล่อยพลังความมืดขั้นสุด");
+                    }
+                    else
+                    {
+                        title = GameLocalization.T("SOVEREIGN BREAKER", "ดาบราชันย์ทลายปฐพี");
+                        subtitle = GameLocalization.T("Valor Overdrive Strike", "ฟาดผ่าปฐพีพลังเต็มพิกัด");
+                    }
+                }
+                else
+                {
+                    title = GameLocalization.T("SOVEREIGN BREAKER", "ดาบราชันย์ทลายปฐพี");
+                    subtitle = GameLocalization.T("GreatSword Cleave", "พุ่งฟาดดาบใหญ่");
+                }
+
+                PlayerFollowCamera.StartUltimateCutscene(empowered, isMage: false, fallbackForward, plannedFocus, hasFocus);
+                UltimateCutsceneOverlayUI.Play(empowered, isMage: false, theme, title, subtitle);
+                if (empowered && GameUserSettings.UltimateCutsceneEnabled)
+                    _animDriver?.TriggerUltimateDramaticSlowMo(0.42f, 0.28f, 1.22f, 0.26f);
+            }
+
             // 1) ช่วง Wind-up (~0.16s) รอ AnimEvent_SkillDashStart + หันหน้าตามเป้าและอัปเดตเส้นระยะพุ่ง
             float dashStartDeadline = castStart + AureliaSkillCatalog.Skill2LeapStartTime + 0.06f;
             while (!_evDashStart && Time.time < dashStartDeadline)
@@ -316,6 +363,11 @@ public sealed partial class PlayerSkillController
             bladeHitsTotal += ApplyPrimarySkill2PvpHits(impactOrigin, impactMult, empowered);
 
             RPC_BroadcastBreakerImpact(impactOrigin, empowered, isSecondaryWave: false);
+            if (IsLocallyControlled)
+            {
+                PlayerFollowCamera.NotifyUltimateCutsceneImpact(impactOrigin);
+                UltimateCutsceneOverlayUI.TriggerImpactFlash();
+            }
 
             // Shockwave รองรอบปลายดาบ (65% ATK) ให้ศัตรูรอบข้าง — เป้าที่โดนดาบหลักแล้วไม่โดนซ้ำ!
             float shockRadius = empowered ? spec.EmpoweredRadius : AureliaSkillCatalog.Skill2SecondaryShockwaveRadius;

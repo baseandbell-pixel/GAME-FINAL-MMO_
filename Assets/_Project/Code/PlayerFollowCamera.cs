@@ -154,6 +154,33 @@ public class PlayerFollowCamera : MonoBehaviour
     private float _actionRollHoldUntil;
     private float _dodgeBlend;
 
+    // Hybrid Ultimate Cutscene Director (Normal [X] = Wukong Side-Sweep / Empowered [X] = Wuthering Waves Close-Up)
+    private bool _ultActive;
+    private bool _ultEmpowered;
+    private bool _ultIsMage;
+    private bool _ultImpactTriggered;
+    private bool _ultHasImpactFocus;
+    private bool _ultAborting;
+    private float _ultElapsed;
+    private float _ultPhase1Dur;
+    private float _ultPhase2Dur;
+    private float _ultReturnDur;
+    private float _ultImpactStartTime;
+    private float _ultHeroBaseYaw;
+    private float _ultSideSign = 1f;
+    private float _ultAbortElapsed;
+    private Vector3 _ultImpactFocus;
+    private Vector3 _ultSavedCutPos;
+    private Quaternion _ultSavedCutRot;
+    private float _ultSavedCutFov;
+    private float _ultImpactBlendStartTime;
+    private Vector3 _ultImpactStartPos;
+    private Quaternion _ultImpactStartRot;
+    private float _ultImpactStartFov;
+    private bool _ultCapturedImpactStart;
+
+    public static bool IsUltimateCutsceneActive => Active != null && Active._ultActive;
+
     // ------------------------------------------------------------------ public API
 
     /// <summary>
@@ -181,6 +208,125 @@ public class PlayerFollowCamera : MonoBehaviour
     {
         if (Active != null)
             Active.ApplyParrySnap();
+    }
+
+    /// <summary>
+    /// เริ่มคัตซีนสกิลอันติ [X] แบบ Hybrid (เฉพาะหน้าจอผู้เล่นคนกด ปลอดภัย 100% ใน Co-op 8 คน):
+    ///   - ปกติ (Normal): สไตล์ Black Myth: Wukong โฉบข้างมุมเสยต่ำกระชับแล้วเหวี่ยงมุมกว้างตอนฟาด
+    ///   - เกจเต็ม (Empowered): สไตล์ Wuthering Waves / Genshin ซูมหน้าฮีโร่ 3/4 มุมเสย + FOV แคบ แล้วเหวี่ยงรับแรงระเบิด
+    /// </summary>
+    public static void StartUltimateCutscene(
+        bool empowered,
+        bool isMage,
+        Vector3 heroForward,
+        Vector3 impactFocusPoint,
+        bool hasImpactFocus)
+    {
+        if (Active != null)
+            Active.BeginUltimateCutscene(empowered, isMage, heroForward, impactFocusPoint, hasImpactFocus);
+    }
+
+    public static void NotifyUltimateCutsceneImpact(Vector3 impactWorldPos)
+    {
+        if (Active != null)
+            Active.TriggerUltimateCutsceneImpact(impactWorldPos);
+    }
+
+    public static void CancelUltimateCutscene()
+    {
+        if (Active != null)
+            Active.AbortUltimateCutscene();
+    }
+
+    private void BeginUltimateCutscene(
+        bool empowered,
+        bool isMage,
+        Vector3 heroForward,
+        Vector3 impactFocusPoint,
+        bool hasImpactFocus)
+    {
+        GameUserSettings.EnsureLoaded();
+        if (!GameUserSettings.UltimateCutsceneEnabled || !useActionCamera || target == null)
+            return;
+
+        Vector3 flatFwd = new Vector3(heroForward.x, 0f, heroForward.z);
+        if (flatFwd.sqrMagnitude < 0.001f)
+            flatFwd = new Vector3(target.forward.x, 0f, target.forward.z);
+        if (flatFwd.sqrMagnitude < 0.001f)
+            flatFwd = Vector3.forward;
+        flatFwd.Normalize();
+
+        _ultActive = true;
+        _ultAborting = false;
+        _ultAbortElapsed = 0f;
+        _ultEmpowered = empowered;
+        _ultIsMage = isMage;
+        _ultElapsed = 0f;
+        _ultImpactTriggered = false;
+        _ultCapturedImpactStart = false;
+        _ultHeroBaseYaw = Mathf.Atan2(flatFwd.x, flatFwd.z) * Mathf.Rad2Deg;
+        _ultImpactFocus = impactFocusPoint;
+        _ultHasImpactFocus = hasImpactFocus;
+
+        // เลือกฝั่งโฉบกล้องตามฝั่งที่โล่งกว่า (ตรวจ SphereCast ซ้าย/ขวา เพื่อไม่ให้หันเข้ากำแพง!)
+        Vector3 probeOrigin = target.position + Vector3.up * Mathf.Clamp(_characterWorldHeight * 0.78f, 0.96f, 1.50f);
+        float probeYawR = _ultHeroBaseYaw + (empowered ? 156f : 65f);
+        float probeYawL = _ultHeroBaseYaw - (empowered ? 156f : 65f);
+        Vector3 dirR = Quaternion.Euler(0f, probeYawR, 0f) * Vector3.back;
+        Vector3 dirL = Quaternion.Euler(0f, probeYawL, 0f) * Vector3.back;
+        float clearR = ResolveDistance(probeOrigin, dirR, empowered ? 2.4f : 3.4f);
+        float clearL = ResolveDistance(probeOrigin, dirL, empowered ? 2.4f : 3.4f);
+        _ultSideSign = (clearL > clearR + 0.35f) ? -1f : 1f;
+
+        if (empowered)
+        {
+            _ultPhase1Dur = isMage ? 0.56f : 0.58f;
+            _ultPhase2Dur = isMage ? 0.42f : 0.38f;
+            _ultReturnDur = 0.34f;
+        }
+        else
+        {
+            _ultPhase1Dur = isMage ? 0.42f : 0.46f;
+            _ultPhase2Dur = isMage ? 0.34f : 0.30f;
+            _ultReturnDur = 0.26f;
+        }
+        _ultImpactStartTime = _ultPhase1Dur;
+        _ultSavedCutPos = transform.position;
+        _ultSavedCutRot = transform.rotation;
+        _ultSavedCutFov = _camera != null ? _camera.fieldOfView : baseFov;
+        _combatHoldUntil = Mathf.Max(_combatHoldUntil, Time.time + 5.0f);
+    }
+
+    private void TriggerUltimateCutsceneImpact(Vector3 impactWorldPos)
+    {
+        if (!_ultActive || _ultAborting) return;
+        _ultImpactFocus = impactWorldPos;
+        _ultHasImpactFocus = true;
+
+        // หากกำลังอยู่ใน Phase 3 (Return) แล้ว ให้ข้ามการย้อนกลับเข้า Phase 2 เพื่อกันกล้องกระชาก (เช่น อุกกาบาต Elara ตกช้า)
+        if (_ultElapsed >= _ultImpactStartTime + _ultPhase2Dur)
+            return;
+
+        if (!_ultImpactTriggered)
+        {
+            _ultImpactTriggered = true;
+            // ถ้าจังหวะฟาดจริงมาถึงก่อนหรือหลังเล็กน้อย ให้ซิงก์ช่วง Impact Climax ตรงเป๊ะ!
+            _ultImpactStartTime = Mathf.Max(_ultElapsed, _ultEmpowered ? 0.34f : 0.24f);
+            _ultCapturedImpactStart = false;
+        }
+    }
+
+    private void AbortUltimateCutscene()
+    {
+        if (!_ultActive) return;
+        if (!_ultAborting)
+        {
+            _ultAborting = true;
+            _ultAbortElapsed = 0f;
+            _ultSavedCutPos = transform.position;
+            _ultSavedCutRot = transform.rotation;
+            _ultSavedCutFov = _camera != null ? _camera.fieldOfView : baseFov;
+        }
     }
 
     public void ApplyAttackChoreography(PlayerAttackKind kind, int comboStep, bool isMage)
@@ -398,6 +544,8 @@ public class PlayerFollowCamera : MonoBehaviour
             _lastAppliedShakeOffset = Vector3.zero;
         }
         _shakeRemaining = 0f;
+        _ultActive = false;
+        _ultAborting = false;
         ReleaseCursor();
         UnbindCapsule();
     }
@@ -406,6 +554,8 @@ public class PlayerFollowCamera : MonoBehaviour
     {
         if (target == null)
         {
+            _ultActive = false;
+            _ultAborting = false;
             ReleaseCursor();
             return;
         }
@@ -544,6 +694,12 @@ public class PlayerFollowCamera : MonoBehaviour
             _smoothPivot = rawPivot;
             _pivotVelX = _pivotVelY = _pivotVelZ = 0f;
             _currentDistance = _smoothedZoomDistance;
+            if (_ultActive)
+            {
+                _ultActive = false;
+                _ultAborting = false;
+                UltimateCutsceneOverlayUI.Cancel();
+            }
         }
 
         // แยกความนุ่มนวลแกนราบ (ยืดหยุ่นตอนแดชให้ดูพุ่งไว) กับแกนตั้ง (ลดแรงกระแทกตอนขึ้นเนิน/กระโดด)
@@ -574,14 +730,16 @@ public class PlayerFollowCamera : MonoBehaviour
         float sprintTarget = isSprintingNow ? 1f : 0f;
         _sprintBlend = Mathf.Lerp(_sprintBlend, sprintTarget, 1f - Mathf.Exp(-sprintFramingSpeed * dt));
 
+        float gameplayFov = baseFov;
         if (_camera != null)
         {
             // FOV ไดนามิก: วิ่ง Sprint (+5.5°) + กลิ้งหลบ (+2.8°) + จังหวะฟัน/สกิล/Parry + แรงกระแทก Hit Impact
             float combatBaseFovOffset = -1.5f * _combatStanceBlend * (1f - _sprintBlend);
-            float wantedFov = Mathf.Clamp(
+            gameplayFov = Mathf.Clamp(
                 baseFov + combatBaseFovOffset + sprintFovBonus * _sprintBlend + 2.8f * _dodgeBlend + _actionFovCurrent + _fovPunchCurrent,
                 42f, 96f);
-            _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, wantedFov, 1f - Mathf.Exp(-14f * dt));
+            if (!_ultActive)
+                _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, gameplayFov, 1f - Mathf.Exp(-14f * dt));
         }
 
         float bossZoomTarget = 0f;
@@ -693,7 +851,214 @@ public class PlayerFollowCamera : MonoBehaviour
         if (Mathf.Abs(_actionRollCurrent) > 0.01f)
             finalRot = finalRot * Quaternion.Euler(0f, 0f, _actionRollCurrent);
 
+        if (_ultActive)
+        {
+            ApplyUltimateCutsceneOverride(Time.unscaledDeltaTime, position, finalRot, gameplayFov);
+            return;
+        }
+
         transform.rotation = finalRot;
+    }
+
+    private void ApplyUltimateCutsceneOverride(float unscaledDt, Vector3 gameplayPos, Quaternion gameplayRot, float gameplayFov)
+    {
+        if (target == null)
+        {
+            _ultActive = false;
+            transform.position = gameplayPos;
+            transform.rotation = gameplayRot;
+            return;
+        }
+
+        if (_ultAborting)
+        {
+            _ultAbortElapsed += Mathf.Max(0.0001f, unscaledDt);
+            float t = Mathf.Clamp01(_ultAbortElapsed / 0.20f);
+            float smooth = t * t * (3f - 2f * t);
+            transform.position = Vector3.Lerp(_ultSavedCutPos, gameplayPos, smooth);
+            transform.rotation = Quaternion.Slerp(_ultSavedCutRot, gameplayRot, smooth);
+            if (_camera != null)
+                _camera.fieldOfView = Mathf.Lerp(_ultSavedCutFov, gameplayFov, smooth);
+            if (t >= 1f) _ultActive = false;
+            return;
+        }
+
+        _ultElapsed += Mathf.Max(0.0001f, unscaledDt);
+
+        // ติดตามการหมุนของตัวละครเบาๆ ระหว่างช่วง Wind-Up เพื่อให้ช็อตซูมหน้ายังหันเข้าหาใบหน้าจริงเสมอ
+        Vector3 curFwd = new Vector3(target.forward.x, 0f, target.forward.z);
+        if (curFwd.sqrMagnitude > 0.001f)
+        {
+            float liveHeroYaw = Mathf.Atan2(curFwd.x, curFwd.z) * Mathf.Rad2Deg;
+            float trackRate = _ultElapsed < _ultImpactStartTime ? 6.5f : 2.5f;
+            _ultHeroBaseYaw = Mathf.LerpAngle(_ultHeroBaseYaw, liveHeroYaw, 1f - Mathf.Exp(-trackRate * unscaledDt));
+        }
+
+        float impactEndTime = _ultImpactStartTime + _ultPhase2Dur;
+        float totalEndTime = impactEndTime + _ultReturnDur;
+
+        if (_ultElapsed >= totalEndTime)
+        {
+            _ultActive = false;
+            transform.position = gameplayPos;
+            transform.rotation = gameplayRot;
+            if (_camera != null) _camera.fieldOfView = gameplayFov;
+            return;
+        }
+
+        float charH = Mathf.Clamp(_characterWorldHeight, 1.05f, 2.10f);
+        float faceHeight = _ultIsMage ? (charH * 0.78f) : (charH * 0.80f);
+        float chestHeight = charH * 0.64f;
+
+        Vector3 desiredCutPos;
+        Quaternion desiredCutRot;
+        float desiredCutFov;
+
+        if (_ultElapsed < _ultImpactStartTime)
+        {
+            // PHASE 1: Empowered = Wuthering Waves / Genshin Hero Close-Up | Normal = Black Myth: Wukong Low Side-Sweep
+            float p = Mathf.Clamp01(_ultElapsed / Mathf.Max(0.05f, _ultImpactStartTime));
+            float ease = 1f - Mathf.Pow(1f - p, 3f);
+
+            if (_ultEmpowered)
+            {
+                // กล้องอยู่ด้านหน้า-เฉียง 3/4 มุมเสยต่ำ + Dolly Push-In ซูมเข้าหาใบหน้าและอาวุธเรืองแสงอย่างดราม่า
+                float yawOffset = Mathf.Lerp(148f, 174f, ease) * _ultSideSign;
+                float cutYaw = _ultHeroBaseYaw + yawOffset;
+                float cutPitch = Mathf.Lerp(-3.5f, -8.5f, ease);
+                float cutDist = _ultIsMage ? Mathf.Lerp(1.92f, 1.44f, ease) : Mathf.Lerp(2.18f, 1.62f, ease);
+                float cutRoll = -6.8f * _ultSideSign * Mathf.Lerp(0.60f, 1f, ease);
+                desiredCutFov = Mathf.Lerp(49f, 37f, ease);
+
+                Quaternion orbitRot = Quaternion.Euler(cutPitch, cutYaw, 0f);
+                Vector3 orbitBack = orbitRot * Vector3.back;
+                Vector3 orbitRight = orbitRot * Vector3.right;
+
+                Vector3 facePivot = target.position + Vector3.up * faceHeight;
+                // จัดองค์ประกอบ Rule of Thirds ให้หน้าตัวละครอยู่ซ้าย-กลาง เพื่อเปิดพื้นที่ด้านขวาให้ชื่อสกิลอันติ
+                Vector3 framedPivot = facePivot + orbitRight * (0.24f * _ultSideSign);
+
+                float safeDist = ResolveDistance(facePivot, orbitBack, cutDist);
+                desiredCutPos = framedPivot + orbitBack * Mathf.Max(0.85f, safeDist);
+                EnsureCutsceneGroundClearance(ref desiredCutPos, target.position.y + 0.35f);
+
+                Vector3 lookDir = framedPivot - desiredCutPos;
+                desiredCutRot = (lookDir.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(lookDir, Vector3.up) : orbitRot)
+                    * Quaternion.Euler(0f, 0f, cutRoll);
+            }
+            else
+            {
+                // Normal [X]: สไตล์ Wukong โฉบข้าง 52° -> 82° มุมเสยต่ำกระชับ เห็นท่าง้างดาบ/ร่ายเวทและทิศพุ่ง
+                float yawOffset = Mathf.Lerp(50f, 82f, ease) * _ultSideSign;
+                float cutYaw = _ultHeroBaseYaw + yawOffset;
+                float cutPitch = Mathf.Lerp(-3.5f, 4.5f, ease);
+                float cutDist = _ultIsMage ? Mathf.Lerp(2.95f, 3.35f, ease) : Mathf.Lerp(2.85f, 3.30f, ease);
+                float cutRoll = -4.2f * _ultSideSign * (1f - p * 0.35f);
+                desiredCutFov = Mathf.Lerp(54f, 49f, ease);
+
+                Quaternion orbitRot = Quaternion.Euler(cutPitch, cutYaw, 0f);
+                Vector3 orbitBack = orbitRot * Vector3.back;
+                Vector3 pivot = target.position + Vector3.up * chestHeight;
+                float safeDist = ResolveDistance(pivot, orbitBack, cutDist);
+                desiredCutPos = pivot + orbitBack * Mathf.Max(1.10f, safeDist);
+                EnsureCutsceneGroundClearance(ref desiredCutPos, target.position.y + 0.40f);
+
+                Vector3 lookDir = (pivot + Vector3.up * 0.14f) - desiredCutPos;
+                desiredCutRot = (lookDir.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(lookDir, Vector3.up) : orbitRot)
+                    * Quaternion.Euler(0f, 0f, cutRoll);
+            }
+
+            // เบลนด์เข้าเนียนมากในช่วง 0.12 วิแรก ไม่กระชากเฟรมแรก
+            float enterBlend = Mathf.Clamp01(_ultElapsed / (_ultEmpowered ? 0.14f : 0.12f));
+            float enterSmooth = enterBlend * enterBlend * (3f - 2f * enterBlend);
+            Vector3 finalPos = Vector3.Lerp(gameplayPos, desiredCutPos, enterSmooth);
+            Quaternion finalRot = Quaternion.Slerp(gameplayRot, desiredCutRot, enterSmooth);
+            float finalFov = Mathf.Lerp(gameplayFov, desiredCutFov, enterSmooth);
+
+            transform.position = finalPos;
+            transform.rotation = finalRot;
+            if (_camera != null) _camera.fieldOfView = finalFov;
+
+            _ultSavedCutPos = finalPos;
+            _ultSavedCutRot = finalRot;
+            _ultSavedCutFov = finalFov;
+            return;
+        }
+
+        // PHASE 2: Action Climax Wide Impact Angle (เหวี่ยงกลับมุมกว้างรับแรงฟาด/อุกกาบาตระเบิด!)
+        if (!_ultCapturedImpactStart)
+        {
+            _ultCapturedImpactStart = true;
+            _ultImpactBlendStartTime = _ultElapsed;
+            _ultImpactStartPos = _ultSavedCutPos;
+            _ultImpactStartRot = _ultSavedCutRot;
+            _ultImpactStartFov = _ultSavedCutFov;
+        }
+
+        float p2 = Mathf.Clamp01((_ultElapsed - _ultImpactStartTime) / Mathf.Max(0.05f, _ultPhase2Dur));
+        float ease2 = 1f - Mathf.Pow(1f - p2, 3f);
+
+        float climaxYaw = _ultHeroBaseYaw - (26f * _ultSideSign);
+        float climaxPitch = _ultEmpowered ? 21.0f : 16.5f;
+        float shockBounce = _ultEmpowered ? Mathf.Sin(Mathf.Clamp01(p2 * 2.2f) * Mathf.PI) * 0.42f : 0f;
+        float climaxDist = (_ultEmpowered ? (_ultIsMage ? 6.2f : 5.8f) : (_ultIsMage ? 5.3f : 5.0f)) + shockBounce;
+        float climaxFov = _ultEmpowered ? Mathf.Lerp(75f, 64f, p2) : Mathf.Lerp(68f, 62f, p2);
+        float climaxRoll = (_ultEmpowered ? 3.8f : 2.2f) * _ultSideSign * (1f - p2);
+
+        Vector3 heroAnchor = target.position + Vector3.up * chestHeight;
+        Vector3 climaxFocus = _ultHasImpactFocus
+            ? Vector3.Lerp(heroAnchor, _ultImpactFocus + Vector3.up * 0.75f, _ultIsMage ? 0.52f : 0.42f)
+            : heroAnchor + Quaternion.Euler(0f, _ultHeroBaseYaw, 0f) * Vector3.forward * 1.4f;
+
+        Quaternion climaxOrbit = Quaternion.Euler(climaxPitch, climaxYaw, 0f);
+        Vector3 climaxBack = climaxOrbit * Vector3.back;
+        float safeClimaxDist = ResolveDistance(climaxFocus, climaxBack, climaxDist);
+        Vector3 climaxPos = climaxFocus + climaxBack * Mathf.Max(1.65f, safeClimaxDist);
+        EnsureCutsceneGroundClearance(ref climaxPos, target.position.y + 0.65f);
+
+        Vector3 climaxDir = climaxFocus - climaxPos;
+        Quaternion climaxRot = (climaxDir.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(climaxDir, Vector3.up) : climaxOrbit)
+            * Quaternion.Euler(0f, 0f, climaxRoll);
+
+        // เหวี่ยงจากช็อตโคลสอัพไปช็อตมุมกว้างแบบคมเร็ว (0.14 วิ) สไตล์อนิเมะแอ็กชัน
+        float whipT = Mathf.Clamp01((_ultElapsed - _ultImpactBlendStartTime) / 0.14f);
+        float whipSmooth = 1f - Mathf.Pow(1f - whipT, 3f);
+        Vector3 phase2Pos = Vector3.Lerp(_ultImpactStartPos, climaxPos, whipSmooth);
+        Quaternion phase2Rot = Quaternion.Slerp(_ultImpactStartRot, climaxRot, whipSmooth);
+        float phase2Fov = Mathf.Lerp(_ultImpactStartFov, climaxFov, whipSmooth);
+
+        if (_ultElapsed < impactEndTime)
+        {
+            transform.position = phase2Pos;
+            transform.rotation = phase2Rot;
+            if (_camera != null) _camera.fieldOfView = phase2Fov;
+            _ultSavedCutPos = phase2Pos;
+            _ultSavedCutRot = phase2Rot;
+            _ultSavedCutFov = phase2Fov;
+            return;
+        }
+
+        // PHASE 3: Seamless Return back to live gameplay camera (ไร้รอยต่อ 100%)
+        float p3 = Mathf.Clamp01((_ultElapsed - impactEndTime) / Mathf.Max(0.05f, _ultReturnDur));
+        float retSmooth = p3 * p3 * (3f - 2f * p3);
+        Vector3 retPos = Vector3.Lerp(phase2Pos, gameplayPos, retSmooth);
+        Quaternion retRot = Quaternion.Slerp(phase2Rot, gameplayRot, retSmooth);
+        float retFov = Mathf.Lerp(phase2Fov, gameplayFov, retSmooth);
+        transform.position = retPos;
+        transform.rotation = retRot;
+        if (_camera != null)
+            _camera.fieldOfView = retFov;
+        _ultSavedCutPos = retPos;
+        _ultSavedCutRot = retRot;
+        _ultSavedCutFov = retFov;
+    }
+
+    private void EnsureCutsceneGroundClearance(ref Vector3 camPos, float minY)
+    {
+        float groundY = SandboxWorldSpawner.SampleGroundY(camPos, minY - 0.35f);
+        float floorLimit = Mathf.Max(minY, groundY + 0.35f);
+        if (camPos.y < floorLimit)
+            camPos.y = floorLimit;
     }
 
     private float ResolveDistance(Vector3 origin, Vector3 direction, float desired)

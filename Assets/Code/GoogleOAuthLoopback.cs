@@ -192,29 +192,51 @@ public class GoogleOAuthLoopback
     async Task<GoogleTokenResponse> ExchangeCodeAsync(string code, string codeVerifier, string redirectUri)
     {
         using var http = new HttpClient();
+        http.Timeout = TimeSpan.FromSeconds(20);
 
-        var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        var fields = new Dictionary<string, string>
         {
-            { "client_id", clientId },
+            { "client_id", (clientId ?? string.Empty).Trim() },
             { "code", code },
             { "code_verifier", codeVerifier },
             { "redirect_uri", redirectUri },
-            { "client_secret", clientSecret },
             { "grant_type", "authorization_code" }
-        });
+        };
+        string trimmedSecret = (clientSecret ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(trimmedSecret))
+            fields["client_secret"] = trimmedSecret;
 
-        HttpResponseMessage resp = await http.PostAsync("https://oauth2.googleapis.com/token", form);
-        string json = await resp.Content.ReadAsStringAsync();
+        const int maxAttempts = 3;
+        int lastStatus = 0;
+        string lastJson = string.Empty;
 
-        if (!resp.IsSuccessStatusCode)
-            throw new Exception($"Token endpoint error ({(int)resp.StatusCode}): {json}");
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            using var form = new FormUrlEncodedContent(fields);
+            HttpResponseMessage resp = await http.PostAsync("https://oauth2.googleapis.com/token", form);
+            lastStatus = (int)resp.StatusCode;
+            lastJson = await resp.Content.ReadAsStringAsync();
 
-        // UnityEngine.JsonUtility expects field names to match exactly
-        var tokens = JsonUtility.FromJson<GoogleTokenResponse>(json);
-        if (tokens == null || string.IsNullOrEmpty(tokens.id_token))
-            throw new Exception("Token response missing id_token. Check scopes and client type.");
+            if (resp.IsSuccessStatusCode)
+            {
+                // UnityEngine.JsonUtility expects field names to match exactly
+                var tokens = JsonUtility.FromJson<GoogleTokenResponse>(lastJson);
+                if (tokens == null || string.IsNullOrEmpty(tokens.id_token))
+                    throw new Exception("Token response missing id_token. Check scopes and client type.");
 
-        return tokens;
+                return tokens;
+            }
+
+            // Google 5xx (เช่น 500 internal_failure / 503) เป็นอาการขัดข้องชั่วคราวฝั่งเซิร์ฟเวอร์ Google -> ลองส่งซ้ำอัตโนมัติ
+            bool isTransientServerError = lastStatus >= 500 && lastStatus < 600;
+            if (!isTransientServerError || attempt == maxAttempts)
+                break;
+
+            Debug.LogWarning($"[GoogleOAuthLoopback] Google token endpoint returned {lastStatus} (attempt {attempt}/{maxAttempts}) — retrying...");
+            await Task.Delay(attempt * 650);
+        }
+
+        throw new Exception($"Token endpoint error ({lastStatus}): {lastJson}");
     }
 
     // --- Helpers ---

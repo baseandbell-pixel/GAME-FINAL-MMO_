@@ -29,8 +29,8 @@ public class PlayerAnimationDriver : MonoBehaviour
     [SerializeField] private GameObject swordBack;
 
     [Header("Locomotion & Combat Stance Settings (ตั้งค่าความนุ่มนวลและสถานะถือดาบ)")]
-    // เวลาหน่วงการเกลี่ยค่า Blend Tree ให้การออกตัวและหยุดเดินมีน้ำหนักสมจริงสไตล์ Where Winds Meet
-    [SerializeField] private float locomotionDampTime = 0.11f;
+    // เวลาหน่วงการเกลี่ยค่า Blend Tree ให้การออกตัว การกลับตัว และการหยุดเดินลื่นไหลไร้รอยต่อ
+    [SerializeField] private float locomotionDampTime = 0.145f;
     // ค่าสำรองกรณีทดสอบแบบ Offline ที่ไม่มี PlayerCombat (หากมี PlayerCombat จะอิงค่า Networked IsWeaponDrawn เสมอ)
     [SerializeField] private bool alwaysArmedInSandbox = false;
     // จังหวะหน่วงสลับโมเดลดาบจากกลางหลัง -> มือขวา ให้ตรงกับท่าจับด้ามดาบในคลิป Draw A Great Sword
@@ -55,9 +55,14 @@ public class PlayerAnimationDriver : MonoBehaviour
 
     private PlayerCapsule _capsule;
     private PlayerCombat _combat;
+    private PlayerEquipmentVisuals _equipmentVisuals;
     private float _idleVariationTimer;
     private int _lastIdleVariant;
     private float _hitStopEndRealtime = -1f;
+    private float _ultSlowEndRealtime = -1f;
+    private float _ultSurgeEndRealtime = -1f;
+    private float _ultSlowSpeed = 0.45f;
+    private float _ultSurgeSpeed = 1.18f;
     private const float NormalAnimatorSpeed = 1f;
     // สถานะติดตามการสลับโมเดลดาบในมือ vs กลางหลังให้สัมพันธ์กับคลิป Draw/Sheath
     private bool _lastArmedStance;
@@ -126,6 +131,13 @@ public class PlayerAnimationDriver : MonoBehaviour
     private static readonly int StateSpellCast = Animator.StringToHash("Base Layer.Spell Cast");
     private static readonly int StateSkillCyclone = Animator.StringToHash("Base Layer.Skill_CrimsonCyclone");
     private static readonly int StateSkillBreaker = Animator.StringToHash("Base Layer.Skill_SovereignBreaker");
+    private static readonly int StateGreatSwordIdle = Animator.StringToHash("Base Layer.Great Sword Idle");
+    private static readonly int StateGreatSwordLocomotion = Animator.StringToHash("Base Layer.Great Sword Locomotion");
+    private static readonly int StateUnarmedIdle = Animator.StringToHash("Base Layer.Unarmed Idle");
+    private static readonly int StateUnarmedLocomotion = Animator.StringToHash("Base Layer.Locomotion");
+    private static readonly int StateCastIdle = Animator.StringToHash("Base Layer.Cast Idle");
+    private static readonly int StateGreatSwordRoll = Animator.StringToHash("Base Layer.Great Sword Roll");
+    private static readonly int StateUnarmedRoll = Animator.StringToHash("Base Layer.Roll");
 
     // ตัวแปรตรวจสอบว่ามีพารามิเตอร์นั้นๆ อยู่ใน Animator Controller หรือไม่
     private bool _hasSpeedParam;
@@ -168,6 +180,17 @@ public class PlayerAnimationDriver : MonoBehaviour
         _idleVariationTimer = Random.Range(minIdleVariationWait, maxIdleVariationWait);
     }
 
+    public void RebindVisualRig(Animator newAnimator, GameObject newSwordHand, GameObject newSwordBack)
+    {
+        if (newAnimator != null) animator = newAnimator;
+        if (networkAnimator != null && newAnimator != null)
+            networkAnimator.Animator = newAnimator;
+        if (newSwordHand != null) swordHand = newSwordHand;
+        if (newSwordBack != null) swordBack = newSwordBack;
+        CacheParameterAvailability();
+        SyncWeaponDrawnImmediate(_lastArmedStance);
+    }
+
     /// <summary>
     /// ค้นหาและผูกการอ้างอิง Animator, NetworkMecanimAnimator, Sword_Hand และ Sword_Back อัตโนมัติ
     /// </summary>
@@ -186,6 +209,17 @@ public class PlayerAnimationDriver : MonoBehaviour
 
         if (networkAnimator != null && networkAnimator.Animator == null && animator != null)
             networkAnimator.Animator = animator;
+
+        if (_equipmentVisuals == null)
+            _equipmentVisuals = GetComponent<PlayerEquipmentVisuals>();
+        if (_equipmentVisuals != null)
+        {
+            _equipmentVisuals.EnsureRigAndSockets();
+            if (swordHand == null && _equipmentVisuals.SwordHandSocket != null)
+                swordHand = _equipmentVisuals.SwordHandSocket.gameObject;
+            if (swordBack == null && _equipmentVisuals.SwordBackSocket != null)
+                swordBack = _equipmentVisuals.SwordBackSocket.gameObject;
+        }
 
         if (animator != null && (swordHand == null || swordBack == null))
         {
@@ -239,9 +273,12 @@ public class PlayerAnimationDriver : MonoBehaviour
     {
         if (animator == null || animator.runtimeAnimatorController == null) return;
 
-        bool initialArmed = (_combat != null && _combat.IsSpawned)
-            ? (_combat.IsWeaponDrawn && !_combat.IsInSafeZone)
-            : false;
+        // หากเป็นตัวละครหน้าแรก (Title Screen): ถือดาบพาดไหล่เมื่อสวมอาวุธอยู่จริง, ถอดอาวุธ/ตัวเปล่าให้ยืนท่าผ่อนคลายมือเปล่า
+        bool isMenuShowcase = _combat == null || !_combat.IsSpawned;
+        bool menuHasWeapon = _equipmentVisuals == null || _equipmentVisuals.HasEquippedWeapon;
+        bool initialArmed = isMenuShowcase
+            ? menuHasWeapon
+            : (_combat.IsWeaponDrawn && !_combat.IsInSafeZone);
 
         animator.applyRootMotion = false;
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -250,6 +287,8 @@ public class PlayerAnimationDriver : MonoBehaviour
         animator.SetBool(HashInCombat, initialArmed);
 
         SyncWeaponDrawnImmediate(initialArmed);
+        if (isMenuShowcase && initialArmed && animator.HasState(0, Animator.StringToHash("Great Sword Idle")))
+            animator.Play("Great Sword Idle", 0, 0.25f);
     }
 
     /// <summary>
@@ -311,18 +350,48 @@ public class PlayerAnimationDriver : MonoBehaviour
 
     private void LateUpdate()
     {
-        // คืนความเร็ว Animator กลับเป็นปกติ (1.0) ทันทีเมื่อหมดช่วงเวลา Micro Hit-Stop (ปลอดภัยแม้ฟันโดนหลายตัวพร้อมกัน)
-        if (IsInHitStop && Time.realtimeSinceStartup >= _hitStopEndRealtime)
+        // คืนความเร็ว Animator กลับเป็นปกติอย่างนุ่มนวลหลัง Micro Hit-Stop และรองรับจังหวะ Ultimate Dramatic Slow-Mo (เฉพาะเครื่อง Local!)
+        bool isDeadEarly = _combat != null && _combat.IsSpawned && _combat.IsDead;
+        float nowRt = Time.realtimeSinceStartup;
+        if (IsInHitStop && (nowRt >= _hitStopEndRealtime || isDeadEarly))
         {
-            if (animator != null) animator.speed = NormalAnimatorSpeed;
             IsInHitStop = false;
         }
-        else if (!IsInHitStop && animator != null)
+        if (isDeadEarly && _ultSurgeEndRealtime > 0f)
         {
-            float targetSpeed = (_combat != null && _combat.IsSpawned && _combat.IsAttackLocked)
-                ? NormalAnimatorSpeed * _combat.TotalAttackSpeedMultiplier
-                : NormalAnimatorSpeed;
-            if (Mathf.Abs(animator.speed - targetSpeed) > 0.01f)
+            CancelUltimateDramaticSlowMo();
+        }
+
+        if (!IsInHitStop && animator != null)
+        {
+            float targetSpeed;
+            float speedBlendRate;
+            if (isDeadEarly)
+            {
+                targetSpeed = NormalAnimatorSpeed;
+                speedBlendRate = 25f;
+            }
+            else if (nowRt < _ultSlowEndRealtime)
+            {
+                targetSpeed = _ultSlowSpeed;
+                speedBlendRate = 18f;
+            }
+            else if (nowRt < _ultSurgeEndRealtime)
+            {
+                targetSpeed = _ultSurgeSpeed;
+                speedBlendRate = 22f;
+            }
+            else
+            {
+                targetSpeed = (_combat != null && _combat.IsSpawned && _combat.IsAttackLocked)
+                    ? NormalAnimatorSpeed * _combat.TotalAttackSpeedMultiplier
+                    : NormalAnimatorSpeed;
+                speedBlendRate = 14f;
+            }
+
+            if (Mathf.Abs(animator.speed - targetSpeed) > 0.004f)
+                animator.speed = Mathf.Lerp(animator.speed, targetSpeed, 1f - Mathf.Exp(-speedBlendRate * Time.unscaledDeltaTime));
+            else
                 animator.speed = targetSpeed;
         }
 
@@ -333,9 +402,10 @@ public class PlayerAnimationDriver : MonoBehaviour
         bool isDead = combatSpawned && _combat.IsDead;
         bool isBlocking = combatSpawned && _combat.IsBlocking && !isDead;
         bool inSafeZone = combatSpawned && _combat.IsInSafeZone;
+        bool menuHasWeapon = _equipmentVisuals == null || _equipmentVisuals.HasEquippedWeapon;
         bool armedStance = combatSpawned
             ? (_combat.IsWeaponDrawn && !inSafeZone && !isDead)
-            : (alwaysArmedInSandbox && !inSafeZone && !isDead);
+            : menuHasWeapon;
 
         bool wantArmedVisual = armedStance || isBlocking;
 
@@ -434,7 +504,7 @@ public class PlayerAnimationDriver : MonoBehaviour
         bool netCrouch = capsuleSpawned && _capsule.IsCrouching;
 
         animator.SetBool(HashGrounded, netGrounded);
-        animator.SetBool(HashSkipDraw, false);
+        animator.SetBool(HashSkipDraw, !combatSpawned);
         animator.SetBool(HashInCombat, armedStance);
         animator.SetBool(HashDead, isDead);
 
@@ -475,17 +545,26 @@ public class PlayerAnimationDriver : MonoBehaviour
         {
             ClearAllAttackTriggers();
 
-            // กันอาการ "ตีไปวิ่งไป": หากระยะล็อกโจมตีจบแล้วและผู้เล่นกดเดินขณะอนิเมชันเหลือแค่หางท่า ให้เบลนด์กลับท่าพร้อมเดินทันที
+            // เชื่อมจังหวะออกตัวหลังจบคอมโบแบบไร้รอยต่อ: หากผู้เล่นกดเดินบนพื้นขณะอนิเมชันเหลือแค่หางท่า ให้เบลนด์ตรงเข้าท่าวิ่ง (Locomotion) ทันที ไม่หยุดชะงักกลับ Idle!
             bool playerWantsMove = netMove.sqrMagnitude > 0.001f;
-            if (!combatActionLocked && inAttackState && playerWantsMove && !animator.IsInTransition(0) && currentState.normalizedTime >= 0.45f)
+            if (!combatActionLocked && inAttackState && playerWantsMove && netGrounded && !isBlocking && !netCrouch && !animator.IsInTransition(0) && currentState.normalizedTime >= 0.42f)
             {
-                int exitState = armedStance
-                    ? (animator.HasState(0, Animator.StringToHash("Base Layer.Cast Idle"))
-                        ? Animator.StringToHash("Base Layer.Cast Idle")
-                        : Animator.StringToHash("Base Layer.Great Sword Idle"))
-                    : Animator.StringToHash("Base Layer.Unarmed Idle");
-                if (animator.HasState(0, exitState))
-                    animator.CrossFadeInFixedTime(exitState, 0.10f, 0);
+                int locoState = armedStance
+                    ? (animator.HasState(0, StateGreatSwordLocomotion)
+                        ? StateGreatSwordLocomotion
+                        : (animator.HasState(0, StateCastIdle) ? StateCastIdle : StateGreatSwordIdle))
+                    : (animator.HasState(0, StateUnarmedLocomotion) ? StateUnarmedLocomotion : StateUnarmedIdle);
+
+                float exitScale = (netSprint && !isBlocking && !netCrouch) ? 2.25f : 1f;
+                animator.SetBool(HashMoving, true);
+                if (_hasIsMovingParam) animator.SetBool(HashIsMoving, true);
+                if (_hasIsSprintingParam) animator.SetBool(HashIsSprinting, netSprint && !isBlocking && !netCrouch);
+                animator.SetFloat(HashMoveX, Mathf.Clamp(netMove.x, -1f, 1f) * exitScale, 0.08f, Time.deltaTime);
+                animator.SetFloat(HashMoveY, Mathf.Clamp(netMove.y, -1f, 1f) * exitScale, 0.08f, Time.deltaTime);
+                if (_hasSpeedParam) animator.SetFloat(HashSpeed, Mathf.Clamp01(netMove.magnitude) * exitScale, 0.08f, Time.deltaTime);
+
+                if (animator.HasState(0, locoState))
+                    animator.CrossFadeInFixedTime(locoState, 0.16f, 0);
             }
             else
             {
@@ -510,10 +589,11 @@ public class PlayerAnimationDriver : MonoBehaviour
         if (_hasIsMovingParam) animator.SetBool(HashIsMoving, moving);
         if (_hasIsSprintingParam) animator.SetBool(HashIsSprinting, netSprint && moving && !isBlocking && !netCrouch);
 
-        animator.SetFloat(HashMoveX, targetX, locomotionDampTime, Time.deltaTime);
-        animator.SetFloat(HashMoveY, targetY, locomotionDampTime, Time.deltaTime);
-        if (_hasSpeedParam) animator.SetFloat(HashSpeed, speed, locomotionDampTime, Time.deltaTime);
-        if (_hasDirectionParam) animator.SetFloat(HashDirection, direction, locomotionDampTime, Time.deltaTime);
+        float damp = moving ? locomotionDampTime : Mathf.Max(0.11f, locomotionDampTime * 0.86f);
+        animator.SetFloat(HashMoveX, targetX, damp, Time.deltaTime);
+        animator.SetFloat(HashMoveY, targetY, damp, Time.deltaTime);
+        if (_hasSpeedParam) animator.SetFloat(HashSpeed, speed, damp, Time.deltaTime);
+        if (_hasDirectionParam) animator.SetFloat(HashDirection, direction, damp, Time.deltaTime);
 
         if (!isRemoteProxy)
         {
@@ -684,6 +764,7 @@ public class PlayerAnimationDriver : MonoBehaviour
             swordHand.SetActive(armed);
         if (swordBack != null && swordBack.activeSelf == armed)
             swordBack.SetActive(!armed);
+        _equipmentVisuals?.SetCombatStance(armed);
     }
 
     // ------------------------------------------------------------------ ฟังก์ชันสั่งเล่นอนิเมชันต่อสู้และแอ็กชัน (ซิงก์ทุกเครื่อง)
@@ -832,16 +913,17 @@ public class PlayerAnimationDriver : MonoBehaviour
                 break;
         }
 
-        // รองรับ State บน Upperbody Layer (เช่น Jump Attack ของ ElaraMageAnimator) โดยไม่พ่น Warning บน Base Layer
+        // รองรับ State บน Upperbody Layer พร้อม CrossFade ที่ลื่นไหลตามน้ำหนักท่า (Light 0.11s / Heavy-Run-Jump 0.14s)
+        float attackBlend = (kind == PlayerAttackKind.LightCombo || kind == PlayerAttackKind.SpellCast) ? 0.11f : 0.14f;
         if (animator.HasState(0, targetState))
         {
-            animator.CrossFadeInFixedTime(targetState, 0.08f, targetLayer, 0f);
+            animator.CrossFadeInFixedTime(targetState, attackBlend, targetLayer, 0f);
         }
         else if (animator.layerCount > 2)
         {
             int upperState = Animator.StringToHash("Upperbody." + LastPlayedActionState);
             if (animator.HasState(2, upperState))
-                animator.CrossFadeInFixedTime(upperState, 0.08f, 2, 0f);
+                animator.CrossFadeInFixedTime(upperState, attackBlend, 2, 0f);
         }
         ClearAllAttackTriggers();
     }
@@ -871,17 +953,17 @@ public class PlayerAnimationDriver : MonoBehaviour
             if (animator.HasState(0, StateSkillCyclone))
             {
                 LastPlayedActionState = "Skill_CrimsonCyclone";
-                animator.CrossFadeInFixedTime(StateSkillCyclone, 0.10f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateSkillCyclone, 0.14f, 0, 0f);
             }
             else if (animator.HasState(0, StateHeavySlash3))
             {
                 LastPlayedActionState = "Heavy Slash 3";
-                animator.CrossFadeInFixedTime(StateHeavySlash3, 0.10f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateHeavySlash3, 0.14f, 0, 0f);
             }
             else if (animator.HasState(0, StateHeavyAttack))
             {
                 LastPlayedActionState = "Heavy Attack";
-                animator.CrossFadeInFixedTime(StateHeavyAttack, 0.10f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateHeavyAttack, 0.14f, 0, 0f);
             }
         }
         else if (slot == SkillSlotIndex.Skill3)
@@ -889,12 +971,12 @@ public class PlayerAnimationDriver : MonoBehaviour
             if (animator.HasState(0, StateHeavyAttack))
             {
                 LastPlayedActionState = "Heavy Attack";
-                animator.CrossFadeInFixedTime(StateHeavyAttack, 0.08f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateHeavyAttack, 0.12f, 0, 0f);
             }
             else if (animator.HasState(0, StateSkillCyclone))
             {
                 LastPlayedActionState = "Skill_CrimsonCyclone";
-                animator.CrossFadeInFixedTime(StateSkillCyclone, 0.08f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateSkillCyclone, 0.12f, 0, 0f);
             }
         }
         else
@@ -902,17 +984,17 @@ public class PlayerAnimationDriver : MonoBehaviour
             if (animator.HasState(0, StateSkillBreaker))
             {
                 LastPlayedActionState = "Skill_SovereignBreaker";
-                animator.CrossFadeInFixedTime(StateSkillBreaker, 0.10f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateSkillBreaker, 0.14f, 0, 0f);
             }
             else if (animator.HasState(0, StateRunJumpHeavyAttack))
             {
                 LastPlayedActionState = "Run Jump Heavy Attack";
-                animator.CrossFadeInFixedTime(StateRunJumpHeavyAttack, 0.10f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateRunJumpHeavyAttack, 0.14f, 0, 0f);
             }
             else if (animator.HasState(0, StateHeavyAttack))
             {
                 LastPlayedActionState = "Heavy Attack";
-                animator.CrossFadeInFixedTime(StateHeavyAttack, 0.10f, 0, 0f);
+                animator.CrossFadeInFixedTime(StateHeavyAttack, 0.14f, 0, 0f);
             }
         }
         ClearAllAttackTriggers();
@@ -944,13 +1026,27 @@ public class PlayerAnimationDriver : MonoBehaviour
         animator.SetFloat(HashRollX, Mathf.Clamp(rollX, -1f, 1f));
         animator.SetFloat(HashRollY, Mathf.Clamp(rollY, -1f, 1f));
 
-        FireSyncedTrigger(HashRoll);
-        if (_hasDodgeParam) FireSyncedTrigger(HashDodge);
-        LastPlayedActionState = "Great Sword Roll";
+        // เชื่อมท่ากลิ้งหลบแบบ CrossFade 0.09s เข้าได้ทันทีจากทุกท่า (เดิน/ฟัน/ตั้งการ์ด) และรีเซ็ต Trigger ทิ้งเพื่อไม่ให้เบิ้ลกลิ้งซ้ำรอบ 2!
+        // (PlayerCombat.RPC_BroadcastDodge ซิงก์ไปทุกเครื่องในห้อง Co-op อยู่แล้ว จึงไม่ต้องยิง FireSyncedTrigger ซ้ำ)
+        bool armedNow = _lastArmedStance;
+        int rollState = (armedNow && animator.HasState(0, StateGreatSwordRoll))
+            ? StateGreatSwordRoll
+            : (animator.HasState(0, StateUnarmedRoll) ? StateUnarmedRoll : StateGreatSwordRoll);
+        if (animator.HasState(0, rollState))
+        {
+            animator.ResetTrigger(HashRoll);
+            if (_hasDodgeParam) animator.ResetTrigger(HashDodge);
+            animator.CrossFadeInFixedTime(rollState, 0.09f, 0, 0f);
+        }
+        else
+        {
+            FireSyncedTrigger(HashRoll);
+        }
+        LastPlayedActionState = armedNow ? "Great Sword Roll" : "Roll";
     }
 
     /// <summary>
-    /// อัปเดตท่าตั้งการ์ดป้องกัน (Block Stance)
+    /// อัปเดตท่าตั้งการ์ดป้องกัน (Block Stance) พร้อมเบลนด์ขาเข้า-ขาออกนุ่มนวลไร้รอยต่อ
     /// </summary>
     public void SetBlocking(bool blocking)
     {
@@ -967,8 +1063,23 @@ public class PlayerAnimationDriver : MonoBehaviour
             UpdateSwordVisuals(true);
             if (_hasBlockParam) FireSyncedTrigger(HashBlock);
             if (!animator.GetCurrentAnimatorStateInfo(0).IsName("Block"))
-                animator.CrossFadeInFixedTime(StateBlock, 0.08f, 0);
+                animator.CrossFadeInFixedTime(StateBlock, 0.11f, 0);
             LastPlayedActionState = "Block";
+        }
+        else if (animator.GetCurrentAnimatorStateInfo(0).IsName("Block") && !animator.IsInTransition(0))
+        {
+            bool busyOrInterrupted = _combat != null && _combat.IsSpawned &&
+                (_combat.IsDead || _combat.IsGuardBroken || _combat.IsDodging || _combat.IsSkillCasting || _combat.IsAttackLocked);
+            if (!busyOrInterrupted)
+            {
+                bool armedExit = _combat == null || !_combat.IsSpawned || (_combat.IsWeaponDrawn && !_combat.IsInSafeZone);
+                bool movingNow = _capsule != null && _capsule.Object != null && _capsule.Object.IsValid && _capsule.NetworkMove.sqrMagnitude > 0.001f;
+                int outState = armedExit
+                    ? (movingNow && animator.HasState(0, StateGreatSwordLocomotion) ? StateGreatSwordLocomotion : StateGreatSwordIdle)
+                    : (movingNow && animator.HasState(0, StateUnarmedLocomotion) ? StateUnarmedLocomotion : StateUnarmedIdle);
+                if (animator.HasState(0, outState))
+                    animator.CrossFadeInFixedTime(outState, 0.15f, 0);
+            }
         }
 
         if (_hasIsBlockingParam)
@@ -1016,13 +1127,35 @@ public class PlayerAnimationDriver : MonoBehaviour
         IsInHitStop = true;
     }
 
+    /// <summary>
+    /// ชะลอเฉพาะภาพอนิเมชันฮีโร่ในเครื่องช่วงคัตซีนอันติ Empowered (0.45x ตอนช็อตซูมหน้า -> เร่ง 1.18x ตอนฟาดลง)
+    /// ไม่แตะ Time.timeScale เพื่อความปลอดภัย 100% ของ Photon Fusion Co-op 8 คน!
+    /// </summary>
+    public void TriggerUltimateDramaticSlowMo(float slowSpeed = 0.45f, float slowDuration = 0.28f, float surgeSpeed = 1.18f, float surgeDuration = 0.24f)
+    {
+        if (animator == null || !gameObject.activeInHierarchy) return;
+        float nowRt = Time.realtimeSinceStartup;
+        _ultSlowSpeed = Mathf.Clamp(slowSpeed, 0.25f, 0.85f);
+        _ultSurgeSpeed = Mathf.Clamp(surgeSpeed, 1.0f, 1.45f);
+        _ultSlowEndRealtime = nowRt + Mathf.Clamp(slowDuration, 0.05f, 0.45f);
+        _ultSurgeEndRealtime = _ultSlowEndRealtime + Mathf.Clamp(surgeDuration, 0.05f, 0.45f);
+    }
+
+    public void CancelUltimateDramaticSlowMo()
+    {
+        _ultSlowEndRealtime = -1f;
+        _ultSurgeEndRealtime = -1f;
+    }
+
     private void OnDisable()
     {
-        // คืนความเร็ว Animator กลับเป็นปกติเสมอหากคอมโพเนนต์ถูกปิดหรือ Despawn ระหว่างติด Hit-Stop
-        if (IsInHitStop && animator != null)
+        // คืนความเร็ว Animator กลับเป็นปกติเสมอหากคอมโพเนนต์ถูกปิดหรือ Despawn ระหว่างติด Hit-Stop / Ultimate SlowMo
+        if ((IsInHitStop || _ultSurgeEndRealtime > 0f) && animator != null)
             animator.speed = NormalAnimatorSpeed;
         IsInHitStop = false;
         _hitStopEndRealtime = -1f;
+        _ultSlowEndRealtime = -1f;
+        _ultSurgeEndRealtime = -1f;
     }
 
     /// <summary>
@@ -1067,6 +1200,7 @@ public class PlayerAnimationDriver : MonoBehaviour
         animator.SetBool(HashDead, dead);
         if (dead)
         {
+            CancelUltimateDramaticSlowMo();
             ClearAllAttackTriggers();
             animator.SetBool(HashInCombat, false);
             if (_hasIsBlockingParam) animator.SetBool(HashIsBlocking, false);

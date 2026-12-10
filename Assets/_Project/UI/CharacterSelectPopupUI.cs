@@ -178,7 +178,13 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
     private Button _lobbyBackBtn;
     private Text _lobbyBackLabel;
     private bool _inCreateMode;
+    private bool _inCustomizeMode;
+    private bool _customizeForNewHero;
     private bool _inAccountProfileEditMode;
+    private CharacterAppearanceConfig _draftAppearance = CharacterAppearanceConfig.DefaultFemale;
+    private bool _customizeFaceZoom;
+    private string _customizeStatusMsg = string.Empty;
+    private Color _customizeStatusColor = MutedGoldText;
     private int _selectedProfileSlot;
     private int _pendingCreateSlot = -1;
     private CharacterIdentityId _selectedNewCharacter = CharacterIdentityId.Aurelia;
@@ -212,9 +218,42 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
     private GameObject _tabProfilesDecor;
     private Text _tabCreateText;
     private GameObject _tabCreateDecor;
+    private Text _tabCustomizeText;
+    private GameObject _tabCustomizeDecor;
     private Text _tabEditProfileText;
     private GameObject _tabEditProfileDecor;
     private Text _langToggleLabel;
+
+    // View D: Customize Character Appearance Card (Right Side, Live 3D Center)
+    private GameObject _customizeCardRoot;
+    private Text _customizeTitleText;
+    private Text _customizeSubtitleText;
+    private GameObject _customizeControlsGroup;
+    private Text _customizeElaraNoteText;
+    private Button _camFullBtn;
+    private Text _camFullLabel;
+    private Button _camFaceBtn;
+    private Text _camFaceLabel;
+    private Text _genderHeaderText;
+    private Button _genderFemaleBtn;
+    private Text _genderFemaleLabel;
+    private Button _genderMaleBtn;
+    private Text _genderMaleLabel;
+    private Text _hairStyleHeaderText;
+    private Text _hairStyleValueText;
+    private Text _beardHeaderText;
+    private Button _beardNoneBtn;
+    private Text _beardNoneLabel;
+    private Button _beardFullBtn;
+    private Text _beardFullLabel;
+    private Text _hairColorHeaderText;
+    private readonly Image[] _hairSwatchRings = new Image[CharacterAppearanceConfig.HairColorCount];
+    private Text _skinToneHeaderText;
+    private readonly Image[] _skinSwatchRings = new Image[CharacterAppearanceConfig.SkinToneCount];
+    private Text _eyeColorHeaderText;
+    private readonly Image[] _eyeSwatchRings = new Image[CharacterAppearanceConfig.EyeColorCount];
+    private Text _randomizeAppearanceLabel;
+    private Text _customizeStatusText;
 
     // View C: Edit Account Profile (Tall Portrait Grid + Heroic Showcase)
     private GameObject _accountProfileViewRoot;
@@ -420,6 +459,12 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
                     SwitchToProfileMode();
                 }
             }
+            else if (_inCustomizeMode)
+            {
+                GameAudioManager.Play(GameSfxCue.UiClick);
+                if (_customizeForNewHero) ShowCreateProfileView(_pendingCreateSlot >= 0 ? _pendingCreateSlot : 0, resetDraft: false);
+                else SwitchToProfileMode();
+            }
             else if (_inCreateMode)
             {
                 SwitchToProfileMode();
@@ -472,6 +517,9 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         SetErrorText("");
         _pendingDeleteConfirmSlot = -1;
         _hasManualHeroPreview = false;
+        _inCustomizeMode = false;
+        _customizeForNewHero = false;
+        _customizeFaceZoom = false;
         _inAccountProfileEditMode = false;
 
         // เลือกช่องที่เคยเล่นล่าสุดหรือช่องที่มีโปรไฟล์แล้วเป็นค่าเริ่มต้น (ถ้าว่างหมดให้เลือกช่อง 0)
@@ -514,6 +562,9 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         SetErrorText("");
         _pendingDeleteConfirmSlot = -1;
         _hasManualHeroPreview = false;
+        _inCustomizeMode = false;
+        _customizeForNewHero = false;
+        _customizeFaceZoom = false;
 
         var manifest = CharacterProfileManager.LoadOrCreateManifest();
         int initialSlot = CharacterProfileManager.PendingLobbyProfileSlot >= 0
@@ -559,6 +610,9 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         EnsurePreviewStudioReady();
         _pendingDeleteConfirmSlot = -1;
         _hasManualHeroPreview = false;
+        _inCustomizeMode = false;
+        _customizeForNewHero = false;
+        _customizeFaceZoom = false;
         _inAccountProfileEditMode = false;
         _selectedProfileSlot = 0;
 
@@ -573,6 +627,9 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
     {
         if (_isSavingAccountProfile) return;
         HideSkillTooltip();
+        _inCustomizeMode = false;
+        _customizeForNewHero = false;
+        _customizeFaceZoom = false;
         _inAccountProfileEditMode = false;
         if (popupRoot != null) popupRoot.SetActive(false);
         DisposePreviewStudio();
@@ -665,7 +722,8 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
     public bool CreateAndEnterProfile(int slotIndex, CharacterIdentityId characterId, string customName = null)
     {
-        if (!CharacterProfileManager.TryCreateProfile(slotIndex, characterId, customName, out string createErr))
+        int initAppearance = characterId == CharacterIdentityId.Aurelia ? _draftAppearance.PackToInt() : 0;
+        if (!CharacterProfileManager.TryCreateProfile(slotIndex, characterId, customName, out string createErr, initialAppearanceCode: initAppearance))
         {
             SetErrorText(createErr);
             return false;
@@ -691,20 +749,27 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         return true;
     }
 
-    public void ShowCreateProfileView(int slotIndex)
+    public void ShowCreateProfileView(int slotIndex, bool resetDraft = true)
     {
         _pendingCreateSlot = Mathf.Clamp(slotIndex, 0, CharacterProfileManager.MaxProfileSlots - 1);
         _selectedProfileSlot = _pendingCreateSlot;
         _selectedNewCharacter = _hasManualHeroPreview ? _manualHeroPreview : PickRecommendedCharacterForSlot(_pendingCreateSlot);
         _hasManualHeroPreview = false;
         _inCreateMode = true;
+        _inCustomizeMode = false;
+        _customizeForNewHero = false;
+        _customizeFaceZoom = false;
         _inAccountProfileEditMode = false;
+        if (resetDraft)
+            _draftAppearance = CharacterAppearanceConfig.DefaultFemale;
+        _customizeStatusMsg = string.Empty;
         _pendingDeleteConfirmSlot = -1;
         SetErrorText("");
         HideSkillTooltip();
 
         if (_customNameInput != null) _customNameInput.text = string.Empty;
         EnsurePreviewStudioReady();
+        _previewStudio?.SetFaceZoom(false);
         RefreshShowcase();
     }
 
@@ -719,24 +784,74 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
     private void SwitchToProfileMode()
     {
         _inCreateMode = false;
+        _inCustomizeMode = false;
+        _customizeForNewHero = false;
+        _customizeFaceZoom = false;
         _inAccountProfileEditMode = false;
         _pendingCreateSlot = -1;
         _pendingDeleteConfirmSlot = -1;
         _hasManualHeroPreview = false;
         SetErrorText("");
         HideSkillTooltip();
+        _previewStudio?.SetFaceZoom(false);
+        RefreshShowcase();
+    }
+
+    public void SwitchToCustomizeMode(bool forNewHero = false)
+    {
+        _customizeForNewHero = forNewHero;
+        if (!forNewHero)
+        {
+            _inCreateMode = false;
+            _hasManualHeroPreview = false;
+            // หากช่องที่เลือกไม่ใช่ Aurelia ให้สลับไปช่อง Aurelia แรกที่มีอยู่โดยอัตโนมัติเพื่อให้แต่งหน้าตาได้ทันที
+            var cur = CharacterProfileManager.GetSlotSummary(_selectedProfileSlot);
+            if (!cur.IsCreated || cur.CharacterId != CharacterIdentityId.Aurelia)
+            {
+                for (int i = 0; i < CharacterProfileManager.MaxProfileSlots; i++)
+                {
+                    var s = CharacterProfileManager.GetSlotSummary(i);
+                    if (s.IsCreated && s.CharacterId == CharacterIdentityId.Aurelia)
+                    {
+                        _selectedProfileSlot = i;
+                        cur = s;
+                        break;
+                    }
+                }
+            }
+            _draftAppearance = cur.IsCreated
+                ? CharacterAppearanceConfig.UnpackFromInt(cur.AppearanceCode)
+                : CharacterAppearanceConfig.DefaultFemale;
+        }
+        else
+        {
+            _selectedNewCharacter = CharacterIdentityId.Aurelia;
+        }
+
+        _inCustomizeMode = true;
+        _inAccountProfileEditMode = false;
+        _pendingDeleteConfirmSlot = -1;
+        _customizeStatusMsg = string.Empty;
+        SetErrorText("");
+        HideSkillTooltip();
+        EnsurePreviewStudioReady();
+        _previewStudio?.SetFaceZoom(_customizeFaceZoom);
         RefreshShowcase();
     }
 
     public void SwitchToAccountProfileMode()
     {
         _inCreateMode = false;
+        _inCustomizeMode = false;
+        _customizeForNewHero = false;
+        _customizeFaceZoom = false;
         _inAccountProfileEditMode = true;
         _pendingCreateSlot = -1;
         _pendingDeleteConfirmSlot = -1;
         _hasManualHeroPreview = false;
         SetErrorText("");
         HideSkillTooltip();
+        _previewStudio?.SetFaceZoom(false);
         SeedAccountProfileEditorFromCurrent();
         RefreshShowcase();
     }
@@ -908,6 +1023,10 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
                 _previewStudio = gameObject.AddComponent<CharacterPreviewStudio>();
         }
 
+        _previewStudio.PortraitsReady -= OnPreviewPortraitsReady;
+        _previewStudio.PortraitsReady += OnPreviewPortraitsReady;
+        _previewStudio.FaceZoomChanged -= OnPreviewFaceZoomChanged;
+        _previewStudio.FaceZoomChanged += OnPreviewFaceZoomChanged;
         _previewStudio.Initialize(aureliaSrc, elaraSrc);
 
         if (_center3DRawImage != null)
@@ -930,9 +1049,29 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         }
         if (_previewStudio != null)
         {
+            _previewStudio.PortraitsReady -= OnPreviewPortraitsReady;
+            _previewStudio.FaceZoomChanged -= OnPreviewFaceZoomChanged;
             _previewStudio.DisposeStudio();
             Destroy(_previewStudio);
             _previewStudio = null;
+        }
+    }
+
+    private void OnPreviewPortraitsReady()
+    {
+        if (!IsOpen) return;
+        CharacterIdentityId spotlightHero = ResolveSpotlightHero(out _, out _);
+        RefreshLeftGrid(spotlightHero);
+    }
+
+    private void OnPreviewFaceZoomChanged(bool faceZoom)
+    {
+        if (!IsOpen || _customizeFaceZoom == faceZoom) return;
+        _customizeFaceZoom = faceZoom;
+        if (_inCustomizeMode)
+        {
+            CharacterIdentityId spotlightHero = ResolveSpotlightHero(out CharacterProfileSummary activeSummary, out bool showingCreatedProfile);
+            RefreshCustomizeCard(spotlightHero, activeSummary, showingCreatedProfile);
         }
     }
 
@@ -999,11 +1138,12 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         if (_showcaseRoot == null) return;
         RefreshLanguageToggleLabel();
 
-        bool isProfilesTab = !_inCreateMode && !_inAccountProfileEditMode;
-        bool isCreateTab = _inCreateMode && !_inAccountProfileEditMode;
+        bool isProfilesTab = !_inCreateMode && !_inCustomizeMode && !_inAccountProfileEditMode;
+        bool isCreateTab = _inCreateMode && !_inCustomizeMode && !_inAccountProfileEditMode;
+        bool isCustomizeTab = _inCustomizeMode && !_inAccountProfileEditMode;
         bool isEditAccountTab = _inAccountProfileEditMode;
 
-        // 1. Top Tabs (3 แท็บ: Characters & Profiles | Create New Hero | Edit Profile)
+        // 1. Top Tabs (4 แท็บ: Characters & Profiles | Create New Hero | Customize | Edit Profile)
         if (_tabProfilesText != null)
         {
             _tabProfilesText.text = GameLocalization.T("Characters & Profiles", "โปรไฟล์ตัวละคร");
@@ -1018,6 +1158,13 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         }
         if (_tabCreateDecor != null) _tabCreateDecor.SetActive(isCreateTab);
 
+        if (_tabCustomizeText != null)
+        {
+            _tabCustomizeText.text = GameLocalization.T("Customize", "แต่งตัวละคร");
+            _tabCustomizeText.color = isCustomizeTab ? GoldBright : MutedGoldText;
+        }
+        if (_tabCustomizeDecor != null) _tabCustomizeDecor.SetActive(isCustomizeTab);
+
         if (_tabEditProfileText != null)
         {
             _tabEditProfileText.text = GameLocalization.T("Edit Profile", "แก้ไขโปรไฟล์");
@@ -1030,13 +1177,14 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         if (_lobbyBackBtn != null)
             _lobbyBackBtn.interactable = !_isSavingAccountProfile;
 
-        // สลับการแสดงผลระหว่างเวทีตัวละคร 3D กับหน้า Edit Account Profile (พื้นหลัง Astrolabe + ละอองทองคงอยู่ต่อเนื่อง!)
+        // สลับการแสดงผลระหว่างเวทีตัวละคร 3D / หน้า Customize / หน้า Edit Account Profile
         bool showHeroStage = !isEditAccountTab;
         if (_heroStageFloorGlow != null) _heroStageFloorGlow.SetActive(showHeroStage);
         if (_center3DRawImage != null) _center3DRawImage.gameObject.SetActive(showHeroStage);
         if (_centerRotateControls != null) _centerRotateControls.SetActive(showHeroStage);
         if (_leftRosterColumn != null) _leftRosterColumn.SetActive(showHeroStage);
-        if (_rightCharacterCard != null) _rightCharacterCard.SetActive(showHeroStage);
+        if (_rightCharacterCard != null) _rightCharacterCard.SetActive(showHeroStage && !isCustomizeTab);
+        if (_customizeCardRoot != null) _customizeCardRoot.SetActive(isCustomizeTab);
         if (_accountProfileViewRoot != null) _accountProfileViewRoot.SetActive(isEditAccountTab);
 
         if (isEditAccountTab)
@@ -1087,10 +1235,44 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         // 2. Determine which Hero & Profile Summary is spotlighted on Center 3D Stage & Right Card
         CharacterIdentityId spotlightHero = ResolveSpotlightHero(out CharacterProfileSummary activeSummary, out bool showingCreatedProfile);
 
-        // โชว์ฮีโร่ตัวจริงบนเวที 3D ตรงกลางทันที!
+        // โชว์ฮีโร่ตัวจริงบนเวที 3D ตรงกลาง พร้อมลิงก์ชุดเกราะ/อาวุธ/โล่และหน้าตาตรงตามเซฟจริง 100%!
         EnsurePreviewStudioReady();
         if (_previewStudio != null)
+        {
+            if (spotlightHero == CharacterIdentityId.Aurelia)
+            {
+                int previewAppearance = isCustomizeTab || _inCreateMode
+                    ? _draftAppearance.PackToInt()
+                    : (showingCreatedProfile
+                        ? activeSummary.AppearanceCode
+                        : CharacterProfileManager.GetActiveHeroAppearanceCode(CharacterIdentityId.Aurelia));
+                _previewStudio.ApplyAureliaAppearance(previewAppearance);
+
+                if (showingCreatedProfile && !_customizeForNewHero)
+                {
+                    _previewStudio.ApplyAureliaLoadout(
+                        activeSummary.EquippedWeaponId,
+                        activeSummary.EquippedShieldId,
+                        activeSummary.EquippedArmorId,
+                        activeSummary.EquippedPantsId,
+                        activeSummary.EquippedWeaponEnhancement);
+                }
+                else if (!_inCreateMode && !_customizeForNewHero && CharacterProfileManager.TryGetActiveHeroEquippedLoadout(
+                             CharacterIdentityId.Aurelia,
+                             out string w, out string s, out string a, out string p, out int enh))
+                {
+                    _previewStudio.ApplyAureliaLoadout(w, s, a, p, enh);
+                }
+                else
+                {
+                    // โหมดสร้างตัวละครใหม่: แสดงตัวเปล่ามือเปล่าเริ่มต้น (ตรงกับหน้า Lobby และตอนเข้าเกม Lv.1 100%)
+                    _previewStudio.ApplyAureliaLoadout(string.Empty, string.Empty, string.Empty, string.Empty, 0);
+                }
+            }
+            if (!isCustomizeTab || spotlightHero != CharacterIdentityId.Aurelia)
+                _previewStudio.SetFaceZoom(false);
             _previewStudio.ShowHero(spotlightHero, resetYaw: false);
+        }
 
         // ไฮไลต์แถบปุ่มกรองแนวตั้งด้านซ้าย (Grimoire_SlotGold vs Grimoire_SlotBronze)
         Sprite slotGold = GrimoireTheme.GetSlotGoldSprite();
@@ -1122,11 +1304,39 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
         RefreshLeftGrid(spotlightHero);
 
-        // 4. Right Ornate Character Sheet Card
-        RefreshRightCharacterCard(spotlightHero, activeSummary, showingCreatedProfile);
+        // 4. Right Ornate Character Sheet Card OR Customize Appearance Card
+        if (isCustomizeTab)
+            RefreshCustomizeCard(spotlightHero, activeSummary, showingCreatedProfile);
+        else
+            RefreshRightCharacterCard(spotlightHero, activeSummary, showingCreatedProfile);
 
         // 5. Bottom Right CTA & Secondary Button
         var selectedSlotSummary = CharacterProfileManager.GetSlotSummary(_selectedProfileSlot);
+        if (isCustomizeTab)
+        {
+            bool isAureliaSpotlight = spotlightHero == CharacterIdentityId.Aurelia;
+            bool canSaveExisting = !_customizeForNewHero && selectedSlotSummary.IsCreated && selectedSlotSummary.CharacterId == CharacterIdentityId.Aurelia;
+            if (_primaryActionBtn != null) _primaryActionBtn.interactable = isAureliaSpotlight && (_customizeForNewHero || canSaveExisting);
+            if (_primaryActionLabel != null)
+            {
+                _primaryActionLabel.text = _customizeForNewHero
+                    ? GameLocalization.T("CREATE HERO  (AURELIA)", "สร้างตัวละครด้วยหน้าตานี้")
+                    : GameLocalization.T("SAVE APPEARANCE", "บันทึกหน้าตาและทรงผม");
+            }
+            if (_secondaryActionBtn != null)
+            {
+                _secondaryActionBtn.gameObject.SetActive(true);
+                _secondaryActionBtn.interactable = true;
+            }
+            if (_secondaryActionLabel != null)
+            {
+                _secondaryActionLabel.text = _customizeForNewHero
+                    ? GameLocalization.T("← Back", "← ย้อนกลับ")
+                    : GameLocalization.T("Reset", "คืนค่าเดิม");
+                _secondaryActionLabel.color = IvoryText;
+            }
+            return;
+        }
         if (_inCreateMode)
         {
             var chosen = CharacterRosterCatalog.Get(_selectedNewCharacter);
@@ -1204,15 +1414,15 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
         if (!_inCreateMode)
         {
-            // โหมดโปรไฟล์: แสดงกริด 3x2 ขนาดกะทัดรัด (128x148) ครบทั้ง 6 ช่อง
-            const float tileW = 128f;
-            const float tileH = 148f;
+            // โหมดโปรไฟล์: แสดงกริด 3x2 ขนาดใหญ่คมชัดอ่านง่าย (152x178) ครบทั้ง 6 ช่อง
+            const float tileW = 152f;
+            const float tileH = 178f;
             const float gapX = 14f;
             const float gapY = 16f;
             for (int i = 0; i < 6; i++)
             {
                 var rt = (RectTransform)_gridTiles[i].root.transform;
-                PlaceTopLeft(rt, 56f + (i % 3) * (tileW + gapX), 36f + (i / 3) * (tileH + gapY), tileW, tileH);
+                PlaceTopLeft(rt, 60f + (i % 3) * (tileW + gapX), 38f + (i / 3) * (tileH + gapY), tileW, tileH);
                 _gridTiles[i].root.SetActive(true);
             }
 
@@ -1229,7 +1439,7 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
                 if (info.IsCreated)
                 {
-                    Texture2D snap = _previewStudio != null ? _previewStudio.GetPortraitSnapshot(info.CharacterId) : null;
+                    Texture2D snap = _previewStudio != null ? _previewStudio.GetProfileSlotSnapshot(i, info.CharacterId) : null;
                     tile.portraitBackdrop.color = info.CharacterId == CharacterIdentityId.Elara
                         ? new Color(0.10f, 0.095f, 0.115f, 0.96f)
                         : new Color(0.12f, 0.095f, 0.072f, 0.96f);
@@ -1308,17 +1518,17 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         }
         else
         {
-            // โหมดสร้างโปรไฟล์ใหม่: โชว์ 2 ฮีโร่ที่เล่นได้ (Aurelia & Elara) เป็นการ์ดใหญ่เต็มตา (198x278) ซ่อนกล่อง LOCKED รกตา!
-            const float bigW = 198f;
-            const float bigH = 278f;
-            const float bigGap = 16f;
+            // โหมดสร้างโปรไฟล์ใหม่: โชว์ 2 ฮีโร่ที่เล่นได้ (Aurelia & Elara) เป็นการ์ดใหญ่เต็มตา (228x316) ซ่อนกล่อง LOCKED รกตา!
+            const float bigW = 228f;
+            const float bigH = 316f;
+            const float bigGap = 18f;
             for (int i = 0; i < 6; i++)
             {
                 var tile = _gridTiles[i];
                 if (i == 0 || i == 1)
                 {
                     tile.root.SetActive(true);
-                    PlaceTopLeft((RectTransform)tile.root.transform, 56f + i * (bigW + bigGap), 36f, bigW, bigH);
+                    PlaceTopLeft((RectTransform)tile.root.transform, 60f + i * (bigW + bigGap), 38f, bigW, bigH);
 
                     CharacterIdentityId heroId = i == 0 ? CharacterIdentityId.Aurelia : CharacterIdentityId.Elara;
                     var roster = CharacterRosterCatalog.Get(heroId);
@@ -1623,6 +1833,14 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
                 _hasManualHeroPreview = false;
                 _selectedProfileSlot = index;
                 _pendingDeleteConfirmSlot = -1;
+                if (_inCustomizeMode && !_customizeForNewHero)
+                {
+                    var slotSummary = CharacterProfileManager.GetSlotSummary(index);
+                    _draftAppearance = slotSummary.IsCreated
+                        ? CharacterAppearanceConfig.UnpackFromInt(slotSummary.AppearanceCode)
+                        : CharacterAppearanceConfig.DefaultFemale;
+                    _customizeStatusMsg = string.Empty;
+                }
                 RefreshShowcase();
             }
             else if (index == 3 || index == 4)
@@ -1649,6 +1867,20 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         if (_inAccountProfileEditMode)
         {
             SaveAccountProfileAsync();
+            return;
+        }
+
+        if (_inCustomizeMode)
+        {
+            if (_customizeForNewHero)
+            {
+                if (_pendingCreateSlot < 0) _pendingCreateSlot = Mathf.Clamp(_selectedProfileSlot, 0, CharacterProfileManager.MaxProfileSlots - 1);
+                CreateAndEnterProfile(_pendingCreateSlot, CharacterIdentityId.Aurelia, null);
+            }
+            else
+            {
+                SaveDraftAppearance();
+            }
             return;
         }
 
@@ -1689,6 +1921,24 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         if (_inAccountProfileEditMode)
         {
             ResetAccountProfileEdits();
+            return;
+        }
+
+        if (_inCustomizeMode)
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            if (_customizeForNewHero)
+            {
+                _inCustomizeMode = false;
+                _customizeForNewHero = false;
+                _customizeFaceZoom = false;
+                _previewStudio?.SetFaceZoom(false);
+                RefreshShowcase();
+            }
+            else
+            {
+                ResetDraftAppearance();
+            }
             return;
         }
 
@@ -1974,6 +2224,9 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         // 6. คอลัมน์ขวา: การ์ดข้อมูลตัวละครวาดมือขอบทองสลักลาย (Ornate Character Sheet Card)
         BuildRightCharacterCard(rootGo.transform);
 
+        // 6.2 แท็บ Customize: การ์ดแต่งตัวละคร (เพศ ชาย/หญิง + ทรงผม + หนวดเครา + สีผม + สีผิว + สีตา + ซูมใบหน้า)
+        BuildCustomizeAppearanceCard(rootGo.transform);
+
         // 6.5 แท็บ Edit Profile: หน้าแก้ไขชื่อโปรไฟล์บัญชี + เลือกรูปแนวตั้ง 10 แบบ (สไตล์ Assassin's Creed + Grimoire)
         BuildAccountProfileView(rootGo.transform);
 
@@ -2096,10 +2349,10 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         lrt.sizeDelta = new Vector2(0f, 1.5f);
 
         // แท็บที่ 1: Characters & Profiles
-        BuildHeaderTab(brt, "TabProfiles", -228f, () =>
+        BuildHeaderTab(brt, "TabProfiles", -318f, () =>
         {
             if (_isSavingAccountProfile) return;
-            if (_inCreateMode || _inAccountProfileEditMode)
+            if (_inCreateMode || _inCustomizeMode || _inAccountProfileEditMode)
             {
                 GameAudioManager.Play(GameSfxCue.UiClick);
                 SwitchToProfileMode();
@@ -2107,20 +2360,21 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         }, out _tabProfilesText, out _tabProfilesDecor);
 
         // แท็บที่ 2: Create New Hero
-        BuildHeaderTab(brt, "TabCreate", 0f, () =>
+        BuildHeaderTab(brt, "TabCreate", -106f, () =>
         {
             if (_isSavingAccountProfile) return;
-            if (!_inCreateMode || _inAccountProfileEditMode)
+            if (!_inCreateMode || _inCustomizeMode || _inAccountProfileEditMode)
             {
                 int free = FindFirstEmptyProfileSlot();
                 if (free >= 0)
                 {
                     GameAudioManager.Play(GameSfxCue.UiClick);
-                    ShowCreateProfileView(free);
+                    bool keepDraft = _inCustomizeMode && _customizeForNewHero;
+                    ShowCreateProfileView(keepDraft && _pendingCreateSlot >= 0 ? _pendingCreateSlot : free, resetDraft: !keepDraft);
                 }
                 else
                 {
-                    if (_inAccountProfileEditMode) SwitchToProfileMode();
+                    if (_inAccountProfileEditMode || _inCustomizeMode) SwitchToProfileMode();
                     GameAudioManager.Play(GameSfxCue.Warning);
                     SetErrorText(GameLocalization.T(
                         "All 3 profile slots are full. Delete a slot first to create a new hero.",
@@ -2129,8 +2383,19 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             }
         }, out _tabCreateText, out _tabCreateDecor);
 
-        // แท็บที่ 3: Edit Profile (แก้ไขชื่อโปรไฟล์บัญชี + เลือกรูปโปรไฟล์แนวตั้ง 10 แบบ)
-        BuildHeaderTab(brt, "TabEditProfile", 228f, () =>
+        // แท็บที่ 3: Customize (แต่งเพศ ชาย/หญิง, ทรงผม, หนวดเครา, สีผม, สีผิว, สีตา!)
+        BuildHeaderTab(brt, "TabCustomize", 106f, () =>
+        {
+            if (_isSavingAccountProfile) return;
+            if (!_inCustomizeMode || _inAccountProfileEditMode)
+            {
+                GameAudioManager.Play(GameSfxCue.UiClick);
+                SwitchToCustomizeMode(forNewHero: _inCreateMode && !_inAccountProfileEditMode);
+            }
+        }, out _tabCustomizeText, out _tabCustomizeDecor);
+
+        // แท็บที่ 4: Edit Profile (แก้ไขชื่อโปรไฟล์บัญชี + เลือกรูปโปรไฟล์แนวตั้ง 10 แบบ)
+        BuildHeaderTab(brt, "TabEditProfile", 318f, () =>
         {
             if (_isSavingAccountProfile) return;
             if (!_inAccountProfileEditMode)
@@ -2199,7 +2464,7 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         var trt = (RectTransform)tabGo.transform;
         trt.anchorMin = trt.anchorMax = trt.pivot = new Vector2(0.5f, 0.5f);
         trt.anchoredPosition = new Vector2(offsetX, 0f);
-        trt.sizeDelta = new Vector2(224f, 54f);
+        trt.sizeDelta = new Vector2(204f, 54f);
         tabGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.004f);
         var btn = tabGo.GetComponent<Button>();
         btn.transition = Selectable.Transition.None;
@@ -2255,8 +2520,8 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         _leftRosterColumn = col;
         var crt = (RectTransform)col.transform;
         crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0f, 1f);
-        crt.anchoredPosition = new Vector2(40f, -118f);
-        crt.sizeDelta = new Vector2(486f, 780f);
+        crt.anchoredPosition = new Vector2(36f, -110f);
+        crt.sizeDelta = new Vector2(564f, 800f);
 
         // 1. แถบปุ่มกรองแนวตั้งฝั่งซ้ายสุด (กดได้จริง: Profiles / Aurelia / Elara ด้วยไอคอนวาดมือ Grimoire)
         Sprite[] sideSprites =
@@ -2273,8 +2538,8 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             btnGo.transform.SetParent(crt, false);
             var brt = (RectTransform)btnGo.transform;
             brt.anchorMin = brt.anchorMax = brt.pivot = new Vector2(0f, 1f);
-            brt.anchoredPosition = new Vector2(0f, -38f - s * 56f);
-            brt.sizeDelta = new Vector2(40f, 40f);
+            brt.anchoredPosition = new Vector2(0f, -38f - s * 60f);
+            brt.sizeDelta = new Vector2(44f, 44f);
 
             var bgImg = btnGo.GetComponent<Image>();
             if (slotBronze != null)
@@ -2296,12 +2561,12 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         }
 
         // หัวข้อย่อยเหนือกริด
-        _leftSectionTitle = MakeText(crt, "LeftTitle", "", 13, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique);
-        PlaceTopLeft(_leftSectionTitle.rectTransform, 56f, 0f, 420f, 26f);
+        _leftSectionTitle = MakeText(crt, "LeftTitle", "", 15, FontStyle.Bold, TextAnchor.MiddleLeft, GoldAntique);
+        PlaceTopLeft(_leftSectionTitle.rectTransform, 60f, 0f, 490f, 30f);
 
-        // 2. กริดภาพ Portrait 3x2 (ขนาด 128x148 กรอบคมบางสะอาด ไม่บังตัวหนังสือและไม่มีพิกเซลล้น)
-        const float tileW = 128f;
-        const float tileH = 148f;
+        // 2. กริดภาพ Portrait 3x2 (ขนาด 152x178 ใหญ่คมชัดอ่านง่าย ไม่บังตัวหนังสือและไม่มีพิกเซลล้น)
+        const float tileW = 152f;
+        const float tileH = 178f;
         const float gapX = 14f;
         const float gapY = 16f;
 
@@ -2310,8 +2575,8 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             int captured = i;
             int colIdx = i % 3;
             int rowIdx = i / 3;
-            float tx = 56f + colIdx * (tileW + gapX);
-            float ty = 36f + rowIdx * (tileH + gapY);
+            float tx = 60f + colIdx * (tileW + gapX);
+            float ty = 38f + rowIdx * (tileH + gapY);
 
             var tileRoot = new GameObject($"PortraitTile_{i}", typeof(RectTransform));
             tileRoot.transform.SetParent(crt, false);
@@ -2363,14 +2628,14 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             frt.anchorMax = new Vector2(1f, 0f);
             frt.pivot = new Vector2(0.5f, 0f);
             frt.offsetMin = new Vector2(5f, 5f);
-            frt.offsetMax = new Vector2(-5f, 50f);
+            frt.offsetMax = new Vector2(-5f, 58f);
 
-            var lvlCap = MakeText(frt, "LvlCaption", "Level", 10, FontStyle.Normal, TextAnchor.UpperLeft, MutedGoldText);
-            PlaceTopLeft(lvlCap.rectTransform, 8f, 6f, 92f, 14f);
+            var lvlCap = MakeText(frt, "LvlCaption", "Level", 12, FontStyle.Normal, TextAnchor.UpperLeft, MutedGoldText);
+            PlaceTopLeft(lvlCap.rectTransform, 8f, 6f, 112f, 16f);
             UITheme.AddOutline(lvlCap.gameObject);
 
-            var lvlNum = MakeText(frt, "LvlNum", "1", 18, FontStyle.Bold, TextAnchor.LowerLeft, IvoryText);
-            PlaceTopLeft(lvlNum.rectTransform, 8f, 18f, 96f, 23f);
+            var lvlNum = MakeText(frt, "LvlNum", "1", 22, FontStyle.Bold, TextAnchor.LowerLeft, IvoryText);
+            PlaceTopLeft(lvlNum.rectTransform, 8f, 20f, 116f, 28f);
             UITheme.AddOutline(lvlNum.gameObject);
 
             // แถบไล่เงาเนียนด้านบนสำหรับชื่อโปรไฟล์/ช่อง SLOT
@@ -2381,10 +2646,10 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             tbrt.anchorMin = new Vector2(0f, 1f);
             tbrt.anchorMax = new Vector2(1f, 1f);
             tbrt.pivot = new Vector2(0.5f, 1f);
-            tbrt.offsetMin = new Vector2(5f, -30f);
+            tbrt.offsetMin = new Vector2(5f, -34f);
             tbrt.offsetMax = new Vector2(-5f, -5f);
 
-            var topTxt = MakeText(tbrt, "TopBadge", "", 11, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryText);
+            var topTxt = MakeText(tbrt, "TopBadge", "", 13, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryText);
             topTxt.rectTransform.anchorMin = Vector2.zero;
             topTxt.rectTransform.anchorMax = Vector2.one;
             topTxt.rectTransform.offsetMin = new Vector2(7f, 3f);
@@ -2392,7 +2657,7 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             UITheme.AddOutline(topTxt.gameObject);
 
             // ข้อความกลางช่องว่าง ("+ NEW" / "LOCKED")
-            var emptyTxt = MakeText(backingImg.transform, "EmptyTxt", "", 14, FontStyle.Bold, TextAnchor.MiddleCenter, MutedGoldText);
+            var emptyTxt = MakeText(backingImg.transform, "EmptyTxt", "", 16, FontStyle.Bold, TextAnchor.MiddleCenter, MutedGoldText);
             Stretch(emptyTxt.rectTransform, 8f);
             UITheme.AddOutline(emptyTxt.gameObject);
 
@@ -2422,13 +2687,13 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         }
 
         // 3. กติกาและข้อความ Error ด้านล่างกริด (การตั้งชื่อผู้เล่นรวมไว้ที่แท็บ Edit Profile หน้าเดียว)
-        _leftRuleText = MakeText(crt, "RuleNote", "", 12, FontStyle.Italic, TextAnchor.UpperLeft, new Color(0.78f, 0.72f, 0.60f, 0.82f));
+        _leftRuleText = MakeText(crt, "RuleNote", "", 14, FontStyle.Italic, TextAnchor.UpperLeft, new Color(0.78f, 0.72f, 0.60f, 0.86f));
         _leftRuleText.horizontalOverflow = HorizontalWrapMode.Wrap;
-        PlaceTopLeft(_leftRuleText.rectTransform, 56f, 376f, 412f, 52f);
+        PlaceTopLeft(_leftRuleText.rectTransform, 60f, 434f, 484f, 56f);
 
-        _leftErrorText = MakeText(crt, "ErrorText", "", 13, FontStyle.Bold, TextAnchor.UpperLeft, new Color(1f, 0.45f, 0.36f, 1f));
+        _leftErrorText = MakeText(crt, "ErrorText", "", 15, FontStyle.Bold, TextAnchor.UpperLeft, new Color(1f, 0.45f, 0.36f, 1f));
         _leftErrorText.horizontalOverflow = HorizontalWrapMode.Wrap;
-        PlaceTopLeft(_leftErrorText.rectTransform, 56f, 434f, 412f, 52f);
+        PlaceTopLeft(_leftErrorText.rectTransform, 60f, 494f, 484f, 56f);
         _leftErrorText.gameObject.SetActive(false);
     }
 
@@ -2443,8 +2708,8 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         card.raycastTarget = true;
         var crt = card.rectTransform;
         crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(1f, 1f);
-        crt.anchoredPosition = new Vector2(-50f, -122f);
-        crt.sizeDelta = new Vector2(474f, 774f);
+        crt.anchoredPosition = new Vector2(-40f, -110f);
+        crt.sizeDelta = new Vector2(520f, 816f);
         UITheme.AddShadow(card.gameObject, 6f);
 
         // ตราคลาสทรงกลมด้านบนกึ่งกลาง: จัดศูนย์กลางตรงรูวงกลมของ Grimoire_AvatarRing เป๊ะ (normYFromTop = 0.3885) + Mask วงกลมไร้กรอบสี่เหลี่ยม!
@@ -2487,26 +2752,26 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         }
 
         // ชื่อฮีโร่ / โปรไฟล์ + คำโปรย Lore
-        _cardHeroNameText = MakeText(crt, "HeroName", "Aurelia", 24, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
-        PlaceTopLeft(_cardHeroNameText.rectTransform, 24f, 58f, 426f, 34f);
+        _cardHeroNameText = MakeText(crt, "HeroName", "Aurelia", 27, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+        PlaceTopLeft(_cardHeroNameText.rectTransform, 24f, 58f, 472f, 38f);
         UITheme.AddOutline(_cardHeroNameText.gameObject);
 
-        _cardLoreText = MakeText(crt, "HeroLore", "", 12, FontStyle.Italic, TextAnchor.UpperCenter, MutedGoldText);
+        _cardLoreText = MakeText(crt, "HeroLore", "", 14, FontStyle.Italic, TextAnchor.UpperCenter, MutedGoldText);
         _cardLoreText.horizontalOverflow = HorizontalWrapMode.Wrap;
         _cardLoreText.lineSpacing = 1.18f;
-        PlaceTopLeft(_cardLoreText.rectTransform, 30f, 96f, 414f, 54f);
+        PlaceTopLeft(_cardLoreText.rectTransform, 30f, 100f, 460f, 58f);
 
         // แถบ Level X / 30 + หลอด EXP ในกรอบวาดมือ Grimoire_CastBarFrame (center โปร่งใส 100%)
-        _cardLevelLeftText = MakeText(crt, "LevelLeft", "Level 1 / 30", 16, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryText);
+        _cardLevelLeftText = MakeText(crt, "LevelLeft", "Level 1 / 30", 18, FontStyle.Bold, TextAnchor.MiddleLeft, IvoryText);
         _cardLevelLeftText.supportRichText = true;
-        PlaceTopLeft(_cardLevelLeftText.rectTransform, 30f, 154f, 210f, 24f);
+        PlaceTopLeft(_cardLevelLeftText.rectTransform, 30f, 162f, 230f, 26f);
 
-        _cardExpRightText = MakeText(crt, "ExpRight", "0 / 120 EXP", 12, FontStyle.Normal, TextAnchor.MiddleRight, MutedGoldText);
-        PlaceTopLeft(_cardExpRightText.rectTransform, 244f, 156f, 200f, 22f);
+        _cardExpRightText = MakeText(crt, "ExpRight", "0 / 120 EXP", 14, FontStyle.Normal, TextAnchor.MiddleRight, MutedGoldText);
+        PlaceTopLeft(_cardExpRightText.rectTransform, 262f, 164f, 228f, 24f);
 
         var expBox = new GameObject("ExpBarBox", typeof(RectTransform));
         expBox.transform.SetParent(crt, false);
-        PlaceTopLeft((RectTransform)expBox.transform, 30f, 181f, 414f, 18f);
+        PlaceTopLeft((RectTransform)expBox.transform, 30f, 192f, 460f, 20f);
 
         var expTrack = MakeImage(expBox.transform, "ExpTrack", new Color(0.14f, 0.11f, 0.08f, 0.88f));
         expTrack.raycastTarget = false;
@@ -2533,9 +2798,9 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             Stretch(barFrame.rectTransform, 0f);
         }
 
-        // ตารางค่าพลัง 6 แถว พร้อมไอคอนวาดมือ Grimoire (18x18) ด้านซ้ายทุกแถว
-        float statStartY = 208f;
-        float statRowH = 33f;
+        // ตารางค่าพลัง 6 แถว พร้อมไอคอนวาดมือ Grimoire (20x20) ด้านซ้ายทุกแถว
+        float statStartY = 222f;
+        float statRowH = 36f;
         for (int i = 0; i < 6; i++)
         {
             float y = statStartY + i * statRowH;
@@ -2543,67 +2808,67 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             var iconImg = MakeImage(crt, $"StatIcon_{i}", Color.white);
             iconImg.preserveAspect = true;
             iconImg.raycastTarget = false;
-            PlaceTopLeft(iconImg.rectTransform, 30f, y + 5f, 18f, 18f);
+            PlaceTopLeft(iconImg.rectTransform, 30f, y + 6f, 20f, 20f);
             _statIcons[i] = iconImg;
 
-            _statKeys[i] = MakeText(crt, $"StatKey_{i}", "", 13, FontStyle.Normal, TextAnchor.MiddleLeft, MutedGoldText);
-            PlaceTopLeft(_statKeys[i].rectTransform, 54f, y, 152f, 28f);
+            _statKeys[i] = MakeText(crt, $"StatKey_{i}", "", 15, FontStyle.Normal, TextAnchor.MiddleLeft, MutedGoldText);
+            PlaceTopLeft(_statKeys[i].rectTransform, 58f, y, 182f, 32f);
 
-            _statValues[i] = MakeText(crt, $"StatVal_{i}", "", 14, FontStyle.Bold, TextAnchor.MiddleRight, IvoryText);
-            PlaceTopLeft(_statValues[i].rectTransform, 206f, y, 238f, 28f);
+            _statValues[i] = MakeText(crt, $"StatVal_{i}", "", 16, FontStyle.Bold, TextAnchor.MiddleRight, IvoryText);
+            PlaceTopLeft(_statValues[i].rectTransform, 240f, y, 250f, 32f);
 
             if (i < 5)
             {
                 var sep = MakeImage(crt, $"StatSep_{i}", new Color(0.78f, 0.64f, 0.36f, 0.16f));
                 sep.raycastTarget = false;
-                PlaceTopLeft(sep.rectTransform, 30f, y + 30f, 414f, 1f);
+                PlaceTopLeft(sep.rectTransform, 30f, y + 33f, 460f, 1f);
             }
         }
 
         // เส้นคั่นลายทองวาดมือ Grimoire_DividerGold กึ่งกลางเป๊ะ (pivot.x = 0.5!) ก่อนส่วน Attributes
-        PlaceOrnateDivider(crt, "DivAbilities", 412f);
+        PlaceOrnateDivider(crt, "DivAbilities", 442f);
 
         // เหรียญสเตตัสทรงกลมแท้ 4 ช่อง (STR / VIT / END / AGI — คมชัดแบบเรฟ Gandalf)
-        _abilitiesHeaderText = MakeText(crt, "AbilitiesHeader", "Attributes", 13, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
-        PlaceTopLeft(_abilitiesHeaderText.rectTransform, 30f, 434f, 414f, 22f);
+        _abilitiesHeaderText = MakeText(crt, "AbilitiesHeader", "Attributes", 15, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        PlaceTopLeft(_abilitiesHeaderText.rectTransform, 30f, 466f, 460f, 24f);
 
-        const float orbSize = 78f;
-        const float orbGap = 22f;
-        float orbStartX = (474f - (orbSize * 4f + orbGap * 3f)) * 0.5f;
+        const float orbSize = 86f;
+        const float orbGap = 24f;
+        float orbStartX = (520f - (orbSize * 4f + orbGap * 3f)) * 0.5f;
         for (int i = 0; i < 4; i++)
         {
             var orb = MakeImage(crt, $"AbilityOrb_{i}", Color.white);
             orb.sprite = _ringMedallionSprite;
             orb.preserveAspect = true;
             orb.raycastTarget = false;
-            PlaceTopLeft(orb.rectTransform, orbStartX + i * (orbSize + orbGap), 462f, orbSize, orbSize);
+            PlaceTopLeft(orb.rectTransform, orbStartX + i * (orbSize + orbGap), 496f, orbSize, orbSize);
 
-            _abilityLabels[i] = MakeText(orb.transform, "Lbl", "STR", 10, FontStyle.Bold, TextAnchor.UpperCenter, GoldBright);
-            PlaceTopLeft(_abilityLabels[i].rectTransform, 4f, 15f, orbSize - 8f, 16f);
+            _abilityLabels[i] = MakeText(orb.transform, "Lbl", "STR", 12, FontStyle.Bold, TextAnchor.UpperCenter, GoldBright);
+            PlaceTopLeft(_abilityLabels[i].rectTransform, 4f, 16f, orbSize - 8f, 18f);
 
-            _abilityValues[i] = MakeText(orb.transform, "Val", "10", 20, FontStyle.Bold, TextAnchor.LowerCenter, IvoryText);
-            PlaceTopLeft(_abilityValues[i].rectTransform, 4f, 32f, orbSize - 8f, 30f);
+            _abilityValues[i] = MakeText(orb.transform, "Val", "10", 23, FontStyle.Bold, TextAnchor.LowerCenter, IvoryText);
+            PlaceTopLeft(_abilityValues[i].rectTransform, 4f, 36f, orbSize - 8f, 32f);
             UITheme.AddOutline(_abilityValues[i].gameObject);
         }
 
         // เส้นคั่นลายทองวาดมือ Grimoire_DividerGold กึ่งกลางเป๊ะ ก่อนส่วน Hero Skills (3/3)
-        PlaceOrnateDivider(crt, "DivSkills", 554f);
+        PlaceOrnateDivider(crt, "DivSkills", 594f);
 
-        _skillsHeaderText = MakeText(crt, "SkillsHeader", "Hero Skills (3/3)", 13, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
-        PlaceTopLeft(_skillsHeaderText.rectTransform, 30f, 576f, 414f, 22f);
+        _skillsHeaderText = MakeText(crt, "SkillsHeader", "Hero Skills (3/3)", 15, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        PlaceTopLeft(_skillsHeaderText.rectTransform, 30f, 618f, 460f, 24f);
 
-        // ช่องสกิล 3 ช่อง (86x86) + ป้ายคีย์ PASSIVE / Q / X ลอยเด่นเหนือขอบล่าง ไม่โดนกรอบทับ!
+        // ช่องสกิล 3 ช่อง (96x96) + ป้ายคีย์ PASSIVE / Q / X ลอยเด่นเหนือขอบล่าง ไม่โดนกรอบทับ!
         Sprite slotGold = GrimoireTheme.GetSlotGoldSprite();
-        const float skSize = 86f;
-        const float skGap = 28f;
-        float skStartX = (474f - (skSize * 3f + skGap * 2f)) * 0.5f;
+        const float skSize = 96f;
+        const float skGap = 32f;
+        float skStartX = (520f - (skSize * 3f + skGap * 2f)) * 0.5f;
         for (int i = 0; i < 3; i++)
         {
             int capturedIdx = i;
             var skRoot = new GameObject($"SkillTile_{i}", typeof(RectTransform));
             skRoot.transform.SetParent(crt, false);
             var srt = (RectTransform)skRoot.transform;
-            PlaceTopLeft(srt, skStartX + i * (skSize + skGap), 608f, skSize, skSize);
+            PlaceTopLeft(srt, skStartX + i * (skSize + skGap), 652f, skSize, skSize);
 
             var skBack = MakeImage(srt, "Backing", new Color(0.08f, 0.06f, 0.05f, 0.96f));
             if (slotGold != null) GrimoireTheme.ApplySliced(skBack, slotGold, new Color(0.86f, 0.80f, 0.72f, 0.98f));
@@ -2629,13 +2894,13 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
             keyBg.raycastTarget = false;
             var kbrt = keyBg.rectTransform;
             kbrt.anchorMin = kbrt.anchorMax = kbrt.pivot = new Vector2(0.5f, 0f);
-            kbrt.anchoredPosition = new Vector2(0f, -8f);
-            kbrt.sizeDelta = new Vector2(68f, 20f);
+            kbrt.anchoredPosition = new Vector2(0f, -9f);
+            kbrt.sizeDelta = new Vector2(76f, 24f);
             var keyOutline = keyBg.gameObject.AddComponent<Outline>();
             keyOutline.effectColor = GoldAntique;
             keyOutline.effectDistance = new Vector2(1f, -1f);
 
-            var keyTxt = MakeText(kbrt, "Key", "Q", 10, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+            var keyTxt = MakeText(kbrt, "Key", "Q", 12, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
             Stretch(keyTxt.rectTransform, 1f);
 
             var trigger = skBack.gameObject.AddComponent<EventTrigger>();
@@ -2688,7 +2953,7 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
 
     private void BuildBottomActionBar(Transform parent)
     {
-        _bottomHintText = MakeText(parent, "BottomHints", "", 12, FontStyle.Normal, TextAnchor.MiddleLeft, MutedGoldText);
+        _bottomHintText = MakeText(parent, "BottomHints", "", 14, FontStyle.Normal, TextAnchor.MiddleLeft, MutedGoldText);
         var bhrt = _bottomHintText.rectTransform;
         bhrt.anchorMin = bhrt.anchorMax = bhrt.pivot = new Vector2(0f, 0f);
         bhrt.anchoredPosition = new Vector2(52f, 34f);
@@ -2758,6 +3023,329 @@ public sealed class CharacterSelectPopupUI : MonoBehaviour
         PlaceTopLeft(_skillTooltipBody.rectTransform, 18f, 38f, 328f, 70f);
 
         tipGo.SetActive(false);
+    }
+
+    // ------------------------------------------------------------------ View D: Customize Character Appearance (Gender / Hair / Beard / Colors)
+
+    private void BuildCustomizeAppearanceCard(Transform parent)
+    {
+        var card = MakeImage(parent, "RightCustomizeCard", CardBgDark);
+        _customizeCardRoot = card.gameObject;
+        Sprite cardPlaque = GrimoireTheme.GetTooltipDarkSprite();
+        if (cardPlaque != null)
+            GrimoireTheme.ApplySliced(card, cardPlaque, CardPaintedTint);
+        card.raycastTarget = true;
+        var crt = card.rectTransform;
+        crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(1f, 1f);
+        crt.anchoredPosition = new Vector2(-40f, -110f);
+        crt.sizeDelta = new Vector2(520f, 816f);
+        UITheme.AddShadow(card.gameObject, 6f);
+
+        _customizeTitleText = MakeText(crt, "CustomizeTitle", "CUSTOMIZE APPEARANCE", 22, FontStyle.Bold, TextAnchor.MiddleCenter, GoldBright);
+        PlaceTopLeft(_customizeTitleText.rectTransform, 24f, 22f, 472f, 34f);
+        UITheme.AddOutline(_customizeTitleText.gameObject);
+
+        _customizeSubtitleText = MakeText(crt, "CustomizeSubtitle", "", 13, FontStyle.Italic, TextAnchor.MiddleCenter, MutedGoldText);
+        PlaceTopLeft(_customizeSubtitleText.rectTransform, 24f, 56f, 472f, 22f);
+
+        PlaceOrnateDivider(crt, "CustomizeTopDivider", 82f);
+
+        // ข้อความแจ้งเมื่อเลือก Elara (โมเดลจอมเวทคลาสสิกใช้รูปลักษณ์คงที่)
+        _customizeElaraNoteText = MakeText(crt, "ElaraNote", "", 15, FontStyle.Normal, TextAnchor.MiddleCenter, MutedGoldText);
+        _customizeElaraNoteText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        PlaceTopLeft(_customizeElaraNoteText.rectTransform, 36f, 240f, 448f, 160f);
+        _customizeElaraNoteText.gameObject.SetActive(false);
+
+        var groupGo = new GameObject("CustomizeControlsGroup", typeof(RectTransform));
+        groupGo.transform.SetParent(crt, false);
+        _customizeControlsGroup = groupGo;
+        Stretch((RectTransform)groupGo.transform, 0f);
+        var grt = (RectTransform)groupGo.transform;
+
+        // 1. ปุ่มสลับมุมกล้อง: เต็มตัว / ซูมใบหน้า (ซูมไหลลื่น + รองรับลูกกลิ้งเมาส์!)
+        CreateCustomizePillButton(grt, "CamFullBtn", 36f, 108f, 214f, 38f, () =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            _customizeFaceZoom = false;
+            _previewStudio?.SetFaceZoom(false, instant: false);
+            RefreshShowcase();
+        }, out _camFullBtn, out _camFullLabel);
+
+        CreateCustomizePillButton(grt, "CamFaceBtn", 270f, 108f, 214f, 38f, () =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            _customizeFaceZoom = true;
+            _previewStudio?.SetFaceZoom(true, instant: false);
+            RefreshShowcase();
+        }, out _camFaceBtn, out _camFaceLabel);
+
+        // 2. ทรงผม (6 แบบ รวมศีรษะโล้น)
+        _hairStyleHeaderText = MakeText(grt, "HairStyleHeader", "HAIRSTYLE", 14, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright);
+        PlaceTopLeft(_hairStyleHeaderText.rectTransform, 36f, 174f, 448f, 24f);
+
+        CreateCustomizePillButton(grt, "HairPrevBtn", 36f, 204f, 58f, 44f, () =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            _draftAppearance.hairStyle = (_draftAppearance.hairStyle - 1 + CharacterAppearanceConfig.HairStyleCount) % CharacterAppearanceConfig.HairStyleCount;
+            _customizeStatusMsg = string.Empty;
+            RefreshShowcase();
+        }, out _, out Text prevLbl);
+        prevLbl.text = "◀";
+
+        var hairValBg = MakeImage(grt, "HairValBg", new Color(0.06f, 0.05f, 0.04f, 0.88f));
+        PlaceTopLeft(hairValBg.rectTransform, 102f, 204f, 316f, 44f);
+        UITheme.AddOutline(hairValBg.gameObject);
+        _hairStyleValueText = MakeText(hairValBg.rectTransform, "HairValText", "Long Flowing", 15, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+        Stretch(_hairStyleValueText.rectTransform, 6f);
+
+        CreateCustomizePillButton(grt, "HairNextBtn", 426f, 204f, 58f, 44f, () =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            _draftAppearance.hairStyle = (_draftAppearance.hairStyle + 1) % CharacterAppearanceConfig.HairStyleCount;
+            _customizeStatusMsg = string.Empty;
+            RefreshShowcase();
+        }, out _, out Text nextLbl);
+        nextLbl.text = "▶";
+
+        // 3. สีผมและคิ้ว (8 สี)
+        _hairColorHeaderText = MakeText(grt, "HairColorHeader", "HAIR COLOR", 14, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright);
+        PlaceTopLeft(_hairColorHeaderText.rectTransform, 36f, 282f, 448f, 24f);
+        BuildColorSwatchRow(grt, "HairSwatch", 36f, 314f, CharacterAppearanceConfig.HairColorSwatches, _hairSwatchRings, idx =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            _draftAppearance.hairColorIndex = idx;
+            _customizeStatusMsg = string.Empty;
+            RefreshShowcase();
+        });
+
+        // 4. สีผิว (6 เฉด)
+        _skinToneHeaderText = MakeText(grt, "SkinToneHeader", "SKIN TONE", 14, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright);
+        PlaceTopLeft(_skinToneHeaderText.rectTransform, 36f, 396f, 448f, 24f);
+        BuildColorSwatchRow(grt, "SkinSwatch", 36f, 428f, CharacterAppearanceConfig.SkinUiSwatches, _skinSwatchRings, idx =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            _draftAppearance.skinToneIndex = idx;
+            _customizeStatusMsg = string.Empty;
+            RefreshShowcase();
+        });
+
+        // 5. สีดวงตา (7 สี)
+        _eyeColorHeaderText = MakeText(grt, "EyeColorHeader", "EYE COLOR", 14, FontStyle.Bold, TextAnchor.MiddleLeft, GoldBright);
+        PlaceTopLeft(_eyeColorHeaderText.rectTransform, 36f, 510f, 448f, 24f);
+        BuildColorSwatchRow(grt, "EyeSwatch", 36f, 542f, CharacterAppearanceConfig.EyeColorSwatches, _eyeSwatchRings, idx =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            _draftAppearance.eyeColorIndex = idx;
+            _customizeStatusMsg = string.Empty;
+            RefreshShowcase();
+        });
+
+        // 6. ปุ่มสุ่มหน้าตา + ข้อความสถานะการบันทึก
+        CreateCustomizePillButton(grt, "RandomizeBtn", 36f, 648f, 448f, 46f, () =>
+        {
+            GameAudioManager.Play(GameSfxCue.UiClick);
+            _draftAppearance = CharacterAppearanceConfig.CreateRandom();
+            _customizeStatusMsg = string.Empty;
+            RefreshShowcase();
+        }, out _, out _randomizeAppearanceLabel);
+
+        _customizeStatusText = MakeText(grt, "CustomizeStatus", "", 13, FontStyle.Bold, TextAnchor.MiddleCenter, MutedGoldText);
+        PlaceTopLeft(_customizeStatusText.rectTransform, 24f, 712f, 472f, 38f);
+
+        _customizeCardRoot.SetActive(false);
+    }
+
+    private void CreateCustomizePillButton(Transform parent, string objName, float x, float y, float w, float h,
+        UnityEngine.Events.UnityAction onClick, out Button btn, out Text label)
+    {
+        var go = new GameObject(objName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        PlaceTopLeft((RectTransform)go.transform, x, y, w, h);
+        var img = go.GetComponent<Image>();
+        btn = go.GetComponent<Button>();
+        GrimoireTheme.ApplySpriteSwapWoodButton(btn, img);
+        btn.onClick.AddListener(onClick);
+
+        label = MakeText(go.transform, "Label", "", 14, FontStyle.Bold, TextAnchor.MiddleCenter, IvoryText);
+        label.resizeTextForBestFit = true;
+        label.resizeTextMinSize = 11;
+        label.resizeTextMaxSize = 15;
+        Stretch(label.rectTransform, 8f);
+        UITheme.AddOutline(label.gameObject);
+    }
+
+    private void BuildColorSwatchRow(Transform parent, string prefix, float startX, float y, Color[] colors, Image[] ringBuffer, Action<int> onPicked)
+    {
+        const float size = 46f;
+        const float gap = 10f;
+        for (int i = 0; i < colors.Length && i < ringBuffer.Length; i++)
+        {
+            int captured = i;
+            var go = new GameObject($"{prefix}_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            PlaceTopLeft((RectTransform)go.transform, startX + i * (size + gap), y, size, size);
+
+            var ringImg = go.GetComponent<Image>();
+            ringImg.sprite = _circleFillSprite;
+            ringImg.color = new Color(0.28f, 0.24f, 0.18f, 0.90f);
+            ringBuffer[i] = ringImg;
+
+            var btn = go.GetComponent<Button>();
+            btn.transition = Selectable.Transition.None;
+            btn.onClick.AddListener(() => onPicked?.Invoke(captured));
+
+            var fill = MakeImage(go.transform, "SwatchColor", colors[i]);
+            fill.sprite = _circleFillSprite;
+            fill.raycastTarget = false;
+            Stretch(fill.rectTransform, 5f);
+        }
+    }
+
+    private void RefreshCustomizeCard(CharacterIdentityId spotlightHero, CharacterProfileSummary activeSummary, bool showingCreatedProfile)
+    {
+        if (_customizeCardRoot == null) return;
+
+        bool canCustomize = spotlightHero == CharacterIdentityId.Aurelia;
+        if (_customizeTitleText != null)
+            _customizeTitleText.text = GameLocalization.T("CUSTOMIZE APPEARANCE", "แต่งหน้าตาและทรงผม");
+
+        if (_customizeSubtitleText != null)
+        {
+            if (_customizeForNewHero)
+                _customizeSubtitleText.text = GameLocalization.Tf("New Hero  •  Slot #{0} (Aurelia)", "ตัวละครใหม่  •  ช่องที่ {0} (Aurelia)", _pendingCreateSlot + 1);
+            else if (showingCreatedProfile)
+                _customizeSubtitleText.text = GameLocalization.Tf("Slot #{0}  •  {1} (Lv.{2})", "ช่องที่ {0}  •  {1} (เลเวล {2})", activeSummary.SlotIndex + 1, activeSummary.ProfileName, Mathf.Max(1, activeSummary.Level));
+            else
+                _customizeSubtitleText.text = GameLocalization.T("Select an Aurelia profile slot on the left", "เลือกช่องโปรไฟล์ Aurelia ด้านซ้ายเพื่อปรับแต่ง");
+        }
+
+        if (_customizeControlsGroup != null) _customizeControlsGroup.SetActive(canCustomize);
+        if (_customizeElaraNoteText != null)
+        {
+            _customizeElaraNoteText.gameObject.SetActive(!canCustomize);
+            _customizeElaraNoteText.text = GameLocalization.T(
+                "Elara uses a classic Arcane Scholar model.\nSelect an Aurelia profile slot on the left to customize hairstyle, hair color, skin tone, and eye color!",
+                "Elara ใช้โมเดลจอมเวทคลาสสิกแบบคงที่\nกรุณาเลือกช่องโปรไฟล์ Aurelia ด้านซ้าย เพื่อแต่งทรงผม สีผม สีผิว และสีตา");
+        }
+        if (!canCustomize) return;
+
+        if (_camFullLabel != null)
+        {
+            _camFullLabel.text = GameLocalization.T("Full Body", "มุมมองเต็มตัว");
+            _camFullLabel.color = !_customizeFaceZoom ? GoldBright : MutedGoldText;
+        }
+        if (_camFaceLabel != null)
+        {
+            _camFaceLabel.text = GameLocalization.T("Zoom Face", "ซูมใบหน้า");
+            _camFaceLabel.color = _customizeFaceZoom ? GoldBright : MutedGoldText;
+        }
+
+        if (_genderHeaderText != null) _genderHeaderText.text = GameLocalization.T("GENDER", "เพศตัวละคร");
+        if (_genderFemaleLabel != null)
+        {
+            _genderFemaleLabel.text = GameLocalization.T("♀ Female", "♀ หญิง");
+            _genderFemaleLabel.color = _draftAppearance.IsFemale ? GoldBright : MutedGoldText;
+        }
+        if (_genderMaleLabel != null)
+        {
+            _genderMaleLabel.text = GameLocalization.T("♂ Male", "♂ ชาย");
+            _genderMaleLabel.color = !_draftAppearance.IsFemale ? GoldBright : MutedGoldText;
+        }
+
+        if (_hairStyleHeaderText != null) _hairStyleHeaderText.text = GameLocalization.T("HAIRSTYLE", "ทรงผม");
+        if (_hairStyleValueText != null)
+            _hairStyleValueText.text = $"{CharacterAppearanceConfig.GetHairStyleName(_draftAppearance.hairStyle)}  ({_draftAppearance.hairStyle + 1}/{CharacterAppearanceConfig.HairStyleCount})";
+
+        if (_beardHeaderText != null) _beardHeaderText.text = GameLocalization.T("FACIAL HAIR", "หนวดเครา");
+        if (_beardNoneLabel != null)
+        {
+            _beardNoneLabel.text = GameLocalization.T("None", "ไม่มีหนวด");
+            _beardNoneLabel.color = _draftAppearance.beardStyle == 0 ? GoldBright : MutedGoldText;
+        }
+        if (_beardFullLabel != null)
+        {
+            _beardFullLabel.text = GameLocalization.T("Full Beard", "มีหนวดเครา");
+            _beardFullLabel.color = _draftAppearance.beardStyle > 0 ? GoldBright : MutedGoldText;
+        }
+
+        if (_hairColorHeaderText != null) _hairColorHeaderText.text = GameLocalization.T("HAIR COLOR", "สีผมและคิ้ว");
+        if (_skinToneHeaderText != null) _skinToneHeaderText.text = GameLocalization.T("SKIN TONE", "สีผิว");
+        if (_eyeColorHeaderText != null) _eyeColorHeaderText.text = GameLocalization.T("EYE COLOR", "สีดวงตา");
+
+        UpdateSwatchRingHighlight(_hairSwatchRings, _draftAppearance.hairColorIndex);
+        UpdateSwatchRingHighlight(_skinSwatchRings, _draftAppearance.skinToneIndex);
+        UpdateSwatchRingHighlight(_eyeSwatchRings, _draftAppearance.eyeColorIndex);
+
+        if (_randomizeAppearanceLabel != null)
+        {
+            _randomizeAppearanceLabel.text = GameLocalization.T("✦ Randomize Appearance", "✦ สุ่มรูปลักษณ์ตัวละคร");
+            _randomizeAppearanceLabel.color = GoldBright;
+        }
+
+        if (_customizeStatusText != null)
+        {
+            _customizeStatusText.text = _customizeStatusMsg;
+            _customizeStatusText.color = _customizeStatusColor;
+        }
+    }
+
+    private static void UpdateSwatchRingHighlight(Image[] rings, int selectedIdx)
+    {
+        if (rings == null) return;
+        for (int i = 0; i < rings.Length; i++)
+        {
+            if (rings[i] == null) continue;
+            bool selected = i == selectedIdx;
+            rings[i].color = selected ? GoldBright : new Color(0.28f, 0.24f, 0.18f, 0.85f);
+            rings[i].transform.localScale = selected ? Vector3.one * 1.12f : Vector3.one;
+        }
+    }
+
+    private void SaveDraftAppearance()
+    {
+        var summary = CharacterProfileManager.GetSlotSummary(_selectedProfileSlot);
+        if (!summary.IsCreated || summary.CharacterId != CharacterIdentityId.Aurelia)
+        {
+            GameAudioManager.Play(GameSfxCue.Warning);
+            _customizeStatusMsg = GameLocalization.T("Select an Aurelia profile slot first.", "กรุณาเลือกช่องโปรไฟล์ Aurelia ก่อนบันทึก");
+            _customizeStatusColor = new Color(1f, 0.44f, 0.36f, 1f);
+            RefreshShowcase();
+            return;
+        }
+
+        if (!CharacterProfileManager.TrySaveProfileAppearance(_selectedProfileSlot, _draftAppearance))
+        {
+            GameAudioManager.Play(GameSfxCue.Warning);
+            _customizeStatusMsg = GameLocalization.T("Failed to save appearance.", "บันทึกไม่สำเร็จ กรุณาลองใหม่");
+            _customizeStatusColor = new Color(1f, 0.44f, 0.36f, 1f);
+            RefreshShowcase();
+            return;
+        }
+
+        // ซิงก์เข้าสู่ Lobby ทันทีหากเป็นโปรไฟล์ที่กำลังใช้งานอยู่ในห้อง!
+        if (LobbyPlayer.Local != null)
+            LobbyPlayer.Local.SyncEquippedVisualsFromActiveSave();
+
+        // อัปเดตภาพ Portrait ของช่องโปรไฟล์ให้แสดงหน้าตา/ทรงผมใหม่ทันที!
+        _previewStudio?.RecaptureSlotPortrait(_selectedProfileSlot);
+
+        GameAudioManager.Play(GameSfxCue.UiOpen);
+        _customizeStatusMsg = GameLocalization.T(
+            "✓ Saved & synced live across Title, Lobby, and World!",
+            "✓ บันทึกและอัปเดตทุกหน้าจอ (หน้าแรก / ล็อบบี้ / ในเกม) แล้ว!");
+        _customizeStatusColor = new Color(0.45f, 0.94f, 0.58f, 1f);
+        RefreshShowcase();
+    }
+
+    private void ResetDraftAppearance()
+    {
+        var summary = CharacterProfileManager.GetSlotSummary(_selectedProfileSlot);
+        _draftAppearance = summary.IsCreated
+            ? CharacterAppearanceConfig.UnpackFromInt(summary.AppearanceCode)
+            : CharacterAppearanceConfig.DefaultFemale;
+        _customizeStatusMsg = GameLocalization.T("Restored saved appearance.", "คืนค่าหน้าตาที่บันทึกไว้แล้ว");
+        _customizeStatusColor = MutedGoldText;
+        RefreshShowcase();
     }
 
     // ------------------------------------------------------------------ View C: Edit Account Profile (Tall-Portrait Reference Layout)

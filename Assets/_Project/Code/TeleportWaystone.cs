@@ -763,7 +763,15 @@ public sealed class TeleportWaystone : MonoBehaviour, IWorldInteractable
             foreach (var dupTmp in modelClone.GetComponentsInChildren<TextMeshPro>(true))
                 Destroy(dupTmp.gameObject);
             foreach (var dupLight in modelClone.GetComponentsInChildren<Light>(true))
-                Destroy(dupLight.gameObject);
+            {
+                if (dupLight == null) continue;
+                dupLight.enabled = false;
+                dupLight.intensity = 0f;
+                dupLight.range = 0f;
+                dupLight.cullingMask = 0;
+                dupLight.gameObject.SetActive(false);
+                Destroy(dupLight.gameObject, 0.1f);
+            }
             foreach (var dupCol in modelClone.GetComponentsInChildren<Collider>(true))
                 Destroy(dupCol);
             Transform dupRing = modelClone.transform.Find("BeaconRing");

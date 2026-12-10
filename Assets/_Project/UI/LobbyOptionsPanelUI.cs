@@ -176,6 +176,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
     private Text _btnNetworkPingLabel;
     private Button _btnQuestTracker;
     private Text _btnQuestTrackerLabel;
+    private Button _btnUltimateCutscene;
+    private Text _btnUltimateCutsceneLabel;
     private Text _hudScaleTitle;
     private Slider _hudScaleSlider;
     private Text _hudScaleValueLabel;
@@ -1355,7 +1357,20 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
                 : GameLocalization.T("On-screen Mini Quest Tracker hidden.", "ซ่อนแผงติดตามภารกิจบนหน้าจอแล้ว"), MutedIvory);
         }, out _btnQuestTrackerLabel);
 
-        _hudTipText = MakeLabel(page.transform, "HudTip", "", 15, FontStyle.Italic, TextAnchor.UpperLeft, SoftSubtle, 2f, 398f, 1180f, 56f);
+        _btnUltimateCutscene = MakeDarkOptionButton(page.transform, "BtnUltimateCutscene", "Ultimate Cutscene: ON", 0f, 392f, 578f, 56f, () =>
+        {
+            PlayUiClick();
+            bool next = !GameUserSettings.UltimateCutsceneEnabled;
+            GameUserSettings.SetUltimateCutsceneEnabled(next);
+            SetFeedback(next
+                ? GameLocalization.T("Cinematic ultimate [X] cutscene enabled.", "เปิดคัตซีนสกิลอันติ [X] แล้ว")
+                : GameLocalization.T("Cinematic ultimate [X] cutscene disabled.", "ปิดคัตซีนสกิลอันติ [X] แล้ว"), MutedIvory);
+        }, out _btnUltimateCutsceneLabel);
+
+        _hudTipText = MakeLabel(page.transform, "HudTip", "", 15, FontStyle.Italic, TextAnchor.MiddleLeft, SoftSubtle, 606f, 392f, 578f, 56f);
+        _hudTipText.resizeTextForBestFit = true;
+        _hudTipText.resizeTextMinSize = 11;
+        _hudTipText.resizeTextMaxSize = 15;
     }
 
     private void RefreshKeybindVisuals()
@@ -1732,6 +1747,8 @@ public sealed class LobbyOptionsPanelUI : MonoBehaviour
             "Network Ping: ON", "Network Ping: OFF", "แสดงค่า Ping: เปิด", "แสดงค่า Ping: ปิด");
         SetToggleButton(_btnQuestTracker, _btnQuestTrackerLabel, GameUserSettings.ShowQuestTracker,
             "Quest Tracker: ON", "Quest Tracker: OFF", "แผงติดตามเควส: เปิด", "แผงติดตามเควส: ปิด");
+        SetToggleButton(_btnUltimateCutscene, _btnUltimateCutsceneLabel, GameUserSettings.UltimateCutsceneEnabled,
+            "Ultimate Cutscene: ON", "Ultimate Cutscene: OFF", "คัตซีนสกิลอันติ: เปิด", "คัตซีนสกิลอันติ: ปิด");
     }
 
     private void UpdateGameplayLabels()

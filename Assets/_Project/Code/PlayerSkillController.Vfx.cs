@@ -14,6 +14,74 @@ public sealed partial class PlayerSkillController
 {
     // ------------------------------------------------------------------ Lightweight Owner-Bound URP VFX
 
+    private MysticVisualTheme ResolveAureliaMysticTheme()
+    {
+        return (characterIdentity == CharacterIdentityId.Aurelia && _combat != null)
+            ? _combat.ActiveMysticTheme
+            : MysticVisualTheme.None;
+    }
+
+    private Material GetThemedVfxMaterial(bool goldAccent, bool shockwave)
+    {
+        MysticVisualTheme theme = ResolveAureliaMysticTheme();
+        if (theme == MysticVisualTheme.Light)
+        {
+            if (goldAccent)
+            {
+                if (_sMysticLightCoreMat == null)
+                    _sMysticLightCoreMat = CreateUnlitVfxMat(new Color(1.00f, 0.86f, 0.34f, 0.78f));
+                return _sMysticLightCoreMat;
+            }
+            if (_sMysticLightMat == null)
+                _sMysticLightMat = CreateUnlitVfxMat(new Color(ItemData.MysticLightOrange.r, ItemData.MysticLightOrange.g, ItemData.MysticLightOrange.b, 0.72f));
+            return _sMysticLightMat;
+        }
+        if (theme == MysticVisualTheme.Dark)
+        {
+            if (goldAccent)
+            {
+                if (_sMysticDarkCoreMat == null)
+                    _sMysticDarkCoreMat = CreateUnlitVfxMat(new Color(0.82f, 0.42f, 1.00f, 0.76f));
+                return _sMysticDarkCoreMat;
+            }
+            if (_sMysticDarkMat == null)
+                _sMysticDarkMat = CreateUnlitVfxMat(new Color(0.42f, 0.08f, 0.94f, 0.72f));
+            return _sMysticDarkMat;
+        }
+        return GetVfxMaterial(goldAccent, shockwave);
+    }
+
+    private void GetAureliaSkillColors(bool empowered, out Color primaryCol, out Color accentCol, out Color coreCol, out Color sparkA, out Color sparkB, out Color lightCol)
+    {
+        MysticVisualTheme theme = ResolveAureliaMysticTheme();
+        if (theme == MysticVisualTheme.Light)
+        {
+            primaryCol = empowered ? new Color(1.00f, 0.64f, 0.12f, 0.88f) : new Color(1.00f, 0.52f, 0.08f, 0.85f);
+            accentCol = new Color(1.00f, 0.82f, 0.28f, 0.92f);
+            coreCol = new Color(1.00f, 0.98f, 0.84f, 0.96f);
+            sparkA = ItemData.MysticLightOrange;
+            sparkB = new Color(1.00f, 0.96f, 0.74f, 1f);
+            lightCol = new Color(1.00f, 0.64f, 0.14f);
+            return;
+        }
+        if (theme == MysticVisualTheme.Dark)
+        {
+            primaryCol = empowered ? new Color(0.64f, 0.16f, 1.00f, 0.88f) : new Color(0.46f, 0.08f, 0.92f, 0.85f);
+            accentCol = new Color(0.16f, 0.03f, 0.34f, 0.92f);
+            coreCol = new Color(0.92f, 0.62f, 1.00f, 0.96f);
+            sparkA = new Color(0.62f, 0.14f, 1.00f, 1f);
+            sparkB = new Color(0.14f, 0.02f, 0.28f, 1f);
+            lightCol = new Color(0.62f, 0.18f, 1.00f);
+            return;
+        }
+        primaryCol = empowered ? new Color(1.00f, 0.84f, 0.24f, 0.85f) : new Color(1.00f, 0.54f, 0.16f, 0.82f);
+        accentCol = empowered ? new Color(1.00f, 0.96f, 0.72f, 0.92f) : new Color(0.98f, 0.26f, 0.12f, 0.80f);
+        coreCol = new Color(1.00f, 0.98f, 0.86f, 0.92f);
+        sparkA = empowered ? new Color(1.00f, 0.82f, 0.22f, 1f) : new Color(1.00f, 0.44f, 0.12f, 1f);
+        sparkB = new Color(1.00f, 0.96f, 0.72f, 1f);
+        lightCol = empowered ? new Color(1.00f, 0.86f, 0.34f) : new Color(1.00f, 0.56f, 0.18f);
+    }
+
     private static Material GetVfxMaterial(bool goldAccent, bool shockwave)
     {
         if (shockwave)
@@ -64,12 +132,14 @@ public sealed partial class PlayerSkillController
 
         Material auraMat = characterIdentity == CharacterIdentityId.Elara
             ? GetArcaneVfxMaterial(violetAccent: true)
-            : GetVfxMaterial(goldAccent: true, shockwave: false);
+            : GetThemedVfxMaterial(goldAccent: true, shockwave: false);
         float innerR = characterIdentity == CharacterIdentityId.Elara ? 0.52f : 0.78f;
         float outerR = characterIdentity == CharacterIdentityId.Elara ? 0.68f : 0.96f;
         GameObject ring = BuildFlatRingMesh("OverdriveRing", innerR, outerR, 24, auraMat);
         ring.transform.SetParent(_overdriveAuraRoot.transform, false);
         _overdriveAuraRing = ring.transform;
+        _overdriveAuraRenderer = ring.GetComponent<Renderer>();
+        _appliedOverdriveTheme = ResolveAureliaMysticTheme();
 
         _overdriveAuraRoot.SetActive(false);
     }
@@ -87,6 +157,15 @@ public sealed partial class PlayerSkillController
 
         if (show && _overdriveAuraRing != null)
         {
+            if (characterIdentity == CharacterIdentityId.Aurelia && _overdriveAuraRenderer != null)
+            {
+                MysticVisualTheme curTheme = ResolveAureliaMysticTheme();
+                if (curTheme != _appliedOverdriveTheme)
+                {
+                    _appliedOverdriveTheme = curTheme;
+                    _overdriveAuraRenderer.sharedMaterial = GetThemedVfxMaterial(goldAccent: true, shockwave: false);
+                }
+            }
             _overdriveSpinAngle = (_overdriveSpinAngle + 85f * Time.deltaTime) % 360f;
             float pulse = 1f + Mathf.Sin(Time.time * 5.2f) * 0.06f;
             _overdriveAuraRing.localRotation = Quaternion.Euler(0f, _overdriveSpinAngle, 0f);
@@ -94,55 +173,101 @@ public sealed partial class PlayerSkillController
         }
     }
 
+    private static GameObject SpawnHovlSkillPrefab(GameObject prefab, Vector3 pos, Quaternion rot, float scale, Color tintRgb, float lifetime, Transform parent = null, bool loop = false, float alphaScale = 0.78f)
+    {
+        if (prefab == null) return null;
+        GameObject inst = parent != null ? Instantiate(prefab, parent) : Instantiate(prefab, pos, rot);
+        if (parent != null)
+        {
+            inst.transform.localPosition = pos;
+            inst.transform.localRotation = rot;
+        }
+        inst.transform.localScale = Vector3.one * scale;
+        foreach (var aud in inst.GetComponentsInChildren<AudioSource>(true)) Destroy(aud);
+        // ปิด PointLight จาก Prefab ทันที (ห้าม Destroy ทันทีเฟรมเดียวกับ Instantiate เพื่อกัน URP 6 RenderGraph ForwardLights NRE และคุม FPS 60+!)
+        foreach (var l in inst.GetComponentsInChildren<Light>(true))
+        {
+            if (l == null) continue;
+            l.enabled = false;
+            l.intensity = 0f;
+            l.range = 0f;
+            l.cullingMask = 0;
+        }
+
+        var systems = inst.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < systems.Length; i++)
+        {
+            var ps = systems[i];
+            if (ps == null) continue;
+            var psLights = ps.lights;
+            if (psLights.enabled) psLights.enabled = false;
+            var main = ps.main;
+            main.loop = loop;
+            // รักษาความโปร่งใส (Alpha) เดิมของ Prefab เพื่อไม่ให้โล่พลังงานหรือหมอกกลายเป็นลูกบอลทึบ!
+            Color origCol = main.startColor.color;
+            float preservedA = Mathf.Clamp01((origCol.a > 0.01f ? origCol.a : 0.75f) * alphaScale);
+            // กรณีลูกบอลเมช (Sphere Mesh) ของ Magic Shield ให้โปร่งใสแบบกระจกพลังงาน (<= 0.08) ไม่ให้ทึบบังตัวละคร!
+            var psRend = ps.GetComponent<ParticleSystemRenderer>();
+            if (psRend != null && psRend.renderMode == ParticleSystemRenderMode.Mesh && ps.name.IndexOf("Sphere", StringComparison.OrdinalIgnoreCase) >= 0)
+                preservedA = Mathf.Min(preservedA, 0.08f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(tintRgb.r, tintRgb.g, tintRgb.b, preservedA));
+
+            var colLife = ps.colorOverLifetime;
+            if (colLife.enabled && colLife.color.mode == ParticleSystemGradientMode.Gradient && colLife.color.gradient != null)
+            {
+                var origGrad = colLife.color.gradient;
+                var newGrad = new Gradient();
+                var origAlphaKeys = origGrad.alphaKeys;
+                var scaledAlpha = new GradientAlphaKey[origAlphaKeys.Length];
+                for (int k = 0; k < origAlphaKeys.Length; k++)
+                    scaledAlpha[k] = new GradientAlphaKey(Mathf.Clamp01(origAlphaKeys[k].alpha * alphaScale), origAlphaKeys[k].time);
+                newGrad.SetKeys(
+                    new[] { new GradientColorKey(Color.Lerp(tintRgb, Color.white, 0.25f), 0f), new GradientColorKey(tintRgb, 1f) },
+                    scaledAlpha);
+                colLife.color = new ParticleSystem.MinMaxGradient(newGrad);
+            }
+            ps.Play(true);
+        }
+        Destroy(inst, Mathf.Max(0.4f, lifetime));
+        return inst;
+    }
+
     private void SpawnCrimsonCycloneVfx(bool empowered, bool lightweightRemote)
     {
         float radius = empowered ? AureliaSkillCatalog.CrimsonCyclone.EmpoweredRadius : AureliaSkillCatalog.CrimsonCyclone.BaseRadius;
-        var root = new GameObject("VFX_Aurelia_CrimsonCyclone");
-        // ผูกติดเฉพาะตัวเจ้าของสกิลนี้เท่านั้น (ป้องกัน VFX รั่วข้ามตัวละคร!)
-        root.transform.SetParent(transform, false);
-        root.transform.localPosition = new Vector3(0f, 1.05f, 0f);
+        MysticVisualTheme theme = ResolveAureliaMysticTheme();
+        GetAureliaSkillColors(empowered, out Color primaryCol, out _, out _, out Color sparkA, out _, out _);
 
-        var outerRing = BuildFlatRingMesh("CycloneSlashOuter", radius * 0.78f, radius, lightweightRemote ? 16 : 28,
-            GetVfxMaterial(goldAccent: empowered, shockwave: false));
-        outerRing.transform.SetParent(root.transform, false);
-
-        if (!lightweightRemote)
+        // ใช้เอฟเฟกต์จริงจาก Magic Effects FREE ล้วนๆ (ตัดวงแหวนโปรโตไทป์ทิ้งทั้งหมด!)
+        var cat = EquipmentVisualCatalog.Instance;
+        if (cat != null)
         {
-            var innerRing = BuildFlatRingMesh("CycloneSlashInner", radius * 0.48f, radius * 0.64f, 22,
-                GetVfxMaterial(goldAccent: !empowered, shockwave: false));
-            innerRing.transform.SetParent(root.transform, false);
-            innerRing.transform.localPosition = new Vector3(0f, -0.22f, 0f);
-        }
+            GameObject slashPrefab = theme == MysticVisualTheme.Dark
+                ? (cat.hovlChargeSlashPurplePrefab != null ? cat.hovlChargeSlashPurplePrefab : cat.hovlAoeSlashOrangePrefab)
+                : (theme == MysticVisualTheme.Light
+                    ? cat.hovlAoeSlashOrangePrefab
+                    : (cat.hovlChargeSlashRedPrefab != null ? cat.hovlChargeSlashRedPrefab : cat.hovlAoeSlashOrangePrefab));
+            SpawnHovlSkillPrefab(slashPrefab, new Vector3(0f, 1.02f, 0f), Quaternion.identity, radius * 0.30f, primaryCol, 1.15f, parent: transform, loop: false, alphaScale: 0.78f);
 
-        var anim = root.AddComponent<SkillRingVfxRunner>();
-        anim.Init(duration: 0.68f, spinDegreesPerSec: 760f, startScale: 0.45f, endScale: 1.08f, riseSpeed: 0.25f);
+            if (!lightweightRemote)
+            {
+                GameObject hitAccent = theme == MysticVisualTheme.Dark ? cat.hovlElectroHitPrefab : cat.hovlHolyHitPrefab;
+                SpawnHovlSkillPrefab(hitAccent, transform.position + Vector3.up * 1.02f, Quaternion.identity, radius * 0.26f, sparkA, 0.95f, alphaScale: 0.65f);
+            }
+        }
     }
 
     private void SpawnSovereignLeapTrailVfx(bool empowered, bool lightweightRemote)
     {
-        var root = new GameObject("VFX_Aurelia_BreakerLeap");
-        root.transform.SetParent(transform, false);
-        root.transform.localPosition = new Vector3(0f, 0.9f, 0f);
-
-        var aura = BuildFlatRingMesh("LeapRing", 0.55f, 1.45f, lightweightRemote ? 14 : 24,
-            GetVfxMaterial(goldAccent: true, shockwave: false));
-        aura.transform.SetParent(root.transform, false);
-
-        if (!lightweightRemote)
-        {
-            var innerFire = BuildFlatRingMesh("LeapInnerFire", 0.25f, 0.92f, 20,
-                GetVfxMaterial(goldAccent: false, shockwave: true));
-            innerFire.transform.SetParent(root.transform, false);
-            innerFire.transform.localPosition = new Vector3(0f, 0.35f, 0f);
-
-            var chargePillar = CreateUltimatePrimitive(root.transform, "LeapSolarBeam", PrimitiveType.Cylinder,
-                new Vector3(0f, 2.2f, 0f), new Vector3(empowered ? 0.72f : 0.52f, 2.6f, empowered ? 0.72f : 0.52f),
-                empowered ? new Color(1.00f, 0.86f, 0.30f, 0.48f) : new Color(1.00f, 0.52f, 0.16f, 0.42f));
-            chargePillar.transform.localRotation = Quaternion.identity;
-        }
-
-        var anim = root.AddComponent<UltimateCataclysmVfxRunner>();
-        anim.Init(duration: 0.45f, spinDegreesPerSec: 520f, startScale: 0.72f, endScale: 1.42f, riseSpeed: 0.9f, fadePointLight: null);
+        // ใช้เอฟเฟกต์พุ่งฟาดจาก Magic Effects FREE ล้วนๆ (ตัดแท่งกระบอกและวงแหวนโปรโตไทป์ทิ้งทั้งหมด!)
+        var cat = EquipmentVisualCatalog.Instance;
+        if (cat == null) return;
+        MysticVisualTheme theme = ResolveAureliaMysticTheme();
+        GetAureliaSkillColors(empowered, out Color primaryCol, out _, out _, out _, out _, out _);
+        GameObject leapPrefab = theme == MysticVisualTheme.Dark
+            ? (cat.hovlChargeSlashPurplePrefab != null ? cat.hovlChargeSlashPurplePrefab : cat.hovlAoeSlashOrangePrefab)
+            : (cat.hovlAoeSlashOrangePrefab != null ? cat.hovlAoeSlashOrangePrefab : cat.hovlChargeSlashRedPrefab);
+        SpawnHovlSkillPrefab(leapPrefab, new Vector3(0f, 0.95f, 0f), Quaternion.identity, empowered ? 0.55f : 0.44f, primaryCol, 0.75f, parent: transform, loop: false, alphaScale: 0.65f);
     }
 
     private void SpawnSovereignImpactVfx(Vector3 impactOrigin, bool empowered, bool isSecondaryWave, bool lightweightRemote)
@@ -155,120 +280,36 @@ public sealed partial class PlayerSkillController
         {
             PlayerFollowCamera.ShakeActiveDirectional(
                 Vector3.down,
-                isSecondaryWave ? 0.62f : (empowered ? 0.95f : 0.76f),
-                isSecondaryWave ? 0.28f : (empowered ? 0.46f : 0.34f),
-                isSecondaryWave ? 3.5f : (empowered ? 6.8f : 4.8f));
+                isSecondaryWave ? 0.52f : (empowered ? 0.85f : 0.68f),
+                isSecondaryWave ? 0.24f : (empowered ? 0.40f : 0.30f),
+                isSecondaryWave ? 3.2f : (empowered ? 6.0f : 4.4f));
         }
 
-        var root = new GameObject(isSecondaryWave ? "VFX_Aurelia_BreakerWave2" : "VFX_Aurelia_BreakerUltimate");
-        root.transform.position = new Vector3(impactOrigin.x, impactOrigin.y + 0.08f, impactOrigin.z);
+        // ใช้เอฟเฟกต์ระเบิดและวงเวทจริงจาก Magic Effects FREE ล้วนๆ (ตัดเสากระบอก ดาบสี่เหลี่ยม โดมกลม และวงแหวนโปรโตไทป์ทิ้ง 100%!)
+        var cat = EquipmentVisualCatalog.Instance;
+        if (cat == null) return;
 
-        Color primaryCol = empowered ? new Color(1.00f, 0.84f, 0.24f, 0.85f) : new Color(1.00f, 0.54f, 0.16f, 0.82f);
-        Color accentCol = empowered ? new Color(1.00f, 0.96f, 0.72f, 0.92f) : new Color(0.98f, 0.26f, 0.12f, 0.80f);
+        MysticVisualTheme theme = ResolveAureliaMysticTheme();
+        GetAureliaSkillColors(empowered, out Color primaryCol, out _, out _, out Color sparkA, out _, out _);
+        Vector3 fxPos = new Vector3(impactOrigin.x, impactOrigin.y + 0.08f, impactOrigin.z);
 
-        // 1) Triple Concentric Ground Crater Rings (วงคลื่นกระแทก 3 ชั้น)
-        var ringOuter = BuildFlatRingMesh("GroundShockwaveOuter", radius * 0.76f, radius, lightweightRemote ? 18 : 32,
-            GetVfxMaterial(goldAccent: true, shockwave: false));
-        ringOuter.transform.SetParent(root.transform, false);
-
-        var ringMid = BuildFlatRingMesh("GroundShockwaveMid", radius * 0.44f, radius * 0.62f, lightweightRemote ? 14 : 24,
-            GetVfxMaterial(goldAccent: false, shockwave: true));
-        ringMid.transform.SetParent(root.transform, false);
-        ringMid.transform.localPosition = new Vector3(0f, 0.05f, 0f);
-
-        Light flashLight = null;
         if (!isSecondaryWave)
         {
-            // 2) Colossal Sky-Piercing Golden Execution Pillar (เสาแสงสุริยันยักษ์ผ่าฟ้าลงกลางจุดกระแทก!)
-            float pillarH = empowered ? 15.5f : 12.0f;
-            float pillarW = empowered ? 2.15f : 1.55f;
-            CreateUltimatePrimitive(root.transform, "SolarExecutionPillarOuter", PrimitiveType.Cylinder,
-                new Vector3(0f, pillarH * 0.5f, 0f), new Vector3(pillarW, pillarH * 0.5f, pillarW),
-                new Color(primaryCol.r, primaryCol.g, primaryCol.b, 0.42f));
-            CreateUltimatePrimitive(root.transform, "SolarExecutionPillarCore", PrimitiveType.Cylinder,
-                new Vector3(0f, pillarH * 0.5f, 0f), new Vector3(pillarW * 0.44f, pillarH * 0.52f, pillarW * 0.44f),
-                new Color(1.00f, 0.98f, 0.86f, 0.82f));
-
-            // 3) Colossal Spectral GreatSword Silhouette (ดาบใหญ่แสงสุริยันยักษ์ปักลงจากฟ้า — แยก Root อิสระ ไม่หมุนเป็นใบพัด!)
+            SpawnHovlSkillPrefab(cat.hovlGroundAoeExplosionPrefab, fxPos, Quaternion.identity, radius * 0.28f, primaryCol, 1.8f, alphaScale: 0.82f);
             if (!lightweightRemote)
             {
-                var swordRoot = new GameObject("VFX_Aurelia_SpectralColossalGreatSword");
-                swordRoot.transform.position = new Vector3(impactOrigin.x, impactOrigin.y + 0.2f, impactOrigin.z);
-                swordRoot.transform.rotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
-                // ใบดาบยักษ์ตั้งตระหง่าน 8.5m + การ์ดดาบขวาง + ด้ามดาบ
-                CreateUltimatePrimitive(swordRoot.transform, "SpectralBlade", PrimitiveType.Cube,
-                    new Vector3(0f, 4.4f, 0f), new Vector3(0.95f, 8.6f, 0.22f),
-                    new Color(1.00f, 0.88f, 0.36f, 0.76f));
-                CreateUltimatePrimitive(swordRoot.transform, "SpectralBladeCore", PrimitiveType.Cube,
-                    new Vector3(0f, 4.5f, 0f), new Vector3(0.36f, 8.9f, 0.28f),
-                    new Color(1.00f, 0.99f, 0.90f, 0.94f));
-                CreateUltimatePrimitive(swordRoot.transform, "SpectralCrossguard", PrimitiveType.Cube,
-                    new Vector3(0f, 8.6f, 0f), new Vector3(3.4f, 0.42f, 0.42f),
-                    new Color(1.00f, 0.74f, 0.20f, 0.88f));
-                CreateUltimatePrimitive(swordRoot.transform, "SpectralHilt", PrimitiveType.Cylinder,
-                    new Vector3(0f, 9.75f, 0f), new Vector3(0.28f, 1.15f, 0.28f),
-                    new Color(0.96f, 0.42f, 0.14f, 0.84f));
+                GameObject burstPrefab = theme == MysticVisualTheme.Dark ? cat.hovlSmokeAoeExplosionPrefab : cat.hovlRedEnergyExplosionPrefab;
+                SpawnHovlSkillPrefab(burstPrefab, fxPos, Quaternion.identity, radius * 0.24f, sparkA, 1.5f, alphaScale: 0.68f);
 
-                var swordAnim = swordRoot.AddComponent<UltimateStaticPillarVfxRunner>();
-                swordAnim.Init(duration: empowered ? 1.18f : 0.94f, dropFromHeight: 4.5f, shrinkXZOnly: true, fadePointLight: null);
-
-                // 4) 8 Radial Molten Ground Fissure Rays (รอยแยกเปลวเพลิง 8 แฉกรอบจุดกระแทก)
-                for (int r = 0; r < 8; r++)
-                {
-                    float ang = r * 45f;
-                    var ray = CreateUltimatePrimitive(root.transform, $"MoltenFissure_{r}", PrimitiveType.Cube,
-                        Quaternion.Euler(0f, ang, 0f) * new Vector3(0f, 0.08f, radius * 0.56f),
-                        new Vector3(0.24f, 0.12f, radius * 0.95f),
-                        r % 2 == 0 ? primaryCol : accentCol);
-                    ray.transform.localRotation = Quaternion.Euler(0f, ang, 0f);
-                }
-
-                // 5) Dynamic Point Light Flash
-                var lightGo = new GameObject("SolarUltimateFlashLight");
-                lightGo.transform.SetParent(root.transform, false);
-                lightGo.transform.localPosition = new Vector3(0f, 2.8f, 0f);
-                flashLight = lightGo.AddComponent<Light>();
-                flashLight.type = LightType.Point;
-                flashLight.color = empowered ? new Color(1.00f, 0.86f, 0.34f) : new Color(1.00f, 0.56f, 0.18f);
-                flashLight.intensity = empowered ? 11f : 8f;
-                flashLight.range = radius * 3.2f;
+                GameObject circlePrefab = theme == MysticVisualTheme.Dark ? cat.hovlMagicCircleDarkPrefab : cat.hovlMagicCircleLightPrefab;
+                SpawnHovlSkillPrefab(circlePrefab, fxPos, Quaternion.identity, radius * 0.30f, primaryCol, 1.35f, alphaScale: 0.72f);
             }
-
-            // 6) Expanding Molten Shockwave Dome
-            CreateUltimatePrimitive(root.transform, "SolarShockwaveDome", PrimitiveType.Sphere,
-                new Vector3(0f, 0.35f, 0f), Vector3.one * (radius * 1.45f),
-                new Color(primaryCol.r, primaryCol.g, primaryCol.b, 0.28f));
-
-            // 7) High-Energy Golden-Crimson Particle Detonation (ใช้ Player Burst เฉพาะ ไม่โดน YeenBossLegacyVFXReplacer ดัก!)
-            SpawnPlayerSkillSparkBurst(
-                impactOrigin + Vector3.up * 0.45f,
-                radius * (empowered ? 1.35f : 1.10f),
-                empowered ? new Color(1.00f, 0.82f, 0.22f, 1f) : new Color(1.00f, 0.44f, 0.12f, 1f),
-                new Color(1.00f, 0.96f, 0.72f, 1f),
-                lightweightRemote ? 18 : (empowered ? 52 : 36));
         }
         else
         {
-            // Secondary Empowered Cataclysm Shockwave Dome
-            CreateUltimatePrimitive(root.transform, "CataclysmDomeWave2", PrimitiveType.Sphere,
-                new Vector3(0f, 0.25f, 0f), Vector3.one * (radius * 1.35f),
-                new Color(1.00f, 0.68f, 0.18f, 0.24f));
-            SpawnPlayerSkillSparkBurst(
-                impactOrigin + Vector3.up * 0.35f,
-                radius * 1.15f,
-                new Color(1.00f, 0.58f, 0.14f, 1f),
-                new Color(1.00f, 0.92f, 0.50f, 1f),
-                lightweightRemote ? 14 : 30);
+            GameObject wavePrefab = theme == MysticVisualTheme.Dark ? cat.hovlElectroHitPrefab : cat.hovlHolyHitPrefab;
+            SpawnHovlSkillPrefab(wavePrefab, fxPos + Vector3.up * 0.25f, Quaternion.identity, radius * 0.32f, primaryCol, 1.1f, alphaScale: 0.75f);
         }
-
-        var anim = root.AddComponent<UltimateCataclysmVfxRunner>();
-        anim.Init(
-            duration: isSecondaryWave ? 0.62f : (empowered ? 1.15f : 0.92f),
-            spinDegreesPerSec: empowered ? 180f : 110f,
-            startScale: 0.32f,
-            endScale: 1.16f,
-            riseSpeed: 0.04f,
-            fadePointLight: flashLight);
     }
 
     private void SpawnElaraUltimateMagicCircleAndRift(Vector3 center, float radius, float duration, bool empowered, bool lightweightRemote)
@@ -384,15 +425,6 @@ public sealed partial class PlayerSkillController
                     new Vector3(0.22f, 0.14f, radius * 1.05f), r % 2 == 0 ? cyanCore : violetGlow);
                 ray.transform.localRotation = Quaternion.Euler(0f, ang, 0f);
             }
-
-            var lightGo = new GameObject("SupernovaFlashLight");
-            lightGo.transform.SetParent(root.transform, false);
-            lightGo.transform.localPosition = new Vector3(0f, 3.2f, 0f);
-            flashLight = lightGo.AddComponent<Light>();
-            flashLight.type = LightType.Point;
-            flashLight.color = empowered ? new Color(0.74f, 0.48f, 1.00f) : new Color(0.36f, 0.88f, 1.00f);
-            flashLight.intensity = empowered ? 12f : 9f;
-            flashLight.range = radius * 3.5f;
         }
 
         // 4) Explosive Starlight Particle Burst (ใช้ Player Burst เฉพาะ ไม่โดน YeenBossLegacyVFXReplacer ดักเปลี่ยนเป็นหินน้ำตาล!)

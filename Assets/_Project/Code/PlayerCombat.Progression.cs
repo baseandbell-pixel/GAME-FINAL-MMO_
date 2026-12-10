@@ -413,4 +413,92 @@ public partial class PlayerCombat
         HealthChanged?.Invoke(NetworkHealth, MaxHealth);
         StaminaChanged?.Invoke(NetworkStamina, MaxStamina);
     }
+
+    private bool _hasPendingVisualSync;
+    private string _pendingVisualWeaponId = string.Empty;
+    private string _pendingVisualShieldId = string.Empty;
+    private string _pendingVisualArmorId = string.Empty;
+    private string _pendingVisualPantsId = string.Empty;
+    private byte _pendingVisualWeaponEnh;
+
+    /// <summary>
+    /// ซิงก์รหัสอุปกรณ์ที่สวมใส่ทั้ง 4 ช่อง + ระดับตีบวกอาวุธ ผ่าน Photon Fusion 2 เพื่อเปลี่ยนโมเดล 3D บนตัวละครทุกเครื่องในห้อง Co-op
+    /// </summary>
+    public void ApplyEquippedVisuals(string weaponId, string shieldId, string armorId, string pantsId, int weaponEnhancement)
+    {
+        string w = weaponId ?? string.Empty;
+        string s = shieldId ?? string.Empty;
+        string a = armorId ?? string.Empty;
+        string p = pantsId ?? string.Empty;
+        byte enh = (byte)Mathf.Clamp(weaponEnhancement, 0, EnhancementSystem.MaxEnhancementLevel);
+
+        if (!_isSpawned)
+        {
+            _hasPendingVisualSync = true;
+            _pendingVisualWeaponId = w;
+            _pendingVisualShieldId = s;
+            _pendingVisualArmorId = a;
+            _pendingVisualPantsId = p;
+            _pendingVisualWeaponEnh = enh;
+            if (_equipmentVisuals == null) _equipmentVisuals = GetComponent<PlayerEquipmentVisuals>();
+            _equipmentVisuals?.ApplyLoadout(w, s, a, p, enh, force: false);
+            return;
+        }
+
+        _hasPendingVisualSync = false;
+        if (Object.HasStateAuthority)
+        {
+            SetEquippedVisualsAuthority(w, s, a, p, enh);
+        }
+        else if (IsLocallyControlled)
+        {
+            RPC_SyncEquippedVisuals(w, s, a, p, enh);
+        }
+    }
+
+    private void FlushPendingEquippedVisuals()
+    {
+        if (!_isSpawned || !_hasPendingVisualSync) return;
+        _hasPendingVisualSync = false;
+        ApplyEquippedVisuals(_pendingVisualWeaponId, _pendingVisualShieldId, _pendingVisualArmorId, _pendingVisualPantsId, _pendingVisualWeaponEnh);
+    }
+
+    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+    public void RPC_SyncEquippedVisuals(NetworkString<_32> weaponId, NetworkString<_32> shieldId, NetworkString<_32> armorId, NetworkString<_32> pantsId, byte weaponEnhancement)
+    {
+        if (!Object.HasStateAuthority) return;
+        SetEquippedVisualsAuthority(weaponId.Value, shieldId.Value, armorId.Value, pantsId.Value, weaponEnhancement);
+    }
+
+    private void SetEquippedVisualsAuthority(string weaponId, string shieldId, string armorId, string pantsId, byte weaponEnhancement)
+    {
+        NetworkEquippedWeaponId = weaponId ?? string.Empty;
+        NetworkEquippedShieldId = shieldId ?? string.Empty;
+        NetworkEquippedArmorId = armorId ?? string.Empty;
+        NetworkEquippedPantsId = pantsId ?? string.Empty;
+        NetworkWeaponEnhanceLevel = weaponEnhancement;
+        RefreshEquippedVisualsFromNetwork(force: false);
+    }
+
+    private void OnEquippedVisualsNetChanged()
+    {
+        if (!_isSpawned) return;
+        RefreshEquippedVisualsFromNetwork(force: false);
+    }
+
+    public void RefreshEquippedVisualsFromNetwork(bool force = false)
+    {
+        if (_equipmentVisuals == null)
+            _equipmentVisuals = GetComponent<PlayerEquipmentVisuals>();
+        if (_equipmentVisuals == null) return;
+
+        _equipmentVisuals.ApplyAppearance(NetworkAppearanceCode, force: force);
+        _equipmentVisuals.ApplyLoadout(
+            NetworkEquippedWeaponId.Value,
+            NetworkEquippedShieldId.Value,
+            NetworkEquippedArmorId.Value,
+            NetworkEquippedPantsId.Value,
+            NetworkWeaponEnhanceLevel,
+            force: force);
+    }
 }

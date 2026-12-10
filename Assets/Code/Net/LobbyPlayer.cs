@@ -16,6 +16,12 @@ public class LobbyPlayer : NetworkBehaviour
     [Networked] public NetworkBool IsReady { get; set; }
     [Networked] public int HeroCharacterId { get; set; }
     [Networked] public NetworkBool HasCharacterCreated { get; set; }
+    [Networked] public NetworkString<_32> EquippedWeaponId { get; set; }
+    [Networked] public NetworkString<_32> EquippedShieldId { get; set; }
+    [Networked] public NetworkString<_32> EquippedArmorId { get; set; }
+    [Networked] public NetworkString<_32> EquippedPantsId { get; set; }
+    [Networked] public byte EquippedWeaponEnh { get; set; }
+    [Networked] public int AppearanceCode { get; set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -65,6 +71,7 @@ public class LobbyPlayer : NetworkBehaviour
         if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
         HasCharacterCreated = true;
         HeroCharacterId = heroId == CharacterIdentityId.Elara ? 1 : 0;
+        SyncEquippedVisualsFromActiveSave();
     }
 
     public void SyncActiveHeroFromProfileManager()
@@ -75,6 +82,12 @@ public class LobbyPlayer : NetworkBehaviour
             HasCharacterCreated = false;
             HeroCharacterId = -1;
             IsReady = false;
+            EquippedWeaponId = default;
+            EquippedShieldId = default;
+            EquippedArmorId = default;
+            EquippedPantsId = default;
+            EquippedWeaponEnh = 0;
+            AppearanceCode = 0;
             return;
         }
         int slot = CharacterProfileManager.EnsureActiveOrDefaultProfileSlot();
@@ -84,6 +97,41 @@ public class LobbyPlayer : NetworkBehaviour
         HeroCharacterId = summary.IsCreated
             ? (summary.CharacterId == CharacterIdentityId.Elara ? 1 : 0)
             : -1;
+        SyncEquippedVisualsFromActiveSave();
+    }
+
+    public void SyncEquippedVisualsFromActiveSave()
+    {
+        if (Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
+
+        // ใช้แหล่งข้อมูลเดียวกับหน้าแรกและหน้าเลือกตัวละคร 100% (ถ้าเป็นโปรไฟล์ใหม่ Lv.1 ที่ยังไม่มีของ = ตัวเปล่ามือเปล่าเหมือนกันทุกหน้า!)
+        string w = string.Empty;
+        string s = string.Empty;
+        string a = string.Empty;
+        string p = string.Empty;
+        byte enh = 0;
+        int appearance = 0;
+
+        int activeSlot = CharacterProfileManager.PendingLobbyProfileSlot >= 0
+            ? CharacterProfileManager.PendingLobbyProfileSlot
+            : CharacterProfileManager.EnsureActiveOrDefaultProfileSlot();
+        var summary = CharacterProfileManager.GetSlotSummary(activeSlot);
+        if (summary.IsCreated)
+        {
+            w = summary.EquippedWeaponId ?? string.Empty;
+            s = summary.EquippedShieldId ?? string.Empty;
+            a = summary.EquippedArmorId ?? string.Empty;
+            p = summary.EquippedPantsId ?? string.Empty;
+            enh = (byte)Mathf.Clamp(summary.EquippedWeaponEnhancement, 0, EnhancementSystem.MaxEnhancementLevel);
+            appearance = summary.AppearanceCode;
+        }
+
+        EquippedWeaponId = w;
+        EquippedShieldId = s;
+        EquippedArmorId = a;
+        EquippedPantsId = p;
+        EquippedWeaponEnh = enh;
+        AppearanceCode = appearance;
     }
 
     public void ToggleReady()

@@ -106,6 +106,14 @@ public class PlayerCapsule : NetworkBehaviour
     // ทรานส์ฟอร์มของโมเดลตัวละคร
     public Transform CharacterVisual => characterVisual;
 
+    public void RebindVisualRig(Transform newVisual, Animator newAnimator)
+    {
+        if (newVisual != null) characterVisual = newVisual;
+        if (newAnimator != null) animator = newAnimator;
+        if (networkAnimator != null && newAnimator != null)
+            networkAnimator.Animator = newAnimator;
+    }
+
     // สถานะพุ่งกลิ้งหลบ, แตะพื้น, ก้มย่อง, วิ่งเร็ว
     public bool IsDashing => Time.time < _dashUntil;
     public bool IsGrounded => Object != null && Object.IsValid ? (bool)NetworkGrounded : _localGrounded;
@@ -139,6 +147,9 @@ public class PlayerCapsule : NetworkBehaviour
     private NetworkTransform _networkTransform;
 
     private Vector3 _dashVelocity;
+    private Vector3 _dashDir;
+    private float _dashStartTime;
+    private float _dashDuration = 0.54f;
     private float _dashUntil;
     private Vector3 _ccHorizontalVel;
     private float _ccVerticalVel;
@@ -747,7 +758,12 @@ public class PlayerCapsule : NetworkBehaviour
 
         if (IsDashing && !frozen)
         {
-            Vector3 dashStep = (_dashVelocity + Vector3.up * _ccVerticalVel) * dt;
+            // ความเร็วกลิ้งหลบแบบ Smooth Ease-Out (พุ่งออกเร็วแล้วค่อยๆ ผ่อนนุ่มนวลลงตอนลงเท้า ไม่หยุดกึกกลางอากาศ!)
+            float progress = Mathf.Clamp01((Time.time - _dashStartTime) / Mathf.Max(0.05f, _dashDuration));
+            float curveMult = 1.5f * (1f - progress * progress); // Integral 0..1 = 1.0 -> ระยะทางรวมตรงเป๊ะ!
+            Vector3 curDashVel = _dashVelocity * curveMult;
+            _ccHorizontalVel = curDashVel;
+            Vector3 dashStep = (curDashVel + Vector3.up * _ccVerticalVel) * dt;
             _cc.Move(dashStep);
             _localGrounded = _cc.isGrounded && (Time.time - _lastJumpTime >= 0.16f);
             return;
@@ -798,8 +814,11 @@ public class PlayerCapsule : NetworkBehaviour
         }
         if (IsDashing && !frozen)
         {
+            float progress = Mathf.Clamp01((Time.time - _dashStartTime) / Mathf.Max(0.05f, _dashDuration));
+            float curveMult = 1.5f * (1f - progress * progress);
+            Vector3 curDashVel = _dashVelocity * curveMult;
             Vector3 v = rb.linearVelocity;
-            rb.linearVelocity = new Vector3(_dashVelocity.x, v.y, _dashVelocity.z);
+            rb.linearVelocity = new Vector3(curDashVel.x, v.y, curDashVel.z);
             if (Object != null && Object.IsValid && Object.HasStateAuthority) NetworkGrounded = _localGrounded;
             return;
         }
@@ -904,7 +923,8 @@ public class PlayerCapsule : NetworkBehaviour
 
         if (rotateApplied)
         {
-            Quaternion slerped = Quaternion.Slerp(transform.rotation, targetRotation, rotationSpeed * dt);
+            float rotT = 1f - Mathf.Exp(-rotationSpeed * dt);
+            Quaternion slerped = Quaternion.Slerp(transform.rotation, targetRotation, rotT);
             if (_cc != null && _cc.enabled)
             {
                 transform.rotation = slerped;
@@ -987,8 +1007,11 @@ public class PlayerCapsule : NetworkBehaviour
         if (!isOwner || duration <= 0f || IsMovementFrozen) return;
         worldDirection.y = 0f;
         if (worldDirection.sqrMagnitude < 0.0001f) worldDirection = transform.forward;
-        _dashVelocity = worldDirection.normalized * (distance / duration);
-        _dashUntil = Time.time + duration;
+        _dashDir = worldDirection.normalized;
+        _dashStartTime = Time.time;
+        _dashDuration = Mathf.Max(0.1f, duration);
+        _dashVelocity = _dashDir * (distance / _dashDuration);
+        _dashUntil = _dashStartTime + _dashDuration;
     }
 
     public void SetBodyVisible(bool visible)

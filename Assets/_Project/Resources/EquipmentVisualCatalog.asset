@@ -1,0 +1,293 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4f4f296e99aae17439afa7528d32eaf1, type: 3}
+  m_Name: EquipmentVisualCatalog
+  m_EditorClassIdentifier: Assembly-CSharp::EquipmentVisualCatalog
+  catalogVersion: 12
+  doubleLAnimatorOverride: {fileID: 22100000, guid: 3d1d27829040a1a4b8ac654d22a03ba7, type: 2}
+  femaleBasePrefab: {fileID: 919132149155446097, guid: ed14bf6deb05c624e92332d7cbd90f03, type: 3}
+  femaleAvatar: {fileID: 9000000, guid: ed14bf6deb05c624e92332d7cbd90f03, type: 3}
+  femaleFullBodyMesh: {fileID: -5669697752510004996, guid: ed14bf6deb05c624e92332d7cbd90f03, type: 3}
+  femaleHeadOnlyMesh: {fileID: 4300000, guid: 74daeb498f25a054eb0faefe48993db7, type: 2}
+  femaleHeadAndLegsMesh: {fileID: 4300000, guid: dea4e056df47a8a41838c062637c1bd0, type: 2}
+  femaleHeadAndTorsoMesh: {fileID: 4300000, guid: 29fcf558768cfcb4ea570b3cd1749340, type: 2}
+  femaleBodyBoneNames:
+  - root
+  - pelvis
+  - spine_01
+  - spine_02
+  - spine_03
+  - neck_01
+  - Head
+  - clavicle_l
+  - upperarm_l
+  - lowerarm_l
+  - hand_l
+  - index_01_l
+  - index_02_l
+  - index_03_l
+  - index_04_leaf_l
+  - middle_01_l
+  - middle_02_l
+  - middle_03_l
+  - middle_04_leaf_l
+  - pinky_01_l
+  - pinky_02_l
+  - pinky_03_l
+  - pinky_04_leaf_l
+  - ring_01_l
+  - ring_02_l
+  - ring_03_l
+  - ring_04_leaf_l
+  - thumb_01_l
+  - thumb_02_l
+  - thumb_03_l
+  - thumb_04_leaf_l
+  - clavicle_r
+  - upperarm_r
+  - lowerarm_r
+  - hand_r
+  - index_01_r
+  - index_02_r
+  - index_03_r
+  - index_04_leaf_r
+  - middle_01_r
+  - middle_02_r
+  - middle_03_r
+  - middle_04_leaf_r
+  - pinky_01_r
+  - pinky_02_r
+  - pinky_03_r
+  - pinky_04_leaf_r
+  - ring_01_r
+  - ring_02_r
+  - ring_03_r
+  - ring_04_leaf_r
+  - thumb_01_r
+  - thumb_02_r
+  - thumb_03_r
+  - thumb_04_leaf_r
+  - thigh_l
+  - calf_l
+  - foot_l
+  - ball_l
+  - ball_leaf_l
+  - thigh_r
+  - calf_r
+  - foot_r
+  - ball_r
+  - ball_leaf_r
+  maleBasePrefab: {fileID: 919132149155446097, guid: 1009175226aae044b8770fb5bbcf3953, type: 3}
+  maleAvatar: {fileID: 9000000, guid: 1009175226aae044b8770fb5bbcf3953, type: 3}
+  maleFullBodyMesh: {fileID: -7588562579338455551, guid: 1009175226aae044b8770fb5bbcf3953, type: 3}
+  maleHeadOnlyMesh: {fileID: 4300000, guid: 230bf96759683354095326cd9d82bf7d, type: 2}
+  maleHeadAndLegsMesh: {fileID: 4300000, guid: 7438918a54d79504da925b7896f5dc17, type: 2}
+  maleHeadAndTorsoMesh: {fileID: 4300000, guid: 1db3f4ee417850e4684df8e9abad40cc, type: 2}
+  maleBodyBoneNames:
+  - root
+  - pelvis
+  - spine_01
+  - spine_02
+  - spine_03
+  - neck_01
+  - Head
+  - clavicle_l
+  - upperarm_l
+  - lowerarm_l
+  - hand_l
+  - index_01_l
+  - index_02_l
+  - index_03_l
+  - index_04_leaf_l
+  - middle_01_l
+  - middle_02_l
+  - middle_03_l
+  - middle_04_leaf_l
+  - pinky_01_l
+  - pinky_02_l
+  - pinky_03_l
+  - pinky_04_leaf_l
+  - ring_01_l
+  - ring_02_l
+  - ring_03_l
+  - ring_04_leaf_l
+  - thumb_01_l
+  - thumb_02_l
+  - thumb_03_l
+  - thumb_04_leaf_l
+  - clavicle_r
+  - upperarm_r
+  - lowerarm_r
+  - hand_r
+  - index_01_r
+  - index_02_r
+  - index_03_r
+  - index_04_leaf_r
+  - middle_01_r
+  - middle_02_r
+  - middle_03_r
+  - middle_04_leaf_r
+  - pinky_01_r
+  - pinky_02_r
+  - pinky_03_r
+  - pinky_04_leaf_r
+  - ring_01_r
+  - ring_02_r
+  - ring_03_r
+  - ring_04_leaf_r
+  - thumb_01_r
+  - thumb_02_r
+  - thumb_03_r
+  - thumb_04_leaf_r
+  - thigh_l
+  - calf_l
+  - foot_l
+  - ball_l
+  - ball_leaf_l
+  - thigh_r
+  - calf_r
+  - foot_r
+  - ball_r
+  - ball_leaf_r
+  femaleDefaultHairPrefab: {fileID: 919132149155446097, guid: 1c77c3512f64f814f9af38cffc150a20, type: 3}
+  femaleEyebrowsPrefab: {fileID: 919132149155446097, guid: 5f735d70fea535a49997ffaf8d06b633, type: 3}
+  femaleBunsHairPrefab: {fileID: 919132149155446097, guid: 56835faca58fac34081503b0ff09dd8d, type: 3}
+  maleDefaultHairPrefab: {fileID: 919132149155446097, guid: 0651fd39adbc50740af6db5e32377195, type: 3}
+  maleEyebrowsPrefab: {fileID: 919132149155446097, guid: 8129cf310da8c5445961af9e72d92eb4, type: 3}
+  hairStylePrefabs:
+  - {fileID: 919132149155446097, guid: 1c77c3512f64f814f9af38cffc150a20, type: 3}
+  - {fileID: 919132149155446097, guid: 56835faca58fac34081503b0ff09dd8d, type: 3}
+  - {fileID: 919132149155446097, guid: 0651fd39adbc50740af6db5e32377195, type: 3}
+  - {fileID: 919132149155446097, guid: 13d6f85931b97ef4dbfa569601850b8d, type: 3}
+  - {fileID: 919132149155446097, guid: 0e7ecc34af3924148bc8d40953063725, type: 3}
+  - {fileID: 0}
+  hairBeardPrefab: {fileID: 919132149155446097, guid: 60ff415791643744bae362d3b10a97e5, type: 3}
+  hasCalibratedSockets: 1
+  swordHandLocalPos: {x: 0.046912882, y: 0.083189726, z: 0.07233071}
+  swordHandLocalEuler: {x: 79.20505, y: 244.3641, z: 233.94748}
+  shieldHandLocalPos: {x: 0.021623762, y: -0.043073885, z: -0.049804173}
+  shieldHandLocalEuler: {x: 350.35123, y: 88.72464, z: 94.86422}
+  shieldAttachToLeftHand: 1
+  hasCalibratedBackSockets: 1
+  swordBackLocalPos: {x: 0.17000003, y: 0.36378512, z: -0.117836945}
+  swordBackLocalEuler: {x: 320.52863, y: 277.73895, z: 163.32964}
+  backFashionLocalPos: {x: 3.1565328e-12, y: 0.16156512, z: -0.12050607}
+  backFashionLocalEuler: {x: 9.286939, y: -4.191701e-10, z: -3.0611633e-10}
+  maleHasCalibratedSockets: 1
+  maleSwordHandLocalPos: {x: 0.04873228, y: 0.08180519, z: 0.07270611}
+  maleSwordHandLocalEuler: {x: 78.0989, y: 244.94473, z: 234.26437}
+  maleShieldHandLocalPos: {x: 0.022623582, y: -0.042314284, z: -0.05001089}
+  maleShieldHandLocalEuler: {x: 349.33575, y: 88.37546, z: 95.31424}
+  maleShieldAttachToLeftHand: 1
+  maleHasCalibratedBackSockets: 1
+  maleSwordBackLocalPos: {x: 0.17000003, y: 0.36141622, z: -0.12491391}
+  maleSwordBackLocalEuler: {x: 320.3869, y: 276.8232, z: 164.76802}
+  maleBackFashionLocalPos: {x: 1.4883825e-18, y: 0.15918267, z: -0.12363611}
+  maleBackFashionLocalEuler: {x: 8.168716, y: -5.941407e-16, z: -8.441816e-17}
+  bronzeSwordOffsetPos: {x: 0, y: 0.09964247, z: 0.0000000015028275}
+  bronzeSwordOffsetEuler: {x: 270, y: 0, z: 0}
+  bronzeSwordNormScale: 0.9362538
+  greatSwordOffsetPos: {x: 0, y: 0.5776282, z: -0.000000027405836}
+  greatSwordOffsetEuler: {x: 90, y: 0, z: 0}
+  greatSwordNormScale: 0.17362171
+  woodenShieldOffsetPos: {x: 0.00000008940697, y: -0.14902636, z: 0.09748842}
+  woodenShieldOffsetEuler: {x: 90, y: 0, z: 0}
+  woodenShieldNormScale: 0.99855655
+  femalePeasantBody: {fileID: 919132149155446097, guid: ddf94341655c9134c8385e61baec02a0, type: 3}
+  femalePeasantArms: {fileID: 919132149155446097, guid: 883b44df1e723b74788daeca0677eddd, type: 3}
+  femalePeasantLegs: {fileID: 919132149155446097, guid: 6308711e943d2a14ca34e25a0dc68a8e, type: 3}
+  femalePeasantFeet: {fileID: 919132149155446097, guid: ab5088be4d69c904bb0141a79743d9fb, type: 3}
+  femaleRangerBody: {fileID: 919132149155446097, guid: fdcb04a10f99ee24f98011294ef9d67f, type: 3}
+  femaleRangerArms: {fileID: 919132149155446097, guid: 6b77225881141034fb54e22b0463f839, type: 3}
+  femaleRangerLegs: {fileID: 919132149155446097, guid: 345ec37c61e73f64a8121cfe253c6cc2, type: 3}
+  femaleRangerFeet: {fileID: 919132149155446097, guid: 3ed8bc0c5b634bc4092f9252c9c02290, type: 3}
+  femaleRangerPauldrons: {fileID: 919132149155446097, guid: a3ac02fca7964e642bcfbb47cf385060, type: 3}
+  femaleRangerHood: {fileID: 919132149155446097, guid: 975394788be79e74f9f545fcb288704b, type: 3}
+  malePeasantBody: {fileID: 919132149155446097, guid: 32091c587239dc849a856d80bb5f8b01, type: 3}
+  malePeasantArms: {fileID: 919132149155446097, guid: 9902c760d69083b4c9211994ada74fd1, type: 3}
+  malePeasantLegs: {fileID: 919132149155446097, guid: 5a5c6beffb7212540acec5e10b52e6b5, type: 3}
+  malePeasantFeet: {fileID: 919132149155446097, guid: 6a323201c53dd3d499f50b66501cd9d5, type: 3}
+  maleRangerBody: {fileID: 919132149155446097, guid: 100d5d20c1c3dc54e8b69bc0d8fa5a68, type: 3}
+  maleRangerArms: {fileID: 919132149155446097, guid: d339967b183725d4499e2446f01cb0e6, type: 3}
+  maleRangerLegs: {fileID: 919132149155446097, guid: 0366e3ef701ca5e499d69e10bdc20ada, type: 3}
+  maleRangerFeet: {fileID: 919132149155446097, guid: bcbc8ade3c9b8734eb8052b3df7c6cf7, type: 3}
+  maleRangerPauldrons: {fileID: 919132149155446097, guid: 9632a74e8c0d8f34a81cd4c0f2dc8dad, type: 3}
+  maleRangerHood: {fileID: 919132149155446097, guid: 8b48cd0f0c1e8d1439a5df73ac53cc4e, type: 3}
+  swordBronzePrefab: {fileID: 919132149155446097, guid: b3c5c487a4f82184aa137bddc7c3ca78, type: 3}
+  axeBronzePrefab: {fileID: 919132149155446097, guid: 869e946337c069543bd7cbbd4d6bc639, type: 3}
+  swordKnightPrefab: {fileID: 919132149155446097, guid: a095f798aba8f2946b3a23de742b2fb8, type: 3}
+  greatSwordTitanPrefab: {fileID: 919132149155446097, guid: 2ef72756028601c408d8f3abbc13427a, type: 3}
+  shieldWoodenPrefab: {fileID: 919132149155446097, guid: cfe97210c6392f647af2520d6c8ab66b, type: 3}
+  shieldKnightPrefab: {fileID: 919132149155446097, guid: 08aecb816b6b4194a9c2897afa4f9148, type: 3}
+  royalCapeMesh: {fileID: 4300000, guid: 6c3f758323a7f6b4bb13e14bc83c73a1, type: 2}
+  mysticHaloMesh: {fileID: 4300000, guid: b52776d9967d1784fa673f90d3098f11, type: 2}
+  mysticWingsMesh: {fileID: 4300000, guid: d56e71261cf3a054dad821848b704a7f, type: 2}
+  capeMatLegendary: {fileID: 2100000, guid: aaf6bed6c393758499f65df1131afdc8, type: 2}
+  capeMatMythic: {fileID: 2100000, guid: 7d85ba92bb65c2c4bab9e1027ff87223, type: 2}
+  capeMatMysticLight: {fileID: 2100000, guid: 4a483ecd3575b314b855b92d5e42e502, type: 2}
+  capeMatMysticDark: {fileID: 2100000, guid: 40a9dd48deb035c43b8f5161ac133077, type: 2}
+  mysticEnergyLightMat: {fileID: 2100000, guid: b7aac78d0ad91954ca1e9745d7917236, type: 2}
+  mysticEnergyDarkMat: {fileID: 2100000, guid: bea609f7d13a4c94192e88f9114e7985, type: 2}
+  weaponBladeAuraShader: {fileID: 4800000, guid: 7a689151835f466459bc35dc6f273388, type: 3}
+  vfxMistTex: {fileID: 2800000, guid: ee4192a8ce37b9145ab4862e1bef8c24, type: 3}
+  vfxSparkTex: {fileID: 2800000, guid: 6d87bb33566452e48aa4fba0c6ade0d8, type: 3}
+  vfxFlareTex: {fileID: 2800000, guid: d3a2dd333dcc59e44abde86faf5fb34a, type: 3}
+  vfxStreakTex: {fileID: 2800000, guid: b69dd1f00de05244986d2d820e42ea41, type: 3}
+  vfxTrailTex: {fileID: 2800000, guid: af1b295bda0a9d4429f833ee2b611292, type: 3}
+  vfxSlipstreamTex: {fileID: 2800000, guid: dbafd6a153a3ced4195eaf2c3e391275, type: 3}
+  hovlStarAuraPrefab: {fileID: 7053385775836331393, guid: 354b6251e950209409c75ab984acf000, type: 3}
+  hovlLightningAuraPrefab: {fileID: 7131401307255788800, guid: 4d9a3b35b3bc07649b697df7fb497b6d, type: 3}
+  hovlBuffAuraPrefab: {fileID: 7155335147208632822, guid: 97c43495f80a3244fad1301dfafbe252, type: 3}
+  hovlPlexusAuraPrefab: {fileID: 6063518424537689786, guid: bad5794a53f5c3645bb444b3a040ba01, type: 3}
+  hovlSmokeVortexPrefab: {fileID: 6526302276393259002, guid: f9d9793366789ae48a7e1b0692763acc, type: 3}
+  hovlMagicCircleLightPrefab: {fileID: 3744133877081091469, guid: a2a060732547fe64581bb0cb3c2bdf1d, type: 3}
+  hovlMagicCircleDarkPrefab: {fileID: 3377181292992421420, guid: 48c5715f9603c3842a353516a8baefbb, type: 3}
+  hovlAoeSlashOrangePrefab: {fileID: 689667626583958020, guid: 1336648bc1d8baf46a4515860950c9d4, type: 3}
+  hovlChargeSlashPurplePrefab: {fileID: 2715471840370901047, guid: df9374346b76e444dbbb2b019de4da25, type: 3}
+  hovlChargeSlashRedPrefab: {fileID: 8145502431507700120, guid: 000832214335ffd4782827d2a4510f4a, type: 3}
+  hovlMagicShieldYellowPrefab: {fileID: 6424583148328831481, guid: d2ffbc8b168cdf74a9dbb7c6c1cfdf2f, type: 3}
+  hovlMagicShieldPinkPrefab: {fileID: 6287953604210959080, guid: 5156d6689efbccb4991059f3a5755566, type: 3}
+  hovlGroundAoeExplosionPrefab: {fileID: 4994997792314849709, guid: 3dd50886582244645be87adb42aa8528, type: 3}
+  hovlRedEnergyExplosionPrefab: {fileID: 8378648546881499446, guid: 867c572a5be680d42a042d2349f10143, type: 3}
+  hovlSmokeAoeExplosionPrefab: {fileID: 5034656251238326012, guid: 9de2fa19f0390d44491264d9cab8cec5, type: 3}
+  hovlHolyHitPrefab: {fileID: 2944396702758532163, guid: e190bf97c041e58448af6b043116cba0, type: 3}
+  hovlElectroHitPrefab: {fileID: 2965222256817593503, guid: a164e676dbbd6e54587237e619372c98, type: 3}
+  femaleSkinMaterial: {fileID: 2100000, guid: c339df88e026b6e4f81c4a9bd9667629, type: 2}
+  femaleSkinDarkMaterial: {fileID: 2100000, guid: d2f5619f2d183af4a8eabd7b1501844a, type: 2}
+  maleSkinMaterial: {fileID: 2100000, guid: 4f11a0ecc1972574e852f3637163bcd9, type: 2}
+  maleSkinDarkMaterial: {fileID: 2100000, guid: 810e4d5569637354eacdbb864ff79166, type: 2}
+  eyeMaterial: {fileID: 2100000, guid: 139edbe00427c9e4fb96207ca194fa86, type: 2}
+  eyeColorMaterials:
+  - {fileID: 2100000, guid: e36602366fd040647b01dabe838f5b01, type: 2}
+  - {fileID: 2100000, guid: 8ab11699884ec1c468cfe673bc6e40f8, type: 2}
+  - {fileID: 2100000, guid: 6fe133c636bb7c347a5ae6b82533c9d5, type: 2}
+  - {fileID: 2100000, guid: ac1d6d4f5acda634cbc4225f0bddbc13, type: 2}
+  - {fileID: 2100000, guid: 5f33f9ec0707bc440b1c681887876e9b, type: 2}
+  - {fileID: 2100000, guid: e5a5f869c1ffedc43923a5426528bcdf, type: 2}
+  - {fileID: 2100000, guid: 17a5b0c833c8d7f4daec23ba750029cf, type: 2}
+  hairMaterial: {fileID: 2100000, guid: 50c5e88f3f6d4c1409bb209cdd8bd376, type: 2}
+  peasantMatNormal: {fileID: 2100000, guid: e9459b21322d5a5499d0cb43c82bc90b, type: 2}
+  peasantMatRare: {fileID: 2100000, guid: ceacd028d88e08c4ca74d44df3379240, type: 2}
+  rangerMatEpic: {fileID: 2100000, guid: 02019d3e480791f4c8def16a7c6f20ad, type: 2}
+  rangerMatLegendary: {fileID: 2100000, guid: 7258b04e79bd44542a50f872c5302fce, type: 2}
+  rangerMatMythic: {fileID: 2100000, guid: 0db6dfa1882c0bc4297342f6c9a693a1, type: 2}
+  rangerMatMysticLight: {fileID: 2100000, guid: 0cd9f7513f2875244a7603765ad072bb, type: 2}
+  rangerMatMysticDark: {fileID: 2100000, guid: 2037ee2e7a00a6141acf63cf539ad6bb, type: 2}
+  weaponTrimMetalMaterial: {fileID: 2100000, guid: babc0832adffdef4587d2e8228cd3528, type: 2}
+  weaponTrimPropsMaterial: {fileID: 2100000, guid: 211628104723f5141b3fed94679465a5, type: 2}
+  weaponMatNormal: {fileID: 2100000, guid: f45158b119b24bc4f812ee87bff7f591, type: 2}
+  weaponMatRare: {fileID: 2100000, guid: dd931fe63f02ebb46b6e841ea705c9ac, type: 2}
+  weaponMatEpic: {fileID: 2100000, guid: 4707aee647ac7c04c81adfe3323a6378, type: 2}
+  weaponMatLegendary: {fileID: 2100000, guid: f6b988959fd177b418e90dd20a8b720a, type: 2}
+  weaponMatMythic: {fileID: 2100000, guid: 0dd241a1cd1e0a244874bc34a1860d87, type: 2}
+  weaponMatMysticLight: {fileID: 2100000, guid: 86321f3293a9e254d8c49ee2d94848b8, type: 2}
+  weaponMatMysticDark: {fileID: 2100000, guid: 4e6a5996ef903c34caed14f94e5a0eef, type: 2}

@@ -63,6 +63,7 @@ public static class GameUserSettings
     private const string PrefShowQuestTracker = "GameOpt_ShowQuestTracker";
     private const string PrefTutorialCompleted = "GameTut_CompletedV1";
     private const string PrefAllyVfxMode = "GameOpt_AllyVfxMode";
+    private const string PrefUltimateCutscene = "GameOpt_UltimateCutscene";
 
     public const float DefaultMouseSensitivity = 0.11f;
     public const float DefaultCameraFov = 60f;
@@ -88,6 +89,7 @@ public static class GameUserSettings
     public static bool ShowQuestTracker { get; private set; } = true;
     public static bool OnboardingTutorialCompleted { get; private set; }
     public static AllySkillVfxMode AllyVfxMode { get; private set; } = AllySkillVfxMode.Auto;
+    public static bool UltimateCutsceneEnabled { get; private set; } = true;
 
     public static event Action SettingsChanged;
     public static event Action OnboardingResetRequested;
@@ -144,6 +146,7 @@ public static class GameUserSettings
         ShowQuestTracker = PlayerPrefs.GetInt(PrefShowQuestTracker, 1) == 1;
         OnboardingTutorialCompleted = PlayerPrefs.GetInt(PrefTutorialCompleted, 0) == 1;
         AllyVfxMode = (AllySkillVfxMode)Mathf.Clamp(PlayerPrefs.GetInt(PrefAllyVfxMode, 0), 0, 3);
+        UltimateCutsceneEnabled = PlayerPrefs.GetInt(PrefUltimateCutscene, 1) == 1;
 
         LoadKeybindsFromPrefs();
 
@@ -339,6 +342,20 @@ public static class GameUserSettings
         SettingsChanged?.Invoke();
     }
 
+    public static void SetUltimateCutsceneEnabled(bool enabled)
+    {
+        EnsureLoaded();
+        UltimateCutsceneEnabled = enabled;
+        PlayerPrefs.SetInt(PrefUltimateCutscene, enabled ? 1 : 0);
+        PlayerPrefs.Save();
+        if (!enabled)
+        {
+            PlayerFollowCamera.CancelUltimateCutscene();
+            UltimateCutsceneOverlayUI.Cancel();
+        }
+        SettingsChanged?.Invoke();
+    }
+
     public static void MarkOnboardingTutorialCompleted(bool completed = true)
     {
         EnsureLoaded();
@@ -374,6 +391,7 @@ public static class GameUserSettings
         HudScale = 1.0f;
         ShowNetworkPing = true;
         ShowQuestTracker = true;
+        UltimateCutsceneEnabled = true;
 
         PlayerPrefs.SetFloat(PrefMouseSens, MouseSensitivityMultiplier);
         PlayerPrefs.SetInt(PrefInvertY, 0);
@@ -388,6 +406,7 @@ public static class GameUserSettings
         PlayerPrefs.SetFloat(PrefHudScale, HudScale);
         PlayerPrefs.SetInt(PrefShowNetworkPing, 1);
         PlayerPrefs.SetInt(PrefShowQuestTracker, 1);
+        PlayerPrefs.SetInt(PrefUltimateCutscene, 1);
         PlayerPrefs.Save();
 
         ApplyToActiveCamera();

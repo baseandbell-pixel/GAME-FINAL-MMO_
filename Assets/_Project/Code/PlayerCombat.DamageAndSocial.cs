@@ -57,7 +57,7 @@ public partial class PlayerCombat
     {
         if (!Object.HasStateAuthority) return;
         if (GmGodMode) return;
-        if (IsDead || IsDodging || Time.time < _reviveInvulnerableUntil) return;
+        if (IsDead || IsDodging || IsSkillInvulnerable || Time.time < _reviveInvulnerableUntil) return;
         if (IsInSafeZone || SafeZone.IsPointInAnySafeZone(transform.position)) return;
 
         _lastCombatActivityTime = Time.time;

@@ -77,34 +77,72 @@ public class GoogleAPI : MonoBehaviour
     public async Task LoadProfileAsync(string fallbackName)
     {
         bool loaded = false;
+        bool loadFailed = false;
 
         if (!string.IsNullOrEmpty(uuid))
         {
-            try
+            for (int attempt = 0; attempt < 2 && !loaded; attempt++)
             {
-                var snapshot = await Doc.GetSnapshotAsync();
-                if (snapshot.Exists)
+                try
                 {
-                    PlayerData saved = snapshot.ConvertTo<PlayerData>();
-                    if (saved != null && !string.IsNullOrWhiteSpace(saved.name))
+                    var snapshot = await Doc.GetSnapshotAsync();
+                    if (snapshot.Exists)
                     {
-                        username = ClampName(saved.name);
-                        avatarId = Mathf.Clamp(saved.avatarId, 0, LobbyNetwork.AvatarCount - 1);
-                        loaded = true;
+                        PlayerData saved = snapshot.ConvertTo<PlayerData>();
+                        if (saved != null && !string.IsNullOrWhiteSpace(saved.name))
+                        {
+                            username = ClampName(saved.name);
+                            avatarId = Mathf.Clamp(saved.avatarId, 0, LobbyNetwork.AvatarCount - 1);
+                            loaded = true;
+                        }
                     }
+                    break;
                 }
-            }
-            catch (Exception ex)
-            {
-                Debug.LogError("[GoogleAPI] Profile load failed: " + ex);
+                catch (Exception ex)
+                {
+                    bool transientOffline = ex.Message != null &&
+                        (ex.Message.IndexOf("offline", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         ex.Message.IndexOf("unavailable", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                    if (transientOffline && attempt == 0)
+                    {
+                        await Task.Delay(600);
+                        continue;
+                    }
+
+                    loadFailed = true;
+                    // พยายามอ่านจาก Firestore Local Cache ก่อนตกกลับค่าเริ่มต้น (ป้องกัน Error แดงเวลาเน็ตยังไม่พร้อมตอนเปิดเกม!)
+                    if (transientOffline)
+                    {
+                        try
+                        {
+                            var cached = await Doc.GetSnapshotAsync(Source.Cache);
+                            if (cached.Exists)
+                            {
+                                PlayerData saved = cached.ConvertTo<PlayerData>();
+                                if (saved != null && !string.IsNullOrWhiteSpace(saved.name))
+                                {
+                                    username = ClampName(saved.name);
+                                    avatarId = Mathf.Clamp(saved.avatarId, 0, LobbyNetwork.AvatarCount - 1);
+                                    loaded = true;
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                    Debug.LogWarning($"[GoogleAPI] Profile load fallback (offline={transientOffline}): {ex.Message}");
+                    break;
+                }
             }
         }
 
         if (!loaded)
         {
             username = ClampName(string.IsNullOrEmpty(fallbackName) ? "Player" : fallbackName);
-            avatarId = UnityEngine.Random.Range(0, LobbyNetwork.AvatarCount);
-            await SaveProfileAsync();
+            avatarId = Mathf.Clamp(avatarId, 0, LobbyNetwork.AvatarCount - 1);
+            // ห้ามเขียนทับโปรไฟล์บน Cloud หากโหลดล้มเหลว (ออฟไลน์/ไทม์เอาต์/เน็ตหลุด) เพื่อไม่ให้ชื่อ/อวตารจริงของผู้เล่นหาย!
+            if (!loadFailed)
+                await SaveProfileAsync();
         }
 
         profileLoaded = true;
@@ -126,7 +164,7 @@ public class GoogleAPI : MonoBehaviour
         }
         catch (Exception ex)
         {
-            Debug.LogError("[GoogleAPI] Profile save failed: " + ex);
+            Debug.LogWarning($"[GoogleAPI] Profile save skipped (connection unavailable): {ex.Message}");
             return false;
         }
     }

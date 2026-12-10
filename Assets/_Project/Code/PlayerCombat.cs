@@ -222,7 +222,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     // ลดดาเมจที่ได้รับลง 75% ขณะตั้งการ์ดป้องกันด้วยดาบใหญ่
     [Range(0f, 0.95f)] [SerializeField] private float blockDamageReduction = 0.75f;
     [Min(0.1f)] [SerializeField] private float dodgeCooldown = 0.75f;
-    [Min(0.1f)] [SerializeField] private float dodgeDuration = 0.45f;
+    [Min(0.1f)] [SerializeField] private float dodgeDuration = 0.54f;
     [Min(0.5f)] [SerializeField] private float dodgeDistance = 4.2f;
 
     [Header("Timed Parry (ปัดป้องสมบูรณ์ / Perfect Block)")]
@@ -391,6 +391,34 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     [Networked, OnChangedRender(nameof(OnProgressionNetChanged))]
     public float NetworkGearCritBonus { get; set; } = 0f;
 
+    // ---- Networked Equipped Visual Loadout (ซิงก์โมเดลดาบ โล่ เกราะ กางเกง และออร่าตีบวกให้เพื่อน 8 คนเห็นตรงกัน!) ----
+    [Networked, OnChangedRender(nameof(OnEquippedVisualsNetChanged))]
+    public NetworkString<_32> NetworkEquippedWeaponId { get; set; }
+
+    [Networked, OnChangedRender(nameof(OnEquippedVisualsNetChanged))]
+    public NetworkString<_32> NetworkEquippedShieldId { get; set; }
+
+    [Networked, OnChangedRender(nameof(OnEquippedVisualsNetChanged))]
+    public NetworkString<_32> NetworkEquippedArmorId { get; set; }
+
+    [Networked, OnChangedRender(nameof(OnEquippedVisualsNetChanged))]
+    public NetworkString<_32> NetworkEquippedPantsId { get; set; }
+
+    [Networked, OnChangedRender(nameof(OnEquippedVisualsNetChanged))]
+    public byte NetworkWeaponEnhanceLevel { get; set; }
+
+    [Networked, OnChangedRender(nameof(OnEquippedVisualsNetChanged))]
+    public int NetworkAppearanceCode { get; set; }
+
+    private PlayerEquipmentVisuals _equipmentVisuals;
+    public MysticVisualTheme ActiveMysticTheme => _equipmentVisuals != null ? _equipmentVisuals.ActiveMysticTheme : MysticVisualTheme.None;
+
+    public void RebindVisualRig(Animator newAnimator)
+    {
+        if (newAnimator != null) animator = newAnimator;
+        _bladeSweep?.ResolveBladeAnchors();
+    }
+
     // ---- Networked Authoritative Buff & Parry Crit State (ซิงก์จริงข้ามเครื่องเพื่อไม่ให้ EnemyNPC เดา +12 หรือเชื่อ isCrit ลอยๆ) ----
     [Networked]
     public int NetworkAttackBuffBonus { get; set; } = 0;
@@ -443,7 +471,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     public void GrantSkillInvulnerability(float durationSeconds)
     {
         if (!_isSpawned || Object == null || !Object.IsValid || !Object.HasStateAuthority) return;
-        _dodgeInvulnerableUntil = Mathf.Max(_dodgeInvulnerableUntil, Time.time + Mathf.Clamp(durationSeconds, 0.10f, 0.75f));
+        _skillInvulnerableUntil = Mathf.Max(_skillInvulnerableUntil, Time.time + Mathf.Clamp(durationSeconds, 0.10f, 1.35f));
     }
 
     public void SetLocalPartyState(int partyId, int leaderRawEncoded)
@@ -700,6 +728,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     public bool IsDead => _isSpawned && NetworkHealth <= 0;
     public bool IsHitWindowOpen { get; private set; }
     public bool IsDodging => Time.time < _dodgeInvulnerableUntil;
+    public bool IsSkillInvulnerable => Time.time < _skillInvulnerableUntil;
     /// <summary>True ขณะที่กำลังร่าย/ออกท่าสกิลประจำตัวละคร (ล็อกป้องกันการแคนเซิลท่าเพื่อยิงดาเมจเบิ้ล)</summary>
     public bool IsSkillCasting { get; set; }
     /// <summary>ตัวคูณลดการใช้ Stamina ขณะตั้งการ์ดจาก Passive (เช่น Oath of the Sunblade: 0.80f เมื่อ Valor ≥ 50)</summary>
@@ -942,6 +971,7 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
     private int _authorityComboStep;
     private int _sequenceCounter;
     private float _dodgeInvulnerableUntil;
+    private float _skillInvulnerableUntil;
     private float _blockStartedTime = -100f;
     private float _nextParryReadyTime = -100f;
     private float _parryFlashUntil = -100f;
@@ -1161,10 +1191,18 @@ public partial class PlayerCombat : NetworkBehaviour, IClassCombatHandler, IWorl
             IsInSafeZone = startInSafeZone;
             // เริ่มต้นแบบเก็บดาบไว้กลางหลังเสมอ (โหมดสำรวจ/เขตปลอดภัย) ผู้เล่นกด [1] นอกเขตปลอดภัยเพื่อชักดาบ
             IsWeaponDrawn = false;
+            NetworkAppearanceCode = CharacterProfileManager.GetActiveHeroAppearanceCode(CharacterIdentityId.Aurelia);
         }
 
         ApplyHealthState(forceNotify: true);
         UpdateBlockVfxVisual(IsBlocking && !IsDead);
+        if (IsLocallyControlled)
+        {
+            FlushPendingEquippedVisuals();
+            var localInv = GetComponent<InventoryManager>();
+            if (localInv != null) localInv.RecomputeBonus();
+        }
+        RefreshEquippedVisualsFromNetwork(force: true);
         _animationDriver?.SyncWeaponDrawnImmediate(IsWeaponDrawn && !IsInSafeZone);
     }
 

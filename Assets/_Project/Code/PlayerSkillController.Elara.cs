@@ -150,62 +150,44 @@ public sealed partial class PlayerSkillController
     {
         float radius = empowered ? Mathf.Max(5.6f, AureliaSkillCatalog.SolarBastion.EmpoweredRadius) : Mathf.Max(4.5f, AureliaSkillCatalog.SolarBastion.BaseRadius);
         float sanctuaryDur = empowered ? 5.2f : 4.0f;
+        GetAureliaSkillColors(empowered, out Color primaryCol, out _, out _, out Color sparkA, out _, out _);
 
-        // 1) วงคลื่นระเบิดสุริยัน + เสารัศมีทอง 6 ต้นตอนกดใช้
-        var burstRoot = new GameObject("VFX_Aurelia_SolarBastionBurst");
-        burstRoot.transform.position = new Vector3(transform.position.x, transform.position.y + 0.12f, transform.position.z);
+        var cat = EquipmentVisualCatalog.Instance;
+        if (cat == null) return;
+        MysticVisualTheme theme = ResolveAureliaMysticTheme();
 
-        var outerRing = BuildFlatRingMesh("SolarBastionOuter", radius * 0.74f, radius, lightweightRemote ? 16 : 32, GetVfxMaterial(goldAccent: true, shockwave: false));
-        outerRing.transform.SetParent(burstRoot.transform, false);
-
-        var innerRing = BuildFlatRingMesh("SolarBastionInner", radius * 0.36f, radius * 0.54f, lightweightRemote ? 14 : 24, GetVfxMaterial(goldAccent: false, shockwave: true));
-        innerRing.transform.SetParent(burstRoot.transform, false);
-        innerRing.transform.localPosition = new Vector3(0f, 0.08f, 0f);
-
-        Light flashLight = null;
+        // 1) เอฟเฟกต์กดใช้จริงจาก Magic Effects FREE (ตัดเสากระบอก 6 ต้นและวงแหวนโปรโตไทป์ทิ้ง 100%!)
+        Vector3 castPos = new Vector3(transform.position.x, transform.position.y + 0.08f, transform.position.z);
+        GameObject circlePrefab = theme == MysticVisualTheme.Dark ? cat.hovlMagicCircleDarkPrefab : cat.hovlMagicCircleLightPrefab;
+        SpawnHovlSkillPrefab(circlePrefab, castPos, Quaternion.identity, radius * 0.24f, primaryCol, 1.35f, alphaScale: 0.65f);
         if (!lightweightRemote)
         {
-            Color goldCol = empowered ? new Color(1.00f, 0.88f, 0.28f, 0.78f) : new Color(1.00f, 0.76f, 0.22f, 0.68f);
-            for (int i = 0; i < 6; i++)
-            {
-                float ang = i * 60f * Mathf.Deg2Rad;
-                Vector3 pPos = new Vector3(Mathf.Cos(ang) * radius * 0.62f, 2.2f, Mathf.Sin(ang) * radius * 0.62f);
-                CreateUltimatePrimitive(burstRoot.transform, $"BastionLightPillar_{i}", PrimitiveType.Cylinder,
-                    pPos, new Vector3(0.24f, 2.2f, 0.24f), goldCol);
-            }
-            var lGo = new GameObject("BastionFlashLight");
-            lGo.transform.SetParent(burstRoot.transform, false);
-            lGo.transform.localPosition = new Vector3(0f, 2.2f, 0f);
-            flashLight = lGo.AddComponent<Light>();
-            flashLight.type = LightType.Point;
-            flashLight.color = new Color(1.00f, 0.84f, 0.30f);
-            flashLight.intensity = empowered ? 8.5f : 6.0f;
-            flashLight.range = radius * 2.4f;
+            GameObject burstPrefab = theme == MysticVisualTheme.Dark ? cat.hovlElectroHitPrefab : cat.hovlHolyHitPrefab;
+            SpawnHovlSkillPrefab(burstPrefab, castPos + Vector3.up * 0.95f, Quaternion.identity, 0.95f, sparkA, 1.1f, alphaScale: 0.62f);
         }
 
-        SpawnPlayerSkillSparkBurst(transform.position + Vector3.up * 0.6f, radius * 0.85f,
-            new Color(1.00f, 0.84f, 0.26f, 1f), new Color(1.00f, 0.98f, 0.78f, 1f), lightweightRemote ? 14 : (empowered ? 36 : 24));
-
-        var burstAnim = burstRoot.AddComponent<UltimateCataclysmVfxRunner>();
-        burstAnim.Init(duration: 0.78f, spinDegreesPerSec: 260f, startScale: 0.30f, endScale: 1.08f, riseSpeed: 0.10f, fadePointLight: flashLight);
-
-        // 2) โล่โดมสุริยันติดตัว Aurelia ตลอดระยะเวลาบัฟ (-35% DMG) เพื่อให้ทั้งตัวเองและเพื่อนเห็นชัดว่ากำลังมีเกราะสุริยัน!
+        // 2) โล่พลังงานโปร่งใสติดตัว Aurelia ตลอดช่วงบัฟ (-35% DMG) — เห็นตัวละครข้างในชัดเจนไม่ทึบเป็นลูกบอล!
         var shieldRoot = new GameObject("VFX_Aurelia_SolarSanctuaryDome");
         shieldRoot.transform.SetParent(transform, false);
         float invY = 1f / Mathf.Max(0.1f, Mathf.Abs(transform.lossyScale.y));
         shieldRoot.transform.localPosition = Vector3.zero;
         shieldRoot.transform.localScale = Vector3.one * invY;
 
-        CreateUltimatePrimitive(shieldRoot.transform, "SanctuarySphere", PrimitiveType.Sphere,
-            new Vector3(0f, 1.05f, 0f), new Vector3(2.35f, 2.35f, 2.35f),
-            empowered ? new Color(1.00f, 0.86f, 0.26f, 0.20f) : new Color(1.00f, 0.74f, 0.20f, 0.16f));
-
-        var auraHalo = BuildFlatRingMesh("SanctuaryHalo", 1.05f, 1.35f, lightweightRemote ? 16 : 28, GetVfxMaterial(goldAccent: true, shockwave: false));
-        auraHalo.transform.SetParent(shieldRoot.transform, false);
-        auraHalo.transform.localPosition = new Vector3(0f, 0.09f, 0f);
+        GameObject shieldPrefab = theme == MysticVisualTheme.Dark
+            ? (cat.hovlMagicShieldPinkPrefab != null ? cat.hovlMagicShieldPinkPrefab : cat.hovlMagicShieldYellowPrefab)
+            : cat.hovlMagicShieldYellowPrefab;
+        if (shieldPrefab != null)
+        {
+            // ปรับขนาดพอดีตัว (0.68x) และความโปร่งใสแบบกระจกพลังงาน (alphaScale 0.22f) ไม่บังตัวละคร!
+            SpawnHovlSkillPrefab(shieldPrefab, new Vector3(0f, 0.98f, 0f), Quaternion.identity, 0.68f, primaryCol, sanctuaryDur, parent: shieldRoot.transform, loop: true, alphaScale: 0.22f);
+        }
+        if (circlePrefab != null)
+        {
+            SpawnHovlSkillPrefab(circlePrefab, new Vector3(0f, 0.05f, 0f), Quaternion.identity, 0.44f, primaryCol, sanctuaryDur, parent: shieldRoot.transform, loop: true, alphaScale: 0.48f);
+        }
 
         var shieldRunner = shieldRoot.AddComponent<UltimateAnchoredAuraRunner>();
-        shieldRunner.Init(duration: sanctuaryDur, spinDegreesPerSec: 95f, baseScale: invY, ownerCombat: _combat);
+        shieldRunner.Init(duration: sanctuaryDur, spinDegreesPerSec: 45f, baseScale: invY, ownerCombat: _combat);
     }
 
     private void SpawnAstralBlinkVfx(Vector3 atPos, bool empowered, bool lightweightRemote)
@@ -265,17 +247,7 @@ public sealed partial class PlayerSkillController
         arrRing.transform.SetParent(arrRoot.transform, false);
 
         Light flashLight = null;
-        if (!lightweightRemote)
-        {
-            var lGo = new GameObject("BlinkArriveLight");
-            lGo.transform.SetParent(arrRoot.transform, false);
-            lGo.transform.localPosition = new Vector3(0f, 1.5f, 0f);
-            flashLight = lGo.AddComponent<Light>();
-            flashLight.type = LightType.Point;
-            flashLight.color = new Color(0.42f, 0.92f, 1.00f);
-            flashLight.intensity = empowered ? 7.5f : 5.5f;
-            flashLight.range = 8.5f;
-        }
+        // งดสร้าง PointLight ชั่วคราวในสกิลเพื่อคุมเฟรมเรต 60+ FPS และกัน URP 6 RenderGraph ForwardLights NRE
 
         SpawnPlayerSkillSparkBurst(arrivePos + Vector3.up * 0.9f, 2.4f,
             new Color(0.38f, 0.94f, 1.00f, 1f), new Color(0.92f, 0.96f, 1.00f, 1f), lightweightRemote ? 12 : 24);
@@ -422,7 +394,26 @@ public sealed partial class PlayerSkillController
             // ส่งสัญญาณเรียกสายฝนอุกกาบาต (4–6 ก้อน) พุ่งลงทั่ววงเป้าหมายบนทุกเครื่องในห้อง Co-op ด้วย RPC เดียว!
             RPC_BroadcastElaraMeteorShowerCast(impactOrigin, radius, meteorCount, showerSeed, superShower);
             if (IsLocallyControlled)
+            {
                 GameAudioManager.Play(superShower ? GameSfxCue.SkillEmpoweredCast : GameSfxCue.Skill1Swing);
+                _combat?.GrantSkillInvulnerability(superShower ? 1.05f : 0.72f);
+
+                Vector3 castFwd = impactOrigin - transform.position;
+                castFwd.y = 0f;
+                if (castFwd.sqrMagnitude < 0.01f) castFwd = transform.forward;
+                MysticVisualTheme theme = ResolveAureliaMysticTheme();
+                string title = superShower
+                    ? GameLocalization.T("CELESTIAL CATACLYSM", "มหาภัยอุกกาบาตดารา")
+                    : GameLocalization.T("ARCANE COMET", "ดาวหางอาคม");
+                string subtitle = superShower
+                    ? GameLocalization.T("Resonance Overdrive", "ปลดปล่อยพลังเวทขั้นสุด")
+                    : GameLocalization.T("Starfall Barrage", "ฝนดาวตกทำลายล้าง");
+
+                PlayerFollowCamera.StartUltimateCutscene(superShower, isMage: true, castFwd, impactOrigin, hasImpactFocus: true);
+                UltimateCutsceneOverlayUI.Play(superShower, isMage: true, theme, title, subtitle);
+                if (superShower && GameUserSettings.UltimateCutsceneEnabled)
+                    _animDriver?.TriggerUltimateDramaticSlowMo(0.44f, 0.28f, 1.20f, 0.24f);
+            }
 
             float mainMult = spec.BaseDamageMultiplier * (empowered ? spec.EmpoweredCritMultiplier : 1f);
             if (comboOvercharged) mainMult *= ElaraSkillCatalog.ComboOverchargeSkill2DamageBonus;
@@ -468,6 +459,16 @@ public sealed partial class PlayerSkillController
 
                 if (IsLocallyControlled)
                 {
+                    if (m == 0)
+                    {
+                        PlayerFollowCamera.NotifyUltimateCutsceneImpact(impactOrigin);
+                        UltimateCutsceneOverlayUI.TriggerImpactFlash();
+                    }
+                    else if (isFinal)
+                    {
+                        UltimateCutsceneOverlayUI.TriggerImpactFlash();
+                    }
+
                     if (isFinal)
                     {
                         GameAudioManager.Play(totalHits > 0 ? GameSfxCue.Skill2Slam : GameSfxCue.Skill1Swing);
