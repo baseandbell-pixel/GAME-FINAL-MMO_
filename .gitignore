@@ -25,3 +25,7 @@ Assets/_Recovery.meta
 # Local Google OAuth Desktop credentials (NEVER commit real client_secret; copy from google_oauth_config.example.json)
 Assets/StreamingAssets/google_oauth_config.json
 Assets/StreamingAssets/google_oauth_config.json.meta
+
+# Local legacy prefab backups created by QuaterniusModularHeroBuilder
+*_LegacyBackup.prefab
+*_LegacyBackup.prefab.meta
